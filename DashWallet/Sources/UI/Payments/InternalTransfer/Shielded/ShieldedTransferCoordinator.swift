@@ -912,6 +912,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// marker's only for a row the SDK tracked before it recorded recipients.
     func performWalletDrain(_ confirmation: CoreShieldedDrainConfirmation, recipient: CoreShieldedDrainRecipient = .ownWallet) async {
         guard beginTransfer() else { return }
+        let proofTiming = ShieldedProverWarmup.shared.beginProofOperation(.coreToShieldedDrain)
         lastAssetLockOutPoint = nil
         Self.logger.info("🛡️ SHIELD-TX :: wallet drain external=\(recipient.isExternal)")
         // As in `performAssetLock`: activity from here on, so a removal cannot
@@ -982,10 +983,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
         defer { Self.releaseDrainClaim(operation.id, completed: completed) }
 
         beginLockCall()
-        let result = await env.manager.shieldedFundFromWalletDrain(
-            walletId: env.walletId, operationId: operation.id,
-            recipientRaw43: Self.drainRecipientRaw43(operation.recipient, ownAddress: env.shieldedRecipient),
-            minimumLockDuffs: confirmation.estimatedLockDuffs)
+        let result = await proofTiming.measure({
+            await env.manager.shieldedFundFromWalletDrain(
+                walletId: env.walletId, operationId: operation.id,
+                recipientRaw43: Self.drainRecipientRaw43(operation.recipient, ownAddress: env.shieldedRecipient),
+                minimumLockDuffs: confirmation.estimatedLockDuffs)
+        }, succeeded: { $0.drainVerdict == .completed })
         if let outpoint = result.outpoint {
             lastAssetLockOutPoint = .init(txidWire: outpoint.txidWire, vout: outpoint.vout)
         }
@@ -1103,6 +1106,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         expecting binding: SwiftDashSDKTransactionSender.CoinJoinWalletBinding? = nil
     ) async {
         guard beginTransfer() else { return }
+        let proofTiming = ShieldedProverWarmup.shared.beginProofOperation(.coreToShielded)
         lastAssetLockOutPoint = nil
         Self.logger.info("🛡️ SHIELD-TX :: asset-lock route funding=\(AppLogMessage.caseName(of: funding) ?? "-", privacy: .public) external=\(recipientOverride != nil)")
 
@@ -1184,19 +1188,23 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     throw CoordinatorError.shieldedPoolFeeUnavailable
                 }
                 try await AssetLockInputLimit.mappingRefusal(inputCheck) {
-                    try await env.manager.shieldedFundFromAssetLock(
-                        walletId: env.walletId,
-                        fundingAccountIndex: 0,
-                        amountDuffs: lockValueDuffs,
-                        recipients: [recipient],
-                        onAssetLockBuilt: onAssetLockBuilt,
-                        maxFeeDuffs: bip44MaxFeeDuffs)
+                    try await proofTiming.measure {
+                        try await env.manager.shieldedFundFromAssetLock(
+                            walletId: env.walletId,
+                            fundingAccountIndex: 0,
+                            amountDuffs: lockValueDuffs,
+                            recipients: [recipient],
+                            onAssetLockBuilt: onAssetLockBuilt,
+                            maxFeeDuffs: bip44MaxFeeDuffs)
+                    }
                 }
             case .coinJoinDrain:
-                try await env.manager.shieldedFundFromCoinJoinDrain(
-                    walletId: env.walletId,
-                    recipients: [recipient],
-                    onAssetLockBuilt: onAssetLockBuilt)
+                try await proofTiming.measure {
+                    try await env.manager.shieldedFundFromCoinJoinDrain(
+                        walletId: env.walletId,
+                        recipients: [recipient],
+                        onAssetLockBuilt: onAssetLockBuilt)
+                }
             }
         } catch {
             // Records the built lock's outpoint, so "Try again" RESUMES the
@@ -1265,6 +1273,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     refusal, event: "resume", txidWire: outPointTxidWire, vout: outPointVout,
                     fundingTypeRaw: Self.shieldedAssetLockFundingType, statusBeforeRaw: statusBeforeRaw)
             }) else { return }
+        let proofTiming = ShieldedProverWarmup.shared.beginProofOperation(.resumeCoreToShielded)
         Self.logger.info("🛡️ SHIELD-TX :: resume asset-lock vout=\(outPointVout) external=\(recipientOverride != nil)")
 
         // Every attempt past the single-flight gate leaves one outcome line.
@@ -1442,11 +1451,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
             let recipient = ShieldedFundFromAssetLockRecipient(
                 recipientRaw43: recipientRaw43,
                 credits: nil)
-            try await env.manager.shieldedResumeFundFromAssetLock(
-                walletId: env.walletId,
-                outPointTxid: outPointTxidWire,
-                outPointVout: outPointVout,
-                recipients: [recipient])
+            try await proofTiming.measure {
+                try await env.manager.shieldedResumeFundFromAssetLock(
+                    walletId: env.walletId,
+                    outPointTxid: outPointTxidWire,
+                    outPointVout: outPointVout,
+                    recipients: [recipient])
+            }
             terminalPhase = .success
             logResumeOutcome("outcome=completed")
         } catch {
@@ -1721,6 +1732,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// identical — the recipient does not change input selection.
     func performShield(amountCredits: UInt64, recipientRaw43: Data? = nil) async {
         guard beginTransfer() else { return }
+        let proofTiming = ShieldedProverWarmup.shared.beginProofOperation(.platformToShielded)
         Self.logger.info("🛡️ SHIELD-TX :: shield route amount=\(amountCredits, privacy: .private) credits external=\(recipientRaw43 != nil)")
 
         let env: Environment
@@ -1755,21 +1767,23 @@ final class ShieldedTransferCoordinator: ObservableObject {
             network: env.network)
 
         do {
-            if let recipientRaw43 {
-                try await env.manager.shieldedShieldToRecipient(
-                    walletId: env.walletId,
-                    shieldedAccount: 0,
-                    paymentAccount: 0,
-                    recipientRaw43: recipientRaw43,
-                    amount: amountCredits,
-                    addressSigner: signer)
-            } else {
-                try await env.manager.shieldedShield(
-                    walletId: env.walletId,
-                    shieldedAccount: 0,
-                    paymentAccount: 0,
-                    amount: amountCredits,
-                    addressSigner: signer)
+            try await proofTiming.measure {
+                if let recipientRaw43 {
+                    try await env.manager.shieldedShieldToRecipient(
+                        walletId: env.walletId,
+                        shieldedAccount: 0,
+                        paymentAccount: 0,
+                        recipientRaw43: recipientRaw43,
+                        amount: amountCredits,
+                        addressSigner: signer)
+                } else {
+                    try await env.manager.shieldedShield(
+                        walletId: env.walletId,
+                        shieldedAccount: 0,
+                        paymentAccount: 0,
+                        amount: amountCredits,
+                        addressSigner: signer)
+                }
             }
         } catch {
             if case PlatformWalletError.shieldedInsufficientBalance = error {
@@ -1839,6 +1853,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         plan: ShieldedSpendPlan? = nil
     ) async {
         guard beginTransfer() else { return }
+        let proofTiming = ShieldedProverWarmup.shared.beginProofOperation(.shieldedToCore)
         Self.logger.info("🛡️ SHIELD-TX :: withdraw route amount=\(amountCredits, privacy: .private) credits external=\(destinationOverride != nil)")
 
         let env: Environment
@@ -1893,25 +1908,27 @@ final class ShieldedTransferCoordinator: ObservableObject {
             walletIdHex: env.walletId.map { String(format: "%02x", $0) }.joined())
 
         do {
-            if let plan {
-                try await env.manager.shieldedWithdraw(
-                    walletId: env.walletId,
-                    resolver: MnemonicResolver(),
-                    account: 0,
-                    toCoreAddress: coreAddress,
-                    amount: submittedAmount,
-                    coreFeePerByte: plan.coreFeePerByte,
-                    plan: plan)
-            } else {
-                try await env.manager.shieldedWithdraw(
-                    walletId: env.walletId,
-                    // Per-operation Orchard spend authority (seedless shielded
-                    // bind, platform #4125/#4126); the SDK holds the resolver
-                    // alive across the FFI call via withExtendedLifetime.
-                    resolver: MnemonicResolver(),
-                    account: 0,
-                    toCoreAddress: coreAddress,
-                    amount: submittedAmount)
+            try await proofTiming.measure {
+                if let plan {
+                    try await env.manager.shieldedWithdraw(
+                        walletId: env.walletId,
+                        resolver: MnemonicResolver(),
+                        account: 0,
+                        toCoreAddress: coreAddress,
+                        amount: submittedAmount,
+                        coreFeePerByte: plan.coreFeePerByte,
+                        plan: plan)
+                } else {
+                    try await env.manager.shieldedWithdraw(
+                        walletId: env.walletId,
+                        // Per-operation Orchard spend authority (seedless shielded
+                        // bind, platform #4125/#4126); the SDK holds the resolver
+                        // alive across the FFI call via withExtendedLifetime.
+                        resolver: MnemonicResolver(),
+                        account: 0,
+                        toCoreAddress: coreAddress,
+                        amount: submittedAmount)
+                }
             }
         } catch {
             // shieldedSpendUnconfirmed means the spend may already be on
@@ -1957,6 +1974,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         plan: ShieldedSpendPlan? = nil
     ) async {
         guard beginTransfer() else { return }
+        let proofTiming = ShieldedProverWarmup.shared.beginProofOperation(.shieldedToPlatform)
         Self.logger.info("🛡️ SHIELD-TX :: unshield route amount=\(amountCredits, privacy: .private) credits external=\(destinationOverride != nil)")
 
         let env: Environment
@@ -2002,22 +2020,24 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            if let plan {
-                try await env.manager.shieldedUnshield(
-                    walletId: env.walletId,
-                    resolver: MnemonicResolver(),
-                    account: 0,
-                    toPlatformAddress: platformAddress,
-                    amount: submittedAmount,
-                    plan: plan)
-            } else {
-                try await env.manager.shieldedUnshield(
-                    walletId: env.walletId,
-                    // Per-operation Orchard spend authority — see above.
-                    resolver: MnemonicResolver(),
-                    account: 0,
-                    toPlatformAddress: platformAddress,
-                    amount: submittedAmount)
+            try await proofTiming.measure {
+                if let plan {
+                    try await env.manager.shieldedUnshield(
+                        walletId: env.walletId,
+                        resolver: MnemonicResolver(),
+                        account: 0,
+                        toPlatformAddress: platformAddress,
+                        amount: submittedAmount,
+                        plan: plan)
+                } else {
+                    try await env.manager.shieldedUnshield(
+                        walletId: env.walletId,
+                        // Per-operation Orchard spend authority — see above.
+                        resolver: MnemonicResolver(),
+                        account: 0,
+                        toPlatformAddress: platformAddress,
+                        amount: submittedAmount)
+                }
             }
         } catch {
             // The transition may already have credited our Platform address.
@@ -2055,6 +2075,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         plan: ShieldedSpendPlan? = nil
     ) async {
         guard beginTransfer() else { return }
+        let proofTiming = ShieldedProverWarmup.shared.beginProofOperation(.identityTopUpFromShieldedPool)
         DWLogger.log("🛡️ SHIELD-TX :: shielded→identity top-up amount=\(amountCredits) credits")
 
         let env: BasicEnvironment
@@ -2081,24 +2102,26 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            if let plan {
-                // top-up not announced: the pool transition returns no balance for IdentityTopUpDidComplete to carry.
-                try await env.manager.shieldedIdentityTopUpFromPool(
-                    walletId: env.walletId,
-                    resolver: MnemonicResolver(),
-                    account: 0,
-                    identityId: identityId,
-                    amount: submittedAmount,
-                    plan: plan)
-            } else {
-                // top-up not announced: the pool transition returns no balance for IdentityTopUpDidComplete to carry.
-                try await env.manager.shieldedIdentityTopUpFromPool(
-                    walletId: env.walletId,
-                    // Per-operation Orchard spend authority — see `performWithdraw`.
-                    resolver: MnemonicResolver(),
-                    account: 0,
-                    identityId: identityId,
-                    amount: submittedAmount)
+            try await proofTiming.measure {
+                if let plan {
+                    // top-up not announced: the pool transition returns no balance for IdentityTopUpDidComplete to carry.
+                    try await env.manager.shieldedIdentityTopUpFromPool(
+                        walletId: env.walletId,
+                        resolver: MnemonicResolver(),
+                        account: 0,
+                        identityId: identityId,
+                        amount: submittedAmount,
+                        plan: plan)
+                } else {
+                    // top-up not announced: the pool transition returns no balance for IdentityTopUpDidComplete to carry.
+                    try await env.manager.shieldedIdentityTopUpFromPool(
+                        walletId: env.walletId,
+                        // Per-operation Orchard spend authority — see `performWithdraw`.
+                        resolver: MnemonicResolver(),
+                        account: 0,
+                        identityId: identityId,
+                        amount: submittedAmount)
+                }
             }
         } catch {
             handleSpendError(error, manager: env.manager)
@@ -2413,6 +2436,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         plan: ShieldedSpendPlan? = nil
     ) async {
         guard beginTransfer() else { return }
+        let proofTiming = ShieldedProverWarmup.shared.beginProofOperation(.shieldedToShielded)
         Self.logger.info("🛡️ SHIELD-TX :: shielded→shielded send amount=\(amountCredits, privacy: .private) credits")
 
         let env: BasicEnvironment
@@ -2443,22 +2467,24 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            if let plan {
-                try await env.manager.shieldedTransfer(
-                    walletId: env.walletId,
-                    resolver: MnemonicResolver(),
-                    account: 0,
-                    recipientRaw43: recipientRaw43,
-                    amount: submittedAmount,
-                    plan: plan)
-            } else {
-                try await env.manager.shieldedTransfer(
-                    walletId: env.walletId,
-                    // Per-operation Orchard spend authority — see `performWithdraw`.
-                    resolver: MnemonicResolver(),
-                    account: 0,
-                    recipientRaw43: recipientRaw43,
-                    amount: submittedAmount)
+            try await proofTiming.measure {
+                if let plan {
+                    try await env.manager.shieldedTransfer(
+                        walletId: env.walletId,
+                        resolver: MnemonicResolver(),
+                        account: 0,
+                        recipientRaw43: recipientRaw43,
+                        amount: submittedAmount,
+                        plan: plan)
+                } else {
+                    try await env.manager.shieldedTransfer(
+                        walletId: env.walletId,
+                        // Per-operation Orchard spend authority — see `performWithdraw`.
+                        resolver: MnemonicResolver(),
+                        account: 0,
+                        recipientRaw43: recipientRaw43,
+                        amount: submittedAmount)
+                }
             }
         } catch {
             handleSpendError(error, manager: env.manager)

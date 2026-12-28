@@ -32,6 +32,9 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
     for name in ("IdentityTopUpDidComplete.swift", "IdentityTopUpsInFlight.swift"):
         event = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity" / name
         (source / name).write_text(event.read_text().replace("import SwiftDashSDK\n", ""))
+    (source / "ShieldedProverWarmup.swift").symlink_to(
+        repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/ShieldedProverWarmup.swift")
+    (source / "ShieldedProverWarmupStub.swift").symlink_to(repository / "scripts/fixtures/ShieldedProverWarmupStub.swift")
     # The production control flow and error classification are unchanged.
     # Only the native SDK, persistence, and address-provider boundaries are fakes.
     methods = "\n".join(declaration(marker) for marker in (
