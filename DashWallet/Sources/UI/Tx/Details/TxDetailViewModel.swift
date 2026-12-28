@@ -161,7 +161,7 @@ final class TxDetailViewModel: ObservableObject {
 
         // A transaction opened before the selected wallet's accounting arrived
         // has no amount or direction yet: the rows are rebuilt once it lands.
-        if model.transaction.sdkNetAmount == nil, model.swapOrderPlaceholder == nil {
+        if model.transaction.sdkNetAmount == nil {
             let txid = model.transaction.txHashData
             accountingObservation = NotificationCenter.default.publisher(for: .NSManagedObjectContextDidSave)
                 .filter { TransactionObserver.saveTouchesAccounting($0) }
