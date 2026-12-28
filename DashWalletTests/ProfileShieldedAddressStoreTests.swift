@@ -25,7 +25,12 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         func defaultAddress(scope: IdentityShieldedScope) -> Data? { defaultAddressValue }
 
         private(set) var writesEnded: [IdentityShieldedScope] = []
-        func profileWriteEnded(scope: IdentityShieldedScope) { writesEnded.append(scope) }
+        /// How many reads had started when each write ended: the read back must start after it.
+        private(set) var readsAtWriteEnd: [Int] = []
+        func profileWriteEnded(scope: IdentityShieldedScope) {
+            writesEnded.append(scope)
+            readsAtWriteEnd.append(reads.count)
+        }
     }
 
     @MainActor
@@ -1228,17 +1233,24 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
                                        (rejection(PlatformConsensusCode.identityInsufficientBalance), false)]
         for (error, ended) in cases {
             let before = reader.writesEnded.count
+            let readsBefore = reader.reads.count
             reader.results = [.reading(reading(.none)), .reading(reading(.own))]
             writer.error = error
             _ = await automatic(a)
             XCTAssertEqual(reader.writesEnded.count - before, ended ? 1 : 0, "\(String(describing: error))")
+            if ended {
+                XCTAssertEqual(reader.readsAtWriteEnd.last, readsBefore + 1,
+                               "the write ended after the read back started, so the read back was fenced")
+            }
         }
         // The holder's path goes through the same classifier.
         let before = reader.writesEnded.count
         writer.error = nil
         reader.results = [.reading(reading(.none)), .reading(reading(.own))]
+        let readsBefore = reader.reads.count
         _ = await store.execute(intent(.publish, reading(.none)))
         XCTAssertEqual(reader.writesEnded.count - before, 1)
+        XCTAssertEqual(reader.readsAtWriteEnd.last, readsBefore + 1, "only the fresh read came before the write's end")
         writer.error = rejection(PlatformConsensusCode.duplicateUniqueIndex)
         reader.results = [.reading(reading(.none)), .reading(reading(.none))]
         _ = await store.execute(intent(.publish, reading(.none)))

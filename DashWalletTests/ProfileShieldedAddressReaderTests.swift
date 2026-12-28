@@ -494,6 +494,25 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         XCTAssertEqual(record.lastKnownState(scope), .published)
     }
 
+    func testAReadingAWriteOfThisDeviceCrossedRecordsTheMarkButNoState() async {
+        record.setLastKnownState(.published, scope: scope)
+        record.setCreditsMessage(scope, since: record.ticket(scope))
+        let calls = FakeCalls()
+        calls.documents = .success(named(Self.validShieldedBytes))
+        calls.ownership = .success(false)
+        calls.holdQuery = true
+        let sut = reader(calls)
+        let read = Task { await sut.read(scope: self.scope) }
+        await settle()
+        // The write ends while the reading is in flight; the reader tells the record.
+        sut.profileWriteEnded(scope: scope)
+        calls.releaseQuery()
+        _ = await read.value
+        XCTAssertEqual(record.lastKnownState(scope), .published, "a reading from before the write replaced the state")
+        XCTAssertTrue(record.isMarked(scope), "another address is true of any proved reading")
+        XCTAssertFalse(record.hasCreditsMessage(scope))
+    }
+
     func testAReadThatShowsTheOwnAddressEndsTheCreditsMessage() async {
         record.setCreditsMessage(scope, since: record.ticket(scope))
         let calls = FakeCalls()
