@@ -90,6 +90,15 @@ final class ProfileShieldedAddressReader {
     }
 
     func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult {
+        await readStamped(scope: scope).result
+    }
+
+    /// `read(scope:)` with the publish record's ticket of the scope the result is current for: the scope's ticket
+    /// after this read's own recording when nothing moved it since the read started, otherwise, or when the read
+    /// records nothing, the ticket at its start. A current ticket that differs means the scope's record changed
+    /// since the result.
+    func readStamped(scope: IdentityShieldedScope) async
+        -> (result: ProfileShieldedAddressReadResult, ticket: ProfileShieldedAddressPublishRecord.Ticket?) {
         let started = clock.now
         // Taken before the read's first await: a wipe while it runs leaves its reading unrecorded.
         let ticket = record.ticket(scope)
@@ -100,11 +109,10 @@ final class ProfileShieldedAddressReader {
         switch outcome {
         case .answered(let result):
             DWLogger.log("PROFILE-SHIELDED read answered kind=\(Self.kind(result)) elapsed=\(elapsed)s")
-            recordReading(result, scope: scope, since: ticket)
-            return result
+            return (result, recordReading(result, scope: scope, since: ticket))
         case .failed(let kind):
             DWLogger.log("PROFILE-SHIELDED read failed kind=\(kind) elapsed=\(elapsed)s")
-            return .notKnown
+            return (.notKnown, ticket)
         }
     }
 
@@ -113,26 +121,23 @@ final class ProfileShieldedAddressReader {
     /// Every reading that ends the automatic publish (the own address, another, or a value that is not an address of
     /// the network) records the mark and ends the credits message. The own address → published; another, or a value
     /// that is not an address of the network → not published; none → not published. A result that proves nothing
-    /// records nothing, and nothing is recorded once the wallet was wiped since `ticket`.
+    /// records nothing, and nothing is recorded once the wallet was wiped since `ticket`. Returns the ticket the
+    /// result is current for (`readStamped`).
     private func recordReading(_ result: ProfileShieldedAddressReadResult, scope: IdentityShieldedScope,
-                               since ticket: ProfileShieldedAddressPublishRecord.Ticket) {
+                               since ticket: ProfileShieldedAddressPublishRecord.Ticket)
+        -> ProfileShieldedAddressPublishRecord.Ticket {
         switch result {
         case .reading(let reading):
             let recorded = Self.recorded(reading)
-            if recorded.marks {
-                record.recordMark(scope, since: ticket)
-                // Published, or another address that is never replaced automatically: the credits message no
-                // longer applies.
-                record.clearCreditsMessage(scope, since: ticket)
-            }
-            record.setLastKnownState(recorded.state, scope: scope, since: ticket)
+            // A mark ends the credits message: published, or another address that is never replaced automatically.
+            return record.recordReading(recorded.state, marks: recorded.marks, scope: scope, since: ticket)
         case .unsupported, .notReady, .notKnown:
-            break
+            return ticket
         }
     }
 
     /// What a reading records: its last known state, and whether it ends the automatic publish (the mark).
-    static func recorded(_ reading: ShieldedAddressReading) -> (state: ProfileShieldedAddressPublishState, marks: Bool) {
+    private static func recorded(_ reading: ShieldedAddressReading) -> (state: ProfileShieldedAddressPublishState, marks: Bool) {
         switch reading.address {
         case .own: (.published, true)
         case .other: (.notPublished, true)

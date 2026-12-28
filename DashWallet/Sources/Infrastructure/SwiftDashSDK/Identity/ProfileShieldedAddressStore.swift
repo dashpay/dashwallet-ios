@@ -50,6 +50,10 @@ enum ProfileShieldedAddressScopeState: Equatable {
 @MainActor
 protocol ProfileShieldedAddressStateReading: AnyObject {
     func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult
+    /// The read My Profile's section takes: the result and the publish record's ticket of the scope it is current
+    /// for, nil for a reader without the record. The store and the publisher read with `read(scope:)`.
+    func readStamped(scope: IdentityShieldedScope) async
+        -> (result: ProfileShieldedAddressReadResult, ticket: ProfileShieldedAddressPublishRecord.Ticket?)
     func defaultAddress(scope: IdentityShieldedScope) -> Data?
     /// A write of the scope's shielded address ended that may have changed the profile.
     func profileWriteEnded(scope: IdentityShieldedScope)

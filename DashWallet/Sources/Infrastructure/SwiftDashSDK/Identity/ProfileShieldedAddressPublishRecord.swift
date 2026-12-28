@@ -28,11 +28,6 @@ final class ProfileShieldedAddressPublishRecord {
         self.defaults = defaults
     }
 
-    /// Whether the record can hold anything for `scope`: a scope without a wallet or identity id has no keys.
-    func keeps(_ scope: IdentityShieldedScope) -> Bool {
-        Self.key(Self.markBase, scope) != nil
-    }
-
     func isMarked(_ scope: IdentityShieldedScope) -> Bool {
         guard let key = Self.key(Self.markBase, scope) else { return false }
         return defaults.bool(forKey: key)
@@ -41,8 +36,7 @@ final class ProfileShieldedAddressPublishRecord {
     /// Sets the mark. There is no way to unset it: only `clear(walletIdHex:)` and `clearAll()` remove it. A write
     /// whose facts were read with no `await` before it; one after an `await` passes a ticket.
     func recordMark(_ scope: IdentityShieldedScope) {
-        guard let key = Self.key(Self.markBase, scope) else { return }
-        defaults.set(true, forKey: key)
+        recordMark(scope, since: ticket(scope))
     }
 
     func lastKnownState(_ scope: IdentityShieldedScope) -> ProfileShieldedAddressPublishState? {
@@ -112,17 +106,20 @@ final class ProfileShieldedAddressPublishRecord {
     }
 
     /// Posted, with the record's `UserDefaults` as the object, after a last known state or a credits message was
-    /// written or the record was cleared; possibly off the main thread (a wipe clears on its own queue).
+    /// changed or the record was cleared; possibly off the main thread (a wipe clears on its own queue).
     static let didChangeNotification = Notification.Name("ProfileShieldedAddressPublishRecordDidChange")
 
     /// The clears a write must not cross: taken when the operation behind the write starts (before its first
     /// `await`), it makes the write a no-op once the whole record or the scope's wallet was cleared since. It also
     /// counts the scope's profile writes that had ended, so a reading that a write of this device crossed records
-    /// no last known state: the reading after that write does.
-    struct Ticket {
+    /// no last known state: the reading after that write does. Two tickets of a scope differ once anything of its
+    /// record could have changed between them: a clear, an ended profile write, or a change of its state or mark.
+    struct Ticket: Equatable {
         fileprivate let all: Int
         fileprivate let wallet: Int
         fileprivate let writes: Int
+        /// How many times the scope's stored state or mark changed value in this run.
+        fileprivate let facts: Int
     }
 
     func ticket(_ scope: IdentityShieldedScope) -> Ticket {
@@ -138,24 +135,64 @@ final class ProfileShieldedAddressPublishRecord {
 
     /// Sets the mark unless the record or the scope's wallet was cleared after `ticket` was taken.
     func recordMark(_ scope: IdentityShieldedScope, since ticket: Ticket) {
-        Self.lock.withLock {
-            guard isCurrent(ticket, walletIdHex: scope.walletId.hexEncodedString()) else { return }
-            recordMark(scope)
-        }
+        write(Change(marks: true, endsCreditsMessage: false, state: nil), scope: scope, since: ticket)
     }
 
     /// Replaces the last known state unless the record or the scope's wallet was cleared after `ticket` was taken,
     /// or a profile write of the scope ended since. Readings that no write crossed: the last to end wins.
     func setLastKnownState(_ state: ProfileShieldedAddressPublishState, scope: IdentityShieldedScope,
                            since ticket: Ticket) {
-        let written: Bool = Self.lock.withLock {
+        write(Change(marks: false, endsCreditsMessage: false, state: state), scope: scope, since: ticket)
+    }
+
+    /// Records one proved reading of `scope` taken since `ticket`, under one lock and with one announce: a reading
+    /// that `marks` sets the mark and ends the credits message, and `state` replaces the last known state, each
+    /// fenced as `recordMark`, `clearCreditsMessage` and `setLastKnownState` fence it. Returns the ticket the
+    /// reading is current for: the scope's ticket after this recording when the scope's ticket did not move since
+    /// `ticket`, otherwise `ticket` itself, so a caller that compares it with the scope's current ticket sees what
+    /// crossed the reading.
+    func recordReading(_ state: ProfileShieldedAddressPublishState, marks: Bool, scope: IdentityShieldedScope,
+                       since ticket: Ticket) -> Ticket {
+        write(Change(marks: marks, endsCreditsMessage: marks, state: state), scope: scope, since: ticket)
+    }
+
+    private struct Change {
+        let marks: Bool
+        let endsCreditsMessage: Bool
+        let state: ProfileShieldedAddressPublishState?
+    }
+
+    /// The one writer of the mark and the last known state. A change of either's value counts in the scope's
+    /// `facts`; any change announces once. Returns what `recordReading` returns.
+    @discardableResult
+    private func write(_ change: Change, scope: IdentityShieldedScope, since ticket: Ticket) -> Ticket {
+        let (current, announces): (Ticket, Bool) = Self.lock.withLock {
+            let crossed = currentTicket(scope) != ticket
             guard isCurrent(ticket, walletIdHex: scope.walletId.hexEncodedString()),
-                  currentTicket(scope).writes == ticket.writes,
-                  let key = Self.key(Self.stateBase, scope) else { return false }
-            defaults.set(state.rawValue, forKey: key)
-            return true
+                  let markKey = Self.key(Self.markBase, scope), let stateKey = Self.key(Self.stateBase, scope),
+                  let creditsKey = Self.key(Self.creditsMessageBase, scope) else {
+                return (crossed ? ticket : currentTicket(scope), false)
+            }
+            var factsChanged = false
+            var creditsChanged = false
+            if change.marks, !defaults.bool(forKey: markKey) {
+                defaults.set(true, forKey: markKey)
+                factsChanged = true
+            }
+            if change.endsCreditsMessage, defaults.object(forKey: creditsKey) != nil {
+                defaults.removeObject(forKey: creditsKey)
+                creditsChanged = true
+            }
+            if let state = change.state, currentTicket(scope).writes == ticket.writes,
+               defaults.string(forKey: stateKey) != state.rawValue {
+                defaults.set(state.rawValue, forKey: stateKey)
+                factsChanged = true
+            }
+            if factsChanged { Self.facts[ObjectIdentifier(defaults), default: [:]][stateKey, default: 0] += 1 }
+            return (crossed ? ticket : currentTicket(scope), factsChanged || creditsChanged)
         }
-        if written { announceChange() }
+        if announces { announceChange() }
+        return current
     }
 
     /// Removes every base's keys of one wallet, on every network.
@@ -206,13 +243,17 @@ final class ProfileShieldedAddressPublishRecord {
     private static var clears: [ObjectIdentifier: Clears] = [:]
     /// Per state key, how many profile writes of that scope ended in this run (`profileWriteEnded`).
     private static var writes: [ObjectIdentifier: [String: Int]] = [:]
+    /// Per state key, how many times that scope's state or mark changed value in this run (`write`).
+    private static var facts: [ObjectIdentifier: [String: Int]] = [:]
 
     /// Call with the lock held.
     private func currentTicket(_ scope: IdentityShieldedScope) -> Ticket {
         let seen = Self.clears[ObjectIdentifier(defaults)] ?? Clears()
-        let ended = Self.key(Self.stateBase, scope).flatMap { Self.writes[ObjectIdentifier(defaults)]?[$0] } ?? 0
+        let key = Self.key(Self.stateBase, scope)
+        let ended = key.flatMap { Self.writes[ObjectIdentifier(defaults)]?[$0] } ?? 0
+        let changed = key.flatMap { Self.facts[ObjectIdentifier(defaults)]?[$0] } ?? 0
         return Ticket(all: seen.all, wallet: seen.wallets[scope.walletId.hexEncodedString().lowercased()] ?? 0,
-                      writes: ended)
+                      writes: ended, facts: changed)
     }
 
     /// Whether no clear of the whole record or of `walletId`'s keys happened since `ticket` was taken.

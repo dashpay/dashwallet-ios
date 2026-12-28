@@ -22,6 +22,11 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
             return results.isEmpty ? fallback : results.removeFirst()
         }
 
+        func readStamped(scope: IdentityShieldedScope) async
+            -> (result: ProfileShieldedAddressReadResult, ticket: ProfileShieldedAddressPublishRecord.Ticket?) {
+            (await read(scope: scope), nil)
+        }
+
         func defaultAddress(scope: IdentityShieldedScope) -> Data? { defaultAddressValue }
 
         private(set) var writesEnded: [IdentityShieldedScope] = []
@@ -108,6 +113,11 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult {
             reads.append(scope)
             return await withCheckedContinuation { waiting.append($0) }
+        }
+
+        func readStamped(scope: IdentityShieldedScope) async
+            -> (result: ProfileShieldedAddressReadResult, ticket: ProfileShieldedAddressPublishRecord.Ticket?) {
+            (await read(scope: scope), nil)
         }
 
         func defaultAddress(scope: IdentityShieldedScope) -> Data? { Data(repeating: 1, count: 43) }

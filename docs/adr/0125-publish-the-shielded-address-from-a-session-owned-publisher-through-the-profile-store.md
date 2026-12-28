@@ -57,9 +57,14 @@ and that every write after an `await` checks against a wipe ticket.
   it on the scope, Identity Shielded's and the store's state, the foreground, the registration
   status and the end of a pending Edit Profile save. An open My Profile does not hold the write:
   the section has no control that writes, and shows «Updating the profile…» while the write runs.
-  The section follows the record: once another reading (the publisher's read back) changed the
-  scope's last known state or mark since the section's own read, it reads the profile again;
-  its own read's record write never does. The publisher runs on testnet and
+  The section follows the record without predicting it: the reader records each proved reading
+  in one step (mark, end of the credits message, state) and returns the record's ticket of the
+  scope the result is current for, the one after its own write when nothing moved the ticket
+  during the read. The ticket moves on a clear, an ended profile write and a change of the
+  scope's state or mark (not on the credits message or another scope). The section reads again
+  once the scope's current ticket differs from the shown result's, or, after a wait for a write,
+  from the wait's start: at the wait's limit it then reads instead of showing «Not known». Its
+  own read's record write never does. The publisher runs on testnet and
   mainnet only, named one by one in `runsOn`, so a new network stays off until someone decides it.
 - **The record.** `ProfileShieldedAddressPublishRecord` keeps three keys per scope,
   `<base>.v1.<network>.<walletIdHex>.<identityIdHex>`, with the bases
