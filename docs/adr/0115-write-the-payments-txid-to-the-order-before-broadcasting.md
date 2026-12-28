@@ -35,8 +35,11 @@ check. If the last check throws, nothing is broadcast.
 
 - **Accepted or unknown outcome:** the order is marked paid and the purchase row is written.
 - **Known not sent:** the network rejected it, the app refused before the hand-over (last check, PIN, offline, wallet
-  changed), or the SDK's error carries the payment class `notSent`. The id is cleared, so a rejected transaction can never
-  pass for a payment.
+  changed, a failure of the app's own steps before the SDK took the transaction, a dust output below the minimum, the
+  wallet's single send slot taken by another send, the wallet stopping), or the SDK's error carries the payment class
+  `notSent`. The id is cleared, so a rejected transaction can never pass for a payment. The buyer sees the general "nothing
+  was sent" text for a refusal that comes after the order was saved; only the check before the order names the busy send
+  slot.
 - **Any other error thrown by the broadcast** counts as an unknown outcome. The SDK throws one with the class `maybeSent`
   when the network took the payment and its answer could not be read.
 - **App closed in between:** a reconciler looks for the id among the active wallet's transactions at launch, on a wallet

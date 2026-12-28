@@ -153,6 +153,17 @@ final class WalletSendServiceLastCheckTests: XCTestCase {
                        sdk.localizedDescription)
     }
 
+    /// Each of these comes before the SDK takes the transaction (the send slot, a stopping wallet, a dust output): a
+    /// payment whose txid is written already must be taken back, not kept as an unknown outcome (AC-12).
+    func testASlotRefusalAStoppingWalletAndADustOutputAreNotSent() async {
+        for code in [WalletSendService.ErrorCode.sendInFlight, .walletStopping] {
+            let refusal = sendError(code.rawValue)
+            await assertNotSent(prepared { throw refusal })
+            steps.names = []
+        }
+        await assertNotSent(prepared { throw SwiftDashSDKTransactionSender.SendError.outputBelowMinimum })
+    }
+
     func testARejectionIsNotSent() async {
         await assertNotSent(prepared { [txid] in .rejected(txid: txid, reason: "not started") })
     }

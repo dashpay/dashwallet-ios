@@ -35,6 +35,7 @@ struct CardsRelayPayableOrder: Equatable {
         case addressNotOnNetwork
         case noPositiveAmount
         case twoAmounts
+        case unpayableLink
         case noRefundAddress
         case otherRefundAddress
         case unusableId
@@ -71,6 +72,12 @@ struct CardsRelayPayableOrder: Equatable {
             GiftCardPaymentGuard.dashAmount(fromQuotedString: $0).flatMap(GiftCardPaymentGuard.duffs) == amount
         }) else {
             return .failure(.twoAmounts)
+        }
+        // The one judgement of a link's terms every reader that pays one makes (`BIP70URI.amountSource`). This reader
+        // pays the link's own address and fetches no payment request, so a link that asks for one, or for a
+        // requirement the wallet cannot meet, is not paid.
+        guard uri.amountSource == .link, uri.paymentRequestCount == 0, !uri.hasUnsupportedRequirement else {
+            return .failure(.unpayableLink)
         }
 
         guard let refundAddress = order.refundAddress else { return .failure(.noRefundAddress) }
