@@ -223,10 +223,10 @@ def check_toolchain_first(doc, before_secrets):
 def check_superseded_runs(unit_tests):
     concurrency, problems = unit_tests.get("concurrency", {}), []
     group = concurrency.get("group", "")
-    if "github.ref" not in group:
-        problems.append("the group is not keyed by the ref: {}".format(group))
-    if "github.sha" not in group or "github.event_name == 'workflow_dispatch'" not in group:
-        problems.append("the group does not add the commit for dispatch runs only: {}".format(group))
+    expected = ("unit-tests-${{ github.ref }}"
+                "${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.sha) || '' }}")
+    if group != expected:
+        problems.append("the group is not the ref, plus the commit for dispatch runs only: {}".format(group))
     if concurrency.get("cancel-in-progress") != "${{ github.event_name == 'pull_request' }}":
         problems.append("cancel-in-progress is not limited to pull requests, so a started develop run can be cancelled")
     if "develop" not in ((triggers(unit_tests).get("push") or {}).get("branches") or []):
