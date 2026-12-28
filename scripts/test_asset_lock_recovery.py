@@ -130,6 +130,7 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    private static func releaseDrainClaim(", "    static func isRecipientMismatch(",
                    "    var resumePaidOwnBalanceWithoutRecord: Bool", "    var raisedAssetLockFeeDuffs: UInt64?",
                    "    var changedShieldedQuote: ShieldedSpendQuote?",
+                   "    var lastFailureIsHeldRefusal: Bool",
                    "    nonisolated static func resumePaidOwnBalanceWithoutRecord(",
                    "    nonisolated static func failureProvesNothingSent(",
                    "    nonisolated static func failureAllowsSendingAgain(",

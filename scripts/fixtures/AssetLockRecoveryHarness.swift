@@ -126,6 +126,7 @@ final class ShieldedTransferCoordinator {
         case assetLockFeeRose(feeDuffs: UInt64)
         case platformFeeRose(feeCredits: UInt64)
         case shieldedFeeChanged(ShieldedSpendQuote)
+        case shieldedSpendRefused(code: UInt32)
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
         var errorDescription: String? { "Authentication cancelled" }
     }

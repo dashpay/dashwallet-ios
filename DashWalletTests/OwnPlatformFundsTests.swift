@@ -40,6 +40,15 @@ final class OwnPlatformFundsTests: XCTestCase {
         XCTAssertEqual(OwnPlatformFunds.transferAccount(classical: [], postQuantum: postQuantum), 2)
     }
 
+    func testATransferCanSpendEveryCreditOfItsAccountOfEitherType() {
+        let classical = [Row(accountIndex: 0, balance: 600), Row(accountIndex: 1, balance: 100)]
+        let postQuantum = [Row(accountIndex: 1, balance: 700), Row(accountIndex: 1, balance: 5)]
+        XCTAssertEqual(OwnPlatformFunds.transferAccountCredits(classical: classical, postQuantum: postQuantum), 805)
+        XCTAssertEqual(OwnPlatformFunds.transferAccountCredits(
+            classical: [Row(accountIndex: 0, balance: .max)], postQuantum: [Row(accountIndex: 0, balance: 1)]), .max)
+        XCTAssertNil(OwnPlatformFunds.transferAccountCredits(classical: [Row(accountIndex: 0, balance: 0)], postQuantum: []))
+    }
+
     func testATransferHasNoAccountWithoutCredits() {
         XCTAssertNil(OwnPlatformFunds.transferAccount(classical: [], postQuantum: []))
         XCTAssertNil(OwnPlatformFunds.transferAccount(

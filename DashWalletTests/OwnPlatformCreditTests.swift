@@ -82,6 +82,23 @@ final class OwnPlatformCreditTests: XCTestCase {
             "a lock of unknown value says nothing about the rest")
     }
 
+    /// A payment to someone else brings back only what its lock carries above their amount.
+    func testAPaymentToSomeoneElseBringsBackTheRestOfTheLock() {
+        XCTAssertEqual(
+            OwnPlatformCredit.externalFundingRemainder(
+                remainder, recipientAmountDuffs: 10_000_000, lockValueDuffs: 10_120_000),
+            [OwnPlatformCredit(address: remainder, maxDuffs: 120_000)])
+        XCTAssertEqual(
+            OwnPlatformCredit.externalFundingRemainder(
+                remainder, recipientAmountDuffs: 10_000_000, lockValueDuffs: 10_000_000), [])
+        dao.recordOwnCredits(
+            OwnPlatformCredit.externalFundingRemainder(
+                remainder, recipientAmountDuffs: 10_000_000, lockValueDuffs: 10_120_000),
+            walletId: wallet, networkRaw: network, at: now)
+        observe([remainder: 113_400])
+        XCTAssertEqual(received(), [], "the rest of the lock is no payment received")
+    }
+
     // MARK: - The history
 
     func testATopUpOfEitherAddressTypeIsNotReceived() {

@@ -78,14 +78,13 @@ final class PlatformAddressRecognitionTests: XCTestCase {
         }
     }
 
-    /// The gate of the QR scanner and the route of a scan to the Send screen.
-    func testALinkToAPostQuantumAddressIsAPaymentForTheSendScreen() {
+    /// The gate of the QR scanner and of an opened link.
+    func testALinkToAPostQuantumAddressIsAPayment() {
         let address = Sample.p2pqkh(isMainnet: WalletEnvironment.isMainnet)
         let link = ParsedPaymentURI.parse(paymentString: "dash:\(address)?amount=1.5")
         XCTAssertEqual(link.address, address)
         XCTAssertEqual(link.amount, 150_000_000)
         XCTAssertTrue(link.isValidDashPaymentIntent)
-        XCTAssertTrue(link.requiresSendScreenRouting)
 
         let foreign = ParsedPaymentURI.parse(
             paymentString: "dash:\(Sample.p2pqkh(isMainnet: !WalletEnvironment.isMainnet))")
