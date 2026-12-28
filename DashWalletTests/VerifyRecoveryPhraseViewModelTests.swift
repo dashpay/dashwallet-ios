@@ -103,18 +103,28 @@ final class VerifyRecoveryPhraseViewModelTests: XCTestCase {
         let wrong = tile("about", in: model)
         let right = tile("abandon", in: model)
 
-        // Another tile was lifted last; the drop still judges its own tile.
-        model.draggedTile = right
+        XCTAssertFalse(model.canDrop(tileID: wrong.id))
         XCTAssertFalse(model.drop(tileID: wrong.id))
         XCTAssertEqual(model.verifiedCount, 0)
 
-        model.draggedTile = wrong
+        XCTAssertTrue(model.canDrop(tileID: right.id))
         XCTAssertTrue(model.drop(tileID: right.id))
         XCTAssertEqual(model.verifiedCount, 1)
         XCTAssertTrue(model.isPicked(right))
 
         XCTAssertFalse(model.drop(tileID: 99), "an unknown tile is refused")
         XCTAssertFalse(model.drop(tileID: right.id), "a picked tile is refused")
+    }
+
+    func testADragItemNamesItsOwnTile() {
+        // Two drags in flight: each item keeps naming the tile it was made for.
+        let first = RecoveryPhraseWordDrag.itemProvider(tileID: 3)
+        let second = RecoveryPhraseWordDrag.itemProvider(tileID: 11)
+
+        XCTAssertEqual(RecoveryPhraseWordDrag.tileID(in: first.registeredTypeIdentifiers), 3)
+        XCTAssertEqual(RecoveryPhraseWordDrag.tileID(in: second.registeredTypeIdentifiers), 11)
+        XCTAssertTrue(first.hasItemConformingToTypeIdentifier(RecoveryPhraseWordDrag.type))
+        XCTAssertNil(RecoveryPhraseWordDrag.tileID(in: [RecoveryPhraseWordDrag.type]))
     }
 
     func testUnreadablePhraseIsNeverVerified() {

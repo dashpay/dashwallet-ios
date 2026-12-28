@@ -48,10 +48,6 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
     /// Called once the last word is picked.
     var onVerified: () -> Void = { }
 
-    /// The tile most recently lifted. Used only to show whether a drop would
-    /// be accepted; the drop itself picks the tile its drag item names.
-    var draggedTile: Tile?
-
     /// The time a picked word takes to appear in the phrase.
     static let wordAppearance: TimeInterval = 0.25
     private static let shuffleStep: TimeInterval = 0.065
@@ -106,13 +102,21 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
         }
     }
 
+    /// Whether a drop of the tile a drag item names would be accepted.
+    func canDrop(tileID: Int) -> Bool {
+        droppableTile(tileID) != nil
+    }
+
     /// Picks the tile a drop on the phrase carries, when it is the next word.
     @discardableResult
     func drop(tileID: Int) -> Bool {
-        if draggedTile?.id == tileID { draggedTile = nil }
-        guard let tile = tiles.first(where: { $0.id == tileID }), canPick(tile) else { return false }
+        guard let tile = droppableTile(tileID) else { return false }
         pick(tile)
         return true
+    }
+
+    private func droppableTile(_ tileID: Int) -> Tile? {
+        tiles.first { $0.id == tileID && canPick($0) }
     }
 
     private func pick(_ tile: Tile) {
@@ -180,7 +184,7 @@ struct VerifyRecoveryPhraseView: View {
                 .accessibilityAddTraits(.isHeader)
 
             RecoveryPhraseWords(words: viewModel.words, visibleWords: viewModel.verifiedCount)
-                .onDrop(of: [RecoveryPhraseWordTile.dragType],
+                .onDrop(of: [RecoveryPhraseWordDrag.type],
                         delegate: RecoveryPhraseDropDelegate(viewModel: viewModel))
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -221,10 +225,6 @@ private struct RecoveryPhraseWordTile: View {
     let tile: VerifyRecoveryPhraseViewModel.Tile
     @ObservedObject var viewModel: VerifyRecoveryPhraseViewModel
 
-    /// Known only to this app, and offered only within it: a word of the
-    /// phrase must not be dropped into another app.
-    static let dragType = "org.dashfoundation.dash.recovery-phrase-word"
-
     private var isPicked: Bool { viewModel.isPicked(tile) }
 
     var body: some View {
@@ -244,7 +244,7 @@ private struct RecoveryPhraseWordTile: View {
         }
         .buttonStyle(.plain)
         .modifier(ShakeEffect(shakes: viewModel.shakes[tile.id, default: 0]))
-        .modifier(WordDrag(tileID: tile.id, isEnabled: !isPicked) { viewModel.draggedTile = tile })
+        .modifier(WordDrag(tileID: tile.id, isEnabled: !isPicked))
         .accessibilityAddTraits(isPicked ? [.isSelected] : [])
     }
 
@@ -256,26 +256,45 @@ private struct RecoveryPhraseWordTile: View {
     }
 }
 
+/// What a dragged word carries. The tile is named by a type identifier, which
+/// a drop target can read while the drag is still over it, so that what it
+/// shows and what the drop does come from the same drag item.
+enum RecoveryPhraseWordDrag {
+    /// Known only to this app, and offered only within it: a word of the
+    /// phrase must not be dropped into another app.
+    static let type = "org.dashfoundation.dash.recovery-phrase-word"
+
+    private static let tilePrefix = type + ".tile-"
+
+    /// Carries the tile's ID, never its word.
+    static func itemProvider(tileID: Int) -> NSItemProvider {
+        let provider = NSItemProvider()
+        for identifier in [type, tilePrefix + String(tileID)] {
+            provider.registerDataRepresentation(forTypeIdentifier: identifier,
+                                                visibility: .ownProcess) { completion in
+                completion(Data(), nil)
+                return nil
+            }
+        }
+        return provider
+    }
+
+    static func tileID(in typeIdentifiers: [String]) -> Int? {
+        typeIdentifiers.lazy
+            .filter { $0.hasPrefix(tilePrefix) }
+            .compactMap { Int($0.dropFirst(tilePrefix.count)) }
+            .first
+    }
+}
+
 /// Lets an unpicked word be dragged, within the app only.
 private struct WordDrag: ViewModifier {
     let tileID: Int
     let isEnabled: Bool
-    let onStart: () -> Void
 
     func body(content: Content) -> some View {
         if isEnabled {
-            content.onDrag {
-                onStart()
-                let provider = NSItemProvider()
-                provider.registerDataRepresentation(forTypeIdentifier: RecoveryPhraseWordTile.dragType,
-                                                    visibility: .ownProcess) { completion in
-                    // The drag carries the tile's position among the tiles,
-                    // never its word.
-                    completion(Data(String(tileID).utf8), nil)
-                    return nil
-                }
-                return provider
-            }
+            content.onDrag { RecoveryPhraseWordDrag.itemProvider(tileID: tileID) }
         }
         else {
             content
@@ -288,21 +307,20 @@ private struct RecoveryPhraseDropDelegate: DropDelegate {
     let viewModel: VerifyRecoveryPhraseViewModel
 
     func validateDrop(info: DropInfo) -> Bool {
-        viewModel.draggedTile != nil
+        tileID(info) != nil
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        let canPick = viewModel.draggedTile.map(viewModel.canPick) ?? false
-        return DropProposal(operation: canPick ? .move : .forbidden)
+        let canDrop = tileID(info).map(viewModel.canDrop) ?? false
+        return DropProposal(operation: canDrop ? .move : .forbidden)
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        guard let provider = info.itemProviders(for: [RecoveryPhraseWordTile.dragType]).first else { return false }
-        let viewModel = viewModel
-        _ = provider.loadDataRepresentation(forTypeIdentifier: RecoveryPhraseWordTile.dragType) { data, _ in
-            guard let data, let tileID = Int(String(decoding: data, as: UTF8.self)) else { return }
-            Task { @MainActor in viewModel.drop(tileID: tileID) }
-        }
-        return true
+        tileID(info).map(viewModel.drop) ?? false
+    }
+
+    private func tileID(_ info: DropInfo) -> Int? {
+        info.itemProviders(for: [RecoveryPhraseWordDrag.type]).first
+            .flatMap { RecoveryPhraseWordDrag.tileID(in: $0.registeredTypeIdentifiers) }
     }
 }
