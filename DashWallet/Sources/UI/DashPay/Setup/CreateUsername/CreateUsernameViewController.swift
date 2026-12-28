@@ -1275,7 +1275,7 @@ struct CreateUsernameView: View {
                 switch try await DWInvitationService.shared.sendContactRequestToInviter(username: inviter) {
                 case let .ended(outcome, inviterId):
                     inviterContactNotice = ContactActionNotice(
-                        outcome: outcome, contactId: inviterId, name: inviter.withoutDashSuffix)
+                        outcome: outcome, of: .request, contactId: inviterId, name: inviter.withoutDashSuffix)
                     if inviterContactNotice == nil { finish() }
                 case .needsAgreement(let link):
                     inviterToReview = link

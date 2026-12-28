@@ -24,6 +24,7 @@ struct NotificationsScreen: View {
     private static let searchDebounceNanoseconds: UInt64 = 350_000_000
 
     @StateObject private var viewModel = ContactsViewModel()
+    @StateObject private var requestFlow = ContactRequestFlow()
     @State private var selectedContact: ContactItem? = nil
 
     let onBack: () -> Void
@@ -78,6 +79,7 @@ struct NotificationsScreen: View {
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
+        .contactRequestFlow(requestFlow, isCovered: selectedContact != nil)
         .onAppear {
             let options = DWGlobalOptions.sharedInstance()
             lastViewedAtEntry = options.mostRecentViewedNotificationDate
@@ -277,7 +279,8 @@ struct NotificationsScreen: View {
                 text: String(localized: "\(event.item.displayTitle) has sent you a contact request",
                     comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.")
             ) {
-                if viewModel.processingIds.contains(event.item.contactIdentityId) {
+                if viewModel.processingIds.contains(event.item.contactIdentityId)
+                    || requestFlow.busyIds.contains(event.item.contactIdentityId) {
                     HStack(spacing: 4) {
                         Image(systemName: "hourglass").font(.system(size: 12))
                         Text(String(localized: "Accepting",
@@ -286,7 +289,7 @@ struct NotificationsScreen: View {
                     }
                     .foregroundColor(.dashGolden)
                 } else if event.item.hold == nil {
-                    AcceptPillButton { viewModel.accept(event.item) }
+                    AcceptPillButton { requestFlow.accept(ContactCandidate(event.item)) }
                     IgnoreCircleButton { viewModel.ignore(event.item) }
                 }
             }

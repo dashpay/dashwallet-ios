@@ -16,6 +16,7 @@ import DashUIKit
 
 struct ContactProfileSheet: View {
     @State private var contact: ContactItem
+    @StateObject private var requestFlow = ContactRequestFlow()
 
     @Environment(\.dismiss) private var dismiss
     @State private var isProcessing = false
@@ -104,6 +105,10 @@ struct ContactProfileSheet: View {
                 Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
+            }
+            .contactRequestFlow(requestFlow, isCovered: showingPaySheet || isPayPresented)
+            .onChange(of: requestFlow.acceptedId) { _, acceptedId in
+                if acceptedId == contact.contactIdentityId { closeProfile() }
             }
             .sheet(isPresented: $showingPaySheet, onDismiss: {
                 isPayPresented = false
@@ -252,12 +257,14 @@ struct ContactProfileSheet: View {
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
                     .multilineTextAlignment(.center)
-                if isProcessing {
+                if let hold = contact.hold {
+                    pendingLabel(hold.caption)
+                } else if isProcessing || requestFlow.busyIds.contains(contact.contactIdentityId) {
                     SwiftUI.ProgressView()
                 } else {
                     HStack(spacing: 10) {
                         Button {
-                            run { try await service.acceptContactRequest(from: contact.contactIdentityId) }
+                            requestFlow.accept(ContactCandidate(contact))
                         } label: {
                             Text(String(localized: "Accept", comment: "DashPay › Contacts: button, a verb: accept the other user's contact request."))
                                 .font(.system(size: 14, weight: .semibold))
@@ -286,14 +293,8 @@ struct ContactProfileSheet: View {
             }
             .padding(.horizontal, 32)
         case .outgoing:
-            HStack(spacing: 6) {
-                Image(systemName: "hourglass")
-                    .font(.system(size: 12))
-                Text(contact.hold?.caption ?? String(localized: "Contact Request Pending",
-                    comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet."))
-                    .font(.system(size: 13, weight: .medium))
-            }
-            .foregroundColor(.dashGolden)
+            pendingLabel(contact.hold?.caption ?? String(localized: "Contact Request Pending",
+                comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet."))
         case .established:
             VStack(spacing: 20) {
                 // Contact settings unfold from under the header when
@@ -312,10 +313,19 @@ struct ContactProfileSheet: View {
                 // DIP-15 external account built from the counterparty's
                 // encrypted xpub, and when the SDK has permanently
                 // failed to build it, every Pay tap ends in a failure
-                // the user can do nothing about. Say so instead.
-                if contact.paymentChannelBroken {
-                    paymentChannelBrokenNotice
-                } else {
+                // the user can do nothing about. A contact added privately
+                // has no such account at all. Say so instead.
+                switch contact.payability {
+                case .channelBroken:
+                    paymentsUnavailableNotice(
+                        String(
+                            localized: "This contact's payment details couldn't be set up. Ask them to send you a new contact request.",
+                            comment: "DashPay › Contact profile: text of the warning 'Payments unavailable'."),
+                        systemImage: "exclamationmark.triangle.fill")
+                case .privateOnly:
+                    paymentsUnavailableNotice(
+                        contact.payability.unavailableMessage ?? "", systemImage: "lock.fill")
+                case .payable:
                     // Android Button.Primary.Blue: full-width filled pay CTA.
                     Button {
                         showingPaySheet = true
@@ -484,24 +494,31 @@ struct ContactProfileSheet: View {
         return error.localizedDescription
     }
 
-    /// Shown in place of the Pay CTA when the contact's payment
-    /// channel is permanently broken.
+    private func pendingLabel(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "hourglass")
+                .font(.system(size: 12))
+            Text(text)
+                .font(.system(size: 13, weight: .medium))
+        }
+        .foregroundColor(.dashGolden)
+    }
+
+    /// Shown in place of the Pay CTA when the app cannot pay the contact
+    /// (`ContactItem.Payability`).
     ///
-    /// Deliberately actionable rather than an error: the flag only
-    /// clears when the CONTACT sends a fresh request, so telling the
-    /// user what to ask for is the only thing that can fix it. A
+    /// Says what the user can do, where they can do anything: a broken
+    /// channel only clears when the CONTACT sends a fresh request. A
     /// disabled-looking button with no explanation would leave them
     /// tapping and reading a Rust diagnostic instead.
-    private var paymentChannelBrokenNotice: some View {
+    private func paymentsUnavailableNotice(_ message: String, systemImage: String) -> some View {
         VStack(spacing: 6) {
             Label(
                 String(localized: "Payments unavailable", comment: "DashPay › Contact profile: title of a warning shown when payments to this contact cannot work."),
-                systemImage: "exclamationmark.triangle.fill")
+                systemImage: systemImage)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.dashGolden)
-            Text(String(
-                localized: "This contact's payment details couldn't be set up. Ask them to send you a new contact request.",
-                comment: "DashPay › Contact profile: text of the warning 'Payments unavailable'."))
+            Text(message)
                 .font(.system(size: 13))
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)

@@ -99,25 +99,66 @@ final class UnsettledContactRequestTests: XCTestCase {
 
     // MARK: Notices
 
-    private func notice(_ outcome: ContactActionOutcome) -> ContactActionNotice? {
-        ContactActionNotice(outcome: outcome, contactId: contact, name: "alice")
+    private func notice(
+        _ outcome: ContactActionOutcome, of action: ContactActionNotice.Action = .request
+    ) -> ContactActionNotice? {
+        ContactActionNotice(outcome: outcome, of: action, contactId: contact, name: "alice")
     }
 
     func testOnlyARequestThatWasNotSentIsOfferedAgain() {
-        XCTAssertNil(notice(.sent))
-        XCTAssertEqual(notice(.notSent("why"))?.offersRetry, true)
-        for outcome: ContactActionOutcome in [.alreadySent, .paidNotReadBack, .mayHaveBeenSent, .pending, .refused("why")] {
-            XCTAssertEqual(notice(outcome)?.offersRetry, false, outcome.logName)
+        for action: ContactActionNotice.Action in [.request, .answer] {
+            XCTAssertNil(notice(.sent, of: action))
+            XCTAssertEqual(notice(.notSent("why"), of: action)?.offersRetry, true)
+            for outcome: ContactActionOutcome in [.alreadySent, .paidNotReadBack, .mayHaveBeenSent, .pending, .refused("why")] {
+                XCTAssertEqual(notice(outcome, of: action)?.offersRetry, false, outcome.logName)
+            }
         }
     }
 
     func testEveryNoticeHasItsOwnWords() {
         let named: [ContactActionOutcome] = [.alreadySent, .paidNotReadBack, .mayHaveBeenSent, .pending]
-        let messages = named.compactMap { notice($0)?.message }
-        XCTAssertEqual(Set(messages).count, named.count)
-        XCTAssertTrue(messages.allSatisfy { $0.contains("alice") }, "\(messages)")
-        XCTAssertEqual(notice(.refused("why"))?.message, "why")
-        XCTAssertEqual(notice(.notSent("why"))?.message, "why")
+        for action: ContactActionNotice.Action in [.request, .answer] {
+            let messages = named.compactMap { notice($0, of: action)?.message }
+            XCTAssertEqual(Set(messages).count, named.count)
+            XCTAssertTrue(messages.allSatisfy { $0.contains("alice") }, "\(messages)")
+            XCTAssertEqual(notice(.refused("why"), of: action)?.message, "why")
+            XCTAssertEqual(notice(.notSent("why"), of: action)?.message, "why")
+        }
+    }
+
+    func testAnAnswerIsNotCalledARequestSentTwice() {
+        for outcome: ContactActionOutcome in [.alreadySent, .paidNotReadBack, .mayHaveBeenSent] {
+            XCTAssertNotEqual(notice(outcome, of: .answer)?.message, notice(outcome)?.message, outcome.logName)
+        }
+        XCTAssertNotEqual(notice(.notSent("why"), of: .answer)?.title, notice(.notSent("why"))?.title)
+    }
+
+    func testOnlyAnUnsettledOutcomeHoldsThePair() {
+        XCTAssertEqual(ContactActionOutcome.paidNotReadBack.hold, .pending)
+        XCTAssertEqual(ContactActionOutcome.pending.hold, .pending)
+        XCTAssertEqual(ContactActionOutcome.mayHaveBeenSent.hold, .mayHaveBeenSent)
+        for outcome: ContactActionOutcome in [.sent, .alreadySent, .refused("why"), .notSent("why")] {
+            XCTAssertNil(outcome.hold, outcome.logName)
+        }
+    }
+
+    // MARK: The request to answer
+
+    func testARequestIsAnsweredOnlyWhileItWaits() {
+        var asked = 0
+        func find(incoming: String?, isContact: Bool) -> RequestToAnswer<String> {
+            .find(incoming: { incoming }, isContact: { asked += 1; return isContact })
+        }
+        guard case .waiting("theirs") = find(incoming: "theirs", isContact: true) else { return XCTFail("It waits") }
+        XCTAssertEqual(asked, 0, "The request itself is enough")
+        guard case .answered = find(incoming: nil, isContact: true) else { return XCTFail("The two are contacts") }
+        guard case .missing = find(incoming: nil, isContact: false) else { return XCTFail("The wallet has neither") }
+    }
+
+    func testAFailedReadIsNotTakenForAMissingRequest() {
+        struct Failed: Error {}
+        XCTAssertThrowsError(try RequestToAnswer<String>.find(incoming: { throw Failed() }, isContact: { true }))
+        XCTAssertThrowsError(try RequestToAnswer<String>.find(incoming: { nil }, isContact: { throw Failed() }))
     }
 
     func testWhatMayHaveReachedTheContactIsKept() {

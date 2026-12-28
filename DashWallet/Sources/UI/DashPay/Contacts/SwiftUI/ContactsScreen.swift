@@ -27,11 +27,9 @@ final class ContactsViewModel: ObservableObject {
     @Published var outgoingRequests: [ContactItem] = []
     /// Requests that are on their way, or may be, and have no stored row yet.
     @Published var unsettledRequests: [ContactItem] = []
-    /// How a request ended after its own screen was closed.
-    @Published private(set) var missedNotice: ContactActionNotice?
 
-    /// Contact ids with an in-flight accept/ignore so their buttons
-    /// disable instead of double-submitting.
+    /// Contact ids with an in-flight ignore so their buttons disable
+    /// instead of double-submitting. `ContactRequestFlow` accepts.
     @Published var processingIds: Set<Data> = []
     @Published var errorMessage: String? = nil
 
@@ -110,7 +108,6 @@ final class ContactsViewModel: ObservableObject {
         service.$incomingRequests.assign(to: &$incomingRequests)
         service.$outgoingRequests.assign(to: &$outgoingRequests)
         service.$unsettledRequests.assign(to: &$unsettledRequests)
-        service.$missedNotice.assign(to: &$missedNotice)
         // Another screen can add the pair (Send to a username does) while this
         // tab stays on screen under its sheet.
         service.$platformConfirmedDashPayIdentities
@@ -124,10 +121,6 @@ final class ContactsViewModel: ObservableObject {
 
     var isEmpty: Bool {
         contacts.isEmpty && incomingRequests.isEmpty && outgoingRequests.isEmpty && unsettledRequests.isEmpty
-    }
-
-    func dropMissedNotice() {
-        service.dropMissedNotice()
     }
 
     func refresh() {
@@ -208,12 +201,6 @@ final class ContactsViewModel: ObservableObject {
         await service.keepRequestsCurrent()
     }
 
-    func accept(_ item: ContactItem) {
-        runAction(on: item) { service in
-            try await service.acceptContactRequest(from: item.contactIdentityId)
-        }
-    }
-
     func ignore(_ item: ContactItem) {
         runAction(on: item) { service in
             try await service.ignoreSender(item.contactIdentityId)
@@ -278,6 +265,7 @@ private struct ContactListEntry: Identifiable {
 
 struct ContactsScreen: View {
     @StateObject private var viewModel = ContactsViewModel()
+    @StateObject private var requestFlow = ContactRequestFlow()
     @State private var filterText = ""
     @State private var showingAddContact = false
     @State private var showingEnableDashPay = false
@@ -350,20 +338,15 @@ struct ContactsScreen: View {
             } message: {
                 Text(viewModel.errorMessage ?? "")
             }
-            // The Add Contact screen shows it itself while it is open.
-            .alert(
-                viewModel.missedNotice?.title ?? "",
-                isPresented: Binding(
-                    get: { viewModel.missedNotice != nil && !showingAddContact },
-                    set: { if !$0 { viewModel.dropMissedNotice() } })
-            ) {
-                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
-            } message: {
-                Text(viewModel.missedNotice?.message ?? "")
-            }
+            .contactRequestFlow(requestFlow, isCovered: isCovered)
             .onAppear { viewModel.refresh() }
             .task { await viewModel.keepRequestsCurrent() }
         }
+    }
+
+    private var isCovered: Bool {
+        showingAddContact || showingOwnProfile || showingEnableDashPay || viewModel.showEnableSuccess
+            || selectedContact != nil
     }
 
     @ViewBuilder
@@ -516,8 +499,9 @@ struct ContactsScreen: View {
                         cardRow {
                             IncomingRequestRow(
                                 item: item,
-                                isProcessing: viewModel.processingIds.contains(item.contactIdentityId),
-                                onAccept: { viewModel.accept(item) },
+                                isProcessing: viewModel.processingIds.contains(item.contactIdentityId)
+                                    || requestFlow.busyIds.contains(item.contactIdentityId),
+                                onAccept: { requestFlow.accept(ContactCandidate(item)) },
                                 onIgnore: { viewModel.ignore(item) })
                         }
                         .onTapGesture { selectedContact = item }
@@ -779,7 +763,7 @@ private struct DashPayIntroView: View {
                             icon: "sparkles",
                             title: String(localized: "Coming soon",
                                 comment: "DashPay › Contacts › DashPay intro: title of the list item about features that are not available yet."),
-                            body: String(localized: "Private contact requests, Shielded DashPay, and paying people who aren't contacts yet.",
+                            body: String(localized: "Shielded DashPay, and paying people who aren't contacts yet.",
                                 comment: "DashPay › Contacts › DashPay intro: text under 'Coming soon'. Shielded = the app's private balance; Shielded DashPay is a feature name."))
                     }
                     .padding(.horizontal, 20)
@@ -875,13 +859,13 @@ private struct DashPayFAQSheet: View {
             Item(
                 question: String(localized: "How private is DashPay?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
-                    localized: "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests themselves are currently NOT private: anyone can see that two identities are connected. Private contact requests are a feature coming soon. Your username and profile are also public on Dash Platform.",
-                    comment: "DashPay › About DashPay: answer to 'How private is DashPay?'. NOT is stressed. Shielded DashPay is a feature name.")),
+                    localized: "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests marked Private hide who you connect with. With any other contact request, anyone can see that two identities are connected. Your username and profile are also public on Dash Platform.",
+                    comment: "DashPay › About DashPay: answer to 'How private is DashPay?'. Private = the mark on a contact request that was sent privately. Shielded DashPay is a feature name.")),
             Item(
-                question: String(localized: "When will contact requests become private?", comment: "DashPay › About DashPay: question in the FAQ list."),
+                question: String(localized: "When is a contact request private?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
-                    localized: "Private contact requests are in development, with no date yet. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted.",
-                    comment: "DashPay › About DashPay: answer to 'When will contact requests become private?'. Identity = a user's account on Dash Platform.")),
+                    localized: "The app sends a request privately when the network supports it and you or the other person use the newer keys for it. It tells you before you confirm, because a private request is paid from your Shielded balance. Any other request is public: anyone can see that two identities are connected, even though the payment details inside it are encrypted.",
+                    comment: "DashPay › About DashPay: answer to 'When is a contact request private?'. Shielded = the private balance. Identity = a user's account on Dash Platform.")),
             Item(
                 question: String(localized: "How does this compare to Bitcoin in terms of privacy?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
@@ -907,7 +891,7 @@ private struct DashPayFAQSheet: View {
             Item(
                 question: String(localized: "What's coming next?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
-                    localized: "Private contact requests (so who you connect with stays private), Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are all coming soon.",
+                    localized: "Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are both coming soon.",
                     comment: "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance.")),
         ]
     }
@@ -1188,7 +1172,7 @@ struct IncomingRequestRow: View {
                         Text(secondaryLine)
                             .font(.system(size: 12))
                             .foregroundColor(.dash.tertiaryText)
-                            .lineLimit(1)
+                            .lineLimit(item.hold == nil ? 1 : 2)
                     }
                 }
             }

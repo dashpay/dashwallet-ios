@@ -75,18 +75,18 @@ struct SendToContactPickerScreen: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    /// A contact whose DIP-15 payment channel is permanently broken is listed
-    /// but not selectable: every send on it would fail, and the flag only
-    /// clears when the CONTACT sends a fresh request. Dropping the row instead
-    /// would read as the person having disappeared from the wallet.
+    /// A contact the app cannot pay is listed with the reason, but not
+    /// selectable: every send to them would fail (`ContactItem.Payability`).
+    /// Dropping the row instead would read as the person having disappeared
+    /// from the wallet.
     private func contactRow(_ item: ContactItem) -> some View {
         ContactsCard {
             VStack(alignment: .leading, spacing: 0) {
                 ContactRow(item: item)
-                if item.paymentChannelBroken {
-                    // Same sentence the amount step shows if the flag arrives
+                if let message = item.payability.unavailableMessage {
+                    // Same sentence the amount step shows if the state changes
                     // after a contact is already open.
-                    Text(SendViewModel.contactPaymentsUnavailableMessage)
+                    Text(message)
                         .font(.system(size: noteSize)) // a11y-ignore: A11Y007 size is @ScaledMetric
                         .foregroundColor(.dashGolden)
                         .fixedSize(horizontal: false, vertical: true)
@@ -97,17 +97,17 @@ struct SendToContactPickerScreen: View {
         }
         .padding(.horizontal, 15)
         .padding(.vertical, 3)
-        .opacity(item.paymentChannelBroken ? 0.6 : 1)
+        .opacity(item.payability == .payable ? 1 : 0.6)
         .contentShape(Rectangle())
         .onTapGesture {
-            guard !item.paymentChannelBroken else { return }
+            guard item.payability == .payable else { return }
             onSelect(item)
         }
         // A stack with a tap gesture is invisible to VoiceOver: it needs the
-        // button trait and one combined label. A broken payment channel loses
-        // the trait along with the tap it already refuses.
+        // button trait and one combined label. A contact that cannot be paid
+        // loses the trait along with the tap it already refuses.
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(item.paymentChannelBroken ? [] : .isButton)
+        .accessibilityAddTraits(item.payability == .payable ? .isButton : [])
     }
 
     private var noMatchesNote: some View {

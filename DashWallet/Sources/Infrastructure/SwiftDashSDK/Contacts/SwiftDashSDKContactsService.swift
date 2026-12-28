@@ -93,9 +93,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
         case requestNotFound
         /// The requests that came through key exchanges could not be read, so no request went out.
         case requestsNotRead
-        /// Requests from this contact are answered through a key exchange, which this app does not do.
-        case needsNewerApp
-        /// The request would be paid from the Shielded balance, and the user was not asked.
+        /// The request or answer would be paid from the Shielded balance, and the user was not asked.
         case needsAgreement
         /// The SDK now names another way to the contact than the one the user agreed to.
         case requestWayChanged
@@ -122,8 +120,6 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 return String(localized: "Contact request not found", comment: "DashPay › Contacts: error when the contact request the user acted on no longer exists.")
             case .requestsNotRead:
                 return Self.requestsNotReadNotice
-            case .needsNewerApp:
-                return Self.needsNewerAppNotice
             case .needsAgreement:
                 return String(
                     localized: "A contact request to this person is private and paid from your Shielded balance. Nothing was sent.",
@@ -714,6 +710,21 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
     // MARK: - Actions
 
+    /// What `perform` does with a contact.
+    private enum ContactAction {
+        /// `usernameHint` is the DPNS label the user picked.
+        case request(usernameHint: String?)
+        /// The answer to the contact's own request, which accepts it.
+        case answer
+
+        var logName: String {
+            switch self {
+            case .request: return "request"
+            case .answer: return "answer"
+            }
+        }
+    }
+
     /// Runs a contact request, or the answer to one, in the one order every
     /// such action takes: the user's approval, the step the SDK names now, its
     /// comparison with the one the user agreed to, and only then the way that
@@ -724,6 +735,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// `agreed` is the step the user was shown, or `nil` where none was. An
     /// action without it goes the classical way, on which it adds the
     /// identity's own missing keys, and never pays from the Shielded balance.
+    /// Every paid action needs an agreement of its own.
     ///
     /// The parts are injected so tests run without an SDK.
     static func runContactAction<Output>(
@@ -803,6 +815,28 @@ final class SwiftDashSDKContactsService: ObservableObject {
         let step = try await currentStep(
             wallet: wallet, ownerId: ownerId, contactId: contactId,
             eligibleClassically: { await self.contactRequestEligibility(for: [contactId])[contactId] })
+        return try await preview(of: step, wallet: wallet, pair: ContactPair(ownerId: ownerId, contactId: contactId))
+    }
+
+    /// What accepting the request from `contactId` takes now, for the screen
+    /// that asks the user before the answer is sent; `nil` when it is answered
+    /// already. It reads the network, asks for no PIN and sends nothing.
+    func previewAnswer(to contactId: Data) async throws -> ContactActionPreview? {
+        let (wallet, _, ownerId) = try requireContext()
+        let pair = ContactPair(ownerId: ownerId, contactId: contactId)
+        // The step first: it reads the requests that come through key exchanges.
+        let step = try await currentStep(wallet: wallet, ownerId: ownerId, contactId: contactId)
+        guard try await waitingRequest(wallet: wallet, pair: pair) != nil else {
+            refresh()
+            return nil
+        }
+        return try await preview(of: step, wallet: wallet, pair: pair)
+    }
+
+    private func preview(
+        of step: ContactRequestStep, wallet: ManagedPlatformWallet, pair: ContactPair
+    ) async throws -> ContactActionPreview {
+        let (ownerId, contactId) = (pair.ownerId, pair.contactId)
         // The SDK's reads wait for its locks.
         let (hold, hasKeyExchange) = await Task.detached(priority: .userInitiated) {
             (Self.holds(wallet: wallet, ownerId: ownerId, contactIds: [contactId])[contactId] ?? nil,
@@ -845,13 +879,32 @@ final class SwiftDashSDKContactsService: ObservableObject {
         agreed: ContactRequestStep?
     ) async throws -> ContactActionOutcome {
         try await Task {
-            try await self.performContactRequest(to: recipientId, usernameHint: usernameHint, agreed: agreed)
+            try await self.perform(.request(usernameHint: usernameHint), with: recipientId, agreed: agreed)
         }.value
     }
 
-    private func performContactRequest(
-        to recipientId: Data,
-        usernameHint: String?,
+    /// Accept the request from `senderId` with a request back, after the PIN or
+    /// biometrics. The SDK registers the external contact account of a
+    /// classical one on establish, which is what later makes
+    /// `sendDashPayPayment` to this contact possible.
+    ///
+    /// `agreed` is the step the user was shown (`previewAnswer(to:)`), or
+    /// `.classical` where the answer costs nothing they have to agree to. The
+    /// answer runs in a task of the service and ends as a request does; one the
+    /// contact already has ends as `alreadySent`. The SDK does not say whether
+    /// an answer was paid for, so no text may claim that it was.
+    func acceptContactRequest(
+        from senderId: Data,
+        agreed: ContactRequestStep
+    ) async throws -> ContactActionOutcome {
+        try await Task {
+            try await self.perform(.answer, with: senderId, agreed: agreed)
+        }.value
+    }
+
+    private func perform(
+        _ action: ContactAction,
+        with contactId: Data,
         agreed: ContactRequestStep?
     ) async throws -> ContactActionOutcome {
         let context: (wallet: ManagedPlatformWallet, modelContainer: ModelContainer, ownerId: Data)
@@ -860,7 +913,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
         } catch {
             return .of(error, sentOn: nil)
         }
-        let pair = ContactPair(ownerId: context.ownerId, contactId: recipientId)
+        let pair = ContactPair(ownerId: context.ownerId, contactId: contactId)
         guard actionsInFlight.begin(pair) else { return .pending }
         defer {
             actionsInFlight.end(pair)
@@ -876,36 +929,43 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 agreed: agreed,
                 authorize: { try await self.authorize() },
                 currentStep: {
-                    try await self.currentStep(wallet: context.wallet, ownerId: context.ownerId, contactId: recipientId)
+                    try await self.currentStep(wallet: context.wallet, ownerId: context.ownerId, contactId: contactId)
                 },
                 ensureOwnKeys: {
                     try await self.ensureOwnDashPayKeys(
                         wallet: context.wallet, ownerId: context.ownerId, modelContainer: context.modelContainer)
                 },
                 sendClassical: {
-                    try await self.sendClassicalRequest(
-                        wallet: context.wallet, modelContainer: context.modelContainer, pair: pair)
+                    try await self.sendClassical(
+                        action, wallet: context.wallet, modelContainer: context.modelContainer, pair: pair)
                 },
                 sendThroughKeyExchange: {
                     guard let timing else { throw ServiceError.needsAgreement }
-                    return try await self.sendPrivateRequest(
-                        wallet: context.wallet, pair: pair, contactName: usernameHint, timing: timing)
+                    return try await self.sendPrivate(action, wallet: context.wallet, pair: pair, timing: timing)
                 })
         } catch ServiceError.authCancelled {
             throw ServiceError.authCancelled
         } catch ServiceError.needsAgreement {
             throw ServiceError.needsAgreement
         } catch {
-            // Thrown before a request was handed to the SDK.
+            // Thrown before anything was handed to the SDK.
             outcome = .of(error, sentOn: nil)
         }
 
-        Self.logger.info("👥 CONTACTS :: request to \(recipientId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .private)… ended \(outcome.logName, privacy: .public)")
+        Self.logger.info("👥 CONTACTS :: \(action.logName, privacy: .public) to \(contactId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .private)… ended \(outcome.logName, privacy: .public)")
         if outcome.mayHaveReachedContact {
-            if let usernameHint, !usernameHint.isEmpty {
-                setUsernameHint(usernameHint, for: recipientId)
+            if case .request(let usernameHint?) = action, !usernameHint.isEmpty {
+                setUsernameHint(usernameHint, for: contactId)
             }
-            if outcome != .sent, outcome != .alreadySent { unsettledPairs[pair] = Date() }
+            if let hold = outcome.hold {
+                unsettledPairs[pair] = Date()
+                // Until the SDK's own holds are read again, so a stored row
+                // offers nothing meanwhile either.
+                if requestStatesOwner == pair.ownerId {
+                    requestStates[contactId, default: ContactRequestState()].hold = hold
+                }
+                lastRequestStatesRead = .distantPast
+            }
             // Land the new outgoing row in SwiftData without waiting for
             // the next background pass.
             Task { await self.syncNow() }
@@ -913,7 +973,8 @@ final class SwiftDashSDKContactsService: ObservableObject {
         return outcome
     }
 
-    private func sendClassicalRequest(
+    private func sendClassical(
+        _ action: ContactAction,
         wallet: ManagedPlatformWallet,
         modelContainer: ModelContainer,
         pair: ContactPair
@@ -921,45 +982,62 @@ final class SwiftDashSDKContactsService: ObservableObject {
         guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
             throw ServiceError.noWallet
         }
+        var answered: ContactRequest?
+        if case .answer = action {
+            guard let request = try await waitingRequest(wallet: wallet, pair: pair) else { return .alreadySent }
+            answered = request
+        }
         do {
-            _ = try await wallet.sendContactRequest(
-                senderIdentityId: pair.ownerId,
-                recipientIdentityId: pair.contactId,
-                accountLabel: nil,
-                autoAcceptProof: nil,
-                signer: signer)
+            if let answered {
+                _ = try await wallet.acceptContactRequest(answered, signer: signer)
+            } else {
+                _ = try await wallet.sendContactRequest(
+                    senderIdentityId: pair.ownerId,
+                    recipientIdentityId: pair.contactId,
+                    accountLabel: nil,
+                    autoAcceptProof: nil,
+                    signer: signer)
+            }
             return .sent
         } catch {
-            Self.logger.error("👥 CONTACTS :: sendContactRequest failed: \(error)")
+            Self.logger.error("👥 CONTACTS :: classical \(action.logName, privacy: .public) failed: \(error)")
             return .of(ServiceError.sdk(error), sentOn: .classical)
         }
     }
 
-    /// Sends the request through a key exchange, paid from the Shielded
-    /// balance. A contact whose own request waits is not sent another one: the
-    /// answer to theirs is what connects the two.
-    private func sendPrivateRequest(
+    /// Sends the request, or the answer to theirs, through a key exchange, paid
+    /// from the Shielded balance. A contact whose own request waits is not sent
+    /// another one: the answer to theirs is what connects the two.
+    private func sendPrivate(
+        _ action: ContactAction,
         wallet: ManagedPlatformWallet,
         pair: ContactPair,
-        contactName: String?,
         timing: ShieldedProofTiming
     ) async throws -> ContactActionOutcome {
         guard let manager = SwiftDashSDKHost.shared.manager else { throw ServiceError.noWallet }
-        let waiting: ContactRequest?
-        do {
-            waiting = try incomingRequestHandle(wallet: wallet, ownerId: pair.ownerId, senderId: pair.contactId)
-        } catch {
-            Self.logger.error("👥 CONTACTS :: incoming-request lookup failed: \(error)")
-            throw ServiceError.requestsNotRead
+        var answered: ContactRequest?
+        var contactName: String?
+        switch action {
+        case .answer:
+            guard let request = try await waitingRequest(wallet: wallet, pair: pair) else { return .alreadySent }
+            answered = request
+        case .request(let usernameHint):
+            guard try storedRequest(wallet: wallet, pair: pair) == nil else { throw ServiceError.contactAskedFirst }
+            contactName = usernameHint
         }
-        guard waiting == nil else { throw ServiceError.contactAskedFirst }
 
         actionsInFlight.startPaying(pair, contactName: contactName)
         refresh()
+        let poolNoteCount = ShieldedIdentityFundingReadiness.shared.latchedPoolNoteCount
         do {
+            if let answered {
+                try await ShieldedTransferCoordinator.answerThroughKeyExchange(
+                    answered, on: manager, walletId: wallet.walletId, poolNoteCount: poolNoteCount, timing: timing)
+                return .sent
+            }
             let result = try await ShieldedTransferCoordinator.sendKeyExchangeContactRequest(
                 on: manager, walletId: wallet.walletId, sender: pair.ownerId, recipient: pair.contactId,
-                poolNoteCount: ShieldedIdentityFundingReadiness.shared.latchedPoolNoteCount, timing: timing)
+                poolNoteCount: poolNoteCount, timing: timing)
             switch result {
             case .sent: return .sent
             case .alreadySent: return .alreadySent
@@ -968,7 +1046,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             // Refused before the SDK was called.
             return .refused(error.localizedDescription)
         } catch {
-            Self.logger.error("👥 CONTACTS :: private contact request failed: \(error)")
+            Self.logger.error("👥 CONTACTS :: private \(action.logName, privacy: .public) failed: \(error)")
             return .of(ServiceError.sdk(error), sentOn: .keyExchange)
         }
     }
@@ -983,90 +1061,49 @@ final class SwiftDashSDKContactsService: ObservableObject {
         missedNotice = nil
     }
 
-    /// Accept a pending incoming request (broadcasts the reciprocal
-    /// request — PIN/biometric-gated). The SDK registers the external
-    /// contact account on establish, which is what later makes
-    /// `sendDashPayPayment` to this contact possible.
-    func acceptContactRequest(from senderId: Data) async throws {
-        let (wallet, modelContainer, ownerId) = try requireContext()
-
-        // UI actions can arrive from a SwiftUI row that was rendered for an
-        // older relationship snapshot. Treat them as idempotent no-ops once
-        // the request has already moved to established/outgoing.
-        guard incomingRequests.contains(where: {
-            $0.contactIdentityId == senderId
-        }) else {
-            Self.logger.info(
-                "👥 CONTACTS :: ignored stale accept — sender is no longer pending incoming")
-            refresh()
-            return
+    /// The contact's request that waits for an answer, or `nil` when it is
+    /// answered. Ask for the step first: that is what reads the requests that
+    /// come through key exchanges.
+    ///
+    /// The SDK tracks requests per process, while the row the user acted on may
+    /// be from an earlier one. A classical request that is missing is therefore
+    /// looked for once more after a sync; only then is it gone.
+    private func waitingRequest(wallet: ManagedPlatformWallet, pair: ContactPair) async throws -> ContactRequest? {
+        func look() throws -> RequestToAnswer<ContactRequest> {
+            try .find(
+                incoming: { try storedRequest(wallet: wallet, pair: pair) },
+                isContact: {
+                    do {
+                        return try wallet.managedIdentity(identityId: pair.ownerId)
+                            .isContactEstablished(contactId: pair.contactId)
+                    } catch {
+                        Self.logger.error("👥 CONTACTS :: contact lookup failed: \(error)")
+                        throw ServiceError.requestsNotRead
+                    }
+                })
         }
-
-        // Resolve the live ContactRequest handle from the SDK's
-        // in-memory state. That state is PER-SESSION — the SwiftData row
-        // the UI acted on may have been persisted by an earlier session's
-        // sync, so a miss here doesn't mean the request is gone: run a
-        // DashPay sync pass to repopulate the in-memory list and look
-        // again. Only a miss after a fresh pass is a genuinely
-        // revoked/consumed request.
-        let request: ContactRequest
-        do {
-            if let incoming = try incomingRequestHandle(wallet: wallet, ownerId: ownerId, senderId: senderId) {
-                request = incoming
-            } else {
-                Self.logger.info("👥 CONTACTS :: incoming request not in memory — resyncing before accept")
-                await syncNow()
-                guard let retried = try incomingRequestHandle(wallet: wallet, ownerId: ownerId, senderId: senderId) else {
-                    throw ServiceError.requestNotFound
-                }
-                request = retried
-            }
-        } catch let error as ServiceError {
-            throw error
-        } catch {
-            Self.logger.error("👥 CONTACTS :: incoming-request lookup failed: \(error)")
-            throw ServiceError.sdk(error)
+        var found = try look()
+        if case .missing = found {
+            Self.logger.info("👥 CONTACTS :: incoming request not in memory — syncing before the answer")
+            await syncNow()
+            found = try look()
         }
-
-        try await Self.runContactAction(
-            agreed: nil,
-            authorize: { try await self.authorize() },
-            currentStep: {
-                let step = try await self.currentStep(wallet: wallet, ownerId: ownerId, contactId: senderId)
-                switch step {
-                case .keyExchange, .addKeyExchangeKeys: throw ServiceError.needsNewerApp
-                case .classical, .enableDashPay, .notAvailable: return step
-                }
-            },
-            ensureOwnKeys: {
-                try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
-            },
-            sendClassical: {
-                guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
-                    throw ServiceError.noWallet
-                }
-                do {
-                    _ = try await wallet.acceptContactRequest(request, signer: signer)
-                } catch {
-                    Self.logger.error("👥 CONTACTS :: acceptContactRequest failed: \(error)")
-                    throw ServiceError.sdk(error)
-                }
-            },
-            sendThroughKeyExchange: { throw ServiceError.needsNewerApp })
-        Self.logger.info("👥 CONTACTS :: accepted request from \(senderId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .private)…")
-
-        Task { await self.syncNow() }
+        switch found {
+        case .waiting(let request): return request
+        case .answered: return nil
+        case .missing: throw ServiceError.requestNotFound
+        }
     }
 
-    /// One in-memory lookup of a pending incoming request — split out so
-    /// the accept path can retry it after a resync.
-    private func incomingRequestHandle(
-        wallet: ManagedPlatformWallet,
-        ownerId: Data,
-        senderId: Data
-    ) throws -> ContactRequest? {
-        let identity = try wallet.managedIdentity(identityId: ownerId)
-        return try identity.getIncomingContactRequest(senderId: senderId)
+    /// The contact's request as the SDK tracks it in this process.
+    private func storedRequest(wallet: ManagedPlatformWallet, pair: ContactPair) throws -> ContactRequest? {
+        do {
+            return try wallet.managedIdentity(identityId: pair.ownerId)
+                .getIncomingContactRequest(senderId: pair.contactId)
+        } catch {
+            Self.logger.error("👥 CONTACTS :: incoming-request lookup failed: \(error)")
+            throw ServiceError.requestsNotRead
+        }
     }
 
     /// Local-only mute: drops the sender's pending request and

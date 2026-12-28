@@ -150,6 +150,39 @@ struct ContactItem: Identifiable, Equatable {
 
     var id: Data { contactIdentityId }
 
+    /// Whether the app can pay an established contact.
+    enum Payability: Equatable {
+        case payable
+        /// See `paymentChannelBroken`.
+        case channelBroken
+        /// The contact's latest request came through a key exchange. Such a
+        /// contact gave no Core address to pay to, only a Shielded one.
+        ///
+        /// TODO(private-contact-payments): pay the contact's Shielded address.
+        case privateOnly
+
+        /// Why the app cannot pay, or `nil` when it can.
+        var unavailableMessage: String? {
+            switch self {
+            case .payable:
+                return nil
+            case .channelBroken:
+                return String(
+                    localized: "Payments unavailable — ask them to send you a new contact request.",
+                    comment: "DashPay: contact whose payment channel could not be built")
+            case .privateOnly:
+                return String(
+                    localized: "This contact can only be paid privately. This version of the app can't do that yet.",
+                    comment: "DashPay › Contact profile and Send to contact: why there is no Pay button for a contact added with a private contact request. Privately = from the private Shielded balance.")
+            }
+        }
+    }
+
+    var payability: Payability {
+        if requestKind == .keyExchange { return .privateOnly }
+        return paymentChannelBroken ? .channelBroken : .payable
+    }
+
     /// Where `displayTitle` comes from, in precedence order.
     private enum DisplayTitleSource {
         case alias(String)
