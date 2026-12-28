@@ -517060,7 +517060,7 @@
       }
     },
     "Syncing…" : {
-      "comment" : "Contact profile: the identity's shielded payments are not known yet, the identity is not decided\nDashPay › Create username: shown in place of the minimum balance in local currency while the exchange rates are not loaded yet.\nSync Info › a sync status screen: status label next to a spinner while a sync is running.",
+      "comment" : "DashPay › Contact profile › Activity: status beside «Identity Shielded» on the row that stands for the payments made from the identity's shielded balance; they are not known yet while the wallet's active identity is still being read.\nDashPay › Create username: shown in place of the minimum balance in local currency while the exchange rates are not loaded yet.\nSync Info › a sync status screen: status label next to a spinner while a sync is running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
