@@ -85,9 +85,6 @@ final class BackupInfoViewController: BaseViewController {
     private let navigationBar = NavigationBarModel()
     let revealSession = RevealSession()
     private weak var failureAlert: UIAlertController?
-    /// The latest Show Recovery Phrase request waiting for the wallet to be
-    /// stored; the words show only if it is still from the running session.
-    private var pendingRevealToken: Int?
     /// Generates the phrase and creates the wallet, when `createsNewWallet`.
     private var seedPhraseModel: DWPreviewSeedPhraseModel?
 
@@ -189,11 +186,8 @@ final class BackupInfoViewController: BaseViewController {
         guard revealSession.isCurrent(token) else { return }
 
         if createsNewWallet, let seedPhraseModel {
-            pendingRevealToken = token
             createNewWallet(then: { [weak self] in
-                guard let self, let pending = self.pendingRevealToken else { return }
-                self.pendingRevealToken = nil
-                guard self.revealSession.isCurrent(pending) else { return }
+                guard let self, self.revealSession.isCurrent(token) else { return }
                 self.showSeedPhraseViewController(model: seedPhraseModel)
             }, retry: { [weak self] in self?.backupButtonAction() })
             return
