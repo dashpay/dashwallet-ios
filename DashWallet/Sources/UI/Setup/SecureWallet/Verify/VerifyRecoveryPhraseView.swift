@@ -31,6 +31,8 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
     }
 
     let words: [String]
+    /// What this screen's dragged words carry.
+    let drag = RecoveryPhraseWordDrag()
     /// Whether `words` form a valid BIP39 phrase. A phrase that could not be
     /// read from storage does not, and is never offered for verification.
     let isPhraseValid: Bool
@@ -244,7 +246,7 @@ private struct RecoveryPhraseWordTile: View {
         }
         .buttonStyle(.plain)
         .modifier(ShakeEffect(shakes: viewModel.shakes[tile.id, default: 0]))
-        .modifier(WordDrag(tileID: tile.id, isEnabled: !isPicked))
+        .modifier(WordDrag(drag: viewModel.drag, tileID: tile.id, isEnabled: !isPicked))
         .accessibilityAddTraits(isPicked ? [.isSelected] : [])
     }
 
@@ -256,21 +258,26 @@ private struct RecoveryPhraseWordTile: View {
     }
 }
 
-/// What a dragged word carries. The tile is named by a type identifier, which
-/// a drop target can read while the drag is still over it, so that what it
-/// shows and what the drop does come from the same drag item.
-enum RecoveryPhraseWordDrag {
+/// What a dragged word carries. The tile is named by the type of the drag
+/// item, which a drop target can ask about while the drag is still over it, so
+/// that what it shows and what the drop does come from the same item.
+struct RecoveryPhraseWordDrag {
     /// Known only to this app, and offered only within it: a word of the
     /// phrase must not be dropped into another app.
-    static let type = "org.dashfoundation.dash.recovery-phrase-word"
+    static let type = UTType(exportedAs: "org.dashfoundation.dash.recovery-phrase-word")
 
-    private static let tilePrefix = type + ".tile-"
+    /// Unique to one screen, so that no item made elsewhere names its tiles.
+    private let session = UUID().uuidString
 
-    /// Carries the tile's ID, never its word.
-    static func itemProvider(tileID: Int) -> NSItemProvider {
+    private func tileType(_ tileID: Int) -> UTType {
+        UTType(exportedAs: "\(Self.type.identifier).\(session).tile-\(tileID)")
+    }
+
+    /// Carries which tile is dragged, never its word.
+    func itemProvider(tileID: Int) -> NSItemProvider {
         let provider = NSItemProvider()
-        for identifier in [type, tilePrefix + String(tileID)] {
-            provider.registerDataRepresentation(forTypeIdentifier: identifier,
+        for type in [Self.type, tileType(tileID)] {
+            provider.registerDataRepresentation(forTypeIdentifier: type.identifier,
                                                 visibility: .ownProcess) { completion in
                 completion(Data(), nil)
                 return nil
@@ -279,22 +286,21 @@ enum RecoveryPhraseWordDrag {
         return provider
     }
 
-    static func tileID(in typeIdentifiers: [String]) -> Int? {
-        typeIdentifiers.lazy
-            .filter { $0.hasPrefix(tilePrefix) }
-            .compactMap { Int($0.dropFirst(tilePrefix.count)) }
-            .first
+    /// The tile among `tileIDs` whose type the drag item has.
+    func tileID(among tileIDs: [Int], hasType: (UTType) -> Bool) -> Int? {
+        tileIDs.first { hasType(tileType($0)) }
     }
 }
 
 /// Lets an unpicked word be dragged, within the app only.
 private struct WordDrag: ViewModifier {
+    let drag: RecoveryPhraseWordDrag
     let tileID: Int
     let isEnabled: Bool
 
     func body(content: Content) -> some View {
         if isEnabled {
-            content.onDrag { RecoveryPhraseWordDrag.itemProvider(tileID: tileID) }
+            content.onDrag { drag.itemProvider(tileID: tileID) }
         }
         else {
             content
@@ -319,8 +325,45 @@ private struct RecoveryPhraseDropDelegate: DropDelegate {
         tileID(info).map(viewModel.drop) ?? false
     }
 
+    /// Asks only about types: a drop's item providers are not available
+    /// before the drop is performed.
     private func tileID(_ info: DropInfo) -> Int? {
-        info.itemProviders(for: [RecoveryPhraseWordDrag.type]).first
-            .flatMap { RecoveryPhraseWordDrag.tileID(in: $0.registeredTypeIdentifiers) }
+        viewModel.drag.tileID(among: viewModel.tiles.map(\.id)) { info.hasItemsConforming(to: [$0]) }
     }
 }
+
+// MARK: - Previews
+
+#if DEBUG
+@MainActor
+private func previewModel(_ phrase: String, picked: Int = 0, rejecting: Bool = false) -> VerifyRecoveryPhraseViewModel {
+    let model = VerifyRecoveryPhraseViewModel(seedPhrase: DWSeedPhraseModel(seed: phrase),
+                                              validatePhrase: { !$0.isEmpty },
+                                              markBackedUp: { })
+    for _ in 0..<picked {
+        if let tile = model.tiles.first(where: model.canPick) { model.tap(tile) }
+    }
+    if rejecting, let wrong = model.tiles.first(where: { !model.isPicked($0) && !model.canPick($0) }) {
+        model.tap(wrong)
+    }
+    return model
+}
+
+private let previewPhrase = "alpha bravo charlie delta echo foxtrot golf hotel india juliett kilo lima"
+
+#Preview("Nothing picked") {
+    VerifyRecoveryPhraseView(viewModel: previewModel(previewPhrase))
+}
+
+#Preview("Partly verified") {
+    VerifyRecoveryPhraseView(viewModel: previewModel(previewPhrase, picked: 5))
+}
+
+#Preview("Wrong word") {
+    VerifyRecoveryPhraseView(viewModel: previewModel(previewPhrase, picked: 2, rejecting: true))
+}
+
+#Preview("Unreadable phrase") {
+    VerifyRecoveryPhraseView(viewModel: previewModel(""))
+}
+#endif

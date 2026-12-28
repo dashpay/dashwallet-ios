@@ -117,14 +117,19 @@ final class VerifyRecoveryPhraseViewModelTests: XCTestCase {
     }
 
     func testADragItemNamesItsOwnTile() {
+        let drag = RecoveryPhraseWordDrag()
+        let ids = Array(0..<12)
+        func named(by provider: NSItemProvider, in screen: RecoveryPhraseWordDrag) -> Int? {
+            screen.tileID(among: ids) { provider.registeredTypeIdentifiers.contains($0.identifier) }
+        }
         // Two drags in flight: each item keeps naming the tile it was made for.
-        let first = RecoveryPhraseWordDrag.itemProvider(tileID: 3)
-        let second = RecoveryPhraseWordDrag.itemProvider(tileID: 11)
+        let first = drag.itemProvider(tileID: 1)
+        let second = drag.itemProvider(tileID: 11)
 
-        XCTAssertEqual(RecoveryPhraseWordDrag.tileID(in: first.registeredTypeIdentifiers), 3)
-        XCTAssertEqual(RecoveryPhraseWordDrag.tileID(in: second.registeredTypeIdentifiers), 11)
-        XCTAssertTrue(first.hasItemConformingToTypeIdentifier(RecoveryPhraseWordDrag.type))
-        XCTAssertNil(RecoveryPhraseWordDrag.tileID(in: [RecoveryPhraseWordDrag.type]))
+        XCTAssertEqual(named(by: first, in: drag), 1)
+        XCTAssertEqual(named(by: second, in: drag), 11)
+        XCTAssertTrue(first.hasItemConformingToTypeIdentifier(RecoveryPhraseWordDrag.type.identifier))
+        XCTAssertNil(named(by: first, in: RecoveryPhraseWordDrag()), "an item made for another screen")
     }
 
     func testUnreadablePhraseIsNeverVerified() {
