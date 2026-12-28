@@ -18,6 +18,9 @@
 import CoreLocation
 import Foundation
 import SQLite
+
+private let logger = AppLogger(category: "merchant-dao")
+
 private typealias Expression = SQLite.Expression
 
 // MARK: - MerchantDAO
@@ -31,8 +34,14 @@ class MerchantDAO: PointOfUseDAO {
 
     private var cachedTerritories: [Territory] = []
 
-    init(dbConnection: ExploreDatabaseConnection) {
+    /// The providers offered on this network and in this region; read once per public call. Injectable so a
+    /// test does not race the geo check that writes the PiggyCards restriction.
+    private let offeredProviders: () -> OfferedGiftCardProviders
+
+    init(dbConnection: ExploreDatabaseConnection,
+         offeredProviders: @escaping () -> OfferedGiftCardProviders = OfferedGiftCardProviders.current) {
         connection = dbConnection
+        self.offeredProviders = offeredProviders
     }
 
     /// Extracts sourceId from a database row, handling String, Int64, Int types and nil/empty values
@@ -79,10 +88,11 @@ class MerchantDAO: PointOfUseDAO {
 
             let merchantTable = Table("merchant")
             let name = ExplorePointOfUse.name
+            let offered = wSelf.offeredProviders()
             let queryFilter = wSelf.merchantQueryFilter(query: query, bounds: bounds, types: types,
                                                         paymentMethods: paymentMethods,
                                                         denominationType: denominationType,
-                                                        territory: territory)
+                                                        territory: territory, offered: offered)
 
             var query = merchantTable
                 .select(merchantTable[*])
@@ -165,27 +175,28 @@ class MerchantDAO: PointOfUseDAO {
             query = query.limit(pageLimit, offset: offset)
 
             do {
-                var items: [ExplorePointOfUse] = try wSelf.connection.execute(query: query)
+                var items: [ExplorePointOfUse] = try wSelf.connection.execute(query: query, operation: "merchant items")
 
-                items = wSelf.enrichedWithGiftCardProviders(items)
+                items = wSelf.enrichedWithGiftCardProviders(items, offered: offered)
 
                 completion(.success(PaginationResult(items: items, offset: offset)))
             } catch {
-                print(error)
+                logger.error("MerchantDAO: items failed: \(error)")
                 completion(.failure(error))
             }
         }
     }
 
     /// Builds the shared WHERE clause for merchant queries: name search, merchant types,
-    /// payment/provider filters, redeemType/PiggyCards exclusions, denomination type and
+    /// payment/provider filters, not-offered-provider exclusions, denomination type and
     /// the territory-or-bounds region filter.
     private func merchantQueryFilter(query: String?,
                                      bounds: ExploreMapBounds?,
                                      types: [ExplorePointOfUse.Merchant.`Type`],
                                      paymentMethods: [PointOfUseListFilters.SpendingOptions]?,
                                      denominationType: PointOfUseListFilters.DenominationType?,
-                                     territory: Territory?) -> Expression<Bool> {
+                                     territory: Territory?,
+                                     offered: OfferedGiftCardProviders) -> Expression<Bool> {
         let name = ExplorePointOfUse.name
         let typeColumn = ExplorePointOfUse.type
         let paymentMethodColumn = ExplorePointOfUse.paymentMethod
@@ -201,57 +212,46 @@ class MerchantDAO: PointOfUseDAO {
         queryFilter = queryFilter && types.map { $0.rawValue }.contains(typeColumn) // Add types
 
         // Add payment methods
-        if let methods = paymentMethods {
+        if let methods = paymentMethods.map(offered.offeredPaymentTypes) {
             var tempMethods: [ExplorePointOfUse.Merchant.PaymentMethod] = []
 
             if methods.contains(PointOfUseListFilters.SpendingOptions.dash) {
                 tempMethods.append(ExplorePointOfUse.Merchant.PaymentMethod.dash)
             }
 
-            let hasCTX = methods.contains(PointOfUseListFilters.SpendingOptions.ctx)
-            #if PIGGYCARDS_ENABLED
-            let hasPiggy = methods.contains(PointOfUseListFilters.SpendingOptions.piggyCards)
-            #else
-            let hasPiggy = false
-            #endif
+            // The provider options checked in the filter, and all the options offered to this wallet user
+            // (build, network and region): a provider not offered has no option (ADR-0109).
+            let providerOptions = offered.filterProviderOptions
+            let checkedOptions = providerOptions.filter { methods.contains($0) }
 
-            if hasCTX || hasPiggy {
+            if !checkedOptions.isEmpty {
                 tempMethods.append(ExplorePointOfUse.Merchant.PaymentMethod.giftCard)
             }
 
             queryFilter = queryFilter && tempMethods.map { $0.rawValue }.contains(paymentMethodColumn)
 
-            // If only specific gift card providers are selected (not both), add merchantId filter
-            if !methods.contains(PointOfUseListFilters.SpendingOptions.dash) && (hasCTX != hasPiggy) {
-                var providerList: [String] = []
-                if hasCTX {
-                    providerList.append("'CTX'")
-                }
-                #if PIGGYCARDS_ENABLED
-                if hasPiggy {
-                    providerList.append("'PiggyCards'")
-                }
-                #endif
-
-                let providerString = providerList.joined(separator: ", ")
-                queryFilter = queryFilter && Expression<Bool>(literal: "merchantId IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider IN (\(providerString)))")
+            // If only some of the gift card providers are selected, add merchantId filter
+            let isSubset = checkedOptions.count < providerOptions.count
+            if !methods.contains(PointOfUseListFilters.SpendingOptions.dash) && isSubset {
+                let providerString = checkedOptions
+                    .compactMap { $0.giftCardProvider }
+                    .flatMap { $0.exploreIds }
+                    .sorted()
+                    .map { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }
+                    .joined(separator: ", ")
+                queryFilter = queryFilter && Expression<Bool>(literal: "merchantId IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(providerString)))")
             }
         }
 
-        // Filter out URL-based redemption merchants (not supported)
-        // Using literal expression to handle cases where redeemType column might not exist
-        queryFilter = queryFilter && Expression<Bool>(literal: "(redeemType IS NULL OR redeemType != 'url')")
-
-        // Filter out PiggyCards-only merchants when:
-        // 1. PIGGYCARDS_ENABLED is not defined, OR
-        // 2. PIGGYCARDS_ENABLED is defined but user is in a restricted region (Russia or Cuba)
-        #if PIGGYCARDS_ENABLED
-        if isPiggyCardsGeoRestricted() {
-            queryFilter = queryFilter && Expression<Bool>(literal: "merchantId NOT IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider = 'PiggyCards' AND merchantId NOT IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider != 'PiggyCards'))")
+        // Hide a gift card merchant whose provider rows all name a known provider that is not offered here
+        // (CardsRelay on mainnet, PiggyCards in a restricted region or in a build without it). A merchant with
+        // no provider row, or with a row of unknown text, stays. The ids are app constants, quoted as literals.
+        let notOffered = offered.notOfferedExploreIds.sorted()
+            .map { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }
+            .joined(separator: ", ")
+        if !notOffered.isEmpty {
+            queryFilter = queryFilter && Expression<Bool>(literal: "merchantId NOT IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(notOffered)) AND merchantId NOT IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) NOT IN (\(notOffered))))")
         }
-        #else
-        queryFilter = queryFilter && Expression<Bool>(literal: "merchantId NOT IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider = 'PiggyCards' AND merchantId NOT IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider != 'PiggyCards'))")
-        #endif
 
         // Add denomination type filter (only applies to gift card merchants)
         if let denominationType = denominationType {
@@ -301,48 +301,41 @@ class MerchantDAO: PointOfUseDAO {
         return queryFilter
     }
 
-    /// Attaches gift card provider info to every gift-card merchant in `items`.
-    private func enrichedWithGiftCardProviders(_ items: [ExplorePointOfUse]) -> [ExplorePointOfUse] {
+    /// Attaches gift card provider info to every gift-card merchant in `items`, using a fresh offered snapshot.
+    func enrichedWithGiftCardProviders(_ items: [ExplorePointOfUse]) -> [ExplorePointOfUse] {
+        enrichedWithGiftCardProviders(items, offered: offeredProviders())
+    }
+
+    /// Attaches the entries of the offered providers to every gift-card merchant in `items`, in explore row
+    /// order, with one CardsRelay entry per merchant.
+    func enrichedWithGiftCardProviders(_ items: [ExplorePointOfUse],
+                                       offered: OfferedGiftCardProviders) -> [ExplorePointOfUse] {
         var items = items
 
-        #if PIGGYCARDS_ENABLED
-        let excludePiggyCards = isPiggyCardsGeoRestricted()
-        #endif
+        let offeredIds = offered.offeredExploreIds.sorted()
+        let placeholders = offeredIds.map { _ in "?" }.joined(separator: ", ")
+        let providersQuery = """
+            SELECT provider, savingsPercentage, denominationsType, sourceId, active FROM gift_card_providers
+            WHERE merchantId = ? AND lower(provider) IN (\(placeholders))
+            ORDER BY rowid
+        """
+        // Logged once after the loop: a failure here repeats for every merchant on the page.
+        var databaseMissing = false
+        var failedMerchants = 0
+        var firstError: Error?
         for (index, item) in items.enumerated() {
             if let merchant = item.merchant, merchant.paymentMethod == .giftCard {
-                // Filter out PiggyCards providers when user is in restricted region
-                #if PIGGYCARDS_ENABLED
-                let providersQuery: String
-                if excludePiggyCards {
-                    providersQuery = """
-                        SELECT provider, savingsPercentage, denominationsType, sourceId FROM gift_card_providers
-                        WHERE merchantId = ? AND provider != 'PiggyCards'
-                    """
-                } else {
-                    providersQuery = """
-                        SELECT provider, savingsPercentage, denominationsType, sourceId FROM gift_card_providers
-                        WHERE merchantId = ?
-                    """
-                }
-                #else
-                let providersQuery = """
-                    SELECT provider, savingsPercentage, denominationsType, sourceId FROM gift_card_providers
-                    WHERE merchantId = ? AND provider = 'CTX'
-                """
-                #endif
-
                 do {
                     guard let db = self.connection.db else {
-                        print("Error: Database connection is nil for merchant \(merchant.merchantId)")
+                        databaseMissing = true
                         continue
                     }
 
-                    let statement = try db.prepare(providersQuery, merchant.merchantId)
-                    var providers: [ExplorePointOfUse.Merchant.GiftCardProviderInfo] = []
-                    var rowCount = 0
+                    let bindings: [Binding?] = [merchant.merchantId] + offeredIds
+                    let statement = try db.prepare(providersQuery, bindings)
+                    var rows: [ExplorePointOfUse.Merchant.GiftCardProviderInfo] = []
 
-                    for row in statement {
-                        rowCount += 1
+                    while let row = try statement.failableNext() {
                         // Access columns by index
                         let providerId = row[0] as? String
                         let savingsPercentage = row[1] as? Int64
@@ -351,20 +344,29 @@ class MerchantDAO: PointOfUseDAO {
                         if let providerId = providerId,
                            let savingsPercentage = savingsPercentage,
                            let denominationsType = denominationsType {
+                            // 1 / 0 mark the entry enabled / disabled; NULL or any other value is unreadable.
+                            let isEnabled: Bool?
+                            switch row[4] as? Int64 {
+                            case 1: isEnabled = true
+                            case 0: isEnabled = false
+                            default: isEnabled = nil
+                            }
 
-                            providers.append(ExplorePointOfUse.Merchant.GiftCardProviderInfo(
+                            rows.append(ExplorePointOfUse.Merchant.GiftCardProviderInfo(
                                 providerId: providerId,
                                 savingsPercentage: Int(savingsPercentage),
                                 denominationsType: denominationsType,
-                                sourceId: self.extractSourceId(from: row, at: 3)
+                                sourceId: self.extractSourceId(from: row, at: 3),
+                                isEnabled: isEnabled
                             ))
                         }
                     }
 
+                    let (providers, duplicateNote) = Self.keepingOneCardsRelayEntry(rows)
 
                     if !providers.isEmpty {
                         // Create updated merchant with providers
-                        let updatedMerchant = ExplorePointOfUse.Merchant(
+                        var updatedMerchant = ExplorePointOfUse.Merchant(
                             merchantId: merchant.merchantId,
                             paymentMethod: merchant.paymentMethod,
                             type: merchant.type,
@@ -375,6 +377,7 @@ class MerchantDAO: PointOfUseDAO {
                             redeemType: merchant.redeemType,
                             giftCardProviders: providers
                         )
+                        updatedMerchant.duplicateNote = duplicateNote
 
                         // Create updated ExplorePointOfUse
                         let updatedItem = ExplorePointOfUse(
@@ -401,12 +404,46 @@ class MerchantDAO: PointOfUseDAO {
                     }
                 } catch {
                     // If we can't fetch providers, just continue with empty providers
-                    print("Error fetching gift card providers for merchant \(merchant.merchantId): \(error)")
+                    failedMerchants += 1
+                    if firstError == nil { firstError = error }
                 }
             }
         }
 
+        if databaseMissing {
+            logger.warning("MerchantDAO: database connection is nil; gift card providers not attached")
+        }
+        if let firstError {
+            logger.warning(
+                "MerchantDAO: gift card providers not fetched for \(failedMerchants) merchant(s); first: \(firstError)")
+        }
+
         return items
+    }
+
+    /// Keeps the entry `CardsRelayEntryPicker` chooses among the CardsRelay entries, at its own position among
+    /// the rows, and drops the other CardsRelay entries; entries of other providers stay as they are.
+    private static func keepingOneCardsRelayEntry(
+        _ rows: [ExplorePointOfUse.Merchant.GiftCardProviderInfo]
+    ) -> ([ExplorePointOfUse.Merchant.GiftCardProviderInfo], CardsRelayEntryPicker.DuplicateNote?) {
+        func isCardsRelay(_ info: ExplorePointOfUse.Merchant.GiftCardProviderInfo) -> Bool {
+            info.providerId.lowercased() == CardsRelayConstants.exploreProviderId.lowercased()
+        }
+
+        let cardsRelayRows = rows.filter(isCardsRelay)
+        guard cardsRelayRows.count > 1, let picked = CardsRelayEntryPicker.pick(from: cardsRelayRows) else {
+            return (rows, nil)
+        }
+
+        // Rows equal in every field are interchangeable, and the picker keeps the earlier of a tie, so the
+        // first equal row is the kept one.
+        let keptIndex = rows.firstIndex { row in
+            isCardsRelay(row) && row.savingsPercentage == picked.kept.savingsPercentage
+                && row.denominationsType == picked.kept.denominationsType && row.sourceId == picked.kept.sourceId
+                && row.isEnabled == picked.kept.isEnabled
+        }
+        let kept = rows.enumerated().filter { offset, row in !isCardsRelay(row) || offset == keptIndex }.map { $0.element }
+        return (kept, picked.note)
     }
 }
 
@@ -515,7 +552,7 @@ extension MerchantDAO {
             query = query.limit(pageLimit, offset: offset)
 
             do {
-                var items: [ExplorePointOfUse] = try wSelf.connection.execute(query: query)
+                var items: [ExplorePointOfUse] = try wSelf.connection.execute(query: query, operation: "merchant allLocations")
 
                 // Apply circular distance filtering if we have bounds and a user location
                 // This ensures that "Show all locations" respects radius filtering from the Nearby tab
@@ -531,11 +568,11 @@ extension MerchantDAO {
                     }
                 }
 
-                items = wSelf.enrichedWithGiftCardProviders(items)
+                items = wSelf.enrichedWithGiftCardProviders(items, offered: wSelf.offeredProviders())
 
                 completion(.success(PaginationResult(items: items, offset: offset)))
             } catch {
-                print(error)
+                logger.error("MerchantDAO: allLocations failed: \(error)")
                 completion(.failure(error))
             }
         }
@@ -554,11 +591,12 @@ extension MerchantDAO {
             guard let wSelf = self else { return }
 
             let merchantTable = Table("merchant")
+            let offered = wSelf.offeredProviders()
             let queryFilter = wSelf.merchantQueryFilter(query: nil, bounds: bounds,
                                                         types: [.physical, .onlineAndPhysical],
                                                         paymentMethods: paymentMethods,
                                                         denominationType: denominationType,
-                                                        territory: nil)
+                                                        territory: nil, offered: offered)
 
             let metersPerLatitudeDegree = 111_111.0
             let metersPerLongitudeDegree = 111_111.0 * cos(center.latitude * .pi / 180)
@@ -573,11 +611,11 @@ extension MerchantDAO {
                 .limit(limit)
 
             do {
-                var items: [ExplorePointOfUse] = try wSelf.connection.execute(query: query)
-                items = wSelf.enrichedWithGiftCardProviders(items)
+                var items: [ExplorePointOfUse] = try wSelf.connection.execute(query: query, operation: "merchant physicalLocations")
+                items = wSelf.enrichedWithGiftCardProviders(items, offered: offered)
                 completion(.success(items))
             } catch {
-                print(error)
+                logger.error("MerchantDAO: physicalLocations failed: \(error)")
                 completion(.failure(error))
             }
         }
@@ -588,8 +626,10 @@ extension MerchantDAO {
         serialQueue.async { [weak self] in
             guard let self else { return }
             guard let db = self.connection.db else {
+                self.connection.logNoConnection(operation: "merchant location count")
                 completion(.failure(NSError(domain: "MerchantDAO", code: 1, userInfo: [
-                    NSLocalizedDescriptionKey: String(localized: "Database connection is unavailable.", comment: "Explore: merchant list error"),
+                    NSLocalizedDescriptionKey: String(localized: "Database connection is unavailable.",
+                        comment: "Explore › Where to Spend and ATMs: error message when the local list of places cannot be read."),
                 ])))
                 return
             }
@@ -619,7 +659,7 @@ extension MerchantDAO {
                     )
 
                     var count = 0
-                    for row in rows {
+                    while let row = try rows.failableNext() {
                         guard let latitude = self.coordinateValue(from: row[0]),
                               let longitude = self.coordinateValue(from: row[1]) else {
                             continue
@@ -656,15 +696,16 @@ extension MerchantDAO {
                         expandedBounds.neLon
                     )
 
-                    let count = Int((rows.makeIterator().next()?[0] as? Int64) ?? 0)
+                    let count = Int((try rows.failableNext()?[0] as? Int64) ?? 0)
                     completion(.success(count))
                 } else {
                     let query = "SELECT COUNT(*) FROM merchant WHERE merchantId = ?"
                     let rows = try db.prepare(query, merchantId)
-                    let count = Int((rows.makeIterator().next()?[0] as? Int64) ?? 0)
+                    let count = Int((try rows.failableNext()?[0] as? Int64) ?? 0)
                     completion(.success(count))
                 }
             } catch {
+                self.connection.logQueryFailure(error, operation: "merchant location count")
                 completion(.failure(error))
             }
         }
@@ -681,11 +722,11 @@ extension MerchantDAO {
         serialQueue.async { [weak self] in
             guard let wSelf = self else { return }
             do {
-                let items: [Territory] = try wSelf.connection.execute(query: query)
+                let items: [Territory] = try wSelf.connection.execute(query: query, operation: "merchant territories")
                 self?.cachedTerritories = items
                 completion(.success(items))
             } catch {
-                print(error)
+                logger.error("MerchantDAO: territories failed: \(error)")
                 completion(.failure(error))
             }
         }

@@ -4,6 +4,7 @@
 //
 
 
+import Alamofire
 import Moya
 import UIKit
 import XCTest
@@ -191,6 +192,34 @@ final class DWAvatarUploadClientTests: XCTestCase {
         withExtendedLifetime(task) {
             wait(for: [expected], timeout: 2)
         }
+    }
+
+    // Every AvatarUpload line, on every failure path, writes the status and no
+    // byte of Imgur's response body: a body can quote the request's values.
+    func testRejectedUploadLogsTheStatusButNotTheBody() {
+        let lines = avatarUploadLines { target, _ in
+            switch target {
+            case .delete: return .networkResponse(200, Data())
+            case .upload: return .networkResponse(200, Self.sentinelBody(success: false))
+            }
+        }
+        assertStatusWithoutBody(lines, status: 200)
+    }
+
+    func testFailedUploadLogsTheStatusButNotTheBody() {
+        let lines = avatarUploadLines { _, _ in .networkResponse(403, Self.sentinelBody(success: false)) }
+        assertStatusWithoutBody(lines, status: 403)
+    }
+
+    func testFailedDeleteLogsTheStatusButNotTheBodyOnEveryRetry() {
+        let lines = avatarUploadLines(deleteHash: "old-hash") { target, _ in
+            switch target {
+            case .delete: return .networkResponse(400, Self.sentinelBody(success: false))
+            case .upload: return .networkResponse(200, Self.successBody)
+            }
+        }
+        XCTAssertEqual(lines.count, 4, lines.joined(separator: "\n"))
+        assertStatusWithoutBody(lines, status: 400)
     }
 
     func testDeleteRetriesThreeTimesThenUploads() {
@@ -400,6 +429,62 @@ final class DWAvatarUploadClientTests: XCTestCase {
         XCTAssertNil(model.resultURLString)
     }
 
+    /// The debug request line names the endpoint case; the delete token in
+    /// the request path never reaches it (AC-04).
+    func testDebugRequestLineNamesTheEndpointCaseNotTheRequestPath() async throws {
+        let token = "TOKEN-SENTINEL-9c1e"
+        let provider = MoyaProvider<DWAvatarEndpoint>(
+            endpointClosure: { target in
+                Endpoint(
+                    url: target.baseURL.appendingPathComponent(target.path).absoluteString,
+                    sampleResponseClosure: { .networkResponse(400, Data()) },
+                    method: target.method, task: target.task, httpHeaderFields: target.headers)
+            },
+            stubClosure: MoyaProvider.immediatelyStub)
+        let client = HTTPClient<DWAvatarEndpoint>(provider: provider)
+        let capture = CapturingLogger(marker: "HTTP 400")
+        DDLog.add(capture, with: .all)
+        defer { DDLog.remove(capture) }
+
+        try? await client.request(.delete(deleteHash: token))
+        DDLog.flushLog()
+
+        XCTAssertEqual(capture.texts.count, 1, "\(capture.texts)")
+        XCTAssertTrue(capture.texts.first?.contains("HTTP 400 delete — 0 bytes") ?? false, "\(capture.texts)")
+        XCTAssertFalse(capture.texts.joined().contains(token))
+        XCTAssertFalse(capture.texts.joined().contains("/3/image/"))
+    }
+
+    /// A request the app cancelled is not a failure: info, in each form Moya reports it (before
+    /// sending, in flight, by the session). Any other transport error stays a warning.
+    func testCancelledRequestIsInfoAndAnyOtherTransportFailureAWarning() async {
+        let capture = CapturingLogger(marker: "HTTPClient failure: ")
+        DDLog.add(capture, with: .all)
+        defer { DDLog.remove(capture) }
+
+        let errors: [Error] = [
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled),
+            AFError.explicitlyCancelled,
+            AFError.sessionTaskFailed(error: URLError(.cancelled)),
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut),
+            AFError.sessionTaskFailed(error: URLError(.timedOut)),
+        ]
+        for error in errors {
+            let provider = MoyaProvider<DWAvatarEndpoint>(
+                endpointClosure: { target in
+                    Endpoint(
+                        url: target.baseURL.appendingPathComponent(target.path).absoluteString,
+                        sampleResponseClosure: { .networkError(error as NSError) },
+                        method: target.method, task: target.task, httpHeaderFields: target.headers)
+                },
+                stubClosure: MoyaProvider.immediatelyStub)
+            try? await HTTPClient<DWAvatarEndpoint>(provider: provider).request(.delete(deleteHash: "x"))
+        }
+        DDLog.flushLog()
+
+        XCTAssertEqual(capture.flags, [.info, .info, .info, .warning, .warning], "\(capture.texts)")
+    }
+
     private func makeClient(
         recorder: Recorder = Recorder(),
         imageQueue: DispatchQueue = DispatchQueue(label: "avatar-test.image"),
@@ -432,6 +517,43 @@ final class DWAvatarUploadClientTests: XCTestCase {
         UIGraphicsImageRenderer(size: size).image { context in
             UIColor.blue.setFill()
             context.cgContext.fill(CGRect(origin: .zero, size: size))
+        }
+    }
+
+    private static let bodySentinel = "BODY-SENTINEL-7f3a"
+
+    private static func sentinelBody(success: Bool) -> Data {
+        Data(#"{"success":\#(success),"data":{"error":"\#(bodySentinel)"},"status":400}"#.utf8)
+    }
+
+    /// The AvatarUpload log lines one upload writes, after it completes.
+    private func avatarUploadLines(
+        deleteHash: String? = nil,
+        response: @escaping (DWAvatarEndpoint, Int) -> Sample
+    ) -> [String] {
+        let capture = CapturingLogger(marker: "AvatarUpload:")
+        DDLog.add(capture, with: .all)
+        defer { DDLog.remove(capture) }
+
+        let expected = expectation(description: "upload finished")
+        let client = makeClient(response: response)
+        let task = client.upload(image: Self.image, deleteHash: deleteHash) { _, _, _ in
+            expected.fulfill()
+        }
+        withExtendedLifetime(task) {
+            wait(for: [expected], timeout: 2)
+        }
+        DDLog.flushLog()
+        return capture.texts
+    }
+
+    private func assertStatusWithoutBody(
+        _ lines: [String], status: Int, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertFalse(lines.isEmpty, "no AvatarUpload line was written", file: file, line: line)
+        for text in lines {
+            XCTAssertFalse(text.contains(Self.bodySentinel), text, file: file, line: line)
+            XCTAssertTrue(text.contains("\(status)"), text, file: file, line: line)
         }
     }
 

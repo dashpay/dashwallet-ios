@@ -21,6 +21,8 @@ import Combine
 import Foundation
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "voting-store")
+
 // MARK: - Dependencies
 
 /// Reads the open contests and one contest's vote state from Platform.
@@ -110,11 +112,17 @@ final class VotingStore: ObservableObject {
     /// ``votableNodes`` was read after the wallet's sync was done, so an empty
     /// one means this wallet has no node to vote with.
     @Published private(set) var nodeListSynced = false
-    /// The wallet's voting-key pool could only be read at its shallow
-    /// fallback depth and some active registration went unmatched, so a node
-    /// you can actually vote with may be missing from ``votableNodes``.
+    /// The keychain could not say whether a tracked node's voting key is
+    /// stored, so a node you can actually vote with may be missing from
+    /// ``votableNodes``. A refresh reads the keys again.
     @Published private(set) var nodeListMayBeIncomplete = false {
         didSet { if nodeListMayBeIncomplete != oldValue { stateDidChange.send() } }
+    }
+    /// The wallet has active masternodes but no masternode voting-key
+    /// account, so none of its own nodes can vote from it. ``votableNodes``
+    /// is still complete: nothing this wallet can vote with is missing.
+    @Published private(set) var ownNodesCannotVote = false {
+        didSet { if ownNodesCannotVote != oldValue { stateDidChange.send() } }
     }
     /// A masternode of this wallet may be missing from ``votableNodes``: the
     /// wallet's sync is not done, or the list may be incomplete. Quick voting
@@ -265,8 +273,8 @@ final class VotingStore: ObservableObject {
     enum NodeResolution: Equatable {
         /// No node resolved: the SDK or the masternode list is not ready.
         case unavailable
-        /// Some nodes resolved; others of this wallet may be missing, as the
-        /// key pool was read only in part or the wallet's sync is not done.
+        /// Some nodes resolved; others of this wallet may be missing, as a
+        /// tracked node's key could not be read or the wallet's sync is not done.
         case partial
         /// Every node of this wallet resolved.
         case complete
@@ -417,7 +425,7 @@ final class VotingStore: ObservableObject {
             didLoadContests = true
         } catch {
             loadFailed = true
-            DWLogger.log("Voting: contest list load failed (\(type(of: error)))")
+            logger.warning("Voting: contest list load failed (\(String(describing: type(of: error)), privacy: .public))")
         }
 
         // After the contests, so every listed contest gets a known history —
@@ -498,13 +506,14 @@ final class VotingStore: ObservableObject {
         nodeListSynced = nodes.isNodeListSynced
         votableNodes = resolution.nodes
         nodeListMayBeIncomplete = resolution.mayBeIncomplete
+        ownNodesCannotVote = resolution.ownNodesCannotVote
 
         // Forget remembered nodes that are no longer votable, so a revoked
         // node does not come back ticked if it ever resolves again.
         //
         // Only from a complete resolution: an unavailable one (SDK starting,
-        // masternode list not synced) or a partial one (a provider pool
-        // unreadable) does not prove a missing node gone, and settling against
+        // masternode list not synced) or a partial one (a tracked
+        // node's key unreadable) does not prove a missing node gone, and settling against
         // it would PERSIST a smaller choice than the user made. The vote never
         // needs the settling: it takes the remembered nodes that resolved
         // (``tickedNodeIDs``). And only once voting is set up: before that the
@@ -537,7 +546,7 @@ final class VotingStore: ObservableObject {
             // The query failed, so we learned nothing about this contest.
             // Leave the cached row exactly as it was rather than treating a
             // network blip as a resolution.
-            DWLogger.log("Voting: tallies of \(normalizedLabel) unreadable (\(type(of: error)))")
+            logger.warning("Voting: tallies of \(normalizedLabel, privacy: .public) unreadable (\(String(describing: type(of: error)), privacy: .public))")
             return
         }
         // Platform's weighted counts (an evonode's vote counts 4), the numbers
@@ -734,7 +743,7 @@ final class VotingStore: ObservableObject {
                 do {
                     links = try await lookup(label, identities.sorted())
                 } catch {
-                    DWLogger.log("Voting: links of \(label) unreadable (\(type(of: error)))")
+                    logger.warning("Voting: links of \(label, privacy: .public) unreadable (\(String(describing: type(of: error)), privacy: .public))")
                     links = nil
                 }
                 self?.linkLookupFinished(label: label, identities: identities, links: links)
@@ -851,7 +860,8 @@ final class VotingStore: ObservableObject {
                 return .success(successToast(for: choice, on: contest))
             } else if report.succeeded.isEmpty {
                 return .failure(report.failed.first?.failure
-                    ?? String(localized: "The vote was not cast. Please try again.", comment: "Voting"))
+                    ?? String(localized: "The vote was not cast. Please try again.",
+                        comment: "Username voting: error that the vote was not sent; the user can try again. Also a reason after 'Not cast — '."))
             } else {
                 return .mixed(report)
             }
@@ -971,11 +981,13 @@ final class VotingStore: ObservableObject {
         // Not this run's outcome, so ``outcome`` is left to the attempt that has it.
         guard !isVoteBusy else {
             DWLogger.log("Voting: Quick voting not started: another vote is being sent")
-            return .failure(String(localized: "Quick voting did not start: another vote is still being sent.", comment: "Voting"))
+            return .failure(String(localized: "Quick voting did not start: another vote is still being sent.",
+                comment: "Username voting: error when Quick voting was started while another vote is still being sent."))
         }
         guard !nodeListMayMissNodes else {
             DWLogger.log("Voting: Quick voting not started: the node list may be incomplete or not synced")
-            return .failure(String(localized: "Some of your masternodes may be missing from this list.", comment: "Voting"))
+            return .failure(String(localized: "Some of your masternodes may be missing from this list.",
+                comment: "Username voting: error that some of the user's masternodes may not be listed, so the vote did not start or was not cast."))
         }
         let casts = plan.votes.map { vote in
             QuickVoteCast(
@@ -991,14 +1003,16 @@ final class VotingStore: ObservableObject {
         // run does not start and the sheet is opened again.
         guard zip(plan.votes, casts).allSatisfy({ $0.nodes.count == $1.nodes.count }) else {
             DWLogger.log("Voting: Quick voting not started: a planned masternode is no longer votable")
-            return .failure(String(localized: "The vote was not cast. Please try again.", comment: "Voting"))
+            return .failure(String(localized: "The vote was not cast. Please try again.",
+                comment: "Username voting: error that the vote was not sent; the user can try again. Also a reason after 'Not cast — '."))
         }
         beginQuickVoting()
         DWLogger.log("Voting: Quick voting started: \(casts.count) names, \(casts.reduce(0) { $0 + $1.nodes.count }) votes")
         let result: VoteAttemptOutcome
         if casts.isEmpty {
             // A plan with no vote: the sheet offers Close only, so this is not reached from it.
-            result = .failure(String(localized: "The vote was not cast. Please try again.", comment: "Voting"))
+            result = .failure(String(localized: "The vote was not cast. Please try again.",
+                comment: "Username voting: error that the vote was not sent; the user can try again. Also a reason after 'Not cast — '."))
         } else {
             switch await castRun(casts) {
             case .success(let reports):
@@ -1006,7 +1020,12 @@ final class VotingStore: ObservableObject {
                 DWLogger.log("Voting: Quick voting finished: \(landed) of \(reports.count) names fully landed")
                 result = Self.runOutcome(QuickVoteRunReport(reports: reports))
             case .failure(let refusal):
-                DWLogger.log("Voting: Quick voting stopped before sending: \(refusal.reason)")
+                let line: AppLogMessage = "Voting: Quick voting stopped before sending: \(refusal.logReason, privacy: .public)"
+                if refusal.isUserCancel {
+                    logger.info(line)
+                } else {
+                    logger.error(line)
+                }
                 result = .failure(refusal.reason)
             }
         }
@@ -1015,7 +1034,12 @@ final class VotingStore: ObservableObject {
     }
 
     private struct RunRefused: Error {
+        /// The sentence the screen shows.
         let reason: String
+        /// The error's summary, for the log.
+        let logReason: String
+        /// The user cancelled the PIN prompt.
+        let isUserCancel: Bool
     }
 
     /// The caster's run with every one of its names sending and the progress
@@ -1036,7 +1060,10 @@ final class VotingStore: ObservableObject {
                 self?.quickVotingProgress = QuickVotingProgress(done: done, total: casts.count)
             }
         } catch {
-            return .failure(RunRefused(reason: VoteErrorMessage.plain(for: error)))
+            var isUserCancel = false
+            if case MasternodeVoteCaster.CastError.authenticationCancelled = error { isUserCancel = true }
+            return .failure(RunRefused(
+                reason: VoteErrorMessage.plain(for: error), logReason: AppLogMessage.errorSummary(error), isUserCancel: isUserCancel))
         }
         // As a single vote's closed answer: no vote starts on the name again,
         // through the load queue so an earlier refresh cannot reopen it.
@@ -1081,7 +1108,8 @@ final class VotingStore: ObservableObject {
         }
         if run.reports.allSatisfy({ $0.succeeded.isEmpty }) {
             return .failure(run.reports.lazy.flatMap(\.failed).first?.failure
-                ?? String(localized: "The vote was not cast. Please try again.", comment: "Voting"))
+                ?? String(localized: "The vote was not cast. Please try again.",
+                    comment: "Username voting: error that the vote was not sent; the user can try again. Also a reason after 'Not cast — '."))
         }
         return .mixedRun(run)
     }
@@ -1155,10 +1183,12 @@ final class VotingStore: ObservableObject {
               let contest = contests.first(where: { $0.normalizedLabel == label }),
               let request = contest.contenders.first(where: { $0.identityId == identityId }),
               !isClosed(normalizedLabel: label), (contest.endTime ?? .distantFuture) > now()
-        else { return (all(String(localized: "Voting has ended", comment: "Voting")), nil, true) }
+        else { return (all(String(localized: "Voting has ended",
+            comment: "Username voting: the vote on this username is over. Shown on the user's request details, and as the reason a vote was not cast.")), nil, true) }
         // As the first run: a block by a missing masternode would go unseen.
         guard !nodeListMayMissNodes else {
-            return (all(String(localized: "Some of your masternodes may be missing from this list.", comment: "Voting")), nil, false)
+            return (all(String(localized: "Some of your masternodes may be missing from this list.",
+                comment: "Username voting: error that some of the user's masternodes may not be listed, so the vote did not start or was not cast.")), nil, false)
         }
         let history = await loadVotedNodes(for: label) ? voteHistoryByContest[label] ?? VoteLimit(nil) : VoteLimit(nil)
         // Only this request, so the plan sends towards it again.
@@ -1189,15 +1219,20 @@ final class VotingStore: ObservableObject {
     private static func retryReason(_ reason: QuickVotePlan.SkipReason) -> String {
         switch reason {
         case .blocked:
-            return String(localized: "A masternode of this wallet blocked this name.", comment: "Voting")
+            return String(localized: "A masternode of this wallet blocked this name.",
+                comment: "Username voting › Quick voting result: reason a vote was not cast; one of the wallet's masternodes voted to block this username.")
         case .historyUnknown:
-            return String(localized: "Couldn't read your vote history.", comment: "Voting")
+            return String(localized: "Couldn't read your vote history.",
+                comment: "Username voting: error that the wallet's record of its own past votes could not be read; also a reason a vote was not cast.")
         case .unknownVotingEnd:
-            return String(localized: "Voting end unknown", comment: "Voting")
+            return String(localized: "Voting end unknown",
+                comment: "Username voting: header of the contest group whose voting end date is not known, and the reason a vote was not cast.")
         case .undatedRequest, .tiedFirstRequests, .requestsMayBeCut:
-            return String(localized: "Couldn't tell which request came first.", comment: "Voting")
+            return String(localized: "Couldn't tell which request came first.",
+                comment: "Username voting › Quick voting result: reason a vote was not cast; the app could not tell which request for the username was made first.")
         case .votingEnded, .nothingToSend:
-            return String(localized: "Voting has ended", comment: "Voting")
+            return String(localized: "Voting has ended",
+                comment: "Username voting: the vote on this username is over. Shown on the user's request details, and as the reason a vote was not cast.")
         }
     }
 
@@ -1264,9 +1299,11 @@ final class VotingStore: ObservableObject {
         }
         switch step {
         case .votingEnded:
-            return all(String(localized: "Voting has ended", comment: "Voting"))
+            return all(String(localized: "Voting has ended",
+                comment: "Username voting: the vote on this username is over. Shown on the user's request details, and as the reason a vote was not cast."))
         case .historyUnavailable:
-            return all(String(localized: "Couldn't read your vote history.", comment: "Voting"))
+            return all(String(localized: "Couldn't read your vote history.",
+                comment: "Username voting: error that the wallet's record of its own past votes could not be read; also a reason a vote was not cast."))
         case .noVotesLeft:
             // A failed masternode that holds the choice by now has it.
             let holders = history.nodes(holding: choice, among: Set(failed.map(\.proTxHash))) ?? []

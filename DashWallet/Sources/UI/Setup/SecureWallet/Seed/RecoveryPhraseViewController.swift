@@ -35,7 +35,7 @@ final class RecoveryPhraseViewController: SetupScreenViewController {
         case .backup:
             title = String(localized: "Backup Wallet", comment: "A noun. Used as a title.")
         case .preview:
-            title = String(localized: "Recovery Phrase", comment: "")
+            title = String(localized: "Recovery Phrase", comment: "Back up wallet: screen title showing the recovery phrase, the secret words that restore the wallet.")
         }
     }
 
@@ -93,10 +93,10 @@ final class RecoveryPhraseViewController: SetupScreenViewController {
         showModalDialog(
             style: .warning,
             icon: .custom("icon_screenshot_warning"),
-            heading: String(localized: "WARNING", comment: ""),
+            heading: String(localized: "WARNING", comment: "Title of a security warning (jailbroken device, screenshot of the recovery phrase). Written in capitals on purpose."),
             textBlock1: String(localized: "Screenshots are visible to other apps and devices. Generate a new recovery phrase and keep it secret.",
-                               comment: ""),
-            positiveButtonText: String(localized: "OK", comment: "")
+                               comment: "Back up wallet › screenshot warning screen: description under 'WARNING'."),
+            positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")
         )
     }
 

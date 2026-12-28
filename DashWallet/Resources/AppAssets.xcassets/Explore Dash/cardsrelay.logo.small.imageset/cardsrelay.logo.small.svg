@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 374 187" width="24.0" height="12.0">
+ <g transform="translate(-48.5 -56.5) scale(1 1)">
+  <g transform="translate(0.0 0) scale(1 1)">
+   <path d="M48.5 68.5 L66.5 56.5 L128.5 150 L66.5 243.5 L48.5 231.5 L102.5 150 Z" fill="#156131"/>
+  </g>
+  <g transform="translate(60.5 0) scale(1 1)">
+   <path d="M48.5 68.5 L66.5 56.5 L128.5 150 L66.5 243.5 L48.5 231.5 L102.5 150 Z" fill="#1C974A"/>
+  </g>
+  <g transform="translate(121.0 0) scale(1 1)">
+   <path d="M48.5 68.5 L66.5 56.5 L128.5 150 L66.5 243.5 L48.5 231.5 L102.5 150 Z" fill="#22C55E"/>
+  </g>
+ </g>
+</svg>

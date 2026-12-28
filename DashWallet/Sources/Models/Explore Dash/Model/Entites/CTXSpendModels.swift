@@ -54,13 +54,15 @@ struct RefreshTokenResponse: Codable {
 struct GiftCardResponse: Codable {
     // Required fields
     let id: String
-    let status: String // unpaid, paid, fulfilled, rejected
+    let status: String // unpaid, paid, fulfilled, rejected, expired
     let paymentId: String
 
     // Optional fields
     let barcodeUrl: String?
     let cardNumber: String?
     let cardPin: String?
+    let barcodeType: String?
+    let barcodeContent: String?
 
     let cryptoAmount: String?
     let cryptoCurrency: String?
@@ -88,6 +90,8 @@ struct GiftCardResponse: Codable {
         case barcodeUrl
         case cardNumber = "number"
         case cardPin = "pin"
+        case barcodeType
+        case barcodeContent
         case cryptoAmount = "paymentCryptoAmount"
         case cryptoCurrency = "paymentCryptoCurrency"
         case paymentCryptoNetwork
@@ -240,11 +244,13 @@ struct MerchantResponse: Decodable {
     }
 }
 
+/// Texts CTX sends about a merchant. Each one is optional: CTX staging answers with an `info`
+/// that has no `terms`, and a text the response does not carry stays `nil`.
 struct MerchantInfo: Codable {
-    let terms: String
-    let description: String
-    let instructions: String
-    let intro: String
+    let terms: String?
+    let description: String?
+    let instructions: String?
+    let intro: String?
 }
 
 enum DenominationType: String, Codable {

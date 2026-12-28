@@ -177,10 +177,11 @@ private struct SwapTransactionStatusView: View {
         case .idle, .pendingConfirmation:
             pending(message: String(
                 localized: "Your Dash transaction has been sent. Waiting for InstantSend lock — this usually takes a few seconds.",
-                comment: "Dash DEX"
+                comment: "Dash DEX › Swap status screen: message while the Dash transaction waits for network confirmation. InstantSend is a Dash feature name."
             ))
         case .processingSwap:
-            pending(message: String(localized: "\(viewModel.resolvedExecutionNetwork) has received your transaction and is processing the swap.", comment: "Dash DEX"))
+            pending(message: String(localized: "\(viewModel.resolvedExecutionNetwork) has received your transaction and is processing the swap.",
+                comment: "Dash DEX › Swap status screen: message while the swap is being processed. %@ = the name of the swap network that carries the swap (e.g. Maya, NEAR)."))
         case .completed:
             SwapTransactionSuccessView(
                 coinCode: viewModel.coin.code,

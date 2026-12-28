@@ -33,7 +33,7 @@ private struct NetworkChoiceAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(
-            String(localized: "Network", comment: ""),
+            String(localized: "Network", comment: "Settings › Network: title of the dialog where the user picks the Dash network (Mainnet, Testnet). A noun."),
             isPresented: $isPresented
         ) {
             Button(WalletEnvironment.displayName(of: WalletEnvironment.NetworkKind.mainnet), action: onMainnet)
@@ -41,7 +41,7 @@ private struct NetworkChoiceAlert: ViewModifier {
             if let onDevnet {
                 Button(WalletEnvironment.displayName(of: WalletEnvironment.NetworkKind.devnet), action: onDevnet)
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { }
         }
     }
 }
@@ -58,14 +58,14 @@ private struct NetworkSwitchErrorAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(
-            String(localized: "Network", comment: ""),
+            String(localized: "Network", comment: "Settings › Network: title of the alert when switching the Dash network was refused. A noun."),
             isPresented: Binding(
                 get: { message != nil },
                 set: { if !$0 { message = nil } }
             ),
             presenting: message
         ) { _ in
-            Button(String(localized: "OK", comment: "")) { message = nil }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { message = nil }
         } message: { text in
             Text(text)
         }
@@ -84,29 +84,41 @@ private struct CoinJoinSweepAlerts: ViewModifier {
     @Binding var isConfirming: Bool
     /// Pre-formatted leftover balance — this file does no amount formatting.
     let amount: String
+    /// What the move costs and delivers, or why it cannot be confirmed.
+    let moveText: String
+    /// Whether the move can be confirmed; otherwise the alert only explains.
+    let canMove: Bool
     let onConfirm: () -> Void
     @Binding var errorMessage: String?
 
     func body(content: Content) -> some View {
         content
             .alert(
-                String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
+                String(localized: "Move CoinJoin Funds", comment: "Settings › Move CoinJoin Funds: title of the alert that asks to confirm moving the mixed coins."),
                 isPresented: $isConfirming
             ) {
-                Button(String(localized: "Move funds", comment: "CoinJoin"), action: onConfirm)
-                Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+                if canMove {
+                    Button(String(localized: "Move funds",
+                        comment: "CoinJoin funds alert: button, a verb: move the CoinJoin mixed coins to the spendable balance."), action: onConfirm)
+                    Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { }
+                } else {
+                    Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) { }
+                }
             } message: {
-                Text(String(localized: "Move your \(amount) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin"))
+                Text(String(localized: "Move your \(amount) in mixed coins to your spendable balance? CoinJoin is no longer supported.",
+                    comment: "CoinJoin funds alert (Settings or Tools): message. %@ = an amount with its currency (e.g. 0.5 DASH). Mixed coins = coins mixed by CoinJoin.")
+                     + "\n\n" + moveText)
             }
             .alert(
-                String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
+                String(localized: "Move CoinJoin Funds",
+                    comment: "Settings › Move CoinJoin Funds: title of the error alert when moving the mixed coins to the spendable balance failed."),
                 isPresented: Binding(
                     get: { errorMessage != nil },
                     set: { if !$0 { errorMessage = nil } }
                 ),
                 presenting: errorMessage
             ) { _ in
-                Button(String(localized: "OK", comment: "")) { errorMessage = nil }
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { errorMessage = nil }
             } message: { message in
                 Text(message)
             }
@@ -136,12 +148,16 @@ extension View {
     func coinJoinSweepAlerts(
         isConfirming: Binding<Bool>,
         amount: String,
+        moveText: String,
+        canMove: Bool,
         onConfirm: @escaping () -> Void,
         errorMessage: Binding<String?>
     ) -> some View {
         modifier(CoinJoinSweepAlerts(
             isConfirming: isConfirming,
             amount: amount,
+            moveText: moveText,
+            canMove: canMove,
             onConfirm: onConfirm,
             errorMessage: errorMessage))
     }

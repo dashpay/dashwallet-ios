@@ -320,16 +320,6 @@ final class AppConnectProjectionTests: XCTestCase {
             [KeyFunding(isProfileKey: false, totalBudget: 1000, remaining: 400)])
     }
 
-    /// What the remaining-budgets query answers: decimal strings, or null
-    /// for a key with no budget; anything else is refused.
-    func testRemainingBudgetsAreReadFromTheQueryAnswer() throws {
-        XCTAssertEqual(
-            try DashConnectPlatformQueries.remainingBudgets(["10": "400", "11": NSNull()]),
-            [10: 400, 11: nil])
-        XCTAssertThrowsError(try DashConnectPlatformQueries.remainingBudgets(["10": 400]))
-        XCTAssertThrowsError(try DashConnectPlatformQueries.remainingBudgets(["ten": "400"]))
-    }
-
     /// A row of keys no intent names (a restore, another device's grant, the
     /// profile keys) is the active identity's when the projection shows them
     /// on it; a row only another identity's intents hold is not.

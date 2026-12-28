@@ -65,16 +65,20 @@ struct BuySellPortalScreen: View {
             })
 
             TopIntro(
-                title: String(localized: "Buy & Sell Dash", comment: "Buy Sell Dash"),
-                subtitle: String(localized: "Select a service to buy, sell, convert and transfer Dash", comment: "Buy Sell Dash")
+                title: String(localized: "Buy & Sell Dash",
+                    comment: "Title of the Buy & Sell Dash screen, which lists the services to buy, sell and convert Dash, and of the Explore menu item that opens it."),
+                subtitle: String(localized: "Select a service to buy, sell, convert and transfer Dash",
+                    comment: "Subtitle under the Buy & Sell Dash title, on its screen and on the Explore menu item that opens it.")
             )
 
             VStack(spacing: 20) {
                 // Topper
                 VStack(spacing: 0) {
                     MenuItem(
-                        title: String(localized: "Topper", comment: "Buy Sell Dash"),
-                        subtitle: String(localized: "Buy Dash · No account needed", comment: "Buy Sell Dash"),
+                        title: String(localized: "Topper",
+                            comment: "Topper, a service for buying Dash: Buy & Sell Dash item and Home shortcut label. Brand name, keep as is. 24 characters max."),
+                        subtitle: String(localized: "Buy Dash · No account needed",
+                            comment: "Buy & Sell Dash screen: subtitle of the Topper service, which sells Dash without an account. Keep the middle dot as a separator."),
                         icon: .custom("service-topper", maxHeight: 30),
                         action: onTopper
                     )
@@ -85,7 +89,7 @@ struct BuySellPortalScreen: View {
                             .resizable()
                             .scaledToFit()
                             .frame(width: 18, height: 18)
-                        Text(String(localized: "Powered by Uphold", comment: "Buy Sell Dash"))
+                        Text(String(localized: "Powered by Uphold", comment: "Buy & Sell Dash: note naming the company that provides the service. Uphold is a company name."))
                             .font(.caption)
                             .foregroundColor(.dash.secondaryText)
                     }
@@ -99,7 +103,7 @@ struct BuySellPortalScreen: View {
                 // Coinbase
                 VStack(spacing: 0) {
                     MenuItem(
-                        title: String(localized: "Coinbase", comment: "Buy Sell Dash"),
+                        title: String(localized: "Coinbase", comment: "Buy & Sell Dash and the Home shortcut bar: name of the Coinbase exchange service. Brand name, keep as is."),
                         subtitle: coinbaseSubtitle,
                         icon: .custom("service-coinbase", maxHeight: 30),
                         trailingView: serviceBalanceView(item: coinbaseItem),
@@ -112,7 +116,8 @@ struct BuySellPortalScreen: View {
                 // Uphold
                 VStack(spacing: 0) {
                     MenuItem(
-                        title: String(localized: "Uphold", comment: "Buy Sell Dash"),
+                        title: String(localized: "Uphold",
+                            comment: "Uphold, an exchange: Buy & Sell Dash item, alert title and Home shortcut label. Brand name, keep as is. 24 characters max."),
                         subtitle: upholdSubtitle,
                         icon: .custom("service-uphold", maxHeight: 30),
                         trailingView: serviceBalanceView(item: upholdItem),
@@ -133,15 +138,15 @@ struct BuySellPortalScreen: View {
 
     private func serviceSubtitle(for item: ServiceItem?) -> String? {
         guard let item else {
-            return String(localized: "Link your account", comment: "Buy Sell Dash")
+            return String(localized: "Link your account", comment: "Buy & Sell Dash: subtitle under Coinbase or Uphold when no account of that service is linked yet.")
         }
         switch item.status {
         case .syncing:
-            return String(localized: "Syncing...", comment: "Buy Sell Dash")
+            return String(localized: "Syncing...", comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")
         case .authorized:
             return nil
         default:
-            return String(localized: "Link your account", comment: "Buy Sell Dash")
+            return String(localized: "Link your account", comment: "Buy & Sell Dash: subtitle under Coinbase or Uphold when no account of that service is linked yet.")
         }
     }
 

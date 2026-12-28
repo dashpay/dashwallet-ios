@@ -65,6 +65,7 @@ final class BackupInfoViewController: BaseViewController {
     }
 
     private let viewModel = BackupInfoViewModel()
+    private let navigationBar = NavigationBarModel()
     /// Generates the phrase and creates the wallet, when `createsNewWallet`.
     private var seedPhraseModel: DWPreviewSeedPhraseModel?
 
@@ -103,6 +104,7 @@ final class BackupInfoViewController: BaseViewController {
 
         view.backgroundColor = UIColor(named: "SecondaryBackgroundColor")
         embedSwiftUI(BackupInfoView(viewModel: viewModel))
+        installNavigationBar(navigationBar)
         reloadCloseButton()
     }
 
@@ -167,14 +169,14 @@ final class BackupInfoViewController: BaseViewController {
     private func createNewWallet(then next: @escaping () -> Void) {
         guard let seedPhraseModel, !viewModel.isCreatingWallet else { return }
         viewModel.isCreatingWallet = true
-        navigationItem.rightBarButtonItem?.isEnabled = false
+        reloadCloseButton()
         seedPhraseModel.newWalletWordCount = UInt(phraseLengthModel.selection.rawValue)
         phraseLengthModel.isLocked = true
 
         seedPhraseModel.createNewWallet { [weak self] error in
             guard let self else { return }
             self.viewModel.isCreatingWallet = false
-            self.navigationItem.rightBarButtonItem?.isEnabled = true
+            self.reloadCloseButton()
             if error == nil {
                 next()
             } else {
@@ -200,22 +202,23 @@ final class BackupInfoViewController: BaseViewController {
         present(alert, animated: true)
     }
 
-    // MARK: Close button
+    // MARK: Navigation bar
 
+    /// Back when the screen only explains; Close when it can be closed, and
+    /// not while the wallet is being created.
     private func reloadCloseButton() {
         guard isViewLoaded else { return }
-        if isCloseButtonHidden || isAllActionHidden {
-            navigationItem.rightBarButtonItem = nil
-        } else {
-            navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close,
-                                                                target: self,
-                                                                action: #selector(closeAction))
-        }
+        navigationBar.leading = isAllActionHidden
+            ? .init(element: .back) { [weak self] in self?.navigationController?.popViewController(animated: true) }
+            : nil
+        navigationBar.trailing = isCloseButtonHidden || isAllActionHidden || viewModel.isCreatingWallet
+            ? nil
+            : .init(element: .close) { [weak self] in self?.closeAction() }
     }
 }
 
 // MARK: NavigationBarDisplayable
 
 extension BackupInfoViewController: NavigationBarDisplayable {
-    var isBackButtonHidden: Bool { isAllActionHidden == false }
+    var isNavigationBarHidden: Bool { true }
 }

@@ -147,8 +147,8 @@ struct RecoveryPhraseView: View {
             }
 
             Button(viewModel.mode == .backup
-                ? String(localized: "Continue", comment: "")
-                : String(localized: "Done", comment: ""),
+                ? String(localized: "Continue", comment: "Button, a verb: go on to the next step.")
+                : String(localized: "Done", comment: "Settings › Security › View recovery phrase: button that closes the recovery phrase screen."),
                 action: onContinue)
                 .buttonStyle(SetupActionButtonStyle())
                 .disabled(!viewModel.canContinue)
@@ -163,7 +163,7 @@ struct RecoveryPhraseView: View {
     private var phrase: some View {
         VStack(spacing: 20) {
             if viewModel.mode == .backup {
-                Text(String(localized: "Please write it down", comment: ""))
+                Text(String(localized: "Please write it down", comment: "Back up wallet › recovery phrase screen: title above the recovery phrase words, write them on paper."))
                     .font(.system(.title3))
                     .foregroundColor(Color("DarkTitleColor"))
                     .multilineTextAlignment(.center)
@@ -182,8 +182,8 @@ struct RecoveryPhraseView: View {
                 VStack(spacing: 16) {
                     Image("icon_screenshot_warning")
                         .accessibilityHidden(true)
-                    Text(String(localized: "WARNING", comment: "") + "\n"
-                        + String(localized: "Do not take a screenshot", comment: ""))
+                    Text(String(localized: "WARNING", comment: "Title of a security warning (jailbroken device, screenshot of the recovery phrase). Written in capitals on purpose.") + "\n"
+                        + String(localized: "Do not take a screenshot", comment: "Back up wallet › recovery phrase screen: warning under 'WARNING' above the recovery phrase."))
                         .font(.system(.subheadline))
                         .foregroundColor(Color("RedColor"))
                         .multilineTextAlignment(.center)
@@ -203,7 +203,7 @@ struct RecoveryPhraseView: View {
         switch viewModel.mode {
         case .backup:
             RecoveryPhraseCheckbox(
-                title: String(localized: "I wrote it down", comment: ""),
+                title: String(localized: "I wrote it down", comment: "Back up wallet › recovery phrase screen: checkbox label confirming the user wrote the recovery phrase down on paper."),
                 isOn: $viewModel.isConfirmed
             )
             .opacity(viewModel.isConfirmationVisible ? 1 : 0)
@@ -211,7 +211,7 @@ struct RecoveryPhraseView: View {
             .accessibilityHidden(!viewModel.isConfirmationVisible)
             .accessibilityIdentifier("seedphrase_checkbox")
         case .preview:
-            Button(String(localized: "Why I should not take a screenshot?", comment: ""), action: onWhyNoScreenshot)
+            Button(String(localized: "Why I should not take a screenshot?", comment: "Back up wallet › recovery phrase screen: link button that explains why screenshots of the recovery phrase are unsafe."), action: onWhyNoScreenshot)
                 .font(.system(.body))
                 .foregroundColor(Color.dash.blue)
                 .multilineTextAlignment(.center)

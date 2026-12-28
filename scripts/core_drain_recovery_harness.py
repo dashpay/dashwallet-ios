@@ -32,14 +32,17 @@ public struct WalletDrainPreview: Sendable, Equatable {
     public let poolFeeCredits: UInt64
     public let estimatedL1FeeDuffs: UInt64?
     public let estimatedRecipientCredits: UInt64?
+    public let estimatedLockDuffs: UInt64?
     public let status: Status
     public init(candidateInputCount: UInt64, candidateBalanceDuffs: UInt64, poolFeeCredits: UInt64,
-                estimatedL1FeeDuffs: UInt64?, estimatedRecipientCredits: UInt64?, status: Status) {
+                estimatedL1FeeDuffs: UInt64?, estimatedRecipientCredits: UInt64?,
+                estimatedLockDuffs: UInt64? = nil, status: Status) {
         self.candidateInputCount = candidateInputCount
         self.candidateBalanceDuffs = candidateBalanceDuffs
         self.poolFeeCredits = poolFeeCredits
         self.estimatedL1FeeDuffs = estimatedL1FeeDuffs
         self.estimatedRecipientCredits = estimatedRecipientCredits
+        self.estimatedLockDuffs = estimatedLockDuffs
         self.status = status
     }
 }
@@ -68,6 +71,16 @@ struct CoreShieldedDrainConfirmation: Equatable {
     let estimatedRecipientCredits: UInt64?
     let estimatedL1FeeDuffs: UInt64?
     let poolFeeCredits: UInt64
+    var estimatedLockDuffs: UInt64? = nil
+}
+extension CoreShieldedDrainConfirmation {
+    init(context: CoreShieldedDrainContext, quote: WalletDrainPreview) {
+        self.init(
+            context: context, candidateBalanceDuffs: quote.candidateBalanceDuffs,
+            estimatedRecipientCredits: quote.estimatedRecipientCredits,
+            estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits,
+            estimatedLockDuffs: quote.estimatedLockDuffs)
+    }
 }
 @MainActor struct CoreShieldedDrainService {
     static var context = CoreShieldedDrainContext(walletId: Data([1]), networkScope: "testnet")
@@ -80,6 +93,8 @@ struct CoreShieldedDrainConfirmation: Equatable {
     static var lookups: [UUID] = []
     static var suspendNextStatus = false
     static var unavailable = false
+    static var newDrainOffered = true
+    static var isNewDrainOfferedNow: Bool { newDrainOffered }
     static var statusGate: CheckedContinuation<Void, Never>?
     static var didRemoveMarker: (() -> Void)?
     var store: Self { self }
@@ -107,8 +122,14 @@ struct CoreShieldedDrainConfirmation: Equatable {
         return Self.preview
     }
     enum ServiceError: LocalizedError {
-        case contextChanged, unavailable
-        var errorDescription: String? { self == .unavailable ? "Wallet unavailable" : "Context changed" }
+        case contextChanged, unavailable, startNotOffered
+        var errorDescription: String? {
+            switch self {
+            case .contextChanged: return "Context changed"
+            case .unavailable: return "Wallet unavailable"
+            case .startNotOffered: return "Not offered"
+            }
+        }
     }
 }
 @MainActor final class InternalTransferRunner {
@@ -162,9 +183,43 @@ final class RecoveryFormTests: XCTestCase {
         CoreShieldedDrainService.lookups = []
         CoreShieldedDrainService.suspendNextStatus = false
         CoreShieldedDrainService.unavailable = false
+        CoreShieldedDrainService.newDrainOffered = true
         CoreShieldedDrainService.statusGate = nil
         CoreShieldedDrainService.didRemoveMarker = nil
         return operation
+    }
+    @MainActor func testNewDrainNotOfferedEndsMaxAndKeepsTypedAmount() async {
+        _ = reset()
+        CoreShieldedDrainService.recorded = nil
+        CoreShieldedDrainService.newDrainOffered = false
+        let form = RecoveryForm()
+        form.amountText = "1"
+        let controller = form.controller!
+        controller.select()
+        await controller.task?.value
+        // The selection ends, so the owner shows its typed amount again, untouched; no Try again.
+        XCTAssertEqual(form.amountText, "1")
+        XCTAssertFalse(controller.isActive)
+        XCTAssertNil(controller.actionTitle)
+        XCTAssertEqual(controller.notice, "Not offered")
+        XCTAssertEqual(CoreShieldedDrainService.quotes, 0)
+    }
+    @MainActor func testNewDrainNotOfferedStillRecoversPendingOperation() async {
+        let operation = reset()
+        CoreShieldedDrainService.newDrainOffered = false
+        CoreShieldedDrainService.outcome = .init(state: .pending, outpoint: .init(txidWire: Data(), vout: 0))
+        let controller = RecoveryForm().controller!
+        controller.select()
+        await controller.task?.value
+        XCTAssertTrue(controller.isActive)
+        XCTAssertTrue(controller.isPending)
+        XCTAssertEqual(controller.pendingRecipient, operation.recipient)
+        XCTAssertEqual(CoreShieldedDrainService.quotes, 0)
+        await controller.performAction()?.value
+        XCTAssertTrue(controller.isCompleted)
+        XCTAssertNil(controller.notice)
+        XCTAssertNil(controller.actionTitle, "no New transfer where no new drain is offered")
+        XCTAssertEqual(CoreShieldedDrainService.quotes, 0)
     }
     @MainActor func testCompletedStatusShowsSuccessWithZeroCoreWithoutRequestingNewQuote() async {
         _ = reset()
@@ -359,7 +414,8 @@ final class RecoveryFormTests: XCTestCase {
         CoreShieldedDrainService.recorded = nil
         CoreShieldedDrainService.preview = .init(
             candidateInputCount: 2, candidateBalanceDuffs: 2_000_000, poolFeeCredits: 9_000,
-            estimatedL1FeeDuffs: 500, estimatedRecipientCredits: 1_999_500_000, status: .ready)
+            estimatedL1FeeDuffs: 500, estimatedRecipientCredits: 1_999_500_000,
+            estimatedLockDuffs: 1_999_500, status: .ready)
         let form = RecoveryForm()
         form.controller.select()
         await form.controller.task?.value
@@ -367,6 +423,7 @@ final class RecoveryFormTests: XCTestCase {
         XCTAssertEqual(CoreShieldedDrainService.quotes, 1)
         XCTAssertEqual(form.amountText, "1999500")
         XCTAssertEqual(form.controller.confirmation?.candidateBalanceDuffs, 2_000_000)
+        XCTAssertEqual(form.controller.confirmation?.estimatedLockDuffs, 1_999_500)
         XCTAssertNotNil(form.controller.estimateNotice)
         XCTAssertNil(form.controller.actionTitle)
         // An insufficient-funds quote carries nothing to confirm and names the owner's reason.
@@ -399,7 +456,7 @@ import Foundation
 import OSLog
 // Only unrelated app state and SDK deletion are substituted. Tests inject
 // deletion success/failure and use the real drain store on temporary files.
-enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable }
+enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable, walletDeletionIncomplete }
 @MainActor final class SwiftDashSDKHost {
     static let shared = SwiftDashSDKHost()
     var manager: Manager? { nil }
@@ -418,6 +475,12 @@ typealias AssetLockProbeStore = UnrelatedPerWalletState
 enum GeneratedWalletIdentityMarker { static func clear(walletId: Data) {} }
 enum DashConnectStores { static func removeAll(walletIdHex: String, in defaults: UserDefaults) {} }
 enum SPVChainStoreRebuild { static func finish(walletIds: [Data], scope: String) {} }
+enum DWLogger { static func log(_ message: String) {} }
+enum AppLogMessage { static func errorSummary(_ error: Error) -> String { "" } }
+final class CreditSendActivityDAO {
+    static let shared = CreditSendActivityDAO()
+    func delete(walletId: Data, scope: String) throws {}
+}
 @MainActor enum SwiftDashSDKWalletWiper {
     static let logger = Logger(subsystem: "core-drain-tests", category: "deletion")
 ''' + deletion + "\n}\n")

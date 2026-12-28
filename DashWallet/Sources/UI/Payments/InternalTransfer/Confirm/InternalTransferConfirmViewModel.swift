@@ -79,8 +79,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         networkFeeCredits: UInt64?,
         totalDuffs: Int64?,
         coreToPlatformLockDuffs: UInt64?,
-        withdrawalFeeCredits: UInt64?,
-        isFullPlatformWithdrawal: Bool,
+        coreAssetLockFeeDuffs: UInt64? = nil,
         isFullShieldedSweep: Bool,
         platformShieldAmountWasMax: Bool,
         coreShieldedDrain: CoreShieldedDrainConfirmation? = nil,
@@ -105,8 +104,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
                 amountDuffsUnsigned: amountDuffsUnsigned,
                 creditsAmount: creditsAmount,
                 coreToPlatformLockDuffs: coreToPlatformLockDuffs,
-                withdrawalFeeCredits: withdrawalFeeCredits,
-                isFullPlatformWithdrawal: isFullPlatformWithdrawal,
+                coreAssetLockFeeDuffs: coreAssetLockFeeDuffs,
                 isFullShieldedSweep: isFullShieldedSweep,
                 platformShieldAmountWasMax: platformShieldAmountWasMax,
                 coreShieldedDrain: coreShieldedDrain))
@@ -135,7 +133,8 @@ final class InternalTransferConfirmViewModel: ObservableObject {
     /// than taking a symbol inside the string.
     var dashAmountText: String {
         if let drain = request?.coreShieldedDrain {
-            guard let credits = drain.estimatedRecipientCredits else { return String(localized: "Max", comment: "Whole wallet intent") }
+            guard let credits = drain.estimatedRecipientCredits else { return String(localized: "Max",
+                comment: "Internal transfer › Confirm sheet: shown instead of the amount when the whole Core balance moves, amount not known yet. Max = maximum.") }
             return credits < 1000 ? "<0.00000001" : "≈ " + (credits / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol
         }
         return (request?.amountDuffsUnsigned ?? 0).dashAmount.formattedDashAmountWithoutCurrencySymbol
@@ -149,7 +148,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         guard request?.coreShieldedDrain != nil else { return nil }
         return String(
             localized: "All eligible Core funds available when you confirm will be moved to Shielded. The amount, total and fees shown are estimates. CoinJoin funds are excluded.",
-            comment: "Core drain confirmation")
+            comment: "Internal transfer › Confirm sheet: note when the whole Core balance moves to Shielded (private balance). Core = main balance; CoinJoin = mixed coins.")
     }
 
     var summary: TransferConfirmSummary {
@@ -166,7 +165,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         guard let request else { return nil }
         switch request.kind {
         case .route(let route):
-            return .route(route, isFullWithdrawal: request.isFullPlatformWithdrawal)
+            return .route(route)
         case .identityTopUp(let topUp):
             return .identityTopUp(from: topUp.source)
         case .identityWithdrawal(let withdrawal):
@@ -176,22 +175,37 @@ final class InternalTransferConfirmViewModel: ObservableObject {
 
     // MARK: - Actions
 
-    /// Runs the auth gate, then hands the transfer off. Returns whether the
-    /// sheet has finished with the user: it stays open when the PIN prompt was
-    /// backed out of, so Confirm can simply be tapped again, and when the
-    /// coins need combining first — everything else, including a refusal
-    /// because another transfer is still running, is announced by a toast on
-    /// the surface behind it.
-    func confirm() async -> Bool {
-        guard case .transfer(let request) = mode else { return false }
-        switch await runner.start(request) {
-        case .started, .busy, .walletReloading:
-            return true
-        case .notAuthorized:
-            return false
-        case .needsCoinConsolidation(let check):
+    /// What the sheet does after Confirm.
+    enum ConfirmResult: Equatable {
+        /// The runner took the transfer; it is running.
+        case handedOff
+        /// The runner refused it (another transfer is still running, the
+        /// wallet is reloading) and nothing was sent; a toast on the surface
+        /// behind the sheet says why.
+        case refused
+        /// The sheet stays open: the PIN prompt was backed out of, so Confirm
+        /// can simply be tapped again, or the coins need combining first.
+        case staysOpen
+    }
+
+    /// Runs the auth gate, then hands the transfer off.
+    func confirm() async -> ConfirmResult {
+        guard case .transfer(let request) = mode else { return .staysOpen }
+        let outcome = await runner.start(request)
+        if case .needsCoinConsolidation(let check) = outcome {
             coinConsolidationCheck = check
-            return false
+        }
+        return Self.result(of: outcome)
+    }
+
+    static func result(of outcome: InternalTransferRunner.StartOutcome) -> ConfirmResult {
+        switch outcome {
+        case .started:
+            return .handedOff
+        case .busy, .walletReloading:
+            return .refused
+        case .notAuthorized, .needsCoinConsolidation:
+            return .staysOpen
         }
     }
 

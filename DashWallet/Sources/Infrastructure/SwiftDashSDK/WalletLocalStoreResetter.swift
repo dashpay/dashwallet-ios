@@ -5,6 +5,8 @@
 
 import Foundation
 
+private let logger = AppLogger(category: "swift-sdk-migration.store-reset")
+
 /// The three per-scope store roots under the app's Documents directory. Every
 /// store path the host, the SPV coordinator and the devnet scope enumeration
 /// build starts from one of these; the local-store reset deletes their
@@ -334,7 +336,7 @@ struct WalletLocalStoreResetter: WalletLocalStoreResetting {
                 .record(scopes: walletScopes, fileManager: fileManager)
         } catch {
             let code = WalletPreparationFailure(error: error).codes.joined(separator: ",")
-            DWLogger.log("🧹 STORE-RESET FAILED recording rescan intent code=\(code)")
+            logger.error("🧹 STORE-RESET FAILED recording rescan intent code=\(code, privacy: .public)")
             throw WalletLocalStoreResetError.intentNotPersisted(code: code)
         }
 
@@ -349,7 +351,7 @@ struct WalletLocalStoreResetter: WalletLocalStoreResetting {
                     continue
                 } catch {
                     let code = WalletPreparationFailure(error: error).codes.joined(separator: ",")
-                    DWLogger.log("🧹 STORE-RESET FAILED at \(label)/\(scope) code=\(code) removedBefore=\(removed.count)")
+                    logger.error("🧹 STORE-RESET FAILED at \(label, privacy: .public)/\(scope, privacy: .public) code=\(code, privacy: .public) removedBefore=\(removed.count)")
                     throw WalletLocalStoreResetError.removalFailed(root: label, scope: scope, code: code)
                 }
                 removed.append(.init(root: label, scope: scope))

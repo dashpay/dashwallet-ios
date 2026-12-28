@@ -16,7 +16,6 @@
 #if DASHPAY
 
 import Combine
-import OSLog
 import SwiftDashSDK
 import SwiftUI
 import DashUIKit
@@ -27,9 +26,7 @@ import UIKit
 @MainActor
 final class DashPaySyncInfoViewModel: ObservableObject {
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.dashpay-sync-info")
+    private static let logger = AppLogger(category: "swift-sdk-migration.dashpay-sync-info")
 
     /// Whether a DashPay sync pass is currently in flight (mirror of
     /// `PlatformWalletManager.dashPaySyncIsSyncing`).
@@ -67,7 +64,8 @@ final class DashPaySyncInfoViewModel: ObservableObject {
 
     func syncNow() async {
         guard let manager = PlatformAddressSyncCoordinator.shared.platformWalletManager else {
-            lastError = String(localized: "Platform sync is not running", comment: "Sync diagnostics")
+            lastError = String(localized: "Platform sync is not running",
+                comment: "Sync Info › DashPay Sync Info: error after Sync Now when the Platform sync service has not started.")
             return
         }
         lastError = nil
@@ -80,7 +78,7 @@ final class DashPaySyncInfoViewModel: ObservableObject {
             }
         } catch {
             lastError = error.localizedDescription
-            Self.logger.error("👥 DASHPAY-SYNC-INFO :: dashPaySyncNow threw: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 DASHPAY-SYNC-INFO :: dashPaySyncNow threw: \(error)")
         }
         refreshLoopState()
         refreshLastSync()
@@ -147,7 +145,8 @@ struct DashPaySyncInfoScreen: View {
 
             // Header
             HStack {
-                Text(String(localized: "DashPay Sync Info", comment: "Sync diagnostics"))
+                Text(String(localized: "DashPay Sync Info",
+                    comment: "Menu › Sync Info: title of the diagnostics page about syncing DashPay data (usernames, contacts). DashPay is a product name."))
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundColor(.dash.primaryText)
@@ -186,12 +185,12 @@ struct DashPaySyncInfoScreen: View {
             if !viewModel.isManagerAvailable {
                 Image(systemName: "exclamationmark.circle")
                     .foregroundColor(.orange)
-                Text(String(localized: "Platform sync is not running", comment: "Sync diagnostics"))
+                Text(String(localized: "Platform sync is not running", comment: "Sync Info › DashPay Sync Info: status shown when the Platform sync service has not started."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Color.dash.secondaryText)
             } else if viewModel.isSyncing {
                 SwiftUI.ProgressView().scaleEffect(0.7)
-                Text(String(localized: "Syncing…", comment: "Sync diagnostics"))
+                Text(String(localized: "Syncing…", comment: "Sync Info › a sync status screen: status label next to a spinner while a sync is running."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
             } else if let lastSync = viewModel.lastSync {
@@ -201,15 +200,17 @@ struct DashPaySyncInfoScreen: View {
             } else {
                 Image(systemName: "circle.dashed")
                     .foregroundColor(Color.dash.secondaryText)
-                Text(String(localized: "Not synced yet", comment: "Sync diagnostics"))
+                Text(String(localized: "Not synced yet",
+                    comment: "Sync Info › a sync status screen: status shown when no sync has finished yet since the screen started tracking."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Color.dash.secondaryText)
             }
             Spacer()
             if let running = viewModel.isLoopRunning {
                 Text(running
-                     ? String(localized: "Recurring", comment: "Sync diagnostics")
-                     : String(localized: "Stopped", comment: "Sync diagnostics"))
+                     ? String(localized: "Recurring",
+                         comment: "Sync Info › DashPay Sync Info: state of the automatic DashPay sync that repeats in the background. An adjective: it runs repeatedly.")
+                     : String(localized: "Stopped", comment: "Sync Info › DashPay Sync Info: state of the automatic DashPay sync when it is not running. An adjective."))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(running ? .secondary : .orange)
             }
@@ -222,14 +223,15 @@ struct DashPaySyncInfoScreen: View {
     private func summaryCard(_ summary: DashPaySyncSummary) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(String(localized: "Last Manual Pass", comment: "Sync diagnostics"))
+                Text(String(localized: "Last Manual Pass",
+                    comment: "Sync Info › DashPay Sync Info: title of the card with the result of the last sync started with Sync Now. Pass = one sync run."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
             }
-            row(title: String(localized: "Wallets Synced", comment: "Sync diagnostics"),
+            row(title: String(localized: "Wallets Synced", comment: "Sync Info › DashPay Sync Info › Last Manual Pass: row title, the number of wallets synced without error."),
                 value: "\(summary.success)")
-            row(title: String(localized: "Wallets Failed", comment: "Sync diagnostics"),
+            row(title: String(localized: "Wallets Failed", comment: "Sync Info › DashPay Sync Info › Last Manual Pass: row title, the number of wallets whose sync failed."),
                 value: "\(summary.errors)")
         }
         .padding(16)
@@ -239,7 +241,7 @@ struct DashPaySyncInfoScreen: View {
 
     private func errorCard(message: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(String(localized: "Last Error", comment: "Sync diagnostics"))
+            Text(String(localized: "Last Error", comment: "Sync Info › a sync status screen: title of the card with the last error message of the sync. A noun phrase."))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.red)
             Text(message)
@@ -259,7 +261,7 @@ struct DashPaySyncInfoScreen: View {
         }) {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.clockwise")
-                Text(String(localized: "Sync Now", comment: "Sync diagnostics"))
+                Text(String(localized: "Sync Now", comment: "Sync Info › a sync status screen: button that starts a sync at once. A verb phrase: sync now."))
             }
             .font(.system(size: 14, weight: .semibold))
             .frame(maxWidth: .infinity)

@@ -1,6 +1,8 @@
 import Foundation
 import Network
 
+private let logger = AppLogger(category: "time-utils")
+
 @objc(DWDurationFormatter)
 final class DWDurationFormatter: NSObject {
     @objc(stringFromTimeInterval:)
@@ -12,7 +14,7 @@ final class DWDurationFormatter: NSObject {
 
         let wholeSeconds = max(0, floor(timeInterval))
         return formatter.string(from: wholeSeconds)
-            ?? String(localized: "\(Int(wholeSeconds)) second(s)", comment: "")
+            ?? String(localized: "\(Int(wholeSeconds)) second(s)", comment: "A duration, used when the system formatter fails. %lld = a number of seconds.")
     }
 }
 
@@ -150,7 +152,8 @@ class TimeUtils {
             
             guard networkTime != nil else {
                 throw NSError(domain: "TimeUtils", code: 1, userInfo: [
-                    NSLocalizedDescriptionKey: String(localized: "Failed to get network time", comment: "Device time check error"),
+                    NSLocalizedDescriptionKey: String(localized: "Failed to get network time",
+                        comment: "Error when the device clock check could not get the time from the network."),
                 ])
             }
         }
@@ -162,8 +165,13 @@ class TimeUtils {
         lastTimeWhenSkewChecked = currentTimeMillis
         lastTimeSkew = newSkew
         
-        print("CoinJoin: timeskew: \(currentTimeMillis)-\(networkTime!) = \(newSkew) s; source: \(timeSource)")
+        logTimeSkew(currentMillis: currentTimeMillis, networkMillis: networkTime!, skew: newSkew, source: timeSource)
         return newSkew
+    }
+
+    /// Info level, so the measurement is in the Log export on every build.
+    static func logTimeSkew(currentMillis: Int64, networkMillis: Int64, skew: TimeInterval, source: String) {
+        logger.info("CoinJoin: timeskew: \(currentMillis)-\(networkMillis) = \(skew) s; source: \(source, privacy: .public)")
     }
 }
 
