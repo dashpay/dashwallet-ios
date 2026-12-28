@@ -204,8 +204,48 @@ final class ContactActionOrderTests: XCTestCase {
         viewModel.needsDashPayEnable = true
         XCTAssertTrue(viewModel.showsDashPayIntro)
 
+        XCTAssertFalse(viewModel.listOffersDashPayEnable)
+
         viewModel.needsDashPayEnable = false
         XCTAssertFalse(viewModel.showsDashPayIntro)
+    }
+
+    /// Private requests reach an identity without the pair, so the intro must
+    /// not cover them, and the list then leads to "Enable DashPay".
+    func testAPrivateRequestOrContactTakesThePlaceOfTheIntro() {
+        let lists: [(name: String, relationship: ContactRelationship, list: ReferenceWritableKeyPath<ContactsViewModel, [ContactItem]>)] = [
+            ("a waiting request", .incoming, \.incomingRequests),
+            ("a contact", .established, \.contacts),
+            ("a request of one's own", .outgoing, \.outgoingRequests),
+            ("one that is on its way", .outgoing, \.unsettledRequests),
+        ]
+        for (name, relationship, list) in lists {
+            let viewModel = ContactsViewModel()
+            viewModel.needsDashPayEnable = true
+            XCTAssertTrue(viewModel.showsDashPayIntro, name)
+
+            viewModel[keyPath: list] = [
+                .fixture(relationship: relationship, createdAt: Date(), requestKind: .keyExchange),
+            ]
+            XCTAssertFalse(viewModel.showsDashPayIntro, name)
+            XCTAssertTrue(viewModel.listOffersDashPayEnable, name)
+
+            viewModel.needsDashPayEnable = false
+            XCTAssertFalse(viewModel.showsDashPayIntro, name)
+            XCTAssertFalse(viewModel.listOffersDashPayEnable, name)
+        }
+    }
+
+    func testAContactPaymentIsWrittenInTheRegionsNumberFormat() {
+        func text(_ duffs: UInt64, _ direction: DashPayPaymentDirection) -> String {
+            SwiftDashSDKContactsService.ContactPayment(
+                txid: "", amountDuffs: duffs, direction: direction, memo: nil, date: Date(), fiatString: nil
+            ).signedDashText
+        }
+        let separator = Locale.current.decimalSeparator ?? "."
+        XCTAssertEqual(text(3_450_000, .sent), "-0\(separator)0345 DASH")
+        XCTAssertEqual(text(1, .received), "+0\(separator)00000001 DASH")
+        XCTAssertEqual(text(200_000_000, .received), "+2 DASH")
     }
 
     /// Send to a username adds the pair from a sheet over the tab, which gets

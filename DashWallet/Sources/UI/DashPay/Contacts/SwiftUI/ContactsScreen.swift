@@ -34,14 +34,20 @@ final class ContactsViewModel: ObservableObject {
     @Published var errorMessage: String? = nil
 
     /// True while the main identity's persisted key set lacks the DIP-15
-    /// ENCRYPTION/DECRYPTION pair — without it nobody can send this
-    /// identity a contact request. Drives the "Enable DashPay" intro.
+    /// ENCRYPTION/DECRYPTION pair. Without it only private requests, which
+    /// come through key exchanges, reach this identity.
     @Published var needsDashPayEnable = false
     @Published var isEnablingDashPay = false
 
     /// Whether the tab is the "Enable DashPay" intro instead of the contacts.
+    /// Never over a private request or contact, which need no such keys.
     var showsDashPayIntro: Bool {
-        needsDashPayEnable
+        needsDashPayEnable && isEmpty
+    }
+
+    /// Whether the list of contacts offers "Enable DashPay" itself.
+    var listOffersDashPayEnable: Bool {
+        needsDashPayEnable && !isEmpty
     }
 
     /// Own-identity snapshot for the banner (display name, @username,
@@ -302,6 +308,32 @@ struct ContactsScreen: View {
                 // editor from here once that wiring has a shared owner.
                 SDKIdentityProfileSheet()
             }
+            // Here and not on the intro, which a request that arrives while
+            // the sheet is open replaces with the list.
+            .sheet(
+                isPresented: $showingEnableDashPay,
+                onDismiss: {
+                    // The action begins with the PIN prompt, which cannot
+                    // be presented while this sheet is still leaving.
+                    if pendingEnableDashPay {
+                        pendingEnableDashPay = false
+                        viewModel.enableDashPay()
+                    }
+                }
+            ) {
+                DashUIKit.BottomSheet(showBackButton: .constant(false)) {
+                    EnableDashPayConfirmSheet(
+                        viewModel: viewModel,
+                        onEnable: {
+                            pendingEnableDashPay = true
+                            showingEnableDashPay = false
+                        })
+                }
+                // .medium can clip at large Dynamic Type sizes; the sheet
+                // content scrolls and .large stays reachable.
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.hidden)
+            }
             .sheet(
                 isPresented: $viewModel.showEnableSuccess,
                 onDismiss: {
@@ -352,10 +384,9 @@ struct ContactsScreen: View {
     @ViewBuilder
     private var content: some View {
         if viewModel.showsDashPayIntro {
-            // Until the identity has its contact-key pair the tab is the
-            // DashPay pitch: what it is, why enable it, and the one CTA.
-            // The contacts UI (and its add affordances) appear only once
-            // requests can actually be exchanged.
+            // Until the identity has its contact-key pair, or a private
+            // request or contact, the tab is the DashPay pitch: what it is,
+            // why enable it, and the one CTA.
             VStack(spacing: 0) {
                 DashUIKit.NavigationBar(central: {
                     Text(String(localized: "DashPay", comment: "DashPay tab: title in the navigation bar before DashPay is set up. Product name."))
@@ -366,30 +397,6 @@ struct ContactsScreen: View {
                     viewModel: viewModel,
                     showingEnableDashPay: $showingEnableDashPay)
             }
-                .sheet(
-                    isPresented: $showingEnableDashPay,
-                    onDismiss: {
-                        // The action begins with the PIN prompt, which cannot
-                        // be presented while this sheet is still leaving.
-                        if pendingEnableDashPay {
-                            pendingEnableDashPay = false
-                            viewModel.enableDashPay()
-                        }
-                    }
-                ) {
-                    DashUIKit.BottomSheet(showBackButton: .constant(false)) {
-                        EnableDashPayConfirmSheet(
-                            viewModel: viewModel,
-                            onEnable: {
-                                pendingEnableDashPay = true
-                                showingEnableDashPay = false
-                            })
-                    }
-                        // .medium can clip at large Dynamic Type sizes; the
-                        // sheet content scrolls and .large stays reachable.
-                        .presentationDetents([.medium, .large])
-                        .presentationDragIndicator(.hidden)
-                }
         } else {
             VStack(spacing: 0) {
                 dashPayBanner
@@ -489,6 +496,11 @@ struct ContactsScreen: View {
                     .padding(.horizontal, 15)
                     .padding(.top, 12)
 
+                if viewModel.listOffersDashPayEnable && trimmedFilter.isEmpty {
+                    enableDashPayRow
+                        .padding(.top, 12)
+                }
+
                 if !filteredIncoming.isEmpty {
                     sectionHeader(
                         String(format: String(localized: "Contact Requests (%d)",
@@ -555,6 +567,38 @@ struct ContactsScreen: View {
         .onChange(of: filterText) { _, newValue in
             viewModel.updateNetworkSearch(query: newValue)
         }
+    }
+
+    /// The way to "Enable DashPay" for someone whose private request or
+    /// contact took the place of the intro.
+    private var enableDashPayRow: some View {
+        Button {
+            showingEnableDashPay = true
+        } label: {
+            cardRow {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(String(localized: "Enable DashPay", comment: "DashPay: add the identity keys other users need to send contact requests"))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.dash.blue)
+                        Text(String(localized: "People with an older app can only send you contact requests after you enable DashPay.",
+                            comment: "DashPay › Contacts: text under the button 'Enable DashPay' above the list of contacts. Older app = an older version of a Dash wallet app."))
+                            .font(.system(size: 13))
+                            .foregroundColor(.dash.secondaryText)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.dash.tertiaryText)
+                        .accessibilityHidden(true)
+                }
+                .padding(14)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.isEnablingDashPay)
     }
 
     /// Discovery teaser under the local sections while the user types:
@@ -708,8 +752,7 @@ struct ContactsScreen: View {
 
 /// The Contacts tab's pre-enable takeover: pitches DashPay, links the
 /// FAQ, and carries the single Enable CTA. Shown while the main identity
-/// lacks the DIP-15 contact-key pair (it can neither send nor receive
-/// contact requests until then).
+/// lacks the DIP-15 contact-key pair and has no private request or contact.
 private struct DashPayIntroView: View {
     @ObservedObject var viewModel: ContactsViewModel
     @Binding var showingEnableDashPay: Bool
