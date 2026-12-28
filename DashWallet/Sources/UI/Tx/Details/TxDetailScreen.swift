@@ -55,6 +55,7 @@ struct TxDetailScreen: View {
                 DashUIKit.NavigationBar(leading: { EmptyView() }, trailing: {
                     DashUIKit.NavigationBarElement.close.button(action: onClose)
                 })
+                .disabled(viewModel.holdsScreenForRemoval)
             }
 
             ScrollView {
@@ -73,17 +74,23 @@ struct TxDetailScreen: View {
                 .padding(.top, chrome == .closeButton ? 0 : 8)
                 .padding(.bottom, 20)
             }
+            // The dim covers the content, not the bars: Close stays tappable
+            // and reachable by VoiceOver during a retry, on the top bar and on
+            // the bottom button. A removal holds the screen, so Close is off
+            // then. VoiceOver skips the content under the dim, as touches do.
+            .accessibilityHidden(viewModel.progressMessage != nil)
+            .overlay { progressOverlay }
 
             if chrome == .bottomCloseButton {
                 DashUIKit.DashButton(
-                    text: String(localized: "Close", comment: ""),
+                    text: String(localized: "Close", comment: "Transaction details: button, a verb: closes the transaction details screen."),
                     fillsWidth: true, size: .large, style: .filledBlue, action: onClose)
+                    .disabled(viewModel.holdsScreenForRemoval)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 15)
             }
         }
         .background(Color(uiColor: .dw_secondaryBackground()).ignoresSafeArea())
-        .overlay { progressOverlay }
         .overlay(alignment: .bottom) { toastOverlay }
         .onAppear { viewModel.start() }
         .alert(
@@ -93,9 +100,9 @@ struct TxDetailScreen: View {
         ) { alert in
             if let confirmTitle = alert.confirmTitle {
                 Button(confirmTitle, role: .destructive) { alert.onConfirm?() }
-                Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
+                Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
             } else {
-                Button(String(localized: "OK", comment: ""), role: .cancel) { alert.onDismiss?() }
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) { alert.onDismiss?() }
             }
         } message: { alert in
             Text(alert.message)
@@ -200,7 +207,7 @@ struct TxDetailScreen: View {
         case .copyRawTransaction:
             actionRow(String(localized: "Copy Raw Transaction", comment: "Raw transaction inspector"), action: copyRawTransaction)
         case .explorer:
-            actionRow(String(localized: "View in Block Explorer", comment: "")) { showsExplorerPicker = true }
+            actionRow(String(localized: "View in Block Explorer", comment: "Transaction details: button, a verb: opens the transaction on a block explorer website.")) { showsExplorerPicker = true }
         case .swapExplorer(let title):
             actionRow(title) {
                 if let link = viewModel.model.swapExplorerLink { openURL(link.url) }
@@ -252,10 +259,9 @@ struct TxDetailScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(40)
             }
-            // VoiceOver stays on the overlay, as touches do, until the work
-            // is over.
+            // `.isModal` would hide the bar's Close from VoiceOver too, so the
+            // content under the dim is hidden instead.
             .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isModal)
         }
     }
 
@@ -293,7 +299,7 @@ struct TxDetailScreen: View {
     private func copyRawTransaction() {
         if let hex = viewModel.rawTransactionHex() {
             UIPasteboard.general.string = hex
-            withAnimation { viewModel.toast = .init(style: .copied, message: String(localized: "Copied", comment: "")) }
+            withAnimation { viewModel.toast = .init(style: .copied, message: String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied.")) }
         } else {
             withAnimation {
                 viewModel.toast = .init(style: .info, message: String(localized: "Raw transaction unavailable", comment: "Raw transaction inspector"))

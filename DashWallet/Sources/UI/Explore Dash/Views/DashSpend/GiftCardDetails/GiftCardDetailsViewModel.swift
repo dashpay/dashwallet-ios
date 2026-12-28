@@ -182,6 +182,21 @@ struct GiftCardDetailsUIState {
     var needsSignIn: Bool = false
     var provider: String? = nil
     var cards: [GiftCardDetailsCardItem] = []
+    /// A CardsRelay purchase with no card yet: the sheet says that it is on its way and asks no provider for it.
+    var isOnItsWay: Bool = false
+}
+
+/// The provider a stored purchase was made with, read from its `provider` text.
+private enum GiftCardSource {
+    case ctx, piggyCards, cardsRelay
+
+    init(_ provider: String?) {
+        switch provider {
+        case "PiggyCards": self = .piggyCards
+        case GiftCardProvider.cardsRelay.displayName: self = .cardsRelay
+        default: self = .ctx // also a purchase stored before the provider was
+        }
+    }
 }
 
 private struct GiftCardOrderMetadata: Codable {
@@ -205,10 +220,12 @@ class GiftCardDetailsViewModel: ObservableObject {
     private var cancellableBag = Set<AnyCancellable>()
     private lazy var ctxSpendRepository = CTXSpendRepository.shared
     private lazy var piggyCardsRepository = PiggyCardsRepository.shared
-    private lazy var giftCardsDAO = GiftCardsDAOImpl.shared
+    private let giftCardsDAO: GiftCardsDAO
     private lazy var customIconDAO = IconBitmapDAOImpl.shared
     private lazy var txMetadataDAO = TransactionMetadataDAOImpl.shared
     private var tickerTimer: Timer?
+    /// These details open right after a CardsRelay payment: its transaction is looked for again, once.
+    private var mayWaitForTransaction: Bool
     /// Polls served since the ticker started, successful or not — drives the "still working on
     /// it" copy. Counting failures alone (as this once did) never reached the threshold while
     /// CTX was healthily answering "not fulfilled yet", so the hint never appeared.
@@ -234,8 +251,10 @@ class GiftCardDetailsViewModel: ObservableObject {
         return formatter
     }()
 
-    init(txId: Data, shouldLoadTransaction: Bool = true) {
+    init(txId: Data, shouldLoadTransaction: Bool = true, giftCardsDAO: GiftCardsDAO = GiftCardsDAOImpl.shared) {
         self.txId = txId
+        self.giftCardsDAO = giftCardsDAO
+        mayWaitForTransaction = shouldLoadTransaction
         if shouldLoadTransaction {
             loadTransaction()
         }
@@ -284,17 +303,18 @@ class GiftCardDetailsViewModel: ObservableObject {
         stopTicker()
     }
 
-    private func loadTransaction() {
-        Task.detached { [weak self] in
-            guard let self = self else { return }
-
-            let transaction = SwiftDashSDKWalletSource.fetch(txid: self.txId)
-
-            await MainActor.run {
-                if let tx = transaction {
-                    self.uiState.purchaseDate = tx.date
-                    self.uiState.transaction = tx
+    /// - Parameter attempts: how often to look, a second apart: a payment that has just gone out may not be stored yet.
+    private func loadTransaction(attempts: Int = 1) {
+        Task.detached { [weak self, txId] in
+            for attempt in 1 ... attempts {
+                if attempt > 1 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+                guard self != nil else { return }
+                guard let transaction = SwiftDashSDKWalletSource.fetch(txid: txId) else { continue }
+                await MainActor.run { [weak self] in
+                    self?.uiState.purchaseDate = transaction.date
+                    self?.uiState.transaction = transaction
                 }
+                return
             }
         }
     }
@@ -318,6 +338,11 @@ class GiftCardDetailsViewModel: ObservableObject {
             self.uiState.isClaimLink = isClaimLink
             self.uiState.barcodeImage = barcodeImage
             self.uiState.cards = displayCards
+            self.uiState.isOnItsWay = GiftCardSource(card.provider) == .cardsRelay && displayCards.isEmpty
+            if self.uiState.isOnItsWay, self.uiState.transaction == nil, self.mayWaitForTransaction {
+                self.mayWaitForTransaction = false
+                self.loadTransaction(attempts: 15)
+            }
 
             if shouldStartPolling(for: card, hasDisplayCards: !displayCards.isEmpty) {
                 self.startTicker()
@@ -341,14 +366,21 @@ class GiftCardDetailsViewModel: ObservableObject {
             && CTXGiftCardDelivery.isAwaited(storedNumber: card.number, hasOrderReference: card.note != nil)
     }
 
+    /// Whether there is an order to ask the provider about. A CardsRelay row never is: its card is read from
+    /// CardsRelay, not from here (TODO(MO-1191)). One arm per source, no wildcard: a new source must decide.
     private func hasOrderToFetch(_ card: GiftCard) -> Bool {
-        CTXGiftCardDelivery.hasOrderToFetch(
-            provider: card.provider,
-            hasOrderReference: card.note != nil,
-            number: card.number,
-            pin: card.pin,
-            barcodeValue: card.barcodeValue
-        )
+        switch GiftCardSource(card.provider) {
+        case .cardsRelay:
+            return false
+        case .piggyCards, .ctx:
+            return CTXGiftCardDelivery.hasOrderToFetch(
+                provider: card.provider,
+                hasOrderReference: card.note != nil,
+                number: card.number,
+                pin: card.pin,
+                barcodeValue: card.barcodeValue
+            )
+        }
     }
 
     private func startTicker() {
@@ -463,14 +495,15 @@ class GiftCardDetailsViewModel: ObservableObject {
         let txIdHex = txId.map { String(format: "%02x", $0) }.joined()
         DWLogger.log("DashSpend: Fetching gift card - Provider: \(providerName), TxId: \(txIdHex)")
 
-        if giftCard.provider == "PiggyCards" {
+        if GiftCardSource(giftCard.provider) == .piggyCards {
             await fetchPiggyCardsGiftCardInfo()
         } else {
             await fetchCTXGiftCardInfo()
         }
     }
 
-    private func fetchCTXGiftCardInfo() async {
+    // Internal, so a test can count what is asked of each provider.
+    func fetchCTXGiftCardInfo() async {
         guard let giftCard = await giftCardsDAO.get(byTxId: txId) else {
             stopTicker()
             return
@@ -504,7 +537,9 @@ class GiftCardDetailsViewModel: ObservableObject {
             DWLogger.log("DashSpend: CTX gift card status: \(Self.loggableCTXStatus(response.status)), "
                 + "number: \(response.cardNumber?.isEmpty == false), "
                 + "redeemUrl: \(response.redeemUrl?.isEmpty == false), "
-                + "barcodeUrl: \(response.barcodeUrl?.isEmpty == false)")
+                + "barcodeUrl: \(response.barcodeUrl?.isEmpty == false), "
+                + "currency: \(AppLogMessage.singleLine(response.cryptoCurrency ?? "", maxLength: 16)), "
+                + "created: \(AppLogMessage.singleLine(response.created ?? "nil", maxLength: 40))")
 
             switch response.status.lowercased() {
             case "fulfilled":
@@ -554,7 +589,8 @@ class GiftCardDetailsViewModel: ObservableObject {
                     ) {
                         await MainActor.run {
                             self.uiState.loadingError = DashSpendError.customError(
-                                String(localized: "Gift card details are unavailable. Please contact support.", comment: "")
+                                String(localized: "Gift card details are unavailable. Please contact support.",
+                                    comment: "DashSpend › Gift card details: error message when the provider sent no card details for the order.")
                             )
                             self.uiState.canRetryLoading = true
                         }
@@ -563,10 +599,12 @@ class GiftCardDetailsViewModel: ObservableObject {
                 }
 
             case "rejected":
-                endOrder(message: String(localized: "Gift card purchase was rejected", comment: ""))
+                endOrder(message: String(localized: "Gift card purchase was rejected",
+                    comment: "DashSpend › Gift card details: message shown when the gift card provider rejected the order."))
 
             case "expired":
-                endOrder(message: String(localized: "Gift card order expired. Please contact support.", comment: "DashSpend"))
+                endOrder(message: String(localized: "Gift card order expired. Please contact support.",
+                    comment: "DashSpend › Gift card details: message shown when the gift card order expired before it was paid."))
 
             default:
                 fulfilledAnswersWithoutDetails = CTXGiftCardDelivery.fulfilledAnswersWithoutDetails(
@@ -592,7 +630,7 @@ class GiftCardDetailsViewModel: ObservableObject {
         }
     }
 
-    private func fetchPiggyCardsGiftCardInfo() async {
+    func fetchPiggyCardsGiftCardInfo() async {
         guard let giftCard = await giftCardsDAO.get(byTxId: txId),
               let note = giftCard.note else {
             stopTicker()
@@ -625,7 +663,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                 guard !payload.isEmpty else {
                     endOrder(message: String(
                         localized: "Gift card details are unavailable. Please contact support.",
-                        comment: ""
+                        comment: "DashSpend › Gift card details: error message when the provider sent no card details for the order."
                     ))
                     return
                 }
@@ -656,13 +694,16 @@ class GiftCardDetailsViewModel: ObservableObject {
                 stopTicker()
 
             case "rejected":
-                endOrder(message: String(localized: "Gift card purchase was rejected", comment: ""))
+                endOrder(message: String(localized: "Gift card purchase was rejected",
+                    comment: "DashSpend › Gift card details: message shown when the gift card provider rejected the order."))
 
             case "cancelled":
-                endOrder(message: String(localized: "Gift card order was cancelled", comment: "DashSpend"))
+                endOrder(message: String(localized: "Gift card order was cancelled",
+                    comment: "DashSpend › Gift card details: message shown when the gift card order was cancelled."))
 
             case "failed":
-                endOrder(message: String(localized: "Gift card order failed. Please contact support.", comment: "DashSpend"))
+                endOrder(message: String(localized: "Gift card order failed. Please contact support.",
+                    comment: "DashSpend › Gift card details: message shown when the gift card provider could not complete the order."))
 
             default:
                 break
@@ -846,31 +887,7 @@ class GiftCardDetailsViewModel: ObservableObject {
     /// Internal so tests can check which values draw nothing.
     func imageFromBarcode(value: String?, format: String?) -> UIImage? {
         guard let value = GiftCardDetailsCardItem.nonBlank(value) else { return nil }
-        let barcodeFormat = BarcodeFormat.normalized(format)
-        let filterName = barcodeFormat.ciFilterName
-
-        let transform: CGAffineTransform
-        switch barcodeFormat {
-        case .qrCode, .aztec:
-            transform = CGAffineTransform(scaleX: 6.0, y: 6.0)
-        case .pdf417:
-            transform = CGAffineTransform(scaleX: 3.0, y: 3.0)
-        default:
-            transform = CGAffineTransform(scaleX: 3.0, y: 5.0)
-        }
-
-        guard let filterName, let filter = CIFilter(name: filterName) else { return nil }
-        filter.setValue(value.data(using: .utf8), forKey: "inputMessage")
-        if barcodeFormat == .qrCode {
-            filter.setValue("M", forKey: "inputCorrectionLevel")
-        }
-
-        guard let outputImage = filter.outputImage else { return nil }
-        let transformedImage = outputImage.transformed(by: transform)
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(transformedImage, from: transformedImage.extent) else { return nil }
-
-        return UIImage(cgImage: cgImage)
+        return QRCodeGenerator.barcodeImage(value: value, format: BarcodeFormat.normalized(format))
     }
 }
 
@@ -966,6 +983,19 @@ extension GiftCardDetailsViewModel {
             hasBeenPollingForLongTime: true,
             provider: "CTX",
             cards: []
+        )
+        return viewModel
+    }
+
+    static func previewOnItsWayCard() -> GiftCardDetailsViewModel {
+        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false)
+        viewModel.uiState = GiftCardDetailsUIState(
+            merchantName: "Mock Number",
+            formattedPrice: "$25.00",
+            merchantIcon: UIImage(systemName: "cart.fill"),
+            purchaseDate: Date(timeIntervalSince1970: 1_713_657_600),
+            provider: "CardsRelay",
+            isOnItsWay: true
         )
         return viewModel
     }

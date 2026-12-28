@@ -11,6 +11,7 @@
 //
 
 import UIKit
+import SwiftUI
 import XCTest
 @testable import dashpay
 
@@ -99,17 +100,57 @@ final class ExploreListNavigationTests: XCTestCase {
         XCTAssertEqual(atmList.dismissCount, 1)
     }
 
+    // MARK: - DashSpend sign-in
+
+    private func giftCardPlace() -> ExplorePointOfUse {
+        let merchant = ExplorePointOfUse.Merchant(merchantId: "1", paymentMethod: .giftCard, type: .physical, deeplink: nil,
+                                                  savingsBasisPoints: 0, denominationsType: nil, redeemType: nil)
+        return ExplorePointOfUse(id: 1, name: "Place", category: .merchant(merchant), active: true, city: nil,
+                                 territory: nil, address1: nil, address2: nil, address3: nil, address4: nil,
+                                 latitude: nil, longitude: nil, website: nil, phone: nil, logoLocation: nil,
+                                 coverImage: nil, source: nil)
+    }
+
+    /// Details A -> all locations -> details B, with `signInSteps` sign-in screens over B.
+    private func stackSigningInFromB(signInSteps: Int) -> (UINavigationController, a: UIViewController, b: POIDetailsViewController) {
+        let a = POIDetailsViewController(pointOfUse: giftCardPlace())
+        let b = POIDetailsViewController(pointOfUse: giftCardPlace())
+        let navigation = UINavigationController()
+        navigation.viewControllers = [a, UIViewController(), b] + (0..<signInSteps).map { _ in UIViewController() }
+        return (navigation, a, b)
+    }
+
+    /// Whatever the number of sign-in screens, closing them returns to the details Buy was tapped on.
+    func testClosingTheSignInReturnsToTheSameDetails() {
+        for steps in 0...3 {
+            let (navigation, a, b) = stackSigningInFromB(signInSteps: steps)
+            b.closeSignIn(animated: false)
+            XCTAssertEqual(navigation.viewControllers.count, 3, "\(steps) steps")
+            XCTAssertTrue(navigation.viewControllers.first === a, "\(steps) steps")
+            XCTAssertTrue(navigation.topViewController === b, "\(steps) steps")
+        }
+    }
+
+    /// After a sign-in the payment screen is right over the details Buy was tapped on, so Back opens them.
+    func testAfterASignInThePaymentScreenIsOverTheSameDetails() {
+        for provider in [GiftCardProvider.cardsRelay, .ctx] {
+            for steps in 1...3 {
+                let (navigation, _, b) = stackSigningInFromB(signInSteps: steps)
+                b.continueAfterSignIn(provider: provider)
+                XCTAssertEqual(navigation.viewControllers.count, 4, "\(provider), \(steps) steps")
+                XCTAssertTrue(navigation.previousController === b, "\(provider), \(steps) steps")
+                XCTAssertTrue(navigation.viewControllers.last is UIHostingController<DashSpendPayScreen>,
+                              "\(provider), \(steps) steps")
+            }
+        }
+    }
+
     // MARK: - Show all locations
 
     /// A location opened from "Show all locations" completes a payment or a
     /// gift card purchase through the handlers the merchant's details got.
     func testShowAllLocationsCarriesTheDetailsHandlers() {
-        let merchant = ExplorePointOfUse.Merchant(merchantId: "1", paymentMethod: .giftCard, type: .physical, deeplink: nil,
-                                                  savingsBasisPoints: 0, denominationsType: nil, redeemType: nil)
-        let place = ExplorePointOfUse(id: 1, name: "Place", category: .merchant(merchant), active: true, city: nil,
-                                      territory: nil, address1: nil, address2: nil, address3: nil, address4: nil,
-                                      latitude: nil, longitude: nil, website: nil, phone: nil, logoLocation: nil,
-                                      coverImage: nil, source: nil)
+        let place = giftCardPlace()
         let details = POIDetailsViewController(pointOfUse: place)
         var paid = false
         var sold = false
@@ -151,7 +192,9 @@ final class ExploreListNavigationTests: XCTestCase {
     /// The tab must still end on its root, and the card is shown only after that.
     func testPurchaseDuringTheDismissalWaitsForItThenTakesTheTabBackToItsRoot() throws {
         let root = UIViewController()
-        let navigationController = UINavigationController(rootViewController: root)
+        let navigationController = AppearanceReportingNavigationController(rootViewController: root)
+        let appeared = expectation(description: "navigation controller appeared")
+        navigationController.onDidAppear = { appeared.fulfill() }
         // A window outside the app's scene never finishes its animations, so the dismissal would
         // never end (see ReceiveAmountRequestTests).
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -166,7 +209,8 @@ final class ExploreListNavigationTests: XCTestCase {
         navigationController.pushViewController(UIViewController(), animated: false)
         navigationController.pushViewController(UIViewController(), animated: false)
         navigationController.pushViewController(UIViewController(), animated: false)
-        waitForMainQueue()
+        // Before the navigation controller has appeared, UIKit may run an animated pop without a transition.
+        wait(for: [appeared], timeout: 5)
 
         navigationController.popViewController(animated: true)
         let shown = expectation(description: "card shown")
@@ -203,7 +247,9 @@ final class ExploreListNavigationTests: XCTestCase {
     func testDuringATransitionTheNextStepWaitsForItsEnd() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.keyWindow
-        let navigationController = UINavigationController(rootViewController: UIViewController())
+        let navigationController = AppearanceReportingNavigationController(rootViewController: UIViewController())
+        let appeared = expectation(description: "navigation controller appeared")
+        navigationController.onDidAppear = { appeared.fulfill() }
         let window = UIWindow(windowScene: scene)
         window.rootViewController = navigationController
         window.makeKeyAndVisible()
@@ -212,9 +258,12 @@ final class ExploreListNavigationTests: XCTestCase {
             previousKeyWindow?.makeKey()
         }
         navigationController.pushViewController(UIViewController(), animated: false)
-        waitForMainQueue()
+        // Before the navigation controller has appeared, UIKit may run an animated pop without a transition.
+        wait(for: [appeared], timeout: 5)
 
         navigationController.popViewController(animated: true)
+        let transition = try XCTUnwrap(navigationController.transitionCoordinator, "the pop runs in a transition")
+        XCTAssertTrue(transition.isAnimated)
         let ran = expectation(description: "ran")
         var hasRun = false
         var transitionRunningWhenRun = true
@@ -251,6 +300,17 @@ private final class PresentedNavigationController: UINavigationController {
     var presenter: UIViewController?
 
     override var presentingViewController: UIViewController? { presenter }
+}
+
+/// Reports when it has appeared. From then on an animated pop runs in a transition.
+private final class AppearanceReportingNavigationController: UINavigationController {
+    var onDidAppear: (() -> Void)?
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        onDidAppear?()
+        onDidAppear = nil
+    }
 }
 
 private final class SpyNavigationController: UINavigationController {

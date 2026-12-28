@@ -96,14 +96,14 @@ NS_ASSUME_NONNULL_END
 
         DWActionButton *okButton = [[DWActionButton alloc] init];
         okButton.translatesAutoresizingMaskIntoConstraints = NO;
-        [okButton setTitle:NSLocalizedString(@"OK", nil) forState:UIControlStateNormal];
+        [okButton setTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.") forState:UIControlStateNormal];
         [okButton addTarget:self
                       action:@selector(okButtonAction)
             forControlEvents:UIControlEventTouchUpInside];
 
         DWBorderedActionButton *cancelButton = [[DWBorderedActionButton alloc] initWithFrame:CGRectZero];
         cancelButton.translatesAutoresizingMaskIntoConstraints = NO;
-        [cancelButton setTitle:NSLocalizedString(@"Cancel", nil) forState:UIControlStateNormal];
+        [cancelButton setTitle:NSLocalizedString(@"Cancel", @"Button, a verb: cancel the action and close the alert, sheet or screen.") forState:UIControlStateNormal];
         [cancelButton addTarget:self
                          action:@selector(cancelButtonAction)
                forControlEvents:UIControlEventTouchUpInside];

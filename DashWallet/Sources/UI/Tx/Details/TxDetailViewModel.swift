@@ -16,6 +16,7 @@
 //
 
 import Combine
+import CoreData
 import DashUIKit
 import UIKit
 
@@ -83,11 +84,14 @@ final class TxDetailViewModel: ObservableObject {
     }
 
     /// What the header shows, built when the rows are rebuilt rather than
-    /// while the view renders. The fiat amount takes a database read, so it
-    /// is read off the main actor once (`loadFiatAmount`) and is blank until
-    /// then. The Dash amount is drawn by the view, which owns its font.
+    /// while the view renders. The fiat amount needs the metadata, a database
+    /// read made off the main actor once (`loadMetadata`), and is blank until
+    /// then. The Dash amount is drawn by the view, which owns its font;
+    /// `dashAmount` is its text, so that a change of the amount is a change of
+    /// the header.
     struct Header: Equatable {
         let title: String
+        let dashAmount: String
         let fiatAmount: String
         let contactParty: TxDetailModel.ContactParty?
         let icon: UIImage
@@ -97,9 +101,14 @@ final class TxDetailViewModel: ObservableObject {
     let model: TxDetailModel
     @Published private(set) var sections: [SectionContent] = []
     @Published private(set) var header: Header?
-    /// Read once, off the main actor: a transaction's fiat value does not
-    /// change while its details are open. `nil` until the read is back.
-    private var fiatAmount: String?
+    /// The transaction's metadata, read once off the main actor and keyed by
+    /// its txid, so it does not depend on the accounting. The fiat value is
+    /// worked out from it on every rebuild, from the transaction as it is
+    /// then: this holds the input, never a value derived from the transaction.
+    private var metadata: TransactionMetadata?
+    private var metadataLoaded = false
+    /// Counts the reads, so that an older one finishing last is dropped.
+    private var metadataReads = 0
     @Published var alert: Alert?
     @Published var toast: Toast?
     /// The message of the progress overlay while a retry or a removal runs.
@@ -108,7 +117,9 @@ final class TxDetailViewModel: ObservableObject {
     /// host must not let the screen close in between, because only this
     /// screen can tell the user what the removal did and, when the wallet
     /// stopped, the two steps that recover it.
-    @Published private(set) var holdsScreenForRemoval = false
+    /// `internal(set)` only so tests can put the screen into the hold; the
+    /// removal is the one writer in the app.
+    @Published internal(set) var holdsScreenForRemoval = false
 
     /// Asks the host to close the screen, with a message to show where the
     /// user lands (this screen's own toast would leave with it).
@@ -116,6 +127,7 @@ final class TxDetailViewModel: ObservableObject {
 
     private let recoveryInputs: AnyPublisher<TxDetailModel.RecoveryInput, Never>
     private var recoveryObservation: AnyCancellable?
+    private var accountingObservation: AnyCancellable?
     private var started = false
     /// Single-flight guard shared by the retry and the removal.
     private var isBusy = false
@@ -138,7 +150,7 @@ final class TxDetailViewModel: ObservableObject {
         // lookup starts before the first rebuild, so that rebuild already
         // reads it as pending.
         model.resolveExplorerFee { [weak self] in self?.rebuild() }
-        loadFiatAmount()
+        loadMetadata()
         rebuild()
 
         // Dash DEX swap legs get an extra "View NEAR/Maya Explorer" action; the
@@ -154,23 +166,54 @@ final class TxDetailViewModel: ObservableObject {
         // A swap order shown before its Dash transaction exists changes status
         // while the screen is up.
         model.observeSwapOrderPlaceholder { [weak self] in self?.rebuild() }
+
+        // A transaction opened before the selected wallet's accounting arrived
+        // has no amount or direction yet: the rows are rebuilt once it lands.
+        if model.transaction.sdkNetAmount == nil {
+            let txid = model.transaction.txHashData
+            accountingObservation = NotificationCenter.default.publisher(for: .NSManagedObjectContextDidSave)
+                .filter { TransactionObserver.saveTouchesAccounting($0) }
+                .map { _ in txid }
+                .prepend(txid) // The save may have preceded presentation of this snapshot.
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] id in
+                    // The store read runs off the main actor; its result is
+                    // applied back here, where the view model lives.
+                    Task { [weak self] in
+                        let refreshed = await Task.detached(priority: .userInitiated) {
+                            SwiftDashSDKWalletSource.fetch(txid: id)
+                        }.value
+                        guard let self, let refreshed, self.model.applyAccounting(refreshed) else { return }
+                        self.accountingObservation = nil
+                        // The row may have been written, or its rate stamped, since
+                        // the screen opened: read it again, as the old screen did
+                        // when it took the new transaction.
+                        self.loadMetadata()
+                        // The fee lookup starts before the rebuild, so the rebuild
+                        // already reads it as pending.
+                        self.model.resolveExplorerFee { [weak self] in self?.rebuild() }
+                        self.rebuild()
+                    }
+                }
+        }
     }
 
     /// Reads the transaction's metadata on a background thread and rebuilds
-    /// the header with its fiat value. The DAO is safe to call from any
-    /// thread; the amount itself is formatted back on the main actor.
-    private func loadFiatAmount() {
-        guard model.swapOrderPlaceholder == nil else {
-            fiatAmount = TxDetailModel.missingValue
-            return
-        }
+    /// the header, which formats the fiat value from it. At the open and when
+    /// the accounting lands; the newest read wins. The DAO is safe to call from
+    /// any thread.
+    private func loadMetadata() {
+        guard model.swapOrderPlaceholder == nil else { return }
         let txHash = model.transaction.txHashData
+        metadataReads += 1
+        let read = metadataReads
         Task { [weak self] in
             let metadata = await Task.detached(priority: .userInitiated) {
                 TransactionMetadataDAOImpl.shared.get(by: txHash)
             }.value
-            guard let self else { return }
-            self.fiatAmount = self.model.transaction.fiatAmount(using: metadata)
+            guard let self, read == self.metadataReads else { return }
+            self.metadata = metadata
+            self.metadataLoaded = true
             // The header only: the rows did not change.
             self.updateHeader()
         }
@@ -245,8 +288,14 @@ final class TxDetailViewModel: ObservableObject {
     }
 
     private func updateHeader() {
-        // A space while the fiat value loads keeps the header's height.
-        let header = Header(title: model.title, fiatAmount: fiatAmount ?? " ", contactParty: model.contactParty,
+        // A space while the metadata loads keeps the header's height.
+        let fiat = model.swapOrderPlaceholder != nil
+            ? TxDetailModel.missingValue
+            : (metadataLoaded ? model.transaction.fiatAmount(using: metadata) : " ")
+        // The text only tells the header when the amount changed; the view
+        // draws it with its own font.
+        let amount = model.dashAmountString(with: UIFont.preferredFont(forTextStyle: .body)).string
+        let header = Header(title: model.title, dashAmount: amount, fiatAmount: fiat, contactParty: model.contactParty,
                             icon: model.icon, tintColor: model.tintColor)
         // Only a real change reaches the view, so the avatar keeps its loaded
         // image across rebuilds.

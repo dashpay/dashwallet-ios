@@ -49,7 +49,93 @@ final class TXDetailAccessibilityEscapeTests: XCTestCase {
         XCTAssertFalse(detail.isViewLoaded)
     }
 
+    /// The send success screen has only Close as its way out: escape closes
+    /// it the same way, so the send flow finishes.
+    func testEscapeOnTheSendSuccessScreenFinishesTheSendFlow() {
+        let success = RecordingSuccessDetail(model: makeModel())
+        let delegate = FinishCounter()
+        success.delegate = delegate
+
+        XCTAssertTrue(success.accessibilityPerformEscape())
+        XCTAssertEqual(success.dismissals, 1)
+        XCTAssertEqual(delegate.finishes, 1)
+        XCTAssertFalse(success.isViewLoaded)
+    }
+
+    /// Close and escape both land in `closeAction`: while the screen is
+    /// already being dismissed, the send flow is not finished a second time.
+    func testTheSendSuccessScreenFinishesTheSendFlowOnce() {
+        let success = RecordingSuccessDetail(model: makeModel())
+        let delegate = FinishCounter()
+        success.delegate = delegate
+        success.dismissing = true
+
+        success.closeAction()
+        _ = success.accessibilityPerformEscape()
+
+        XCTAssertEqual(success.dismissals, 0)
+        XCTAssertEqual(delegate.finishes, 0)
+    }
+
+    /// Close, then escape before the dismissal is over: the send flow
+    /// finishes once.
+    func testCloseThenEscapeFinishesTheSendFlowOnce() {
+        let success = RecordingSuccessDetail(model: makeModel())
+        let delegate = FinishCounter()
+        success.delegate = delegate
+
+        success.closeAction()
+        _ = success.accessibilityPerformEscape()
+
+        XCTAssertEqual(success.dismissals, 1)
+        XCTAssertEqual(delegate.finishes, 1)
+    }
+
+    /// A removal's outcome is still due: escape closes nothing, on the send
+    /// success screen and on the plain detail alike.
+    func testEscapeClosesNothingWhileARemovalIsHeld() {
+        let success = RecordingSuccessDetail(model: makeModel())
+        let delegate = FinishCounter()
+        success.delegate = delegate
+        success.viewModel.holdsScreenForRemoval = true
+
+        XCTAssertTrue(success.accessibilityPerformEscape())
+        XCTAssertEqual(success.dismissals, 0)
+        XCTAssertEqual(delegate.finishes, 0)
+
+        let detail = makeDetail()
+        let hook = CountingHook(returning: true)
+        detail.onAccessibilityEscape = hook.callAsFunction
+        detail.viewModel.holdsScreenForRemoval = true
+
+        XCTAssertTrue(detail.accessibilityPerformEscape())
+        XCTAssertEqual(hook.calls, 0)
+    }
+
     // MARK: - Helpers
+
+    /// A success screen that records its dismissal instead of running one.
+    private final class RecordingSuccessDetail: SuccessTxDetailViewController {
+        var dismissing = false
+        private(set) var dismissals = 0
+
+        override var isBeingDismissed: Bool { dismissing }
+
+        override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+            dismissals += 1
+            // A real dismissal is under way from here on.
+            dismissing = true
+            completion?()
+        }
+    }
+
+    private final class FinishCounter: NSObject, SuccessTxDetailViewControllerDelegate {
+        private(set) var finishes = 0
+
+        func txDetailViewControllerDidFinish(controller: SuccessTxDetailViewController) {
+            finishes += 1
+        }
+    }
 
     private final class CountingHook {
         private let result: Bool

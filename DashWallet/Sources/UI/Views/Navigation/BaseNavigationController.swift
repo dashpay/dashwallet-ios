@@ -260,12 +260,6 @@ extension UINavigationController {
         setViewControllers(viewControllers, animated: animated)
     }
     
-    func popToViewController<T>(ofType type: T.Type, animated: Bool) {
-        if let controller = controller(by: type) {
-            popToViewController(controller, animated: animated)
-        }
-    }
-
     /// Pops the top page once anything presented over the stack (an alert,
     /// a confirmation dialog) has gone, so the pop never starts while that
     /// presentation is still being dismissed.
@@ -475,9 +469,9 @@ private struct UIKitNavigationBar: View {
     private static func accessibilityLabel(for element: DashUIKit.NavigationBarElement) -> String? {
         switch element {
         case .back:
-            return String(localized: "Back", comment: "Accessibility")
+            return String(localized: "Back", comment: "Navigation bar: VoiceOver label of the back arrow, a verb: go to the previous screen.")
         case .close:
-            return String(localized: "Close", comment: "Accessibility")
+            return String(localized: "Close", comment: "Navigation bar: VoiceOver label of the X button that closes the screen.")
         case .plus, .info:
             return nil
         }
