@@ -129,6 +129,8 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
     }
 
     /// The title pays a person, so it does not borrow DashSpend's "Pay %@" (pay an amount) and its translations.
+    /// After a translation pull this compares real German: if the service fills "Pay %@ (contact)" with the price
+    /// button's text, it fails on purpose — the title needs its own translation.
     func testTheTitleNamesTheContactUnderItsOwnKey() throws {
         let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
         XCTAssertEqual(vm.title, "Pay Alice")

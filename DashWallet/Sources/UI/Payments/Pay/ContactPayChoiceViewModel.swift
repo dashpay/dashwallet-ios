@@ -72,9 +72,10 @@ final class ContactPayChoiceViewModel: ObservableObject {
     /// The title read from `bundle` (the app's when nil). Its own key: "Pay %@" is DashSpend's button, translated for
     /// an amount, not a person.
     static func title(of contact: ContactItem, bundle: Bundle? = nil) -> String {
-        String(
-            localized: "Pay %@ (contact)", defaultValue: "Pay \(contact.displayTitle)", bundle: bundle,
-            comment: "Send to a contact › Pay choice sheet: title of the sheet, a verb: pay the contact (a person). %@ = the contact's name.")
+        String(format: String(
+            localized: "Pay %@ (contact)", defaultValue: "Pay %@", bundle: bundle,
+            comment: "Send to a contact › Pay choice sheet: title of the sheet, a verb: pay the contact (a person). %@ = the contact's name."),
+            contact.displayTitle)
     }
 
     init(contact: ContactItem, reader: ContactRecipientReading) {
