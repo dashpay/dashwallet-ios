@@ -77,6 +77,20 @@ final class TXDetailAccessibilityEscapeTests: XCTestCase {
         XCTAssertEqual(delegate.finishes, 0)
     }
 
+    /// Close, then escape before the dismissal is over: the send flow
+    /// finishes once.
+    func testCloseThenEscapeFinishesTheSendFlowOnce() {
+        let success = RecordingSuccessDetail(model: makeModel())
+        let delegate = FinishCounter()
+        success.delegate = delegate
+
+        success.closeAction()
+        _ = success.accessibilityPerformEscape()
+
+        XCTAssertEqual(success.dismissals, 1)
+        XCTAssertEqual(delegate.finishes, 1)
+    }
+
     /// A removal's outcome is still due: escape closes nothing, on the send
     /// success screen and on the plain detail alike.
     func testEscapeClosesNothingWhileARemovalIsHeld() {
@@ -109,6 +123,8 @@ final class TXDetailAccessibilityEscapeTests: XCTestCase {
 
         override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
             dismissals += 1
+            // A real dismissal is under way from here on.
+            dismissing = true
             completion?()
         }
     }

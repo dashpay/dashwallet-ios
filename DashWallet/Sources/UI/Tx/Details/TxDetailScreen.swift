@@ -80,13 +80,16 @@ struct TxDetailScreen: View {
                     DashUIKit.DashButton(
                         text: String(localized: "Close", comment: ""),
                         fillsWidth: true, size: .large, style: .filledBlue, action: onClose)
+                        .disabled(viewModel.holdsScreenForRemoval)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 15)
                 }
             }
             // The dim covers the content, not the bar: Close stays tappable
             // and reachable by VoiceOver during a retry. A removal holds the
-            // screen, so Close is off then.
+            // screen, so Close is off then. VoiceOver skips the content under
+            // the dim, as touches do.
+            .accessibilityHidden(viewModel.progressMessage != nil)
             .overlay { progressOverlay }
         }
         .background(Color(uiColor: .dw_secondaryBackground()).ignoresSafeArea())
@@ -254,10 +257,9 @@ struct TxDetailScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(40)
             }
-            // VoiceOver stays on the overlay, as touches do, until the work
-            // is over.
+            // `.isModal` would hide the bar's Close from VoiceOver too, so the
+            // content under the dim is hidden instead.
             .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isModal)
         }
     }
 

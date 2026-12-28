@@ -109,6 +109,8 @@ final class TxDetailViewModel: ObservableObject {
     /// host must not let the screen close in between, because only this
     /// screen can tell the user what the removal did and, when the wallet
     /// stopped, the two steps that recover it.
+    /// `internal(set)` only so tests can put the screen into the hold; the
+    /// removal is the one writer in the app.
     @Published internal(set) var holdsScreenForRemoval = false
 
     /// Asks the host to close the screen, with a message to show where the
@@ -159,7 +161,7 @@ final class TxDetailViewModel: ObservableObject {
 
         // A transaction opened before the selected wallet's accounting arrived
         // has no amount or direction yet: the rows are rebuilt once it lands.
-        if model.transaction.sdkNetAmount == nil {
+        if model.transaction.sdkNetAmount == nil, model.swapOrderPlaceholder == nil {
             let txid = model.transaction.txHashData
             accountingObservation = NotificationCenter.default.publisher(for: .NSManagedObjectContextDidSave)
                 .filter { TransactionObserver.saveTouchesAccounting($0) }
