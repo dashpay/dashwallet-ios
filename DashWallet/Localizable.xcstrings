@@ -46196,6 +46196,12 @@
         }
       }
     },
+    "A private contact request is paid from your Shielded balance, which has no funds to spend." : {
+      "comment" : "DashPay › Contacts: error when a private contact request cannot be paid for. Shielded = the wallet's private balance."
+    },
+    "A private contact request is paid from your Shielded balance, which has not loaded yet. Try again in a moment." : {
+      "comment" : "DashPay › Contacts: error when a private contact request cannot be paid for yet. Shielded = the wallet's private balance."
+    },
     "A single wallet's recovery phrase cannot authorize deleting multiple different wallets." : {
       "comment" : "Recover Wallet › wipe shortcut: alert message; the wipe is refused because several wallets are stored on this device.",
       "localizations" : {
@@ -115423,6 +115429,9 @@
           }
         }
       }
+    },
+    "Checking whether it was sent" : {
+      "comment" : "DashPay › Contacts: second line of a contact row while the app does not know yet whether the user's contact request or answer reached the network. Keep it short."
     },
     "Checking…" : {
       "comment" : "Request details: status text next to a spinner while the app checks something (the proof link or the vote).\nSend › Address step: label of the Continue button while the entered address is being checked. Present participle.",
@@ -404851,6 +404860,21 @@
         }
       }
     },
+    "Private (contact request)" : {
+      "comment" : "DashPay › Contacts and Notifications: badge on a contact request that nothing on the blockchain links to the two people. Adjective; keep it short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Private"
+          }
+        }
+      }
+    },
+    "Private contact request" : {
+      "comment" : "Shielded activity: title of a row for the fee of a private DashPay contact request, or of the answer to one. A noun."
+    },
     "Private contact requests (so who you connect with stays private), Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are all coming soon." : {
       "comment" : "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance.",
       "localizations" : {
@@ -405643,6 +405667,9 @@
           }
         }
       }
+    },
+    "Private document" : {
+      "comment" : "Shielded activity: title of a row for a fee paid to store a private document on Dash Platform. A noun."
     },
     "Private key" : {
       "comment" : "Menu › Tools › Masternode Keychain › key list: row title, the private key of this key pair.",
@@ -482442,6 +482469,9 @@
         }
       }
     },
+    "Shielded activity" : {
+      "comment" : "Shielded activity: title of a row for an operation of the private Shielded balance that this version of the app has no name for. A noun."
+    },
     "Shielded address" : {
       "comment" : "Send screen: label under the typed address naming its kind, a private (shielded) address.\nSend › Enter amount: caption of the destination, a private Shielded Dash address. Noun.\nSend: label naming the kind of the recipient's address, a private (shielded) address.",
       "localizations" : {
@@ -543256,6 +543286,9 @@
     "The network no longer accepts payments to this type of Platform address." : {
       "comment" : "Platform refusal: the receiving address is of the old type"
     },
+    "The network no longer accepts private contact requests." : {
+      "comment" : "DashPay › Contacts: error when the network has switched off the keys that private contact requests are signed with."
+    },
     "The network no longer accepts this kind of request." : {
       "comment" : "Platform refusal: the contract takes no new documents of this type"
     },
@@ -548936,6 +548969,12 @@
           }
         }
       }
+    },
+    "The private contact requests with this person could not be checked." : {
+      "comment" : "DashPay › Contacts: error when the network's data that decides a private contact request was not complete, and trying again at once does not help."
+    },
+    "The private contact requests with this person could not be checked. Please try again." : {
+      "comment" : "DashPay › Contacts: error when the network's data that decides a private contact request was not complete, and trying again can help."
     },
     "The purchase limits for this merchant have changed. Please contact CTX Support for more information." : {
       "comment" : "DashSpend: error message when the store's amount limits changed. CTX is the name of a gift card provider.",
@@ -562612,6 +562651,9 @@
         }
       }
     },
+    "The wallet is still restoring your private payments. Please try again later." : {
+      "comment" : "DashPay › Contacts: error when a contact request has to wait until the wallet restored its private payments."
+    },
     "The wallet is still stored on this device. Please try again." : {
       "comment" : "Delete wallet: alert message under 'Couldn’t Delete Wallet'.",
       "localizations" : {
@@ -571429,6 +571471,9 @@
           }
         }
       }
+    },
+    "This app cannot keep private contact requests safe on this device, so they are turned off." : {
+      "comment" : "DashPay › Contacts: error when the app's storage lacks what private contact requests need."
     },
     "This app has a key on another identity of this wallet. Switch to that identity to turn it off." : {
       "comment" : "DashConnect › Connections: error message when the app's key is on another Dash Platform identity of this wallet.",
@@ -586211,6 +586256,9 @@
         }
       }
     },
+    "This person cannot receive private contact requests yet." : {
+      "comment" : "DashPay › Contacts: error when the other person's DashPay identity (account) has no key a private contact request can be written to."
+    },
     "This PIN will be required to unlock your app every time when you use it." : {
       "comment" : "Set PIN screen: description under the PIN keypad.",
       "localizations" : {
@@ -593066,6 +593114,12 @@
           }
         }
       }
+    },
+    "This version of the app does not know this type of operation. Update the app to see its details." : {
+      "comment" : "Shielded activity › details: note on an operation of the private Shielded balance the app has no name for"
+    },
+    "This version of the app does not support private contact requests on this network." : {
+      "comment" : "DashPay › Contacts: error when the app works with an older version of the network's rules than private contact requests need."
     },
     "This version of the wallet cannot read how the app's contract keeps its keys. Update the wallet." : {
       "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.",
@@ -663083,6 +663137,9 @@
         }
       }
     },
+    "Waiting for confirmation" : {
+      "comment" : "DashPay › Contacts: second line of a contact row while the user's private contact request or answer is not confirmed yet. Keep it short."
+    },
     "Waiting for connections" : {
       "comment" : "Sync Info › Core Sync Status: sync state while the wallet waits to connect to network nodes.",
       "localizations" : {
@@ -685763,6 +685820,9 @@
           }
         }
       }
+    },
+    "You already have a private connection with this person." : {
+      "comment" : "DashPay › Contacts: error when the user asks for a new private connection with a person they already have one with."
     },
     "You already requested this name — the network vote is in progress. You'll find it under My Names." : {
       "comment" : "Username marketplace: contested request already submitted by this identity",
@@ -709700,6 +709760,9 @@
     "Your earlier payment is kept. Do not pay again." : {
       "comment" : "New identity: its keys were refused after it was paid for"
     },
+    "Your earlier private contact request to this person is not confirmed yet." : {
+      "comment" : "DashPay › Contacts: error when an earlier private contact request to the same person is paid for and still waits for confirmation."
+    },
     "Your Email is not stored in the DashPay wallet nor on any servers. It is used once to get your Gravatar account details and then discarded." : {
       "comment" : "DashPay › Edit profile › Gravatar photo: privacy note under the email field. DashPay is the app's name; do not translate Gravatar.",
       "localizations" : {
@@ -711280,6 +711343,9 @@
           }
         }
       }
+    },
+    "Your identity does not have the keys for private contact requests yet." : {
+      "comment" : "DashPay › Contacts: error when the user's DashPay identity (account) lacks the keys a private contact request needs."
     },
     "Your identity has its own balance, separate from the Dash on your wallet's home screen." : {
       "comment" : "DashConnect: what identity funding limits are",

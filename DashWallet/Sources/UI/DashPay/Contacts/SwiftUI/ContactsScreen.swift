@@ -196,6 +196,11 @@ final class ContactsViewModel: ObservableObject {
         await service.syncNow()
     }
 
+    /// Reads requests that come through key exchanges while the screen is shown.
+    func keepRequestsCurrent() async {
+        await service.keepRequestsCurrent()
+    }
+
     func accept(_ item: ContactItem) {
         runAction(on: item) { service in
             try await service.acceptContactRequest(from: item.contactIdentityId)
@@ -339,6 +344,7 @@ struct ContactsScreen: View {
                 Text(viewModel.errorMessage ?? "")
             }
             .onAppear { viewModel.refresh() }
+            .task { await viewModel.keepRequestsCurrent() }
         }
     }
 
@@ -1125,9 +1131,10 @@ struct ContactRow: View {
         .frame(height: 70)
     }
 
-    /// Show the username as the second line when the first line is the
+    /// What holds the pair, else the username when the first line is the
     /// profile display name or alias (both known and different).
     private var secondaryLine: String? {
+        if let hold = item.hold { return hold.caption }
         guard let username = item.username?.withoutDashSuffix,
               !username.isEmpty,
               username != item.displayTitle else { return nil }
@@ -1153,11 +1160,16 @@ struct IncomingRequestRow: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                     .lineLimit(1)
-                if let username = item.username?.withoutDashSuffix, !username.isEmpty, username != item.displayTitle {
-                    Text(username)
-                        .font(.system(size: 12))
-                        .foregroundColor(.dash.tertiaryText)
-                        .lineLimit(1)
+                HStack(spacing: 6) {
+                    if item.requestKind == .keyExchange {
+                        PrivateRequestBadge()
+                    }
+                    if let secondaryLine {
+                        Text(secondaryLine)
+                            .font(.system(size: 12))
+                            .foregroundColor(.dash.tertiaryText)
+                            .lineLimit(1)
+                    }
                 }
             }
             Spacer()
@@ -1172,12 +1184,41 @@ struct IncomingRequestRow: View {
                 }
                 .foregroundColor(.dashGolden)
                 .padding(.trailing, 12)
-            } else {
+            } else if item.hold == nil {
                 AcceptPillButton(action: onAccept)
                 IgnoreCircleButton(action: onIgnore)
                     .padding(.trailing, 12)
             }
         }
         .frame(height: 70)
+    }
+
+    private var secondaryLine: String? {
+        if let hold = item.hold { return hold.caption }
+        guard let username = item.username?.withoutDashSuffix,
+              !username.isEmpty, username != item.displayTitle else { return nil }
+        return username
+    }
+}
+
+/// Marks a request that came through a key exchange: nothing on chain links
+/// the two people.
+struct PrivateRequestBadge: View {
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 9, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(String(
+                localized: "Private (contact request)", defaultValue: "Private",
+                comment: "DashPay › Contacts and Notifications: badge on a contact request that nothing on the blockchain links to the two people. Adjective; keep it short."))
+                .font(.system(size: 11, weight: .medium))
+        }
+        .foregroundColor(.dash.blue)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(Color.dash.blue.opacity(0.1)))
+        .fixedSize()
+        .accessibilityElement(children: .combine)
     }
 }

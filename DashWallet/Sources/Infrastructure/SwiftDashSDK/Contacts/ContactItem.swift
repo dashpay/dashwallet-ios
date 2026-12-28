@@ -37,6 +37,38 @@ enum ContactRelationship: Equatable {
     case established
 }
 
+/// How a contact request travelled.
+enum ContactRequestKind: Equatable, Sendable {
+    /// One of DashPay's older types, public or private.
+    case older
+    /// Through a key exchange: nothing on chain links the two people.
+    case keyExchange
+    /// Not known: the wallet has not read it, or could not be asked.
+    case unknown
+}
+
+/// Why no new request to a contact, and no answer to one, can go out now.
+enum ContactHold: Equatable, Sendable {
+    /// One was sent and nothing settled whether the network took it.
+    case mayHaveBeenSent
+    /// A private one is being paid for, or is paid for and not read back yet.
+    case pending
+
+    /// The state as a contact row's second line.
+    var caption: String {
+        switch self {
+        case .mayHaveBeenSent:
+            return String(
+                localized: "Checking whether it was sent",
+                comment: "DashPay › Contacts: second line of a contact row while the app does not know yet whether the user's contact request or answer reached the network. Keep it short.")
+        case .pending:
+            return String(
+                localized: "Waiting for confirmation",
+                comment: "DashPay › Contacts: second line of a contact row while the user's private contact request or answer is not confirmed yet. Keep it short.")
+        }
+    }
+}
+
 /// One row of the contacts read model: a contact identity plus the
 /// display fields joined from the synced DashPay profile cache and
 /// the local DPNS-label hint store.
@@ -102,6 +134,13 @@ struct ContactItem: Identifiable, Equatable {
     /// Nil when that direction's row doesn't exist (pending states).
     let incomingCreatedAt: Date?
     let outgoingCreatedAt: Date?
+
+    /// How the request the row stands for travelled: the user's own while it
+    /// waits for an answer, the contact's latest one otherwise.
+    let requestKind: ContactRequestKind
+
+    /// Set while the user's request or answer to this contact is unsettled.
+    let hold: ContactHold?
 
     var id: Data { contactIdentityId }
 
