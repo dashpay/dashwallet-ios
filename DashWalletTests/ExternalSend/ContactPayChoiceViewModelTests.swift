@@ -347,9 +347,19 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         reader.hold = true
         listed.held = [contact(username: "alicia")]
         notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
-        await contactListDelivered()
-        XCTAssertEqual(vm.shielded, .checking)
-        vm.chooseShielded()
+        // The first main-queue turn after the change's delivery, before any task the delivery started: a tap here
+        // must already find the row checking.
+        let tapped = expectation(description: "a tap right after the change")
+        var stateAtTap: ContactPayChoiceViewModel.ShieldedState?
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                stateAtTap = vm.shielded
+                vm.chooseShielded()
+            }
+            tapped.fulfill()
+        }
+        await fulfillment(of: [tapped], timeout: 2)
+        XCTAssertEqual(stateAtTap, .checking)
         XCTAssertEqual(picked, [], "no Shielded on alice's answer under alicia's title")
         for _ in 0 ..< 200 where !reader.isHeld { await Task.yield() }
         reader.release()
