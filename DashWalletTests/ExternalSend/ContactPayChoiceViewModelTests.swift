@@ -136,7 +136,9 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
             .path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:)))
         let priceButton = de.localizedString(forKey: "Pay %@", value: nil, table: nil)
         XCTAssertNotEqual(priceButton, "Pay %@", "the price button is translated in German")
-        XCTAssertNotEqual(de.localizedString(forKey: "Pay %@ (contact)", value: nil, table: nil), priceButton)
+        let titleInGerman = ContactPayChoiceViewModel.title(of: contact(), bundle: de)
+        XCTAssertNotEqual(titleInGerman, String(format: priceButton, "Alice"))
+        XCTAssertTrue(titleInGerman.contains("Alice"))
     }
 
     // MARK: - Reads
