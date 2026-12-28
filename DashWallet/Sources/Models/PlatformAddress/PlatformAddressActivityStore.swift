@@ -149,15 +149,6 @@ struct OwnPlatformCredit: Equatable {
         return credits
     }
 
-    /// The credit a Core → Platform payment to someone else brings back: what
-    /// is left of the lock after the recipient's amount, on an own address.
-    static func externalFundingRemainder(
-        _ remainder: String, recipientAmountDuffs: UInt64, lockValueDuffs: UInt64
-    ) -> [OwnPlatformCredit] {
-        guard lockValueDuffs > recipientAmountDuffs else { return [] }
-        return [OwnPlatformCredit(
-            address: remainder, maxDuffs: Int64(clamping: lockValueDuffs - recipientAmountDuffs))]
-    }
 }
 
 // MARK: - Record

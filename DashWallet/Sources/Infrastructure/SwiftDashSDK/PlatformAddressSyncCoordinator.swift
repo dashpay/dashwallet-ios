@@ -1134,20 +1134,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
         DWLogger.log("PLATFORM-FUND: core to another Platform address, lock=\(lockValueDuffs)")
 
-        let updated = try await PlatformAddressActivityDAO.shared.expecting(
-            OwnPlatformCredit.externalFundingRemainder(
-                env.remainderAddress, recipientAmountDuffs: recipientAmountDuffs, lockValueDuffs: lockValueDuffs),
-            walletId: env.walletId, networkRaw: env.network.platformLedgerKey
-        ) {
-            try await env.addressWallet.fundFromAssetLockExternal(
-                amountDuffs: lockValueDuffs,
-                fundingAccountIndex: 0,
-                platformAccountIndex: env.accountIndex,
-                destinations: destinations,
-                signer: signer,
-                onAssetLockBuilt: onAssetLockBuilt,
-                maxFeeDuffs: maxFeeDuffs)
-        }
+        let updated = try await env.addressWallet.fundFromAssetLockExternal(
+            amountDuffs: lockValueDuffs,
+            fundingAccountIndex: 0,
+            platformAccountIndex: env.accountIndex,
+            destinations: destinations,
+            signer: signer,
+            onAssetLockBuilt: onAssetLockBuilt,
+            maxFeeDuffs: maxFeeDuffs)
 
         applyUpdatedBalances(updated, walletId: env.walletId, context: env.container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-external-completed")
@@ -1186,10 +1180,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let rowRecordsRecipients = lock.map { $0.platformAddressRecipients != nil }
         let lockValueDuffs = lock.flatMap { UInt64(exactly: $0.amountDuffs) }
         // The read waits for the wallet's state, so it runs off the main actor.
-        let (recorded, recipients) = await Task.detached {
-            let read = Result { try wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout) }
-            let recorded = Self.recordedRecipients(rowRecordsRecipients: rowRecordsRecipients) { try read.get() }
-            return (recorded, (try? read.get()) ?? [])
+        let recorded = await Task.detached {
+            Self.recordedRecipients(rowRecordsRecipients: rowRecordsRecipients) {
+                try wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout)
+            }
         }.value
         // The app's record or the lock's row; a row that cannot be read counts as external.
         let knownExternal = AssetLockRecoveryService.isExternalLock(
@@ -1201,13 +1195,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         switch try Self.fundResumeTarget(recorded: recorded, knownExternal: knownExternal) {
         case .recordedRecipients:
             DWLogger.log("PLATFORM-FUND: resume to the recorded recipients of another Platform address")
-            updated = try await PlatformAddressActivityDAO.shared.expecting(
-                recordedRemainderCredits(recipients, lockValueDuffs: lockValueDuffs),
-                walletId: wallet.walletId, networkRaw: network.platformLedgerKey
-            ) {
-                try await addressWallet.resumeFundFromAssetLockToRecordedRecipients(
-                    outPointTxid: outPointTxid, outPointVout: outPointVout, signer: signer)
-            }
+            updated = try await addressWallet.resumeFundFromAssetLockToRecordedRecipients(
+                outPointTxid: outPointTxid, outPointVout: outPointVout, signer: signer)
         case .ownAddresses:
             guard let recipientAmountDuffs else { throw SendError.invalidAmount }
             let env = try resolveFundEnvironment(recipientAmountDuffs: recipientAmountDuffs)
@@ -1251,28 +1240,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 recipient: env.recipientAddress, remainder: env.remainderAddress,
                 recipientAmountDuffs: recipientAmountDuffs, lockValueDuffs: lockValueDuffs),
             walletId: env.walletId, networkRaw: env.network.platformLedgerKey, payment)
-    }
-
-    /// What a resumed payment to someone else brings to this wallet: what is
-    /// left of the lock, on the own address the lock recorded for it. Empty
-    /// when the address or the lock's value is not known; the change then
-    /// shows as received.
-    private func recordedRemainderCredits(
-        _ recipients: [PlatformAddressDestinationFunding], lockValueDuffs: UInt64?
-    ) -> [OwnPlatformCredit] {
-        guard let lockValueDuffs,
-              let remainder = recipients.first(where: { $0.credits == nil })?.destination,
-              let address = (derivedAddresses + derivedPostQuantumAddresses).first(where: {
-                  (try? PlatformAddressText.storageBytes(fromBech32m: $0.address)) == remainder.storageBytes
-              })?.address
-        else { return [] }
-        let paidCredits = recipients.compactMap(\.credits).reduce(UInt64(0)) { total, credits in
-            let (sum, overflow) = total.addingReportingOverflow(credits)
-            return overflow ? .max : sum
-        }
-        return OwnPlatformCredit.externalFundingRemainder(
-            address, recipientAmountDuffs: paidCredits / PlatformAddressActivityUnitPolicy.creditsPerDuff,
-            lockValueDuffs: lockValueDuffs)
     }
 
     /// Whom a resumed Core → Platform lock pays.

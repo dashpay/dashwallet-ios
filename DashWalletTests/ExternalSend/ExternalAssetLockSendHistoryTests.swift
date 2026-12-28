@@ -620,6 +620,9 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             outPointHex: "\(String(repeating: "f1", count: 32)):0", walletId: wallet, transactionBytes: Data(),
             fundingTypeRaw: 4, identityIndexRaw: 0, amountDuffs: 1_062_000, statusRaw: 4, identityRecipient: nil,
             platformAddressRecipients: Data([1])))
+        // Balances count only after a finished sync pass.
+        container.mainContext.insert(PersistentPlatformAddressesSyncState(
+            walletId: wallet, network: .testnet, syncHeight: 1, syncTimestamp: 0, lastKnownRecentBlock: 0))
         try container.mainContext.save()
         for credits: UInt64 in [0, 46_000 * 1_000] {
             PlatformAddressActivityRecorder.observe(
