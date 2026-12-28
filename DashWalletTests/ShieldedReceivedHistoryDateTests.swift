@@ -72,8 +72,10 @@ final class ShieldedReceivedHistoryDateTests: XCTestCase {
         XCTAssertEqual(groups.first?.items.map(\.id), [live.id])
     }
 
-    /// Two received payments are two rows, each dated when it was first seen.
-    func testEachReceivedPaymentIsOneRow() {
+    /// Two received entries stay two rows, newest first, each under its own first-seen time. That the SDK records one
+    /// entry per received payment, dated when first seen, is rs-platform-wallet's
+    /// `should_date_each_payment_received_after_the_first_scan_by_when_it_was_seen`.
+    func testTwoReceivedEntriesStayTwoRowsNewestFirst() {
         let first = received(0x01, firstSeenMs: firstSeenMs)
         let second = received(0x02, firstSeenMs: firstSeenMs + 60_000)
 

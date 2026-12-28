@@ -805,9 +805,11 @@ struct ContactProfileSheet: View {
             let opens = payViewModel.chooseCore()
             from.dismiss(animated: true) { if opens { showingPaySheet = true } }
         }
-        choice.onShielded = {
+        // Shielded pays the contact as the sheet checked and showed it, as Send to username's pay choice does.
+        choice.onShielded = { [unowned choice] in
+            let shown = choice.contact
             guard let host = payViewModel.chooseShielded() else { return from.dismiss(animated: true) }
-            from.dismiss(animated: true) { openSend(from: from, host: host) }
+            from.dismiss(animated: true) { openSend(to: shown, from: from, host: host) }
         }
         let host = ContactPayChoiceSheetHost.present(choice, over: from, onClose: { from.dismiss(animated: true) })
         host.onDisappear = {
@@ -819,8 +821,9 @@ struct ContactProfileSheet: View {
     /// The Send flow for the contact, ending back on this profile (origin `.presenter`), or in the profile's Core
     /// payment with the carried amount after «Pay via Core». Pay opens again once the payer is back; a gone contact's
     /// profile closes only once the result's Toast has left it too.
-    private func openSend(from presenter: UIViewController, host sendHost: ContactProfilePayViewModel.SendHost) {
-        guard let destination = SendToContactEntry.shieldedDestination(for: contact) else {
+    private func openSend(to shown: ContactItem, from presenter: UIViewController,
+                          host sendHost: ContactProfilePayViewModel.SendHost) {
+        guard let destination = SendToContactEntry.shieldedDestination(for: shown) else {
             payViewModel.sendEnded(nil, host: sendHost)
             if payViewModel.sendSettled(host: sendHost, contactListed: isContactListed) { closeProfile() }
             return
