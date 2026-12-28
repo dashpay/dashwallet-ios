@@ -3,7 +3,7 @@ import Combine
 import SwiftDashSDK
 import XCTest
 
-/// My Profile has no control that publishes, removes or replaces the shielded address (MO-1236 AC-1): its section
+/// My Profile has no control that publishes, removes or replaces the shielded address (MO-1236 AC-2): its section
 /// only reads, and the store's automatic publish is the one write of the address.
 @MainActor
 final class ShieldedAddressNoUnaskedWriteTests: XCTestCase {
@@ -30,7 +30,6 @@ final class ShieldedAddressNoUnaskedWriteTests: XCTestCase {
     private static let reads: [ProfileShieldedAddressReadResult] = [
         .notKnown, .notReady, .unsupported,
         reading(.none, profile: false), reading(.none), reading(.own),
-        reading(.own), reading(.other(ProfileShieldedAddressReaderTests.validShieldedBytes)),
         reading(.other(ProfileShieldedAddressReaderTests.validShieldedBytes)),
     ]
 

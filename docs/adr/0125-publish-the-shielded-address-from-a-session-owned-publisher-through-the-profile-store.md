@@ -80,9 +80,10 @@ and that every write after an `await` checks against a wipe ticket.
   write in the run (MO-1236's credits criterion, Roman 2026-12-28). Whatever added the credits
   counts — the Top Up the credits banner opens, a Send, a top-up that ended «sent, not confirmed»
   and landed later, a resumed lock — and the rule lives in one place, the publisher, over the
-  credits `DWCurrentUserIdentityInfo` holds for the identity (a zero only once Platform answered
-  it). The baseline is the credits read from Platform right after the refusal, lowered to any
-  lower credits seen since; a rise above it grants. The publisher checks on every tick (a read
+  credits `DWCurrentUserIdentityInfo` holds for the identity as Platform last answered them in
+  the session (never a cache). The baseline is the credits Platform answered before the refused write, lowered to
+  any lower credits seen since; a rise above it grants, so a top-up during the write counts. The
+  refusal waits from its outcome on, and the credits are read right then. The publisher checks on every tick (a read
   that changes the credits posts the registration status, which ticks it), reads the credits
   itself on a completed top-up and on the return to the foreground, and every 60 s five times,
   then hourly, while the refusal waits and its scope is the session's. A refusal ends without a

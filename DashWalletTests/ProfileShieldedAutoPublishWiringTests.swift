@@ -65,7 +65,9 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
             reader: reader, record: record, profileCoordinator: profileCoordinator,
             hasRegisteredUsername: { [unowned self] _ in self.hasUsername },
             identityCredits: { [unowned self] _ in self.credits },
+            readIdentityCredits: { [unowned self] _ in self.creditsReads += 1 },
             log: { [unowned self] in self.lines.append($0) }))
+    private var creditsReads = 0
     /// The identity's credits as the app sees them.
     private var credits: UInt64?
 
@@ -205,7 +207,7 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         XCTAssertTrue(record.hasCreditsMessage(scope))
         writer.error = nil
         reader.results = [reader.fallback, .reading(ShieldedAddressReading(address: .own, profileExists: true))]
-        // Every read of the identity's credits posts the registration status; with no rise nothing is written.
+        // A read that changes the identity's credits posts the registration status; with no rise nothing is written.
         center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
         await settle()
         XCTAssertEqual(writer.writes.count, 1, "a credits read with no rise led to a retry")
@@ -219,15 +221,33 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         XCTAssertEqual(writer.writes.count, 2, "a rise after a written retry wrote again")
     }
 
+    func testACompletedTopUpOrTheForegroundReadsTheCreditsWhileARefusalWaits() async throws {
+        credits = 100
+        setScope(network: IdentityShieldedScope.networkKey(.testnet))
+        writer.error = PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: PlatformConsensusCode.identityInsufficientBalance, kind: .state), "reworded")
+        await settle()
+        let readsAfterRefusal = creditsReads
+        XCTAssertEqual(readsAfterRefusal, 1, "the credits were not read after the refusal")
+        let scope = try XCTUnwrap(store.scope)
+        IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
+                                 balanceAfter: 1_000, suppliedCredits: 1_000).post(to: center)
+        await settle()
+        XCTAssertEqual(creditsReads, readsAfterRefusal + 1, "a completed top-up did not read the credits")
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle()
+        XCTAssertEqual(creditsReads, readsAfterRefusal + 2, "the foreground did not read the credits")
+    }
+
     func testTheIdentityCreditsCountOnlyForTheScopesIdentity() {
         let scope = IdentityShieldedScope(walletId: walletId, network: "1", identityId: Data(repeating: 1, count: 32),
                                           identityIndex: 0, managerInstance: ObjectIdentifier(manager))
         typealias Dependencies = PlatformAddressSyncCoordinator.AutoPublishDependencies
-        XCTAssertEqual(Dependencies.identityCredits(scope: scope, snapshotIdentityId: scope.identityId, shownCredits: 0),
-                       0, "a zero Platform answered was not a known zero")
+        XCTAssertEqual(Dependencies.identityCredits(scope: scope, snapshotIdentityId: scope.identityId, platformCredits: 0),
+                       0, "a zero Platform answered was not known")
         XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshotIdentityId: Data(repeating: 2, count: 32),
-                                                  shownCredits: 500), "another identity's credits counted")
-        XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshotIdentityId: scope.identityId, shownCredits: nil))
+                                                  platformCredits: 500), "another identity's credits counted")
+        XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshotIdentityId: scope.identityId, platformCredits: nil))
     }
 
     func testTheEndOfAPendingSaveTicks() async {

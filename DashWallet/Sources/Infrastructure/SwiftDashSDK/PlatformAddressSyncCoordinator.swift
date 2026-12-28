@@ -355,21 +355,22 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     return hasRegisteredUsername(scope: scope, snapshotIdentityId: info.identityId,
                                                  usernames: info.usernames)
                 },
-                // The one place the app holds the identity's credits; a read that changes them posts
-                // `.DWDashPayRegistrationStatusUpdated`, which ticks the auto-publisher.
+                // The one place the app holds the identity's credits, as Platform last answered them this session (no
+                // cache); a read that changes them posts `.DWDashPayRegistrationStatusUpdated`, which ticks the
+                // auto-publisher.
                 identityCredits: { scope in
                     let snapshot = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
                     return identityCredits(scope: scope, snapshotIdentityId: snapshot.identityId,
-                                           shownCredits: snapshot.shownCredits)
+                                           platformCredits: snapshot.networkReadCredits)
                 },
                 readIdentityCredits: { _ in await DWCurrentUserIdentityInfo.shared.refreshCurrentBalanceFromNetwork() })
         }
 
-        /// The identity snapshot's credits (a zero only once Platform answered it) count only when the snapshot is of
-        /// the scope's identity: after a switch of wallet or identity the snapshot may still hold the one before.
+        /// The credits Platform answered for the snapshot's identity, which count only when the snapshot is of the
+        /// scope's identity: after a switch of wallet or identity the snapshot may still hold the one before.
         static func identityCredits(scope: IdentityShieldedScope, snapshotIdentityId: Data?,
-                                    shownCredits: UInt64?) -> UInt64? {
-            snapshotIdentityId == scope.identityId ? shownCredits : nil
+                                    platformCredits: UInt64?) -> UInt64? {
+            snapshotIdentityId == scope.identityId ? platformCredits : nil
         }
 
         /// The identity snapshot's usernames count only when the snapshot is of the scope's identity: after a switch

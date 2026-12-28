@@ -3,7 +3,7 @@ import SwiftDashSDK
 import XCTest
 
 /// The section's read-only status line: one row per state, and no state offers anything but Check again while the
-/// state is not known (MO-1236 AC-1).
+/// state is not known (MO-1236 AC-2).
 final class ProfileShieldedAddressSectionStateTests: XCTestCase {
     private typealias Texts = ProfileShieldedAddressDisplay.Texts
 
@@ -91,14 +91,12 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
     }
 
     func testPublishedNeverShowsTheOwnAddressAndOffersNothing() {
-        for read in [reading(.own), reading(.own)] {
-            let state = make(read)
-            XCTAssertEqual(state.kind, .published)
-            XCTAssertEqual(state.status, "Published")
-            XCTAssertNil(state.shortForm)
-            XCTAssertEqual(state.detailLines, [])
-            XCTAssertFalse(state.offersCheckAgain)
-        }
+        let state = make(reading(.own))
+        XCTAssertEqual(state.kind, .published)
+        XCTAssertEqual(state.status, "Published")
+        XCTAssertNil(state.shortForm)
+        XCTAssertEqual(state.detailLines, [])
+        XCTAssertFalse(state.offersCheckAgain)
     }
 
     func testAnotherAddressShowsTheShortFormAndTheExplanationOnly() throws {
@@ -143,7 +141,7 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
 
     func testOnlyNotKnownOffersAnActionInEveryState() {
         let reads: [ProfileShieldedAddressReadResult?] = [nil, .notKnown, .notReady, .unsupported, reading(.own),
-                                                          reading(.own), reading(.none),
+                                                          reading(.none),
                                                           reading(.none, profile: false),
                                                           reading(.other(Self.otherBytes))]
         for read in reads {
@@ -156,11 +154,12 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
 
     func testNoTextOfTheSectionNamesPublishRemoveOrReplace() {
         let texts = [Texts.title, Texts.checking, Texts.notKnown, Texts.updatingProfile, Texts.notReady,
-                     Texts.notAvailable, Texts.notPublished, Texts.notPublishedByItself, Texts.published, Texts.another, Texts.anotherExplanation,
-                     Texts.ownAccountExplanation, Texts.checkAgain]
+                     Texts.notAvailable, Texts.notPublished, Texts.notPublishedByItself, Texts.published, Texts.another,
+                     Texts.anotherExplanation, Texts.ownAccountExplanation, Texts.checkAgain]
         for text in texts {
-            for verb in ["Publish ", "Remove", "Replace", "Top Up"] {
-                XCTAssertFalse(text.contains(verb), "«\(text)» names \(verb)")
+            // The control names as whole words: «Published» is a state, not the Publish button.
+            for verb in ["Publish", "Remove", "Replace", "Top Up"] {
+                XCTAssertNil(text.range(of: "\\b\(verb)\\b", options: .regularExpression), "«\(text)» names \(verb)")
             }
         }
     }

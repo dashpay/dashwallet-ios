@@ -586,17 +586,29 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(clock.sleeps, [60, 60, 60, 60, 60, 3600, 3600], "the reads after the fifth did not wait an hour")
     }
 
-    func testTheBaselineIsTheCreditsReadFromPlatformAfterTheRefusalNotAStaleCache() async {
+    func testATopUpDuringTheRefusedWriteCounts() async {
         let active = ready()
         credits = 100
+        store.outcomes = [.refusedCredits, .published]
+        store.hold = true
+        await tick()
+        // The top-up lands while the write runs; the read right after the refusal sees it.
         creditsOnPlatform = 150
+        store.hold = false
+        store.release()
+        await settle()
+        XCTAssertEqual(store.executions, [active, active], "a top-up during the refused write gave no retry")
+    }
+
+    func testATopUpWhileTheCreditsAreReadAfterTheRefusalIsReadToo() async {
+        let active = ready()
+        credits = 100
         store.outcomes = [.refusedCredits, .published]
         await tick()
-        await pass(60)
-        await tick()
-        XCTAssertEqual(store.executions, [active], "a cache below Platform's credits was taken for a rise")
-        creditsOnPlatform = 160
-        await pass(60)
+        // The refusal waits from its outcome on: a completed top-up reads the credits again.
+        creditsOnPlatform = 150
+        autoPublisher.readCreditsIfARefusalWaits()
+        await settle()
         XCTAssertEqual(store.executions, [active, active])
     }
 
@@ -683,7 +695,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.filter { $0 == active }.count, 2, "the refusal did not go on when its scope came back")
     }
 
-    func testCreditsNotKnownBeforeTheWriteMakeTheNextOnesSeenTheBaseline() async {
+    func testCreditsNotKnownAfterTheRefusalMakeTheNextOnesSeenTheBaseline() async {
         let active = ready()
         store.outcomes = [.refusedCredits, .published]
         await tick()

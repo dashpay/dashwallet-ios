@@ -201,8 +201,9 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     /// One timer per identity and network for those reads.
     private var creditsTimers: [AttemptKey: Task<Void, Never>] = [:]
 
-    /// A refusal for credits: the wallet it ran in, the record's ticket taken before the write, and the credits seen
-    /// before the write (nil when none were known: the next ones seen are the baseline).
+    /// A refusal for credits: the wallet it ran in, the record's ticket taken before the write, and the baseline: the
+    /// credits Platform answered before the write, lowered to any lower ones seen since (nil when none were known:
+    /// the next ones seen are the baseline).
     private struct CreditsRefusal {
         let walletId: Data
         let ticket: ProfileShieldedAddressPublishRecord.Ticket
@@ -386,6 +387,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         usedAttempts.insert(key)
         // A credits grant is used up by this attempt if it signs a write.
         let usedGrant = creditsGrants.removeValue(forKey: key)
+        // The credits Platform last answered before the write: a refusal's baseline starts from them.
+        let creditsBefore = sources.identityCredits(scope)
         // Taken before the write's first await: a wipe while it runs leaves no mark behind.
         let ticket = record.ticket(scope)
         let outcome = await store.executeAutomatic(scope: scope, admit: { [unowned self] in self.admissionStop(scope) })
@@ -409,15 +412,16 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             notSent(reason, key: key, epoch: epoch)
         case .refusedCredits:
             // No mark: the attempt stays used until the identity's credits are seen to rise in this wallet
-            // (`grantOnACreditsRise`), which allows one more write, and the next run tries again. The baseline is the
-            // credits read from Platform right after the refusal; they are read again on a timer meanwhile. The
-            // message stands until the holder closes it or it no longer applies; a scope that changed meanwhile clears
-            // it at the next tick.
+            // (`grantOnACreditsRise`), which allows one more write, and the next run tries again. The refusal waits
+            // from here, so a top-up meanwhile is read; its baseline is the credits Platform answered before the
+            // write, lowered by any lower ones seen since. The credits are read now, so a rise during the write is
+            // seen at the next decision, and again on a timer. The message stands until the holder closes it or it no
+            // longer applies; a scope that changed meanwhile clears it at the next tick.
+            creditsRefusals[key] = CreditsRefusal(walletId: scope.walletId, ticket: ticket, baseline: creditsBefore)
+            creditsChecks[key] = 0
             record.setCreditsMessage(scope, since: ticket)
             await sources.readIdentityCredits(scope)
-            creditsRefusals[key] = CreditsRefusal(walletId: scope.walletId, ticket: ticket,
-                                                  baseline: sources.identityCredits(scope))
-            creditsChecks[key] = 0
+            tickMetOperation = true
             scheduleCreditsCheck(scope)
             log("refused kind=credits")
             clearCreditsMessagesOfOtherScopes()
