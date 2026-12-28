@@ -1372,7 +1372,8 @@ class HomeViewModel: ObservableObject {
         var height = kBaseBalanceHeaderHeight
         let hasNetwork = syncModel.networkStatus == .online
 
-        if !hasNetwork {
+        // Room for the sync failure card, which the onboarding demo never shows.
+        if !hasNetwork, !isOnboardingDemo {
             height += 85
         }
 
