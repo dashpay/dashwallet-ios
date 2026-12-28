@@ -14,6 +14,7 @@ enum PlatformWalletError: Error {
     case shieldedSpendUnconfirmed(String)
     case shieldedPlanChanged(String)
     case shieldedInsufficientBalance(String)
+    case shieldedBalanceHeld(String)
     case shieldedSpendTooManyNotes(String)
     case walletOperation(String)
     case assetLockTooManyInputs
@@ -27,6 +28,11 @@ enum PlatformWalletError: Error {
         }
     }
     var delivery: PlatformPaymentDelivery? { payment?.delivery }
+}
+/// The one Send reason the pricing of a Shielded spend names (SendOutcome.swift, not copied); its text is not tested here.
+enum NotSentReason {
+    case earlierPaymentPending
+    var localizedMessage: String { "earlier payment pending" }
 }
 enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent, lockHeld }
 struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
