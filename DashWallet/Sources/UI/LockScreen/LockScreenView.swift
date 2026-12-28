@@ -201,7 +201,10 @@ private struct LockScreenTopLayout: Layout {
 /// Hardware digits and Backspace for the PIN. The field takes them only while
 /// the lock screen is frontmost, so nothing is entered under a sheet or alert.
 private struct LockScreenHardwareKeyboard: UIViewRepresentable {
-    let viewModel: LockScreenViewModel
+    /// Observed, so the field is updated on every change and on the once-a-second
+    /// check: it follows the keypad's state and takes the keyboard back after a
+    /// sheet or alert closes.
+    @ObservedObject var viewModel: LockScreenViewModel
 
     func makeUIView(context: Context) -> HardwareNumericKeyboardTextField {
         let field = HardwareNumericKeyboardTextField()
