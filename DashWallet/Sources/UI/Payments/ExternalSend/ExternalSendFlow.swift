@@ -52,7 +52,8 @@ final class ExternalSendFlow: ObservableObject {
         /// progress, its result following once.
         case leftHeldLock(finishing: Bool)
         /// The payer's «Pay via Core» on a contact payment: nothing was sent or held, and the entry that opened Send
-        /// opens its own Core payment to `contact` with `duffs` (nil after Max, so Core works out its own maximum).
+        /// opens its own Core payment to `contact` with `duffs` (nil after Max, so Core works out its own maximum, or
+        /// when Send's field was empty).
         /// Raised only by `payViaCore(duffs:)`; the app never switches a payment to Core on its own.
         case payViaCore(ContactTarget, duffs: UInt64?)
 

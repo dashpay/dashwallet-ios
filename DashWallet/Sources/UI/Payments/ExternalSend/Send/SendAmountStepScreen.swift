@@ -125,7 +125,9 @@ struct SendAmountScreen: View {
         }
         if viewModel.isPayViaCoreVisible {
             DashUIKit.DashButton(
-                text: String(localized: "Pay via Core", comment: "External send"),
+                text: String(
+                    localized: "Pay via Core",
+                    comment: "Send › paying a contact: button under the refusal that the contact has not published a shielded address; opens a regular Core payment to the same contact with the amount entered. A verb phrase; Core is the wallet's regular, non-shielded balance."),
                 size: .small,
                 style: .tintedBlue,
                 action: { viewModel.payViaCore() })
