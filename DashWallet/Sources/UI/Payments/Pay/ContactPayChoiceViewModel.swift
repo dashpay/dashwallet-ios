@@ -1,0 +1,152 @@
+//
+//  Created by Roman Chornyi
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+import Foundation
+import SwiftDashSDK
+
+#if DASHPAY
+
+/// The pay choice of an established contact (SCR-02, AC-01, AC-02, AC-03): Core always, Shielded once a fresh read
+/// shows the contact can be paid privately. One read per opening and one per Check again; a new opening reuses
+/// nothing. The app never picks the way on its own.
+@MainActor
+final class ContactPayChoiceViewModel: ObservableObject {
+    enum ShieldedState: Equatable {
+        case checking
+        case payable
+        case usernameNotKnown
+        case usernameMoved
+        case notPublished
+        case couldNotBeChecked
+
+        var isSelectable: Bool { self == .payable }
+        var offersCheckAgain: Bool { self == .couldNotBeChecked }
+
+        /// The Shielded row's helpText: what a private payment does, or why it cannot be chosen now.
+        var reason: String {
+            switch self {
+            case .checking:
+                return String(localized: "Checking…", comment: "Send to a contact › Pay choice sheet: text under the Shielded option while the app reads the contact's profile. Present participle.")
+            case .payable:
+                return String(localized: "Private payment. The contact won't see who sent it.", comment: "Send to a contact › Pay choice sheet: text under the Shielded option: the payment is private, and the contact will not see who paid.")
+            case .usernameNotKnown:
+                return String(localized: "This contact's username is not known yet", comment: "Send to a contact › Pay choice sheet: text under the Shielded option while the contact's DashPay username has not loaded, so a private payment cannot be offered.")
+            case .usernameMoved:
+                return String(localized: "This contact's username now belongs to someone else", comment: "Send to a contact › Pay choice sheet: text under the Shielded option, the contact's username was moved to another DashPay user.")
+            case .notPublished:
+                return String(localized: "This contact has not published a shielded address", comment: "Send to a contact › Pay choice sheet: text under the Shielded option, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately.")
+            case .couldNotBeChecked:
+                return String(localized: "Could not be checked", comment: "Send to a contact › Pay choice sheet: text under the Shielded option, the contact's profile could not be read; the Check again button below tries again.")
+            }
+        }
+    }
+
+    let contact: ContactItem
+    @Published private(set) var shielded: ShieldedState
+
+    /// The host's next step for each way: Core's existing payment, or Send for a shielded payment.
+    var onCore: (() -> Void)?
+    var onShielded: (() -> Void)?
+    var onClose: (() -> Void)?
+
+    private let reader: ContactRecipientReading
+    private var didOpen = false
+
+    /// The sheet's title: the contact list's display name, or the username when it holds none (OD-28).
+    var title: String { Self.title(of: contact) }
+
+    /// The title read from `bundle` (the app's when nil). Its own key: "Pay %@" is DashSpend's button, translated for
+    /// an amount, not a person.
+    static func title(of contact: ContactItem, bundle: Bundle? = nil) -> String {
+        String(format: String(
+            localized: "Pay %@ (contact)", defaultValue: "Pay %@", bundle: bundle,
+            comment: "Send to a contact › Pay choice sheet: title of the sheet, a verb: pay the contact (a person). %@ = the contact's name."),
+            contact.displayTitle)
+    }
+
+    init(contact: ContactItem, reader: ContactRecipientReading) {
+        self.contact = contact
+        self.reader = reader
+        shielded = Self.hasUsername(contact) ? .checking : .usernameNotKnown
+    }
+
+    /// The opening's one read; a second appearance of the same sheet reads nothing.
+    func open() async {
+        guard !didOpen else { return }
+        didOpen = true
+        await read()
+    }
+
+    /// One more read, offered only after a read that could not be checked.
+    func checkAgain() async {
+        guard shielded.offersCheckAgain else { return }
+        await read()
+    }
+
+    /// One choice per sheet: the sheet closes on it, or on Close, so a tap while it closes opens nothing more.
+    private var hasChosen = false
+
+    /// Close ends the sheet's choices too.
+    func close() {
+        guard !hasChosen else { return }
+        hasChosen = true
+        onClose?()
+    }
+
+    func chooseCore() {
+        guard !hasChosen else { return }
+        hasChosen = true
+        onCore?()
+    }
+
+    func chooseShielded() {
+        guard !hasChosen, shielded.isSelectable else { return }
+        hasChosen = true
+        onShielded?()
+    }
+
+    private func read() async {
+        guard let username = contact.username, !username.isEmpty else {
+            shielded = .usernameNotKnown
+            return
+        }
+        shielded = .checking
+        // No source is chosen yet: the wallet's Shielded account is read. The pay choice uses only whether the contact
+        // can be paid privately; an earlier payment from the source the send picks is refused at Continue (OD-27).
+        let answer = await reader.read(
+            username: username, contactIdentityId: contact.contactIdentityId, source: Self.readSource)
+        shielded = Self.state(for: answer)
+    }
+
+    /// The account the pay choice's read names: the wallet's Shielded account, as a Shielded payment pays from.
+    static let readSource = ShieldedTipSource.account(0)
+
+    private static func hasUsername(_ contact: ContactItem) -> Bool {
+        contact.username.map { !$0.isEmpty } ?? false
+    }
+
+    private static func state(for answer: ContactRecipientAnswer) -> ShieldedState {
+        switch answer {
+        case .payable: return .payable
+        case .usernameMoved: return .usernameMoved
+        case .notPublished: return .notPublished
+        // On the pay choice a name that no longer exists is one more answer that could not be checked (SCR-02).
+        case .nameGone, .couldNotBeChecked: return .couldNotBeChecked
+        }
+    }
+}
+#endif

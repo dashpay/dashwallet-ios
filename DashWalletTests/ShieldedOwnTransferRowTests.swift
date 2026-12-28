@@ -71,7 +71,8 @@ final class ShieldedOwnTransferRowTests: XCTestCase {
         XCTAssertEqual(value(row.detailLines, String(localized: "Type")), .text(internalTransfer))
         XCTAssertEqual(value(row.detailLines, String(localized: "From")), .text(shieldedName))
         XCTAssertEqual(value(row.detailLines, String(localized: "To")), .text(identityName))
-        XCTAssertEqual(value(row.detailLines, String(localized: "Transfer fee")), .dashAmount(duffs: 1_141))
+        // The fee rounds up, never below what was charged: 1_141_400 credits show 1_142 duffs.
+        XCTAssertEqual(value(row.detailLines, String(localized: "Transfer fee")), .dashAmount(duffs: 1_142))
     }
 
     func testDetailsFromAndToSwapInReverseDirection() throws {

@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import Combine
 @testable import dashpay
 import XCTest
 
@@ -91,6 +92,50 @@ final class ContactPaymentRecipientStoreTests: XCTestCase {
         wait(for: [posted], timeout: 1)
     }
 
+    /// History's reload events: one for a contact payment's record and one for a credit send's: the
+    /// subscription, not only its list.
+    func testHistoryReadsAgainOnARecord() {
+        let center = NotificationCenter()
+        let reloads = expectation(description: "a reload per record")
+        reloads.expectedFulfillmentCount = 2
+        let watch = HomeViewModel.recordReloads(from: center).sink { reloads.fulfill() }
+        center.post(name: .contactPaymentRecipientRecorded, object: nil)
+        center.post(name: .creditSendActivityRecorded, object: nil)
+        wait(for: [reloads], timeout: 1)
+        watch.cancel()
+    }
+
+    /// History reads again when a record is written: through Home's own subscription, not only the event list. Each
+    /// History pass asks the source for its filter gates once. A second Home on another record center is the
+    /// control: Home's other triggers (saves, balance, sync state) reach both, so a pass that is not the record's
+    /// shows on the control too and fails the test, whatever the timing.
+    @MainActor
+    func testHomeReadsHistoryAgainWhenARecordIsWritten() async {
+        let center = NotificationCenter()
+        let source = CountingTransactionSource()
+        let controlSource = CountingTransactionSource()
+        let home = HomeViewModel(transactionSource: source, recordCenter: center)
+        let control = HomeViewModel(transactionSource: controlSource, recordCenter: NotificationCenter())
+        let settled = Date().addingTimeInterval(3)
+        while source.passes == 0 || controlSource.passes == 0, Date() < settled {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertGreaterThan(source.passes, 0, "the first load")
+        XCTAssertGreaterThan(controlSource.passes, 0, "the control's first load")
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        let before = source.passes
+        let controlBefore = controlSource.passes
+
+        center.post(name: .contactPaymentRecipientRecorded, object: nil)
+        let deadline = Date().addingTimeInterval(5)
+        while source.passes == before, Date() < deadline { try? await Task.sleep(nanoseconds: 10_000_000) }
+        // Past the reload throttle, so a trigger that reached Home reaches the control's pass too.
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertGreaterThan(source.passes, before, "a record makes History read again")
+        XCTAssertEqual(controlSource.passes, controlBefore, "no other trigger ran a pass in the same window")
+        withExtendedLifetime((home, control)) {}
+    }
+
     /// The full wipe and a wallet's removal clear the records (the wiper's calls).
     @MainActor
     func testTheWiperClearsTheRecords() throws {
@@ -113,6 +158,20 @@ final class ContactPaymentRecipientStoreTests: XCTestCase {
         shared.record(address: address, recipient: alice, scope: wiped)
         SwiftDashSDKWalletWiper.resetUserDefaultsStoresForWipe()
         XCTAssertTrue(shared.recipients(in: wiped).isEmpty, "the full wipe")
+    }
+}
+
+/// A live-looking source with no rows that counts History's passes (each asks for the filter gates once).
+private final class CountingTransactionSource: TransactionSource {
+    private let lock = NSLock()
+    private var count = 0
+    var passes: Int { lock.withLock { count } }
+    var allTransactions: [Transaction] { [] }
+    var isLiveWalletSource: Bool { true }
+
+    func filterCategoryGates() -> (hasRewards: Bool, hasMasternodes: Bool)? {
+        lock.withLock { count += 1 }
+        return nil
     }
 }
 
