@@ -64,7 +64,7 @@ final class InactivityReminderSchedulerTests: XCTestCase {
     // MARK: Scheduling
 
     func testSchedulesIntervalTriggerThirtyDaysOutWithoutTheBalance() async throws {
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
 
         XCTAssertEqual(client.addedRequests.count, 1)
         let request = try XCTUnwrap(client.addedRequests.first)
@@ -87,10 +87,28 @@ final class InactivityReminderSchedulerTests: XCTestCase {
         XCTAssertEqual(trigger.timeInterval, 30 * 24 * 60 * 60)
     }
 
+    /// "Remind me later" is the user's tap: its failure is an error, the app's own schedule a warning.
+    func testAFailedScheduleTakesItsOriginsLevel() async {
+        struct AddRefused: Error {}
+        client.addError = AddRefused()
+        let capture = CapturingLogger(marker: "InactivityReminderScheduler: scheduling failed: ")
+        DDLog.add(capture, with: .all)
+        defer { DDLog.remove(capture) }
+
+        await scheduler.scheduleReminder(origin: .automatic)
+        scheduler.handleRemindLater()
+        for _ in 0 ..< 100 where capture.flags.count < 2 {
+            try? await Task.sleep(for: .milliseconds(20))
+            DDLog.flushLog()
+        }
+
+        XCTAssertEqual(capture.flags, [.warning, .error], "\(capture.texts)")
+    }
+
     func testZeroBalanceSchedulesNothing() async {
         balance = 0
 
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
 
         XCTAssertTrue(client.addedRequests.isEmpty)
     }
@@ -102,7 +120,7 @@ final class InactivityReminderSchedulerTests: XCTestCase {
         balance = nil
         hadBalance = true
 
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
 
         XCTAssertEqual(client.addedRequests.count, 1)
     }
@@ -111,7 +129,7 @@ final class InactivityReminderSchedulerTests: XCTestCase {
         balance = nil
         hadBalance = false
 
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
 
         XCTAssertTrue(client.addedRequests.isEmpty)
     }
@@ -122,27 +140,27 @@ final class InactivityReminderSchedulerTests: XCTestCase {
         // before this scheduler runs. Eligibility must come from what the
         // scheduler itself last saw, not from that flag.
         balance = 250_000
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
         XCTAssertTrue(reminderPreferences.walletHadBalance)
 
         let requestsBefore = client.addedRequests.count
         balance = nil
         hadBalance = false
 
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
 
         XCTAssertEqual(client.addedRequests.count, requestsBefore + 1)
     }
 
     func testKnownEmptyBalanceClearsTheLatch() async {
         balance = 250_000
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
         XCTAssertTrue(reminderPreferences.walletHadBalance)
 
         let requestsBefore = client.addedRequests.count
         balance = 0
 
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
 
         XCTAssertFalse(reminderPreferences.walletHadBalance)
         XCTAssertEqual(client.addedRequests.count, requestsBefore)
@@ -151,7 +169,7 @@ final class InactivityReminderSchedulerTests: XCTestCase {
     func testOptedOutSchedulesNothing() async {
         reminderPreferences.isOptedOut = true
 
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
 
         XCTAssertTrue(client.addedRequests.isEmpty)
     }
@@ -159,7 +177,7 @@ final class InactivityReminderSchedulerTests: XCTestCase {
     func testOffByUserSchedulesNothing() async {
         notificationPreferences.userWantsNotifications = false
 
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
 
         XCTAssertTrue(client.addedRequests.isEmpty)
     }
@@ -167,14 +185,14 @@ final class InactivityReminderSchedulerTests: XCTestCase {
     func testSystemDeniedSchedulesNothing() async {
         client.authorizationStatusValue = .denied
 
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
 
         XCTAssertTrue(client.addedRequests.isEmpty)
     }
 
     func testReschedulingReplacesUnderTheSameIdentifier() async {
-        await scheduler.scheduleReminder()
-        await scheduler.scheduleReminder()
+        await scheduler.scheduleReminder(origin: .automatic)
+        await scheduler.scheduleReminder(origin: .automatic)
 
         // Same identifier both times — UNUserNotificationCenter replaces
         // the pending request, so only one reminder can ever be pending.

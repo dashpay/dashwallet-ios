@@ -49,7 +49,7 @@ struct RecoverWalletView: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.never)
 
-            Button(String(localized: "Continue", comment: ""), action: viewModel.submit)
+            Button(String(localized: "Continue", comment: "Button, a verb: go on to the next step."), action: viewModel.submit)
                 .buttonStyle(SetupActionButtonStyle())
                 .disabled(!viewModel.canContinue)
                 .padding(.bottom, UIDevice.isIpad ? 24 : 4)

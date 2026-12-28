@@ -17,7 +17,8 @@
 
 final class CoinJoinMixingTxSet: GroupedTransactions {
     var title: String {
-        String(localized: "Mixing Transactions", comment: "CoinJoin")
+        String(localized: "Mixing Transactions",
+            comment: "Home › transaction list: title of a row that groups CoinJoin mixing transactions. Mixing = mixing coins for privacy (CoinJoin).")
     }
     
     var iconName: String {
@@ -25,12 +26,13 @@ final class CoinJoinMixingTxSet: GroupedTransactions {
     }
     
     var infoText: String {
-        String(localized: "Your Dash was mixed using these transactions.", comment: "CoinJoin") // MO-720 BEF
+        String(localized: "Your Dash was mixed using these transactions.",
+            comment: "Home › CoinJoin mixing transactions group › details: description above the list of transactions.") // MO-720 BEF
     }
     
     var fiatAmount: String {
         (try? CurrencyExchanger.shared.convertDash(amount: (UInt64(abs(amount))).dashAmount, to: App.fiatCurrency).formattedFiatAmount) ??
-            String(localized: "Updating Price", comment: "Updating Price")
+            String(localized: "Updating Price", comment: "Home › CoinJoin mixing group: shown in place of the local-currency amount while exchange rates are still loading.")
     }
     
     private let amountQueue = DispatchQueue(label: "CoinJoinMixingSet.amount", qos: .utility)

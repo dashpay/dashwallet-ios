@@ -183,7 +183,7 @@ struct VerifyRecoveryPhraseView: View {
 
     private var phrase: some View {
         VStack(spacing: 20) {
-            Text(String(localized: "Verify", comment: ""))
+            Text(String(localized: "Verify", comment: "Setup › Verify recovery phrase: title of the area where the user taps the words of the recovery phrase in order. Verify is a verb: check it."))
                 .font(.system(.title3))
                 .foregroundColor(Color("DarkTitleColor"))
                 .multilineTextAlignment(.center)
@@ -199,7 +199,7 @@ struct VerifyRecoveryPhraseView: View {
 
     private var choice: some View {
         VStack(spacing: 16) {
-            Text(String(localized: "Please tap on the words from your recovery phrase in the right order", comment: ""))
+            Text(String(localized: "Please tap on the words from your recovery phrase in the right order", comment: "Back up wallet › Verify recovery phrase: instruction above the word buttons."))
                 .font(.system(.callout))
                 .foregroundColor(Color("SecondaryTextColor"))
                 .multilineTextAlignment(.center)

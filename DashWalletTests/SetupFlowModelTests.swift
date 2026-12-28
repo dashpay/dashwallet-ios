@@ -64,6 +64,16 @@ final class SetupFlowModelTests: XCTestCase {
 
     // MARK: Recover
 
+    func testThePhraseRestoresAtOnceOnlyWithAPinSet() {
+        let flow = makeFlow()
+
+        hasPin = false
+        XCTAssertFalse(flow.restoresWhenPhraseIsEntered)
+
+        hasPin = true
+        XCTAssertTrue(flow.restoresWhenPhraseIsEntered)
+    }
+
     func testRecoverWaitsForThePinBeforeRestoring() async throws {
         walletNeedsBackup = true
         let flow = makeFlow()

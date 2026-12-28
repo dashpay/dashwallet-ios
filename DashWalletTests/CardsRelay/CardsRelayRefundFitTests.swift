@@ -1,0 +1,69 @@
+//
+//  CardsRelayRefundFitTests.swift
+//  DashWalletTests
+//
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+
+@testable import dashpay
+import XCTest
+
+/// AC-14: the one incoming payment that may be named a refund without CardsRelay's transaction id.
+final class CardsRelayRefundFitTests: XCTestCase {
+    private let address = "yRefundAddressFixture"
+    private let paidAt = Date(timeIntervalSince1970: 1_800_000_000)
+    private let paid: UInt64 = 1_000_000
+
+    private func incoming(_ byte: UInt8 = 1, amount: UInt64 = 1_000_000, after: TimeInterval = 60,
+                          addresses: [String] = ["yRefundAddressFixture"]) -> CardsRelayRefundFit.IncomingPayment {
+        .init(txId: Data(repeating: byte, count: 32), amount: amount, date: paidAt.addingTimeInterval(after),
+              addresses: addresses)
+    }
+
+    private func fit(_ candidates: [CardsRelayRefundFit.IncomingPayment], address: String? = "yRefundAddressFixture",
+                     taken: Set<Data> = []) -> Data? {
+        CardsRelayRefundFit.refundTxId(refundAddress: address, paidAmount: paid, paidAt: paidAt,
+                                       incoming: candidates, taken: taken)
+    }
+
+    func testTheOnePaymentThatFitsIsNamed() {
+        XCTAssertEqual(fit([incoming()]), Data(repeating: 1, count: 32))
+    }
+
+    func testASmallerAmountAndAnotherOutputAddressStillFit() {
+        XCTAssertEqual(fit([incoming(amount: 1, addresses: ["yChange", address])]), Data(repeating: 1, count: 32))
+    }
+
+    func testTwoPaymentsThatFitNameNone() {
+        XCTAssertNil(fit([incoming(1), incoming(2)]))
+    }
+
+    func testEachConditionExcludes() {
+        XCTAssertNil(fit([incoming(addresses: ["yOtherAddress"])]), "another address")
+        XCTAssertNil(fit([incoming(after: 0)]), "at the payment's time")
+        XCTAssertNil(fit([incoming(after: -1)]), "before the payment")
+        XCTAssertNil(fit([incoming(amount: paid + 1)]), "larger than the payment")
+        XCTAssertNil(fit([incoming(1)], taken: [Data(repeating: 1, count: 32)]), "labelled or another order's")
+    }
+
+    func testAPaymentThatIsExcludedDoesNotStopTheOtherFromBeingTheOnlyFit() {
+        XCTAssertEqual(fit([incoming(1), incoming(2)], taken: [Data(repeating: 1, count: 32)]),
+                       Data(repeating: 2, count: 32))
+    }
+
+    func testNoRefundAddressNamesNone() {
+        XCTAssertNil(fit([incoming()], address: nil))
+        XCTAssertNil(fit([incoming(addresses: [""])], address: ""))
+    }
+}

@@ -48,6 +48,7 @@ struct AppConnectApproveSheet: View {
         DashUIKit.BottomSheet(
             showBackButton: .constant(false),
             isDismissalEnabled: .constant(!viewModel.isApproving),
+            showsCloseButton: viewModel.showsSheetCloseButton,
             isCloseButtonEnabled: !viewModel.isApproving,
             onClose: { viewModel.denyPendingRequest(asksToReturn: true) },
             background: Color.dash.secondaryBackground
@@ -78,7 +79,8 @@ struct AppConnectApproveSheet: View {
                         }
                         if let granted = viewModel.approvalGrantedLines {
                             DashConnectCollapsibleCard(
-                                title: String(localized: "See what \(request.resolvedAppLabel) will be able to do", comment: "DashConnect: the app's name"),
+                                title: String(localized: "See what \(request.resolvedAppLabel) will be able to do",
+                                    comment: "DashConnect › approval and connection details sheets: title of a list of what the app can do. %@ = the app's name."),
                                 isExpanded: $showsGranted) {
                                     ForEach(Array(granted.enumerated()), id: \.offset) {
                                         PermissionRow(icon: .custom("dashconnect.check.circle", maxHeight: 18), text: $0.element)
@@ -86,7 +88,8 @@ struct AppConnectApproveSheet: View {
                                 }
                         }
                         DashConnectCollapsibleCard(
-                            title: String(localized: "See what \(request.resolvedAppLabel) will NOT have access to", comment: "DashConnect: the app's name"),
+                            title: String(localized: "See what \(request.resolvedAppLabel) will NOT have access to",
+                                comment: "DashConnect › approval and connection details sheets: title of a list of what the app cannot do. %@ = the app's name. NOT is stressed."),
                             isExpanded: $showsWithheld) {
                                 ForEach(DashConnectPermissionText.withheld, id: \.self) {
                                     PermissionRow(icon: .custom("dashconnect.xmark.circle", maxHeight: 18), text: $0)
@@ -99,10 +102,14 @@ struct AppConnectApproveSheet: View {
                 }
                 // Room under the content for the toast, so nothing stays under it.
                 .contentMargins(
-                    .bottom, (viewModel.approveError ?? viewModel.approveDisabledReason) == nil ? 0 : 72,
+                    .bottom, approvalNote == nil ? 0 : 72,
                     for: .scrollContent)
                 // Over the end of the scrolling content, above the buttons.
-                .dashConnectErrorToast(viewModel.approveError ?? viewModel.approveDisabledReason)
+                // The refusal of another request can be closed; a note on
+                // why Approve did not go stays until the user acts on it.
+                .dashConnectErrorToast(
+                    approvalNote,
+                    onDismiss: viewModel.anotherRequestNote == nil ? nil : { viewModel.dismissAnotherRequestNote() })
 
                 footer
             }
@@ -114,24 +121,43 @@ struct AppConnectApproveSheet: View {
         .sheet(item: $termsSheet) { sheet in
             switch sheet {
             case .funding:
-                FundingLimitSheet(viewModel: viewModel, onClose: { termsSheet = nil })
+                withAnotherRequestNote(FundingLimitSheet(viewModel: viewModel, onClose: { termsSheet = nil }))
                     .selfSizingSheet(
                         fallback: .greatestFiniteMagnitude, background: Color.dash.secondaryBackground,
                         animatesHeightChanges: true)
             case .expiry:
-                ExpirySheet(viewModel: viewModel, onClose: { termsSheet = nil })
+                withAnotherRequestNote(ExpirySheet(viewModel: viewModel, onClose: { termsSheet = nil }))
                     .selfSizingSheet(
                         fallback: .greatestFiniteMagnitude, background: Color.dash.secondaryBackground,
                         animatesHeightChanges: true)
             case .fundingInfo:
-                FundingLimitsInfoSheet(onClose: { termsSheet = nil })
+                withAnotherRequestNote(FundingLimitsInfoSheet(onClose: { termsSheet = nil }))
                     .selfSizingSheet(fallback: .greatestFiniteMagnitude, background: Color.dash.secondaryBackground)
                     .presentationDragIndicator(.visible)
             case .spendableInfo:
-                SpendableDashInfoSheet(onClose: { termsSheet = nil })
+                withAnotherRequestNote(SpendableDashInfoSheet(onClose: { termsSheet = nil }))
                     .selfSizingSheet(fallback: .greatestFiniteMagnitude, background: Color.dash.secondaryBackground)
                     .presentationDragIndicator(.visible)
             }
+        }
+    }
+
+    /// A request that came while a terms sheet is up is refused onto the
+    /// approval under it; the sheet on top says so too, and keeps what the
+    /// user was entering. The note goes first: the sheet's height is capped
+    /// and its content is top-aligned, so with large text a note under the
+    /// editor could fall below the sheet, where nothing scrolls to it.
+    private func withAnotherRequestNote(_ content: some View) -> some View {
+        VStack(spacing: 0) {
+            DashConnectInlineErrorToast(
+                message: viewModel.anotherRequestNote,
+                onDismiss: { viewModel.dismissAnotherRequestNote() })
+                // Its whole height, so the sheet grows to the full text
+                // instead of cutting it to one line.
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 20)
+                .padding(.top, viewModel.anotherRequestNote == nil ? 0 : 20)
+            content
         }
     }
 
@@ -158,16 +184,19 @@ struct AppConnectApproveSheet: View {
 
     private var detailsCard: some View {
         VStack(spacing: 2) {
-            DashConnectDetailLine(title: String(localized: "App ID", comment: "DashConnect connection sheet"), value: request.appContractId)
+            DashConnectDetailLine(title: String(localized: "App ID",
+                comment: "DashConnect › approval and connection details sheets: label of the row with the app's ID on Dash Platform, a long code."), value: request.appContractId)
             DashConnectDetailLine(
                 title: String(localized: "Requested", comment: "DashConnect approve sheet: when the app asked"),
                 value: viewModel.approvalRequestAge ?? "")
             if let username = request.walletUsername {
-                DashConnectDetailLine(title: String(localized: "Username", comment: "DashConnect"), value: username)
+                DashConnectDetailLine(title: String(localized: "Username",
+                    comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."), value: username)
             }
             if let identityId = request.walletIdentityId {
                 DashConnectDetailLine(
-                    title: String(localized: "Identity", comment: "DashConnect"),
+                    title: String(localized: "Identity",
+                        comment: "DashConnect › approve app connection sheet: row title above the user's identity ID. Identity = the user's account on Dash Platform."),
                     value: DashConnectIdentifierFormatting.truncateMiddle(identityId))
             }
         }
@@ -180,18 +209,22 @@ struct AppConnectApproveSheet: View {
     private var termsCard: some View {
         VStack(alignment: .leading, spacing: 2) {
             termRow(
-                title: String(localized: "Identity funding limit", comment: "DashConnect approve sheet"),
+                title: String(localized: "Identity funding limit",
+                    comment: "DashConnect › approval sheet: label of the most the app may spend from the identity's balance. Identity: the user's Dash Platform identity."),
                 value: viewModel.approvalFundingText ?? "",
                 showsInfo: true,
                 changeLabel: String(
-                    localized: "Change the identity funding limit", comment: "DashConnect approve sheet: accessibility"),
+                    localized: "Change the identity funding limit",
+                    comment: "DashConnect › approval sheet: VoiceOver label of the Change button next to the identity funding limit."),
                 canChange: viewModel.canChangeFundingLimit,
                 onChange: { termsSheet = .funding })
             termRow(
-                title: String(localized: "Connection will expire", comment: "DashConnect approve sheet"),
+                title: String(localized: "Connection will expire",
+                    comment: "DashConnect › approval sheet: label of the date the app's connection ends, and of the calendar that changes it."),
                 value: viewModel.approvalExpiryText ?? "",
                 showsInfo: false,
-                changeLabel: String(localized: "Change when the connection expires", comment: "DashConnect approve sheet: accessibility"),
+                changeLabel: String(localized: "Change when the connection expires",
+                    comment: "DashConnect › approval sheet: VoiceOver label of the Change button next to the date the connection ends."),
                 canChange: true,
                 onChange: { termsSheet = .expiry })
         }
@@ -224,7 +257,8 @@ struct AppConnectApproveSheet: View {
                         }
                         .frame(width: 18, height: 18)
                         .accessibilityLabel(Text(String(
-                            localized: "What are identity funding limits?", comment: "DashConnect connection sheet")))
+                            localized: "What are identity funding limits?",
+                            comment: "DashConnect: title of the info sheet about identity funding limits, and VoiceOver label of the button that opens it.")))
                     }
                 }
                 Text(value)
@@ -234,7 +268,8 @@ struct AppConnectApproveSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if canChange {
                 DashUIKit.DashButton(
-                    text: String(localized: "Change", comment: "DashConnect approve sheet"),
+                    text: String(localized: "Change",
+                        comment: "DashConnect › approval sheet: small button, a verb, to change the limit or end date next to it. Not money given back. Keep it short."),
                     isEnabled: !viewModel.isApproving,
                     size: .small, style: .plainBlue, action: onChange)
                     .accessibilityLabel(Text(changeLabel))
@@ -248,7 +283,8 @@ struct AppConnectApproveSheet: View {
         HStack(alignment: .top, spacing: 6) {
             PermissionRow(
                 icon: .custom("dashconnect.xmark.circle", maxHeight: 18),
-                text: String(localized: "Your spendable Dash balance", comment: "DashConnect approve sheet"))
+                text: String(localized: "Your spendable Dash balance",
+                    comment: "DashConnect › approval sheet: an item in the list of what the app will NOT have access to, with an info button."))
             Spacer(minLength: 0)
             Button(action: { termsSheet = .spendableInfo }) {
                 InfoRoundIcon(size: 16, color: Color.dash.gray300Alpha90)
@@ -256,25 +292,33 @@ struct AppConnectApproveSheet: View {
                     .contentShape(Rectangle())
             }
             .frame(width: 20, height: 20)
-            .accessibilityLabel(Text(String(localized: "What is spendable Dash?", comment: "DashConnect approve sheet")))
+            .accessibilityLabel(Text(String(localized: "What is spendable Dash?",
+                comment: "DashConnect › approval sheet: title of the info sheet on spendable Dash, the home screen balance, and VoiceOver label of the button opening it.")))
         }
+    }
+
+    /// The refusal of another request first; the approval's own note is
+    /// under it and shows again once it is closed.
+    private var approvalNote: String? {
+        viewModel.anotherRequestNote ?? viewModel.approveError ?? viewModel.approveDisabledReason
     }
 
     private var footer: some View {
         VStack(spacing: 10) {
             if viewModel.approveNeedsTopUp, let onTopUp {
                 DashUIKit.DashButton(
-                    text: String(localized: "Top up identity", comment: "DashConnect approve sheet"),
+                    text: String(localized: "Top up identity",
+                        comment: "DashConnect › approval sheet: button, a verb, that adds funds to the identity's Platform balance when it is too low."),
                     fillsWidth: true, size: .large, style: .tintedBlue, action: onTopUp)
             }
             DashUIKit.DashButton(
-                text: String(localized: "Approve", comment: "DashConnect"),
+                text: String(localized: "Approve", comment: "DashConnect › sign-in approval sheet: button, a verb, that accepts the app's sign-in request."),
                 isEnabled: !viewModel.isApproving && !viewModel.approveNeedsTopUp && viewModel.termsAppliedPlan != nil,
                 isLoading: viewModel.isApproving,
                 fillsWidth: true, size: .large, style: .filledBlue,
                 action: viewModel.approvePendingRequest)
             DashUIKit.DashButton(
-                text: String(localized: "Deny", comment: "DashConnect"),
+                text: String(localized: "Deny", comment: "DashConnect › sign-in approval sheet: button, a verb, that refuses the app's sign-in request."),
                 isEnabled: !viewModel.isApproving,
                 fillsWidth: true, size: .large, style: .tintedGray,
                 action: { viewModel.denyPendingRequest(asksToReturn: true) })
@@ -307,7 +351,8 @@ struct DashConnectReturnStep: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(String(localized: "Return to \(host)?", comment: "DashConnect: asks before returning to an app the wallet does not know; the placeholder is a website, e.g. yap.pr"))
+                        Text(String(localized: "Return to \(host)?",
+                            comment: "DashConnect › return step after a sign-in: title asking whether to go back to the app's website. %@ = a web address (e.g. yap.pr)."))
                             .dashFont(.title1)
                             .foregroundColor(Color.dash.primaryText)
                         Text(String(
@@ -323,7 +368,8 @@ struct DashConnectReturnStep: View {
                 VStack(spacing: 10) {
                     DashConnectInlineErrorToast(message: note)
                     DashUIKit.DashButton(
-                        text: String(localized: "Open \(host)", comment: "DashConnect: return to an app the wallet does not know; the placeholder is a website, e.g. yap.pr"),
+                        text: String(localized: "Open \(host)",
+                            comment: "DashConnect › return step after a sign-in: button, a verb, that opens the app's website. %@ = a web address (e.g. yap.pr)."),
                         fillsWidth: true, size: .large, style: .filledBlue, action: onOpen)
                     DashUIKit.DashButton(
                         text: String(
@@ -352,10 +398,13 @@ struct FundingLimitSheet: View {
     var body: some View {
         BottomSheet(
             title: isTyping
-                ? String(localized: "Funding limit", comment: "DashConnect funding limit keypad")
-                : String(localized: "Identity funding limits", comment: "DashConnect funding limit presets"),
+                ? String(localized: "Funding limit",
+                    comment: "DashConnect › approval sheet: title of the keypad sheet where the user types the most the app may spend from the identity's Platform balance.")
+                : String(localized: "Identity funding limits",
+                    comment: "DashConnect › approval sheet: title of the sheet with preset limits on how much the app may spend from the identity's Platform balance."),
             showBackButton: .constant(isTyping),
             onBackButtonPressed: { withAnimation(.smooth(duration: 0.3)) { isTyping = false } },
+            showsCloseButton: viewModel.showsSheetCloseButton,
             onClose: onClose,
             fillsHeight: false,
             background: Color.dash.secondaryBackground
@@ -384,7 +433,7 @@ struct FundingLimitSheet: View {
             // A limit that is none of the presets (the app's own ask, or a
             // typed amount) is this row's, selected with its amount.
             RadioButtonRow(
-                title: String(localized: "Set limit", comment: "DashConnect funding limit presets"),
+                title: String(localized: "Set limit", comment: "DashConnect › approval sheet › Identity funding limits: option, a verb, to type a limit of one's own."),
                 trailingText: viewModel.customFundingLimitText,
                 isSelected: viewModel.customFundingLimitText != nil,
                 action: {
@@ -419,7 +468,8 @@ struct FundingLimitSheet: View {
                 }
                 .foregroundColor(color)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(String(localized: "\(typed.isEmpty ? "0" : typed) DASH", comment: "DashConnect funding limit keypad: a typed amount")))
+                .accessibilityLabel(Text(String(localized: "\(typed.isEmpty ? "0" : typed) DASH",
+                    comment: "DashConnect › Funding limit keypad: VoiceOver label of the typed amount. %@ = the number typed (e.g. 0.5). Keep DASH, the currency code.")))
                 DashConnectInlineErrorToast(message: error)
             }
             .frame(maxWidth: .infinity, minHeight: 92, alignment: .top)
@@ -429,7 +479,8 @@ struct FundingLimitSheet: View {
             NumericKeyboardView(
                 value: $typed,
                 showDecimalSeparator: true,
-                actionButtonText: String(localized: "Submit", comment: "DashConnect funding limit keypad"),
+                actionButtonText: String(localized: "Submit",
+                    comment: "DashConnect › approval sheet: button, a verb, that confirms the typed funding limit or the picked end date."),
                 actionEnabled: error == nil && (credits ?? 0) > 0,
                 inProgress: false,
                 actionHandler: {
@@ -453,10 +504,13 @@ struct ExpirySheet: View {
     var body: some View {
         BottomSheet(
             title: isPickingDate
-                ? String(localized: "Set date", comment: "DashConnect expiry date picker")
-                : String(localized: "Connection expiration period", comment: "DashConnect expiry presets"),
+                ? String(localized: "Set date",
+                    comment: "DashConnect › approval sheet › Connection expiration period: option, a verb, to pick an end date, and the title of the calendar it opens.")
+                : String(localized: "Connection expiration period",
+                    comment: "DashConnect › approval sheet: title of the sheet with options for how long the app's connection lasts (e.g. 30 days)."),
             showBackButton: .constant(isPickingDate),
             onBackButtonPressed: { withAnimation(.smooth(duration: 0.3)) { isPickingDate = false } },
+            showsCloseButton: viewModel.showsSheetCloseButton,
             onClose: onClose,
             fillsHeight: false,
             background: Color.dash.secondaryBackground
@@ -472,7 +526,8 @@ struct ExpirySheet: View {
             VStack(spacing: 2) {
                 ForEach(viewModel.expiryPresets, id: \.days) { preset in
                     RadioButtonRow(
-                        title: String(localized: "\(preset.days) days", comment: "DashConnect expiry presets: a number of days"),
+                        title: String(localized: "\(preset.days) days",
+                            comment: "DashConnect › approval sheet › Connection expiration period: option for how long the connection lasts. %lld = a number of days."),
                         isSelected: preset.isSelected,
                         action: {
                             // A preset already past at Platform's time is
@@ -485,7 +540,8 @@ struct ExpirySheet: View {
             // An expiry that is none of the presets (the app's own ask, or a
             // picked date) is this row's, selected with its date.
             RadioButtonRow(
-                title: String(localized: "Set date", comment: "DashConnect expiry presets"),
+                title: String(localized: "Set date",
+                    comment: "DashConnect › approval sheet › Connection expiration period: option, a verb, to pick an end date, and the title of the calendar it opens."),
                 trailingText: viewModel.customExpiryText,
                 isSelected: viewModel.customExpiryText != nil,
                 action: {
@@ -503,14 +559,15 @@ struct ExpirySheet: View {
     private var picker: some View {
         VStack(spacing: 20) {
             DatePicker(
-                String(localized: "Connection will expire", comment: "DashConnect approve sheet"),
+                String(localized: "Connection will expire",
+                    comment: "DashConnect › approval sheet: label of the date the app's connection ends, and of the calendar that changes it."),
                 selection: $date,
                 in: viewModel.expiryDateRange,
                 displayedComponents: .date)
                 .datePickerStyle(.graphical)
             DashConnectInlineErrorToast(message: dateError)
             DashUIKit.DashButton(
-                text: String(localized: "Submit", comment: "DashConnect funding limit keypad"),
+                text: String(localized: "Submit", comment: "DashConnect › approval sheet: button, a verb, that confirms the typed funding limit or the picked end date."),
                 fillsWidth: true, size: .large, style: .filledBlue,
                 action: {
                     if viewModel.setExpiry(date: date) {
@@ -542,7 +599,8 @@ struct SpendableDashInfoSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(String(localized: "What is spendable Dash?", comment: "DashConnect approve sheet"))
+                    Text(String(localized: "What is spendable Dash?",
+                        comment: "DashConnect › approval sheet: title of the info sheet on spendable Dash, the home screen balance, and VoiceOver label of the button opening it."))
                         .dashFont(.title2)
                         .foregroundColor(Color.dash.primaryText)
                     Text(String(
@@ -566,7 +624,8 @@ struct SpendableDashInfoSheet: View {
             .frame(maxHeight: textHeight)
 
             DashUIKit.DashButton(
-                text: String(localized: "Got it", comment: "DashConnect"),
+                text: String(localized: "Got it",
+                    comment: "Button that closes an info sheet (DashConnect info sheets, Home balance info). An acknowledgement, like 'OK, I understand'."),
                 fillsWidth: true, size: .large, style: .tintedGray, action: onClose)
                 .padding(.horizontal, 40)
                 .padding(.vertical, 30)

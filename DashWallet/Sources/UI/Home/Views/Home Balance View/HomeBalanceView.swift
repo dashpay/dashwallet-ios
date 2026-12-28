@@ -88,7 +88,7 @@ struct HomeBalanceView: View {
 
             ZStack {
                 if !viewModel.isBalanceHidden && viewModel.state == .syncing {
-                    Text(String(localized: "Syncing Balance", comment: ""))
+                    Text(String(localized: "Syncing Balance", comment: "Home › balance: label under the balance while the wallet syncs with the network."))
                         .font(.caption)
                         .foregroundColor(Color.dash.whiteText)
                         .opacity(opacity)
@@ -123,7 +123,8 @@ struct HomeBalanceView: View {
                                 .font(.subhead)
                                 .foregroundColor(Color.dash.whiteText)
                             if balance.isPartial {
-                                Text(String(localized: "Known balance", comment: "Total excludes unavailable balances"))
+                                Text(String(localized: "Known balance",
+                                    comment: "Home › balance: label under the total when some balances could not be loaded, so the total counts only the known ones."))
                                     .font(.caption)
                                     .foregroundColor(.white.opacity(0.7))
                             }
@@ -131,14 +132,15 @@ struct HomeBalanceView: View {
                             Text(verbatim: "—")
                                 .font(.largeTitle)
                                 .foregroundColor(Color.dash.whiteText)
-                            Text(String(localized: "Balance unavailable", comment: "Balance not restored"))
+                            Text(String(localized: "Balance unavailable",
+                                comment: "Home › balance: text under a dash when the wallet balance cannot be shown (it was not loaded yet)."))
                                 .font(.subhead)
                                 .foregroundColor(Color.dash.whiteText)
                         }
 
                         ZStack {
                             if viewModel.shouldShowTapToHideBalance {
-                                Text(String(localized: "Tap to hide balance", comment: ""))
+                                Text(String(localized: "Tap to hide balance", comment: "Home › balance: hint under the balance; tapping the balance hides it."))
                                     .font(.caption)
                                     .foregroundColor(.white.opacity(0.5))
                             }
@@ -216,7 +218,7 @@ struct HomeBalanceView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(String(localized: "Notifications", comment: "Home nav bar")))
+        .accessibilityLabel(Text(String(localized: "Notifications", comment: "Home: VoiceOver label of the bell button that opens the DashPay notifications. A noun, plural.")))
     }
     #endif
 
@@ -278,10 +280,13 @@ struct HomeBalanceView: View {
     ) -> some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
+                // Decorative: the title names the row. Unhidden, VoiceOver reads the symbol's own
+                // name ("Mostly Cloudy" for `cloud`).
                 Image(systemName: icon)
                     .font(.system(size: 15))
                     .foregroundColor(Color.dash.whiteText)
                     .frame(width: 20)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
                         Text(title)
@@ -297,9 +302,11 @@ struct HomeBalanceView: View {
                     }
                     Text(
                         isSyncing
-                            ? String(localized: "Syncing", comment: "Shielded balance")
+                            ? String(localized: "Syncing",
+                                comment: "Status while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle.")
                             : duffs.map { viewModel.fiatString(forDuffs: $0) }
-                                ?? String(localized: "Balance unavailable", comment: "Balance not restored")
+                                ?? String(localized: "Balance unavailable",
+                                    comment: "Home › Shielded balance: shown in place of the local-currency amount when the balance is not known.")
                     )
                         .font(.caption2)
                         .foregroundColor(.white.opacity(0.7))

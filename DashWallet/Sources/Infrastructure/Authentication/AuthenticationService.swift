@@ -24,7 +24,6 @@
 
 import Foundation
 import LocalAuthentication
-import os.log
 import UIKit
 
 // MARK: - Protocol
@@ -71,9 +70,7 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
     /// biometric re-enable window. Same literal (`PIN_UNLOCK_TIME_KEY`).
     private static let pinUnlockTimeKey = "PIN_UNLOCK_TIME"
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "authentication")
+    private static let logger = AppLogger(category: "authentication")
 
     private let secureTimeService: SecureTimeService
     private let userDefaults: UserDefaults
@@ -271,12 +268,14 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
         }
         let remaining = LockoutPolicy.maxFailCount - count
         if count > 0, remaining <= LockoutPolicy.permanentLockWarningThreshold {
-            let message = String(localized: "\(Int(remaining)) attempt(s) left before your wallet is disabled", comment: "")
+            let message = String(localized: "\(Int(remaining)) attempt(s) left before your wallet is disabled",
+                comment: "PIN screen: warning after wrong PIN entries. %lld = how many attempts are left before the wallet is disabled.")
             return Precheck(shouldContinueAuthentication: true, shouldLockout: false, attemptsMessage: message)
         }
         if count > 0, count < LockoutPolicy.allowedFailCount {
             let untilCooldown = LockoutPolicy.allowedFailCount - count
-            let message = String(localized: "\(Int(untilCooldown)) attempt(s) remaining", comment: "PIN attempts before temporary lockout")
+            let message = String(localized: "\(Int(untilCooldown)) attempt(s) remaining",
+                comment: "PIN screen: warning after a wrong PIN entry. %lld = how many attempts are left before a temporary lockout.")
             return Precheck(shouldContinueAuthentication: true, shouldLockout: false, attemptsMessage: message)
         }
         return Precheck(shouldContinueAuthentication: true, shouldLockout: false, attemptsMessage: nil)
@@ -358,11 +357,11 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
         if failCount >= LockoutPolicy.maxFailCount {
             return String(
                 localized: "Wallet disabled. Recover with your recovery phrase.",
-                comment: "PIN permanent lockout")
+                comment: "PIN prompt and lock screen: message after too many wrong PINs; the wallet can only be recovered with the recovery phrase.")
         }
 
         let formatted = DWDurationFormatter.string(from: lockoutWaitTime)
-        return String(localized: "Try again in \(formatted)", comment: "PIN lockout")
+        return String(localized: "Try again in \(formatted)", comment: "PIN prompt and lock screen: message after too many wrong PINs. %@ = the waiting time (e.g. 5 minutes).")
     }
 
     // MARK: Biometric policy
@@ -527,7 +526,8 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
 
     @MainActor
     private func evaluateBiometrics(
-        reason: String = String(localized: "Authenticate to access your wallet", comment: "Biometric prompt")
+        reason: String = String(localized: "Authenticate to access your wallet",
+            comment: "Face ID or Touch ID system prompt: reason shown under the prompt when unlocking the wallet.")
     ) async -> BiometricResult {
         let context = LAContext()
         return await withTaskCancellationHandler {

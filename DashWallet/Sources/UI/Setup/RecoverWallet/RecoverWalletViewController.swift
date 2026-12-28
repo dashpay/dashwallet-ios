@@ -89,7 +89,7 @@ final class RecoverWalletViewController: SetupScreenViewController {
         guard let viewModel else { return }
         let alert = UIAlertController(title: nil, message: nil,
                                       preferredStyle: UIDevice.isIpad ? .alert : .actionSheet)
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel) { _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel) { _ in
             viewModel.isWipeConfirmationPresented = false
             viewModel.cancelWipe()
         })

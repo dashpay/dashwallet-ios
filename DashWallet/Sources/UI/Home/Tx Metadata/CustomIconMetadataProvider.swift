@@ -20,6 +20,8 @@ import Combine
 import UIKit
 import CryptoKit
 
+private let logger = AppLogger(category: "custom-icon-metadata-provider")
+
 class CustomIconMetadataProvider: MetadataProvider, @unchecked Sendable {
     static let shared = CustomIconMetadataProvider()
     
@@ -127,14 +129,15 @@ class CustomIconMetadataProvider: MetadataProvider, @unchecked Sendable {
         Task {
             do {
                 guard let url = URL(string: iconUrl) else {
-                    DWLogger.log("CustomIconMetadataProvider: Invalid icon URL '\(iconUrl)' for txId: \(txId.hexEncodedString())")
+                    logger.warning("CustomIconMetadataProvider: Invalid icon URL '\(iconUrl, privacy: .public)' for txId: \(txId.hexEncodedString(), privacy: .public)")
                     return
                 }
                 
                 let (data, _) = try await URLSession.shared.data(from: url)
                 
                 guard let image = UIImage(data: data) else {
-                    DWLogger.log("CustomIconMetadataProvider: Failed to create image from data for URL '\(iconUrl)' (txId: \(txId.hexEncodedString()))")
+                    logger.warning(
+                        "CustomIconMetadataProvider: Failed to create image from data for URL '\(iconUrl, privacy: .public)' (txId: \(txId.hexEncodedString(), privacy: .public))")
                     return
                 }
                 
@@ -173,7 +176,8 @@ class CustomIconMetadataProvider: MetadataProvider, @unchecked Sendable {
                     self.metadataUpdated.send(txId)
                 }
             } catch {
-                DWLogger.log("CustomIconMetadataProvider: Failed to fetch icon from URL '\(iconUrl)' for txId \(txId.hexEncodedString()): \(error)")
+                logger.warning(
+                    "CustomIconMetadataProvider: Failed to fetch icon from URL '\(iconUrl, privacy: .public)' for txId \(txId.hexEncodedString(), privacy: .public): \(error)")
             }
         }
     }

@@ -18,6 +18,8 @@
 import Foundation
 import SQLite
 
+private let logger = AppLogger(category: "address-user-info-dao")
+
 // MARK: - AddressUserInfoDAO
 
 protocol AddressUserInfoDAO {
@@ -44,7 +46,7 @@ class AddressUserInfoDAOImpl: NSObject, AddressUserInfoDAO {
                                                         AddressUserInfo.txCategoryColumn <- dto.taxCategory.rawValue)
             try db.run(userInfo)
         } catch {
-            print(error)
+            logger.error("AddressUserInfoDAO: create failed: \(error)")
         }
 
         cache[dto.address] = dto
@@ -57,13 +59,13 @@ class AddressUserInfoDAOImpl: NSObject, AddressUserInfoDAO {
         var userInfos: [AddressUserInfo] = []
 
         do {
-            for txInfo in try db.prepare(txUserInfos) {
+            for txInfo in try Array(db.prepareRowIterator(txUserInfos)) {
                 let userInfo = AddressUserInfo(row: txInfo)
                 cache[userInfo.address] = userInfo
                 userInfos.append(userInfo)
             }
         } catch {
-            print(error)
+            logger.error("AddressUserInfoDAO: all failed: \(error)")
         }
 
         return userInfos
@@ -78,13 +80,13 @@ class AddressUserInfoDAOImpl: NSObject, AddressUserInfoDAO {
         let userInfo = AddressUserInfo.table.filter(AddressUserInfo.addressColumn == address)
 
         do {
-            for txInfo in try db.prepare(userInfo) {
+            for txInfo in try Array(db.prepareRowIterator(userInfo)) {
                 let userInfo = AddressUserInfo(row: txInfo)
                 cache[address] = userInfo
                 return userInfo
             }
         } catch {
-            print(error)
+            logger.error("AddressUserInfoDAO: get failed: \(error)")
         }
 
         return nil
@@ -106,7 +108,7 @@ class AddressUserInfoDAOImpl: NSObject, AddressUserInfoDAO {
             try db.run(AddressUserInfo.table.delete())
             cache = [:]
         } catch {
-            print(error)
+            logger.error("AddressUserInfoDAO: deleteAll failed: \(error)")
         }
     }
 

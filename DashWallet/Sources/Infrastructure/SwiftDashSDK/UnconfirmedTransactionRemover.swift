@@ -45,16 +45,13 @@
 //
 
 import Foundation
-import OSLog
 import SwiftDashSDK
 import SwiftData
 
 @MainActor
 struct UnconfirmedTransactionRemover {
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.unconfirmed-tx-remover")
+    private static let logger = AppLogger(category: "swift-sdk-migration.unconfirmed-tx-remover")
 
     /// What the removal achieved beyond deleting the rows. The rows are gone
     /// in every case; the cases differ in how much of the recovery path behind
@@ -89,7 +86,8 @@ struct UnconfirmedTransactionRemover {
         var errorDescription: String? {
             switch self {
             case .notReady:
-                return String(localized: "Wallet is not ready", comment: "DashPay")
+                return String(localized: "Wallet is not ready",
+                    comment: "Transaction details › Remove transaction: error when the wallet is not loaded yet, so the action cannot run.")
             case .transactionNotFound:
                 return String(localized: "This transaction is not in the local wallet.", comment: "Remove never-accepted transaction: no local row")
             case .confirmedLocally:
@@ -382,7 +380,7 @@ struct UnconfirmedTransactionRemover {
                 logger.notice("🗑️ TX-REMOVE :: filter rescan armed from height \(fromHeight, privacy: .public) (tip \(tip, privacy: .public))")
             } catch {
                 outcome = .rescanUnavailable
-                logger.error("🗑️ TX-REMOVE :: filter rescan arm failed: \(String(describing: error), privacy: .public)")
+                logger.error("🗑️ TX-REMOVE :: filter rescan arm failed: \(error)")
             }
         } else if rescanFromHeight == nil {
             outcome = .rescanUnavailable
@@ -393,6 +391,7 @@ struct UnconfirmedTransactionRemover {
         }
 
         // App caches that mirror the deleted rows.
+        ShieldedTxLookup.shared.resetCachedAnswers()
         await ShieldedTxLookup.shared.refresh(reason: "transaction-removal-completed")
         return outcome
     }

@@ -17,7 +17,6 @@
 //
 
 import Foundation
-import OSLog
 import SwiftDashSDK
 
 /// Small, testable serial task chain used by the wallet runtime. Keeping the
@@ -226,9 +225,7 @@ extension SwiftDashSDKWalletRuntime {
 @objc(DWSwiftDashSDKWalletRuntime)
 @MainActor
 final class SwiftDashSDKWalletRuntime: NSObject {
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.wallet-runtime")
+    private static let logger = AppLogger(category: "swift-sdk-migration.wallet-runtime")
 
     private static let seedMigratorDoneKey = "swiftSDKKeyMigration.v1.done"
     private static let seedMigratorDeferredKeys = [
@@ -240,6 +237,11 @@ final class SwiftDashSDKWalletRuntime: NSObject {
     private static let seedMigratorPollInterval: TimeInterval = 0.1
 
     static let shared = SwiftDashSDKWalletRuntime()
+
+    /// Counts the active-wallet changes this process published (`publishActiveWalletDidChange`): a wallet switch,
+    /// a network switch, a removal, a store reset. Work that spans an await compares it, so a change and its
+    /// reversal in between (A → B → A) still reads as a change.
+    private(set) static var activeWalletGeneration: UInt64 = 0
 
     /// Serial gate at the Obj-C/Swift entrypoint boundary. Each entrypoint
     /// pushes its enqueue step through here so that two callers from
@@ -309,6 +311,16 @@ final class SwiftDashSDKWalletRuntime: NSObject {
     /// "everything is up" — read it through `isCoreRuntimeReady(for:)` or
     /// `isRuntimeReady(for:)`, never raw.
     private var currentNetwork: Network?
+
+    /// How many times Core opened a wallet in this process, the silent
+    /// `.startIfReady` opening included. An active-wallet change published
+    /// right after an opening carries its number (`coreOpeningKey`).
+    private(set) var coreOpenings = 0
+    static let coreOpeningKey = "coreOpening"
+
+    /// Core has a wallet open (it is bound to a network); false from a reset
+    /// until the next opening.
+    var hasOpenCore: Bool { currentNetwork != nil }
 
     /// What the last Platform/BLAST start produced for the network Core is
     /// bound to. `.degraded` is the runtime's stable "Core running, Platform
@@ -800,7 +812,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             // `detail` is shown, so it is localized; the exported log gets the English reason.
             let logReason = spv.lastError != nil ? spv.lastErrorLogReason : platform.lastErrorLogReason
             self.lifecycleState.fail(.failedNetworkSwitch(from: from, target: kind, message: detail))
-            DWLogger.log("🔀 NETSWITCH [\(transitionID)] FAILED after \(ms)ms: \(logReason ?? "runtime did not become ready")")
+            Self.logger.error("🔀 NETSWITCH [\(transitionID, privacy: .public)] FAILED after \(ms)ms: \(logReason ?? "runtime did not become ready", privacy: .public)")
             throw SwitchError.startFailed(detail, logReason: logReason)
         }
     }
@@ -976,16 +988,20 @@ final class SwiftDashSDKWalletRuntime: NSObject {
 
     private func enqueueStopCoreSPV() {
         enqueue {
+            await SendInFlight.closeForRuntimeStop()
+            defer { SendInFlight.reopenAfterRuntimeStop() }
             await SwiftDashSDKSPVCoordinator.shared.stopCoreAsync()
         }
     }
 
     private func enqueueRestartCoreSPV() {
         enqueue {
+            await SendInFlight.closeForRuntimeStop()
+            defer { SendInFlight.reopenAfterRuntimeStop() }
             do {
                 try await SwiftDashSDKSPVCoordinator.shared.restartAsync()
             } catch {
-                Self.logger.error("🧭 RUNTIME :: Core SPV restart failed: \(String(describing: error), privacy: .public)")
+                Self.logger.error("🧭 RUNTIME :: Core SPV restart failed: \(error)")
             }
         }
     }
@@ -1096,10 +1112,9 @@ final class SwiftDashSDKWalletRuntime: NSObject {
                     "🧭 RUNTIME :: network switch prepared during the Core start; leaving \(network.rawValue, privacy: .public) to its refresh")
                 return nil
             } catch {
-                Self.logger.error("🧭 RUNTIME :: Core start failed: \(String(describing: error), privacy: .public)")
+                Self.logger.error("🧭 RUNTIME :: Core start failed: \(error)")
                 let failure = self.lifecycleState.preparationFailure ?? WalletPreparationFailure(error: error)
-                // os_log does not reach the diagnostic export; the file log
-                // does. Only a record the open classified names a category:
+                // Only a record the open classified names a category:
                 // the fallback for anything else (SPV start, devnet preflight)
                 // bridges to OtherError codes and would mislabel the cause.
                 if let classified = self.lifecycleState.preparationFailure {
@@ -1116,6 +1131,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             // still reports itself bound to `network` (`isCoreRuntimeReady`),
             // or every later `startIfReady` would rebuild a healthy Core.
             currentNetwork = network
+            coreOpenings += 1
             PlatformAddressSyncCoordinator.shared.startShieldedRecoveryMonitoring()
 
             // Published before the Platform start for the same reason: every
@@ -1125,9 +1141,9 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             // network-scoped, so identity/banner consumers re-read destination
             // state instead of the cleared transition mirror.
             if trigger == .walletMaterialChanged {
-                publishActiveWalletDidChange(reason: "wallet-started")
+                publishActiveWalletDidChange(reason: "wallet-started", afterCoreOpening: true)
             } else if trigger == .networkDidChange {
-                publishActiveWalletDidChange(reason: "network-changed")
+                publishActiveWalletDidChange(reason: "network-changed", afterCoreOpening: true)
             } else if trigger == .walletRowsChanged {
                 // A rows-changed rebuild rebinds the wallet just like the two
                 // above, and it can resolve a network key that an interactive
@@ -1137,7 +1153,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
                 // "network-changed" publish with it — so publish here too, or
                 // consumers that listen only for this notification
                 // (SwiftDashSDKContactsService) keep a pre-switch snapshot.
-                publishActiveWalletDidChange(reason: "wallet-rows-changed")
+                publishActiveWalletDidChange(reason: "wallet-rows-changed", afterCoreOpening: true)
             }
 
             await startPlatform(
@@ -1162,7 +1178,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         } catch {
             platformPhase = .degraded(network)
             Self.logger.error(
-                "🧭 RUNTIME :: Platform start failed; Core stays up: \(String(describing: error), privacy: .public)")
+                "🧭 RUNTIME :: Platform start failed; Core stays up: \(error)")
         }
     }
 
@@ -1185,6 +1201,10 @@ final class SwiftDashSDKWalletRuntime: NSObject {
     private func fullReset(
         lastError: Error?, forWipe: Bool, preservingShieldedRecovery: Bool = false
     ) async {
+        // The first stop step already ends what a waiting send needs (SPV), so the send finishes
+        // before any of them, and none starts until the reset is done.
+        await SendInFlight.closeForRuntimeStop()
+        defer { SendInFlight.reopenAfterRuntimeStop() }
         if forWipe {
             await PlatformAddressSyncCoordinator.stopForWipeAsync()
         } else {
@@ -1212,13 +1232,17 @@ final class SwiftDashSDKWalletRuntime: NSObject {
 
     // MARK: - Helpers
 
-    private func publishActiveWalletDidChange(reason: String) {
+    /// `afterCoreOpening`: published right after Core opened the wallet; the
+    /// notification carries that opening's number.
+    private func publishActiveWalletDidChange(reason: String, afterCoreOpening: Bool = false) {
+        Self.activeWalletGeneration &+= 1
         let walletId = SwiftDashSDKHost.shared.wallet?.walletId.hexEncodedString() ?? "none"
         NotificationCenter.default.post(
             name: SwiftDashSDKWalletState.activeWalletDidChangeNotification,
-            object: nil)
+            object: nil,
+            userInfo: afterCoreOpening ? [Self.coreOpeningKey: coreOpenings] : nil)
         Self.logger.info(
-            "🧭 RUNTIME :: active-wallet change reason=\(reason, privacy: .public) wallet=\(walletId, privacy: .public)")
+            "🧭 RUNTIME :: active-wallet change reason=\(reason, privacy: .public) wallet=\(walletId.prefix(8), privacy: .public)")
     }
 
     private func selectSolePersistedNetworkIfNeeded(currentNetwork: Network) -> Bool {
@@ -1396,11 +1420,13 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         var errorDescription: String? {
             switch self {
             case .unsupportedCurrentNetwork(let name):
-                return String(localized: "SwiftDashSDK runtime does not support \(name)", comment: "Wallet runtime error")
+                return String(localized: "SwiftDashSDK runtime does not support \(name)",
+                    comment: "Wallet runtime error: the wallet engine (SwiftDashSDK, technical name) cannot work on this network. %@ = network name (e.g. Mainnet).")
             case .keyMigrationIncomplete:
-                return String(localized: "Key migration has not completed.", comment: "Wallet runtime error")
+                return String(localized: "Key migration has not completed.",
+                    comment: "Wallet runtime error: the wallet cannot start because moving the keys from the previous app version has not finished.")
             case .walletUnavailable:
-                return String(localized: "The stored wallet could not be read.", comment: "Wallet runtime error")
+                return String(localized: "The stored wallet could not be read.", comment: "Wallet runtime error: the wallet saved on this device could not be read.")
             }
         }
     }
@@ -1432,20 +1458,25 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         var errorDescription: String? {
             switch self {
             case .unsupportedNetwork:
-                return String(localized: "Cannot switch wallet: the current network is not supported.", comment: "Wallet runtime error")
+                return String(localized: "Cannot switch wallet: the current network is not supported.",
+                    comment: "Settings › Wallets: error when switching to another wallet; the network currently selected is not supported.")
             case .devnetNotConfigured:
                 return String(
                     localized: "Devnet is not configured. Enter a Quorum URL and Devnet Name in Settings → Devnet Settings first.",
-                    comment: "Devnet")
+                    comment: "Settings › Wallets: error, devnet (developer network) not set up. Quorum URL, Devnet Name = field names; Settings → Devnet Settings = menu.")
             case .unknownWallet:
-                return String(localized: "Cannot switch wallet: no wallet with that id is stored on this network.", comment: "Wallet runtime error")
+                return String(localized: "Cannot switch wallet: no wallet with that id is stored on this network.",
+                    comment: "Settings › Wallets: error when switching to another wallet that is not stored on the current network. ID = the wallet's identifier.")
             case .bindFailed:
-                return String(localized: "Switching wallet failed: the new wallet could not be loaded.", comment: "Wallet runtime error")
+                return String(localized: "Switching wallet failed: the new wallet could not be loaded.",
+                    comment: "Settings › Wallets: error when switching to another wallet and the chosen wallet could not be loaded.")
             case .switchInProgress:
-                return String(localized: "Another wallet operation is already in progress.", comment: "Wallet runtime error")
+                return String(localized: "Another wallet operation is already in progress.",
+                    comment: "Wallet switch, delete or wipe: error when another wallet operation is still running.")
             case .startFailed(let detail, _):
                 let base = String(
-                    localized: "Switching networks failed: the runtime did not start.", comment: "Wallet runtime error")
+                    localized: "Switching networks failed: the runtime did not start.",
+                        comment: "Settings › Network: error when switching networks and the wallet did not start on the new network.")
                 guard let detail, !detail.isEmpty else { return base }
                 return base + " (\(detail))"
             }

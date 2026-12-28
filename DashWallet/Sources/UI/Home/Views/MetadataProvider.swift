@@ -25,13 +25,17 @@ struct TxRowMetadata: Equatable {
     var icon: UIImage?
     var iconName: IconName?
     var secondaryIcon: IconName?
+    /// What VoiceOver reads for `secondaryIcon`, when the badge says something the row's text
+    /// does not; nil leaves the badge hidden from VoiceOver.
+    var secondaryIconLabel: String?
 
     static func == (lhs: TxRowMetadata, rhs: TxRowMetadata) -> Bool {
         return lhs.title == rhs.title &&
                lhs.details == rhs.details &&
                lhs.iconId == rhs.iconId &&
                lhs.iconName == rhs.iconName &&
-               lhs.secondaryIcon == rhs.secondaryIcon
+               lhs.secondaryIcon == rhs.secondaryIcon &&
+               lhs.secondaryIconLabel == rhs.secondaryIconLabel
     }
 }
 

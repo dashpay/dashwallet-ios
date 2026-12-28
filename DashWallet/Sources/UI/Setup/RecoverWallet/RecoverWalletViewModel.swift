@@ -329,25 +329,25 @@ final class RecoverWalletViewModel: ObservableObject {
         let hasPinSet = model.hasPinSet()
         switch model.action {
         case .recover:
-            title = String(localized: "Recover Wallet", comment: "")
+            title = String(localized: "Recover Wallet", comment: "Welcome screen button and screen title, a verb phrase: restore an existing wallet from its recovery phrase.")
         case .wipe:
-            title = String(localized: "Wipe Wallet", comment: "")
+            title = String(localized: "Wipe Wallet", comment: "Screen title (Settings › Security › Reset wallet, Recover Wallet › wipe), a verb phrase: delete this wallet from the device.")
         case .resetPin:
             title = hasPinSet
-                ? String(localized: "Reset PIN", comment: "")
-                : String(localized: "Set PIN", comment: "")
+                ? String(localized: "Reset PIN", comment: "Lock screen menu item and recovery phrase screen title, a verb phrase: set a new app PIN using the recovery phrase.")
+                : String(localized: "Set PIN", comment: "Lock screen › Set PIN: title of the recovery phrase screen, a verb phrase: set an app PIN.")
         case .supportWipe:
-            title = String(localized: "Wipe All Wallets", comment: "")
+            title = String(localized: "Wipe All Wallets", comment: "Lock screen menu item and screen title, a verb phrase: delete every wallet stored on this device.")
         @unknown default:
-            title = String(localized: "Recover Wallet", comment: "")
+            title = String(localized: "Recover Wallet", comment: "Welcome screen button and screen title, a verb phrase: restore an existing wallet from its recovery phrase.")
         }
 
         if model.action == .resetPin {
             heading = hasPinSet
-                ? String(localized: "Enter your recovery phrase to reset your PIN", comment: "")
-                : String(localized: "Enter your recovery phrase to set a new PIN", comment: "")
+                ? String(localized: "Enter your recovery phrase to reset your PIN", comment: "Lock screen › Forgot PIN?: title of the recovery phrase screen used to reset the app PIN.")
+                : String(localized: "Enter your recovery phrase to set a new PIN", comment: "Lock screen › Set PIN: title of the recovery phrase screen used to set an app PIN when none is set.")
         } else {
-            heading = String(localized: "Enter Recovery Phrase", comment: "")
+            heading = String(localized: "Enter Recovery Phrase", comment: "Recover Wallet: screen title, a verb phrase: type the wallet's recovery phrase (its secret words).")
         }
     }
 
@@ -385,54 +385,54 @@ final class RecoverWalletViewModel: ObservableObject {
 
         case .incorrectWord(let word, let index):
             selection = (index, (selection?.request ?? 0) + 1)
-            showMessage(String(format: String(localized: "\"%@\" is not a recovery phrase word", comment: ""), word))
+            showMessage(String(format: String(localized: "\"%@\" is not a recovery phrase word", comment: "Recover Wallet › Enter recovery phrase: error message. %@ = the typed word that is not a recovery phrase word."), word))
 
         case .offerWordRepair(let word, let index, let phrase):
             offerRepair(
-                message: String(format: String(localized: "\"%@\" is not a recovery phrase word. Would you like to try to recover the correct word that should be in its place?", comment: ""), word),
+                message: String(format: String(localized: "\"%@\" is not a recovery phrase word. Would you like to try to recover the correct word that should be in its place?", comment: "Recover Wallet › Enter recovery phrase: alert offering to repair the phrase. %@ = the typed word that is not a recovery phrase word."), word),
                 phrase: phrase,
                 incorrectWord: (word, index)
             )
 
         case .offerMissingWordsRepair(let words):
             let message = words.count == 10
-                ? String(localized: "It would seem like you are attempting to restore your wallet a using a 12 word recovery phrase, however you have only entered 10 words, would you like to automatically recover missing words? This might take around an hour. We recommend plugging in your device.", comment: "")
-                : String(localized: "It would seem like you are attempting to restore your wallet a using a 12 word recovery phrase, however you have only entered 11 words, would you like to automatically recover the missing word?", comment: "")
+                ? String(localized: "It would seem like you are attempting to restore your wallet a using a 12 word recovery phrase, however you have only entered 10 words, would you like to automatically recover missing words? This might take around an hour. We recommend plugging in your device.", comment: "Recover Wallet › Enter recovery phrase: alert message offering to find the 2 missing words; plugging in = connecting the device to a charger.")
+                : String(localized: "It would seem like you are attempting to restore your wallet a using a 12 word recovery phrase, however you have only entered 11 words, would you like to automatically recover the missing word?", comment: "Recover Wallet › Enter recovery phrase: alert message offering to find the 1 missing word of the recovery phrase.")
             offerRepair(message: message, phrase: words.joined(separator: " "), incorrectWord: nil)
 
         case .invalidWordCount:
-            showMessage(String(localized: "Recovery phrase must have 12, 15, 18, 21 or 24 words", comment: ""))
+            showMessage(String(localized: "Recovery phrase must have 12, 15, 18, 21 or 24 words", comment: "Recover Wallet › Enter recovery phrase: alert message when the number of entered words is wrong."))
 
         case .badPhrase:
-            showMessage(String(localized: "Bad recovery phrase", comment: ""))
+            showMessage(String(localized: "Bad recovery phrase", comment: "Recover Wallet › Enter recovery phrase: alert message when the entered phrase is not a valid recovery phrase."))
 
         case .wipeNotAllowed:
-            showMessage(String(localized: "Enter the recovery phrase to continue.", comment: ""),
-                        title: String(localized: "This wallet is not empty or sync has not finished, you may not wipe it without the recovery phrase", comment: ""))
+            showMessage(String(localized: "Enter the recovery phrase to continue.", comment: "Recover Wallet › wipe shortcut: alert message when the wallet cannot be wiped without its recovery phrase."),
+                        title: String(localized: "This wallet is not empty or sync has not finished, you may not wipe it without the recovery phrase", comment: "Recover Wallet › wipe shortcut: alert title when the wallet cannot be wiped without its recovery phrase."))
 
         case .phraseMismatch:
-            showMessage(String(localized: "Recovery phrase doesn't match", comment: ""))
+            showMessage(String(localized: "Recovery phrase doesn't match", comment: "Recover Wallet › wipe: alert message when the entered recovery phrase is not this wallet's phrase."))
 
         case .multipleWallets:
-            showMessage(String(localized: "A single wallet's recovery phrase cannot authorize deleting multiple different wallets.", comment: ""),
-                        title: String(localized: "Multiple wallets are stored on this device", comment: ""))
+            showMessage(String(localized: "A single wallet's recovery phrase cannot authorize deleting multiple different wallets.", comment: "Recover Wallet › wipe shortcut: alert message; the wipe is refused because several wallets are stored on this device."),
+                        title: String(localized: "Multiple wallets are stored on this device", comment: "Recover Wallet › wipe shortcut: alert title when the wipe is refused because several wallets are stored on this device."))
 
         case .wipeShortcutUnavailableOnTestnet:
-            showMessage(String(localized: "A zero testnet balance cannot prove this wallet is empty on mainnet. Enter the recovery phrase to continue.", comment: ""),
-                        title: String(localized: "The \"wipe\" shortcut is not available on testnet", comment: ""))
+            showMessage(String(localized: "A zero testnet balance cannot prove this wallet is empty on mainnet. Enter the recovery phrase to continue.", comment: "Recover Wallet › wipe shortcut: alert message on testnet. Testnet = the test network, mainnet = the real Dash network."),
+                        title: String(localized: "The \"wipe\" shortcut is not available on testnet", comment: "Recover Wallet: alert title. The wipe shortcut = typing 'wipe' instead of a recovery phrase to delete an empty wallet; testnet = the test network."))
 
         case .storedWalletsUnreadable:
-            showMessage(String(localized: "The wallets stored on this device could not be read, so the recovery phrase could not be checked. Please try again.", comment: ""))
+            showMessage(String(localized: "The wallets stored on this device could not be read, so the recovery phrase could not be checked. Please try again.", comment: "Recover Wallet › wipe: alert message when the stored wallets cannot be read to check the entered recovery phrase."))
 
         case .supportAcknowledgementMismatch:
-            showMessage(String(localized: "Enter the sentence exactly as support gave it to you.", comment: ""),
-                        title: String(localized: "The text doesn't match", comment: ""))
+            showMessage(String(localized: "Enter the sentence exactly as support gave it to you.", comment: "Lock screen › Wipe All Wallets: alert message when the typed support sentence does not match."),
+                        title: String(localized: "The text doesn't match", comment: "Lock screen › Wipe All Wallets: alert title when the typed support sentence does not match."))
         }
     }
 
     private func showMessage(_ message: String, title: String? = nil) {
         alert = Alert(title: title, message: message, actions: [
-            .init(title: String(localized: "OK", comment: ""), role: .cancel) { [weak self] in self?.focus() },
+            .init(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) { [weak self] in self?.focus() },
         ])
     }
 
@@ -440,8 +440,8 @@ final class RecoverWalletViewModel: ObservableObject {
 
     private func offerRepair(message: String, phrase: String, incorrectWord: (word: String, index: Int)?) {
         alert = Alert(title: nil, message: message, actions: [
-            .init(title: String(localized: "Cancel", comment: ""), role: .cancel) { [weak self] in self?.focus() },
-            .init(title: String(localized: "Recover", comment: "")) { [weak self] in
+            .init(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { [weak self] in self?.focus() },
+            .init(title: String(localized: "Recover", comment: "Recover Wallet: alert button, a verb: find the missing words of the recovery phrase automatically.")) { [weak self] in
                 self?.startRepair(phrase: phrase, incorrectWord: incorrectWord)
             },
         ])
@@ -483,8 +483,8 @@ final class RecoverWalletViewModel: ObservableObject {
 
     var wipeTitle: String {
         action == .supportWipe
-            ? String(localized: "Delete All", comment: "")
-            : String(localized: "Wipe", comment: "")
+            ? String(localized: "Delete All", comment: "Alert about wallets stored on this device: destructive button, a verb phrase: delete every wallet stored on this device.")
+            : String(localized: "Wipe", comment: "Recover Wallet › wipe shortcut: destructive alert button, a verb: delete this wallet from the device.")
     }
 
     func cancelWipe() {
@@ -494,14 +494,14 @@ final class RecoverWalletViewModel: ObservableObject {
     func wipe() {
         let isSupportWipe = action == .supportWipe
         let progress = isSupportWipe
-            ? String(localized: "Deleting All Wallets…", comment: "")
-            : String(localized: "Deleting Wallet…", comment: "")
+            ? String(localized: "Deleting All Wallets…", comment: "Progress text while every wallet stored on this device is being deleted.")
+            : String(localized: "Deleting Wallet…", comment: "Progress text while the wallet is being deleted from this device.")
 
         // The progress shows in the app-wide lifecycle overlay. Refused when
         // another wallet operation is under way: never start a second wipe,
         // and never swallow the refusal of a confirmed destructive action.
         guard wiper.begin(progress) else {
-            showMessage(String(localized: "Another wallet operation is already in progress.", comment: ""))
+            showMessage(String(localized: "Another wallet operation is already in progress.", comment: "Wallet switch, delete or wipe: error when another wallet operation is still running."))
             return
         }
 
@@ -526,11 +526,11 @@ final class RecoverWalletViewModel: ObservableObject {
     private func showWipeFailure(isSupportWipe: Bool) {
         if isSupportWipe {
             alert = Alert(
-                title: String(localized: "Couldn’t Delete All Wallets", comment: ""),
-                message: String(localized: "Not all wallets could be deleted. Please try again.", comment: ""),
+                title: String(localized: "Couldn’t Delete All Wallets", comment: "Wipe all wallets: alert title, some wallets could not be deleted."),
+                message: String(localized: "Not all wallets could be deleted. Please try again.", comment: "Wipe all wallets: alert message under 'Couldn’t Delete All Wallets'."),
                 actions: [
-                    .init(title: String(localized: "Cancel", comment: ""), role: .cancel) { [weak self] in self?.focus() },
-                    .init(title: String(localized: "Retry", comment: "")) { [weak self] in
+                    .init(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { [weak self] in self?.focus() },
+                    .init(title: String(localized: "Retry", comment: "Button, a verb: try the failed action again.")) { [weak self] in
                         self?.isWipeConfirmationPresented = true
                     },
                 ]
@@ -539,15 +539,15 @@ final class RecoverWalletViewModel: ObservableObject {
             let message: String
             switch model.hasStoredWalletPhrase() {
             case true?:
-                message = String(localized: "The wallet is still stored on this device. Please try again.", comment: "")
+                message = String(localized: "The wallet is still stored on this device. Please try again.", comment: "Delete wallet: alert message under 'Couldn’t Delete Wallet'.")
             case false?:
                 // The phrase is gone, so a phrase check can no longer
                 // authorize anything: no retry is offered.
-                message = String(localized: "The wallet's recovery phrase was deleted from this device, but some of the wallet's data could not be cleared.", comment: "")
+                message = String(localized: "The wallet's recovery phrase was deleted from this device, but some of the wallet's data could not be cleared.", comment: "Delete wallet: alert message under 'Couldn’t Delete Wallet' when only part of the wallet's data was removed.")
             case nil:
-                message = String(localized: "It could not be determined whether the wallet is still stored on this device.", comment: "")
+                message = String(localized: "It could not be determined whether the wallet is still stored on this device.", comment: "Delete wallet: alert message under 'Couldn’t Delete Wallet' when the app cannot tell whether the deletion happened.")
             }
-            showMessage(message, title: String(localized: "Couldn’t Delete Wallet", comment: ""))
+            showMessage(message, title: String(localized: "Couldn’t Delete Wallet", comment: "Delete wallet: alert title when the wallet could not be deleted."))
         }
     }
 }

@@ -40,15 +40,17 @@ struct RefundAddressView: View {
 
                 VStack(spacing: 20) {
                     TopIntroView(
-                        title: String(localized: "Enter refund address", comment: "Dash DEX"),
+                        title: String(localized: "Enter refund address",
+                            comment: "Dash DEX › Buy Dash › Refund address: screen title; the address that gets the coins back if the swap fails."),
                         mainDescription: viewModel.subtitle
                     )
 
                     addressContent
 
                     SystemMessageView(
-                        title: String(localized: "The refund address is required", comment: "Dash DEX"),
-                        subtitle: String(localized: "Your swap can NOT be processed without a refund address", comment: "Dash DEX"),
+                        title: String(localized: "The refund address is required", comment: "Dash DEX › Buy Dash › Refund address: title of the info box under the address field."),
+                        subtitle: String(localized: "Your swap can NOT be processed without a refund address",
+                            comment: "Dash DEX › Buy Dash › Refund address: text of the info box under the address field. NOT is stressed."),
                         icon: DashIcon.SystemMessage.infoRectSmall.source,
                         backgroundColor: colorScheme == .dark ? Color.dash.blueAlpha10 : Color.dash.blueAlpha5,
                         onClose: {}
@@ -101,7 +103,7 @@ struct RefundAddressView: View {
 
     private var continueButton: some View {
         DashUIKit.DashButton(
-            text: String(localized: "Continue", comment: ""),
+            text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             isEnabled: viewModel.isContinueEnabled && viewModel.isOnline && !viewModel.isSubmitting,
             isLoading: viewModel.isSubmitting,
             fillsWidth: true,
@@ -141,11 +143,13 @@ private final class RefundAddressPreviewSwapProvider: SwapProvider {
     func networkLabels(for pools: [SwapPool], direction: SwapDirection) async -> [String: String] { [:] }
     func haltedAssets(from inboundAddresses: [SwapInboundAddress], pools: [SwapPool], direction: SwapDirection) async -> Set<String> { [] }
     func validateAddress(destination: String, toAsset: String) async -> String? { nil }
-    func fetchQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult {
+    func fetchQuote(
+        dashSatoshis: Int64, toAsset: String, destination: String, origin: SwapActionOrigin
+    ) async throws -> SwapQuoteResult {
         SwapQuoteResult(error: nil, expectedAmountOut: "1000000", fees: nil, inboundAddress: nil, memo: nil, executionNetwork: nil)
     }
     func fetchIndicativeQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult {
-        try await fetchQuote(dashSatoshis: dashSatoshis, toAsset: toAsset, destination: destination)
+        try await fetchQuote(dashSatoshis: dashSatoshis, toAsset: toAsset, destination: destination, origin: .refresh)
     }
     func fetchSwapStatus(txid: String, depositAddress: String?) async throws -> SwapStatusResult {
         SwapStatusResult(error: nil, isObserved: false, observedStatus: nil, outHashes: nil)

@@ -34,19 +34,19 @@ struct VerifiedSuccessfullyView: View {
                         .frame(width: 75, height: 96)
                         .accessibilityHidden(true)
 
-                    Text(String(localized: "Verified Successfully", comment: ""))
+                    Text(String(localized: "Verified Successfully", comment: "Back up wallet: title of the screen shown after the recovery phrase was verified."))
                         .font(.system(.title3))
                         .foregroundColor(Color("DarkTitleColor"))
                         .accessibilityAddTraits(.isHeader)
                         .padding(.top, 28)
 
                     Text(String(localized: "Your wallet is secured now. You can use your recovery phrase anytime to recover your account on another device.",
-                                comment: ""))
+                                comment: "Back up wallet › Verified Successfully screen: description under the title."))
                         .font(.system(.callout))
                         .foregroundColor(Color("SecondaryTextColor"))
                         .padding(.top, 14)
 
-                    Button(String(localized: "Continue", comment: ""), action: onContinue)
+                    Button(String(localized: "Continue", comment: "Button, a verb: go on to the next step."), action: onContinue)
                         .buttonStyle(SetupActionButtonStyle(size: .compact))
                         .padding(.top, 24)
                 }

@@ -73,7 +73,7 @@ struct SendScreen: View {
             .scrollDismissesKeyboard(.interactively)
 
             DashButton(
-                text: String(localized: "Continue", comment: ""),
+                text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                 style: .filled,
                 stretch: true,
                 isEnabled: viewModel.canAdvanceToAmount,
@@ -114,7 +114,7 @@ struct SendScreen: View {
                 }
             },
             central: {
-                Text(String(localized: "Send", comment: ""))
+                Text(String(localized: "Send", comment: "Send screen: title in the navigation bar, a verb: send Dash to someone."))
                     .dashFont(.subheadMedium)
                     .foregroundColor(Color.dash.primaryText)
             })
@@ -125,7 +125,7 @@ struct SendScreen: View {
     private var addressField: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(String(localized: "Address", comment: ""))
+                Text(String(localized: "Address", comment: "Send screen: caption above the recipient's Dash address field. A noun."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
                 Spacer()
@@ -137,7 +137,7 @@ struct SendScreen: View {
                 lockedAddressCard
             } else {
                 TextField(
-                    String(localized: "Dash address", comment: "Send screen address placeholder"),
+                    String(localized: "Dash address", comment: "Send screen: placeholder of the text field where the user types or pastes the recipient's Dash address."),
                     text: $viewModel.addressText,
                     axis: .vertical)
                     .font(.system(.footnote, design: .monospaced))
@@ -178,11 +178,13 @@ struct SendScreen: View {
             }
 
             if viewModel.showsInvalidAddress {
-                Text(String(localized: "This is not a valid Dash address for this network", comment: "Send screen"))
+                Text(String(localized: "This is not a valid Dash address for this network",
+                    comment: "Send screen: error under the address field when the typed text is not a Dash address of the network the wallet is on (mainnet or testnet)."))
                     .font(.caption)
                     .foregroundColor(.red)
             } else if viewModel.pinnedSourceMismatch {
-                Text(String(localized: "This address can't be paid from your \(viewModel.pinnedSourceTitle) balance", comment: "Send sheet source/destination mismatch"))
+                Text(String(localized: "This address can't be paid from your \(viewModel.pinnedSourceTitle) balance",
+                    comment: "Send screen: error under the address when it cannot be paid from this send's balance. %@ = balance name (Core, Platform or Shielded)."))
                     .font(.caption)
                     .foregroundColor(.red)
             }
@@ -237,9 +239,10 @@ struct SendScreen: View {
 
     private func destinationTitle(_ destination: SendViewModel.DestinationKind) -> String {
         switch destination {
-        case .core: return String(localized: "Transparent address", comment: "Send screen destination type")
-        case .platform: return String(localized: "Platform address", comment: "Send screen destination type")
-        case .shielded: return String(localized: "Shielded address", comment: "Send screen destination type")
+        case .core: return String(localized: "Core address",
+            comment: "Send screen: label under the typed address naming its kind, an address of the Core chain (the main Dash blockchain).")
+        case .platform: return String(localized: "Platform address", comment: "Send screen: label under the typed address naming its kind, an address on Dash Platform.")
+        case .shielded: return String(localized: "Shielded address", comment: "Send screen: label under the typed address naming its kind, a private (shielded) address.")
         }
     }
 
@@ -249,7 +252,7 @@ struct SendScreen: View {
                 Image(systemName: "doc.on.doc.fill")
                     .foregroundColor(.blue)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Send to copied address", comment: ""))
+                    Text(String(localized: "Send to copied address", comment: "Send screen: caption of the chip that offers the address copied to the clipboard as the recipient."))
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
                     Text(truncateMiddle(suggestion.address))
@@ -278,7 +281,7 @@ struct SendScreen: View {
         Button(action: onScanQR) {
             HStack(spacing: 6) {
                 Image(systemName: "qrcode.viewfinder")
-                Text(String(localized: "Scan QR", comment: ""))
+                Text(String(localized: "Scan QR", comment: "Send screen: button that opens the camera to scan a QR code with a Dash address. Keep it short."))
             }
             .font(.system(size: 14, weight: .medium))
             .foregroundColor(.blue)
@@ -327,7 +330,7 @@ struct SendSourceScreen: View {
             .scrollBounceBehavior(.basedOnSize)
 
             DashButton(
-                text: String(localized: "Continue", comment: ""),
+                text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                 style: .filled,
                 stretch: true,
                 isEnabled: viewModel.route != nil && !viewModel.isBlockedBySync,
@@ -367,7 +370,7 @@ struct SendSourceScreen: View {
         }
         return TransferSourceRow(
             iconSystemName: sourceIconName(network),
-            caption: String(localized: "From", comment: ""),
+            caption: String(localized: "From", comment: "Send › Choose balance: caption above each balance card the user can send from, a preposition: from this balance."),
             title: sourceTitle(network),
             balanceTrailing: TransferSourceRow.dashBalanceTrailing(balance),
             selected: viewModel.source == network,
@@ -386,8 +389,8 @@ struct SendSourceScreen: View {
 ///
 /// Also the amount step for a DashPay contact, which the picker and the
 /// contact profile open directly: same screen, same view model, with the
-/// recipient rendered as a contact. Send asks for the PIN and has the view
-/// model sign the payment (`prepareContactReview`), then opens
+/// recipient rendered as a contact. Send has the view model sign the payment
+/// without a PIN prompt (`prepareContactReview`), then opens
 /// `ConfirmContactSendSheet` on it with the exact fee and total; once the
 /// review is sent and closed, `onContinueContact` has the host run
 /// `sendToContact`, which broadcasts that signed payment.
@@ -416,6 +419,10 @@ struct ExternalSendAmountScreen: View {
     /// late dismissal never closes the next one; and the amount step's Send
     /// is ignored while the current review is on screen.
     @State private var shownContactReviewID: Int?
+    /// The amounts on screen when Continue / Send was tapped. While a send is busy they are
+    /// shown instead of a live conversion, so a rate change during the wait does not show an
+    /// amount other than the one being sent.
+    @State private var submittedAmounts: (dash: String, fiat: String)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -424,19 +431,17 @@ struct ExternalSendAmountScreen: View {
                 DashUIKit.NavigationBar(leading: {
                     // Leaving mid-broadcast would hide the outcome — the
                     // success, or the "don't send it again" notice.
-                    DashUIKit.NavigationBarElement.back.button(action: {
-                        if !isContactSendInFlight { onBack() }
-                    })
+                    DashUIKit.NavigationBarElement.back.button(action: leaveStep)
                 })
                 SendContactIntro(
                     contact: contact,
                     balanceDuffs: viewModel.coreToCoreSpendableDuffs)
                     .padding(.horizontal, 20)
             } else {
-                SendStepHeader(onBack: onBack)
+                SendStepHeader(onBack: leaveStep)
             }
             #else
-            SendStepHeader(onBack: onBack)
+            SendStepHeader(onBack: leaveStep)
             #endif
 
             ScrollView {
@@ -445,7 +450,7 @@ struct ExternalSendAmountScreen: View {
                     // above; only the address route repeats it as a card,
                     // where tapping it is also the way back to editing.
                     if !isContactSend {
-                        SendAddressSummary(viewModel: viewModel, onEdit: onBack)
+                        SendAddressSummary(viewModel: viewModel, onEdit: leaveStep)
                             .padding(.top, 12)
                     }
 
@@ -472,7 +477,7 @@ struct ExternalSendAmountScreen: View {
                     }
                     if let action = viewModel.coreDrainActionTitle {
                         Button(action) { viewModel.performCoreDrainAction() }
-                            .disabled(viewModel.isCoreDrainLoading)
+                            .disabled(viewModel.isCoreDrainLoading || isSendBusy)
                     }
 
                     if let message = viewModel.amountValidationMessage {
@@ -497,6 +502,25 @@ struct ExternalSendAmountScreen: View {
         }
         .background(Color.dash.primaryBackground)
         .navigationBarHidden(true)
+        .onChange(of: isSendBusy) { _, busy in
+            if !busy { submittedAmounts = nil }
+        }
+        // A tap that never became a send (a cancelled PIN or review) leaves its snapshot; an
+        // edit makes it stale.
+        .onChange(of: viewModel.amountText) { _, _ in
+            if !isSendBusy { submittedAmounts = nil }
+        }
+        .onChange(of: viewModel.unit) { _, _ in
+            if !isSendBusy { submittedAmounts = nil }
+        }
+        // Only the step whose Continue / Send started the send announces it: another amount
+        // step alive under a sheet hears the same notification.
+        .onChange(of: viewModel.isSendWaitingForNetwork) { _, waiting in
+            guard waiting, submittedAmounts != nil else { return }
+            UIAccessibility.post(
+                notification: .announcement,
+                argument: String(localized: "Sending", comment: "Send: VoiceOver announcement when a confirmed payment is being sent and waits for the network."))
+        }
         // `onDismiss`, not the sheet's own completion closure: leaving the flow
         // pops the steps under this sheet, and doing that while it is still
         // presented tears down the presenter mid-dismissal. A cancel dismisses
@@ -537,7 +561,13 @@ struct ExternalSendAmountScreen: View {
                     unavailableMessage: viewModel.contactUnavailableMessage,
                     onCancel: { showContactConfirm = false },
                     onSend: {
-                        if viewModel.confirmContactReview() { showContactConfirm = false }
+                        // The review's amount is the one sent: preparing it ended the step's
+                        // busy state, which dropped the snapshot of the amount step's tap.
+                        let reviewed = reviewedAmounts
+                        if viewModel.confirmContactReview() {
+                            submittedAmounts = reviewed
+                            showContactConfirm = false
+                        }
                     })
                     .onAppear { shownContactReviewID = viewModel.contactReviewID }
                 // No detent here: the sheet is `BottomSheet.selfSizing`, which
@@ -555,15 +585,18 @@ struct ExternalSendAmountScreen: View {
                     route: route,
                     destinationAddress: viewModel.trimmedAddress,
                     destinationRaw43: shieldedRecipientRaw43,
-                    dashDuffs: viewModel.frozenCoreDrainSubmission?.dashDuffs ?? viewModel.dashDuffs,
-                    creditsAmount: viewModel.creditsPreview,
-                    fiatText: viewModel.frozenCoreDrainSubmission?.fiatText ?? viewModel.fiatAmountString,
-                    withdrawalFeeCredits: viewModel.withdrawalPreflight?.estimatedFee,
-                    isFullPlatformWithdrawal: viewModel.isFullPlatformWithdrawal,
+                    dashDuffs: viewModel.frozenCoreDrainSubmission?.dashDuffs
+                        ?? viewModel.frozenPlatformWithdrawal?.dashDuffs ?? viewModel.dashDuffs,
+                    creditsAmount: viewModel.frozenPlatformWithdrawal?.creditsAmount ?? viewModel.creditsPreview,
+                    fiatText: viewModel.frozenCoreDrainSubmission?.fiatText
+                        ?? viewModel.frozenPlatformWithdrawal?.fiatText ?? viewModel.fiatAmountString,
+                    withdrawalFeeCredits: viewModel.frozenPlatformWithdrawal?.feeCredits,
                     isFullShieldedSweep: viewModel.isFullShieldedSweep,
                     coreShieldedDrain: viewModel.frozenCoreDrainSubmission?.confirmation,
+                    confirmedLockMinerFeeDuffs: viewModel.frozenCoreLockMinerFeeDuffs,
                     onCancel: { showConfirm = false },
                     onCompleted: {
+                        viewModel.sendWasHandedOff()
                         didCompleteSend = true
                         showConfirm = false
                     })
@@ -594,6 +627,8 @@ struct ExternalSendAmountScreen: View {
             onCurrencyTap: toggleAmountUnit,
             onSelectInputType: selectAmountCurrency
         )
+        // The amount being sent is signed: it does not change on screen while the send waits.
+        .disabled(isSendBusy)
     }
 
     // MARK: - Keyboard
@@ -606,19 +641,21 @@ struct ExternalSendAmountScreen: View {
             // step before the broadcast; every other route continues to a
             // flow of its own (the L1 payment processor or `SendConfirmSheet`).
             actionButtonText: isContactSend
-                ? String(localized: "Send", comment: "")
-                : String(localized: "Continue", comment: ""),
+                ? String(localized: "Send", comment: "Send › Enter amount: button under the keypad that sends the payment to a DashPay contact, a verb.")
+                : String(localized: "Continue",
+                    comment: "Button, a verb: go on to the next step."),
             actionEnabled: viewModel.canContinue,
-            inProgress: isContactSendInFlight || viewModel.isCoreDrainLoading,
+            inProgress: isSendBusy || viewModel.isCoreDrainLoading,
             actionHandler: continueAction
         )
     }
 
     private func continueAction() {
+        submittedAmounts = (dash: dashAmountText, fiat: fiatAmountText)
         if isContactSend {
-            // Never straight to the broadcast: this signs the payment (after
-            // the PIN) and opens the review on its exact fee and total; only
-            // the review's Send broadcasts it.
+            // Never straight to the broadcast: this signs the payment and
+            // opens the review on its exact fee and total; only the review's
+            // Send asks for the PIN and broadcasts it.
             #if DASHPAY
             if let shown = shownContactReviewID, shown == viewModel.contactReviewID { return }
             // A review that was asked for and never appeared, or is still on
@@ -639,6 +676,7 @@ struct ExternalSendAmountScreen: View {
             // Frozen before the sheet is asked for, never read from view
             // state: see `frozenCoreDrainSubmission`.
             viewModel.freezeCoreDrainSubmission()
+            guard viewModel.freezePlatformWithdrawal(), viewModel.freezeCoreLockMinerFee() else { return }
             showConfirm = true
         }
     }
@@ -665,19 +703,30 @@ struct ExternalSendAmountScreen: View {
         #endif
     }
 
+    /// A contact payment in flight, or any confirmed send waiting for the network.
+    private var isSendBusy: Bool {
+        isContactSendInFlight || viewModel.isSendWaitingForNetwork
+    }
+
+    /// Leaving mid-send would hide the outcome — the success, or the "don't send it again"
+    /// notice — so the step stays until it.
+    private func leaveStep() {
+        if !isSendBusy { onBack() }
+    }
+
     /// The source picked on the previous step, read-only. Tapping goes back —
     /// except on the contact route, where the transparent balance is the only
     /// possible source and there is no From step behind this screen, so the
     /// card is a fact rather than a way back.
     private var fromSummary: some View {
-        Button(action: onBack) {
+        Button(action: leaveStep) {
             HStack(spacing: 10) {
                 Image(systemName: sourceIconName(viewModel.source))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.dashBlue)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "From", comment: ""))
+                    Text(String(localized: "From", comment: "Send › Enter amount: caption above the name of the balance the payment is paid from, a preposition."))
                         .font(.caption)
                         .foregroundColor(.secondary)
                     Text(sourceTitle(viewModel.source))
@@ -707,7 +756,20 @@ struct ExternalSendAmountScreen: View {
         viewModel.unit == .dash
     }
 
+    #if DASHPAY
+    /// The contact review's amount as the step shows it: in DASH, the reviewed duffs rather than
+    /// a live conversion of a fiat entry.
+    private var reviewedAmounts: (dash: String, fiat: String) {
+        guard viewModel.unit == .fiat, let duffs = viewModel.contactReviewDuffs else {
+            return (dash: dashAmountText, fiat: fiatAmountText)
+        }
+        let dash = InternalTransferViewModel.formatTyped(Decimal(duffs) / 100_000_000, fractionDigits: 8)
+        return (dash: dash, fiat: fiatAmountText)
+    }
+    #endif
+
     private var dashAmountText: String {
+        if isSendBusy, let submitted = submittedAmounts { return submitted.dash }
         if let amount = viewModel.coreDrainDashDisplay { return amount }
         switch viewModel.unit {
         case .dash:
@@ -721,6 +783,7 @@ struct ExternalSendAmountScreen: View {
     }
 
     private var fiatAmountText: String {
+        if isSendBusy, let submitted = submittedAmounts { return submitted.fiat }
         if let amount = viewModel.coreDrainFiatDisplay { return amount }
         switch viewModel.unit {
         case .dash:
@@ -782,7 +845,7 @@ private struct SendStepHeader: View {
         DashUIKit.NavigationBar(
             leading: { DashUIKit.NavigationBarElement.back.button(action: onBack) },
             central: {
-                Text(String(localized: "Send", comment: ""))
+                Text(String(localized: "Send", comment: "Send: title in the navigation bar of the send steps, a verb: send Dash."))
                     .dashFont(.subheadMedium)
                     .foregroundColor(Color.dash.primaryText)
             })
@@ -821,10 +884,12 @@ private struct SendContactIntro: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                DashUIKit.TopIntroView(title: String(localized: "Send", comment: ""))
+                DashUIKit.TopIntroView(title: String(localized: "Send",
+                    comment: "Send to a DashPay contact: large title of the screen, a verb, followed by 'to' and the contact's name."))
 
                 HStack(spacing: 6) {
-                    Text(String(localized: "to", comment: "Send screen: precedes the recipient"))
+                    Text(String(localized: "to",
+                        comment: "Send to a DashPay contact: word between the title 'Send' and the contact's avatar and name, a preposition: send to this person."))
                         .dashFont(.subhead)
                         .foregroundColor(Color.dash.primaryText)
                     ContactAvatarView(
@@ -896,7 +961,8 @@ private struct SendContactIntro: View {
             .convertDash(amount: balanceDuffs.dashAmount, to: App.fiatCurrency)
             .formattedFiatAmount
 
-        Text(text ?? String(localized: "Not available", comment: ""))
+        Text(text ?? String(localized: "Not available",
+            comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase."))
             .font(.subheadline)
             .foregroundColor(Color.dash.secondaryText)
     }
@@ -927,8 +993,9 @@ private struct SendAddressSummary: View {
     private var caption: some View {
         HStack {
             Text(isContactRecipient
-                ? String(localized: "To", comment: "")
-                : String(localized: "Address", comment: ""))
+                ? String(localized: "To", comment: "Send: caption above the recipient, a DashPay contact, a preposition: the payment goes to this person.")
+                : String(localized: "Address",
+                    comment: "Send screen: caption above the recipient's Dash address field. A noun."))
                 .font(.caption)
                 .foregroundColor(.secondary)
             Spacer()
@@ -1053,9 +1120,10 @@ private func destinationIconName(_ destination: SendViewModel.DestinationKind) -
 
 private func destinationTitle(_ destination: SendViewModel.DestinationKind) -> String {
     switch destination {
-    case .core: return String(localized: "Transparent address", comment: "Send screen destination type")
-    case .platform: return String(localized: "Platform address", comment: "Send screen destination type")
-    case .shielded: return String(localized: "Shielded address", comment: "Send screen destination type")
+    case .core: return String(localized: "Core address",
+        comment: "Send: label naming the kind of the recipient's address, an address of the Core chain (the main Dash blockchain).")
+    case .platform: return String(localized: "Platform address", comment: "Send: label naming the kind of the recipient's address, an address on Dash Platform.")
+    case .shielded: return String(localized: "Shielded address", comment: "Send: label naming the kind of the recipient's address, a private (shielded) address.")
     }
 }
 
@@ -1085,7 +1153,7 @@ private struct ConfirmContactSendSheet: View {
         // with the contact's avatar. `selfSizing` measures the content, so nothing below may
         // grow greedily — no `Spacer`, no `maxHeight: .infinity`.
         DashUIKit.BottomSheet.selfSizing(
-            title: String(localized: "Confirm", comment: "Payment confirmation"),
+            title: String(localized: "Confirm", comment: "Send to a DashPay contact › Confirm sheet: sheet title, a verb: confirm the payment before it is sent."),
             showBackButton: .constant(false),
             onClose: onCancel
         ) {
@@ -1104,7 +1172,7 @@ private struct ConfirmContactSendSheet: View {
 
                 VStack(spacing: 0) {
                     DashUIKit.List8View(
-                        label: String(localized: "To", comment: "Payment confirmation"),
+                        label: String(localized: "To", comment: "Send to a DashPay contact › Confirm sheet: row label before the contact who gets the payment, a preposition."),
                         value: contact.displayTitle,
                         truncationMode: contact.displayTitleIsName ? .tail : .middle
                     ) {
@@ -1117,12 +1185,12 @@ private struct ConfirmContactSendSheet: View {
                     // Every place a duff can occupy, as on the L1 confirmation:
                     // the component's default rounds a Core fee to "0".
                     DashUIKit.MenuItem(
-                        title: String(localized: "Network fee", comment: "Payment confirmation"),
+                        title: String(localized: "Network fee", comment: "Send › Confirm sheet: row label of the fee paid to the Dash network for this transaction."),
                         accessory: .balance(
                             dash: Int64(clamping: feeDuffs), sign: .none,
                             maximumFractionDigits: Self.dashFractionDigits))
                     DashUIKit.MenuItem(
-                        title: String(localized: "Total", comment: ""),
+                        title: String(localized: "Total", comment: "Send › Confirm sheet: row label of the total, the amount plus the network fee."),
                         accessory: .balance(
                             dash: Int64(clamping: totalDuffs), sign: .none,
                             maximumFractionDigits: Self.dashFractionDigits))
@@ -1138,13 +1206,13 @@ private struct ConfirmContactSendSheet: View {
 
                 HStack(spacing: 20) {
                     DashUIKit.DashButton(
-                        text: String(localized: "Cancel", comment: ""),
+                        text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                         fillsWidth: true,
                         size: .large,
                         style: .tintedGray,
                         action: onCancel)
                     DashUIKit.DashButton(
-                        text: String(localized: "Send", comment: ""),
+                        text: String(localized: "Send", comment: "Send to a DashPay contact › Confirm sheet: button that sends the payment, a verb."),
                         isEnabled: unavailableMessage == nil,
                         fillsWidth: true,
                         size: .large,
@@ -1187,14 +1255,17 @@ struct SendConfirmSheet: View {
     let dashDuffs: Int64
     let creditsAmount: UInt64
     let fiatText: String
-    /// Preflighted withdrawal fee — only meaningful for `.platformToCore`.
+    /// The fee the SDK reported for this amount, shown on the sheet — only
+    /// meaningful for `.platformToCore`.
     var withdrawalFeeCredits: UInt64? = nil
-    var isFullPlatformWithdrawal: Bool = false
     var isFullShieldedSweep: Bool = false
     /// `.coreToShielded` Max: the whole eligible Core balance drains into the
     /// recipient's address through the SDK wallet drain. `dashDuffs` and
     /// `fiatText` are then its estimate; the figures below come from here.
     var coreShieldedDrain: CoreShieldedDrainConfirmation? = nil
+    /// `.coreToShielded`, not Max: the lock's miner fee, quoted once at
+    /// Continue (`SendViewModel.freezeCoreLockMinerFee()`).
+    var confirmedLockMinerFeeDuffs: UInt64? = nil
     var onCancel: () -> Void
     var onCompleted: () -> Void
 
@@ -1204,6 +1275,10 @@ struct SendConfirmSheet: View {
     /// refused it over the asset-lock input limit.
     @State private var coinConsolidationCheck: AssetLockInputLimit.Check?
 
+    /// The higher miner fee the SDK reported when it refused this lock, taken
+    /// on Try again: the user retries with the fee the sheet then shows.
+    @State private var raisedLockMinerFeeDuffs: UInt64?
+
     private var isCoreDrain: Bool { coreShieldedDrain != nil }
 
     /// An estimate is marked as one wherever the figure is drawn.
@@ -1211,9 +1286,9 @@ struct SendConfirmSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Confirm", comment: ""),
+            title: String(localized: "Confirm", comment: "Send › Confirm sheet: sheet title, a verb: confirm the payment before it is sent."),
             showBackButton: .constant(false),
-            isDismissalEnabled: .constant(!isInFlight),
+            isDismissalEnabled: .constant(isSwipeDismissible),
             // Supplying `onClose` makes the close button live regardless of
             // `isDismissalEnabled`, so the protected phases have to gate it here.
             isCloseButtonEnabled: !isInFlight,
@@ -1231,8 +1306,8 @@ struct SendConfirmSheet: View {
                 detailsBody
             }
         }
-        // Nothing was sent: once the sheet closes, Confirm is offered again
-        // for the user to retry.
+        // Offered only after a failure that proved nothing was sent: once the
+        // sheet closes, Confirm is offered again for the user to retry.
         .coreCoinConsolidationSheet(check: $coinConsolidationCheck) { coordinator.reset() }
     }
 
@@ -1258,16 +1333,41 @@ struct SendConfirmSheet: View {
     }
 
     /// The close button has to do what the visible button of the current phase
-    /// does. In the terminal phases that is `onCompleted`, which also unwinds
-    /// the send flow — `onCancel` only closes the sheet, so routing every phase
+    /// does: `onCompleted` once the send may have gone out, which also unwinds
+    /// the send flow. `onCancel` only closes the sheet, so routing those phases
     /// there would drop the user back on the amount screen with the amount
     /// still entered, one tap away from sending it twice.
     private var closeAction: () -> Void {
-        switch coordinator.phase {
+        Self.leavesAsSent(coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
+            ? onCompleted : onCancel
+    }
+
+    /// A swipe closes the sheet without any of its callbacks, which has the
+    /// effect of `onCancel`: back to the amount. So only a sheet whose close
+    /// button cancels, and that is not sending, may close so.
+    private var isSwipeDismissible: Bool {
+        !isInFlight && !Self.leavesAsSent(coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
+    }
+
+    /// The input limit to offer combining coins for: only after a failure that
+    /// proved nothing was sent, since the combine reopens Confirm.
+    nonisolated static func consolidationCheck(
+        _ check: AssetLockInputLimit.Check?, failureSentNothing: Bool
+    ) -> AssetLockInputLimit.Check? {
+        failureSentNothing ? check : nil
+    }
+
+    /// Whether the sheet in `phase` closes as a finished send (`onCompleted`):
+    /// after a success, an unknown result, and a failure that does not prove
+    /// nothing was sent (`ShieldedTransferCoordinator.lastFailureSentNothing`).
+    nonisolated static func leavesAsSent(_ phase: ShieldedTransferCoordinator.Phase, failureSentNothing: Bool) -> Bool {
+        switch phase {
         case .success, .submittedUnconfirmed:
-            return onCompleted
-        default:
-            return onCancel
+            return true
+        case .failed:
+            return !failureSentNothing
+        case .idle, .signing, .locking, .proving, .broadcasting:
+            return false
         }
     }
 
@@ -1308,7 +1408,7 @@ struct SendConfirmSheet: View {
                 .padding(.top, 20)
 
             if case let .failed(message) = coordinator.phase {
-                Text(message)
+                Text(Self.failureText(message, sentNothing: coordinator.lastFailureSentNothing))
                     .font(.system(size: 13))
                     .foregroundColor(.red)
                     .multilineTextAlignment(.center)
@@ -1327,32 +1427,41 @@ struct SendConfirmSheet: View {
                 ButtonsGroup(
                     orientation: .horizontal,
                     size: .large,
-                    positiveButtonText: String(localized: "Confirm", comment: ""),
+                    positiveButtonText: String(localized: "Confirm", comment: "Send › Confirm sheet: button that confirms and starts the payment, a verb."),
                     positiveButtonAction: confirm,
-                    negativeButtonText: String(localized: "Cancel", comment: ""),
+                    negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     negativeButtonAction: onCancel)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
 
             case .failed:
-                if let check = coordinator.inputLimitCheck {
+                if let check = Self.consolidationCheck(
+                    coordinator.inputLimitCheck, failureSentNothing: coordinator.lastFailureSentNothing) {
                     ButtonsGroup(
                         orientation: .horizontal,
                         size: .large,
                         positiveButtonText: CoreCoinConsolidationViewModel.combineButtonTitle,
                         positiveButtonAction: { coinConsolidationCheck = check },
-                        negativeButtonText: String(localized: "Close", comment: ""),
-                        negativeButtonAction: onCancel)
+                        negativeButtonText: String(localized: "Close", comment: "Send › Confirm sheet: button that closes the sheet after the payment failed, a verb."),
+                        negativeButtonAction: closeAction)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 16)
-                } else {
+                } else if canTryAgain {
                     ButtonsGroup(
                         orientation: .horizontal,
                         size: .large,
-                        positiveButtonText: String(localized: "Try again", comment: ""),
+                        positiveButtonText: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                         positiveButtonAction: tryAgain,
-                        negativeButtonText: String(localized: "Close", comment: ""),
-                        negativeButtonAction: onCancel)
+                        negativeButtonText: String(localized: "Close", comment: "Send › Confirm sheet: button that closes the sheet after the payment failed, a verb."),
+                        negativeButtonAction: closeAction)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+                } else {
+                    DashButton(
+                        text: String(localized: "Close", comment: "Send › Confirm sheet: button that closes the sheet after the payment failed, a verb."),
+                        style: .filled,
+                        stretch: true,
+                        action: closeAction)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 16)
                 }
@@ -1373,14 +1482,14 @@ struct SendConfirmSheet: View {
     private var successBody: some View {
         VStack(spacing: 16) {
             PaymentSuccessHeader(
-                title: String(localized: "Sent", comment: "Send confirm sheet"),
+                title: String(localized: "Sent", comment: "Send › success: title after the payment was sent. Past participle."),
                 amountDuffs: dashDuffs,
                 fiatText: displayedFiatText)
 
             Spacer(minLength: 12)
 
             DashButton(
-                text: String(localized: "Done", comment: ""),
+                text: String(localized: "Done", comment: "Send › Confirm sheet: button on the success screen that closes the sheet after the payment was sent."),
                 style: .filled,
                 stretch: true,
                 action: onCompleted)
@@ -1394,11 +1503,11 @@ struct SendConfirmSheet: View {
     private var summaryCard: some View {
         VStack(spacing: 0) {
             summaryRow(
-                label: String(localized: "From", comment: ""),
+                label: String(localized: "From", comment: "Send › Confirm sheet: row label before the balance the payment is paid from, a preposition."),
                 value: fromLabel)
             divider
             HStack {
-                Text(String(localized: "To", comment: ""))
+                Text(String(localized: "To", comment: "Send › Confirm sheet: row label before the recipient's address, a preposition."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
                 Spacer()
@@ -1411,7 +1520,7 @@ struct SendConfirmSheet: View {
             .padding(.vertical, 14)
             divider
             summaryRow(
-                label: String(localized: "Network fee", comment: ""),
+                label: String(localized: "Network fee", comment: "Send › Confirm sheet: row label of the fee paid to the Dash network for this transaction."),
                 value: networkFeeString)
             if let breakdown = coreShieldedDrain?.feeBreakdownText {
                 Text(breakdown)
@@ -1423,7 +1532,7 @@ struct SendConfirmSheet: View {
             }
             divider
             summaryRow(
-                label: String(localized: "Total", comment: ""),
+                label: String(localized: "Total", comment: "Send › Confirm sheet: row label of the total, the amount plus the network fee."),
                 value: totalString)
         }
         .background(Color.dash.secondaryBackground)
@@ -1433,11 +1542,12 @@ struct SendConfirmSheet: View {
     private var fromLabel: String {
         switch route {
         case .platformToPlatform, .platformToCore, .platformToShielded:
-            return String(localized: "Platform balance", comment: "The Dash Platform credits balance")
+            return String(localized: "Platform balance",
+                comment: "Send › Confirm sheet: name of the balance the payment is paid from, the Dash Platform balance (Platform credits).")
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
-            return String(localized: "Shielded balance", comment: "")
+            return String(localized: "Shielded balance", comment: "Send › Confirm sheet: name of the balance the payment is paid from, the private (shielded) balance.")
         case .coreToCore, .coreToShielded:
-            return String(localized: "Transparent balance", comment: "The transparent (Core) balance of the Dash Wallet")
+            return String(localized: "Core balance", comment: "The transparent (Core) balance of the Dash Wallet")
         }
     }
 
@@ -1473,9 +1583,14 @@ struct SendConfirmSheet: View {
         if let drain = coreShieldedDrain { return drain.totalFeeCredits }
         switch route {
         case .coreToShielded:
-            // The lock charges the fee rounded UP to a whole duff — display
-            // that, so Amount + Network fee equals Total exactly.
-            return CoreToShieldedAmountPolicy.currentPoolFeeDuffs.map { $0 * 1000 }
+            // The pool fee, rounded UP to a whole duff as the lock charges it,
+            // plus the lock's Core miner fee, so Amount + Network fee equals
+            // Total exactly.
+            guard let poolFeeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
+                  let minerFeeDuffs = coreLockMinerFeeDuffs else { return nil }
+            let fee = poolFeeDuffs.addingReportingOverflow(minerFeeDuffs)
+            let credits = fee.partialValue.multipliedReportingOverflow(by: 1000)
+            return fee.overflow || credits.overflow ? nil : credits.partialValue
         case .platformToPlatform:
             // Credit transfer: the metered transition fee. The executor
             // states ~0.001 DASH as the conservative max.
@@ -1488,7 +1603,8 @@ struct SendConfirmSheet: View {
             // side reserves on input 0.
             return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .transfer, numActions: 2)
         case .shieldedToCore:
-            return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .withdrawal, numActions: 2)
+            // The shielded withdrawal fee and the Core fee.
+            return InternalTransferViewModel.shieldedWithdrawalFeeCredits(numActions: 2)
         case .shieldedToPlatform:
             return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .unshield, numActions: 2)
         case .shieldedToShielded:
@@ -1506,7 +1622,8 @@ struct SendConfirmSheet: View {
     }
 
     /// What actually leaves the source balance. Core→Shielded charges the
-    /// pool fee on top of the amount (the executed lock value); every other
+    /// pool fee on top of the amount (the executed lock value), and Platform
+    /// → Core pays the transition fee the SDK reported on top; every other
     /// route's total is the amount itself. "—" when the fee estimate is
     /// unavailable — `canContinue` fails closed before that can be confirmed,
     /// but the row must never show the un-inflated number.
@@ -1517,17 +1634,41 @@ struct SendConfirmSheet: View {
             guard let total = Int64(exactly: drain.candidateBalanceDuffs) else { return "—" }
             return "≈ " + total.formattedDashAmount
         }
+        if route == .platformToCore {
+            // The transition fee the SDK reported is paid on top of the
+            // amount, from the same Platform balance.
+            guard let amountDuffs = UInt64(exactly: dashDuffs),
+                  let feeCredits = withdrawalFeeCredits,
+                  let total = PlatformWithdrawalAmountPolicy.totalDuffs(
+                      amountDuffs: amountDuffs, feeCredits: feeCredits),
+                  let signedTotal = Int64(exactly: total)
+            else { return "—" }
+            return signedTotal.formattedDashAmount
+        }
         guard route == .coreToShielded else {
             return dashDuffs.formattedDashAmount
         }
-        guard let amountDuffs = UInt64(exactly: dashDuffs),
-              let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits,
-              let lockDuffs = CoreToShieldedAmountPolicy.lockValueDuffs(
-                  forAmountDuffs: amountDuffs,
-                  poolFeeCredits: poolFeeCredits),
-              let signedLockDuffs = Int64(exactly: lockDuffs)
-        else { return "—" }
-        return signedLockDuffs.formattedDashAmount
+        guard let lockDuffs = coreLockDuffs, let minerFeeDuffs = coreLockMinerFeeDuffs else { return "—" }
+        let total = lockDuffs.addingReportingOverflow(minerFeeDuffs)
+        guard !total.overflow, let signedTotal = Int64(exactly: total.partialValue) else { return "—" }
+        return signedTotal.formattedDashAmount
+    }
+
+    /// Core → Shielded: the asset-lock value, the amount plus the pool fee.
+    private var coreLockDuffs: UInt64? {
+        guard route == .coreToShielded, !isCoreDrain,
+              let amountDuffs = UInt64(exactly: dashDuffs),
+              let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits
+        else { return nil }
+        return CoreToShieldedAmountPolicy.lockValueDuffs(forAmountDuffs: amountDuffs, poolFeeCredits: poolFeeCredits)
+    }
+
+    /// The lock's Core miner fee: shown in the fee rows and passed to the SDK
+    /// as the lock's fee ceiling. The fee quoted at Continue, or the higher
+    /// one the SDK reported on a refusal, which the sheet shows with it.
+    private var coreLockMinerFeeDuffs: UInt64? {
+        guard route == .coreToShielded, !isCoreDrain else { return nil }
+        return coordinator.raisedAssetLockFeeDuffs ?? raisedLockMinerFeeDuffs ?? confirmedLockMinerFeeDuffs
     }
 
     // MARK: - Info card
@@ -1568,40 +1709,22 @@ struct SendConfirmSheet: View {
     }
 
     private var infoTitle: String {
-        if isCoreDrain {
-            return String(localized: "Sends all eligible Transparent funds", comment: "Send confirm sheet: Core drain")
-        }
+        if isCoreDrain { return SendWarningText.coreDrainTitle }
         switch route {
-        case .platformToCore, .shieldedToCore:
-            return String(localized: "Processing time", comment: "")
-        default:
-            return String(localized: "Double-check the address", comment: "Send confirm sheet")
+        case .platformToCore, .shieldedToCore: return SendWarningText.processingTimeTitle
+        default: return SendWarningText.doubleCheckTitle
         }
     }
 
     private var infoBody: String {
-        if isCoreDrain {
-            return String(
-                localized: "All eligible funds in your Transparent balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered.",
-                comment: "Send confirm sheet: Core drain")
-        }
+        if isCoreDrain { return SendWarningText.coreDrainBody }
         switch route {
         case .shieldedToCore:
-            return String(
-                localized: "The Dash arrives at the recipient's address after the network processes the withdrawal — this can take up to 10 minutes.",
-                comment: "Send confirm sheet")
+            return SendWarningText.shieldedWithdrawalBody
         case .platformToCore:
-            return isFullPlatformWithdrawal
-                ? String(
-                    localized: "This withdraws your entire Platform balance in one transfer. The Dash arrives at the recipient's address once the network processes the withdrawal.",
-                    comment: "Send confirm sheet")
-                : String(
-                    localized: "The Dash arrives at the recipient's address once the network processes the withdrawal.",
-                    comment: "Send confirm sheet")
+            return SendWarningText.platformWithdrawalBody
         default:
-            return String(
-                localized: "Dash sent to a wrong address can't be recovered. Make sure the address is exactly the one you intend to pay.",
-                comment: "Send confirm sheet")
+            return SendWarningText.doubleCheckBody
         }
     }
 
@@ -1609,33 +1732,44 @@ struct SendConfirmSheet: View {
 
     private var progressSteps: [ShieldedTransferStepList.Step] {
         var steps: [ShieldedTransferStepList.Step] = [
-            .init(label: String(localized: "Authorizing", comment: ""), phase: .signing)
+            .init(label: String(localized: "Authorizing",
+                comment: "Shielded transfer progress checklist: step label, the step where the user confirms with the PIN or biometrics."), phase: .signing)
         ]
         // The wallet drain is one opaque SDK call that locks, proves and
         // broadcasts; the coordinator reports it as a single stage.
         if isCoreDrain {
-            steps.append(.init(label: String(localized: "Sending", comment: "Send confirm sheet: drain in progress"), phase: .locking))
+            steps.append(.init(label: String(localized: "Sending",
+                comment: "Send › Confirm sheet: progress step while all Core funds are being sent, a status: sending in progress."), phase: .locking))
             return steps
         }
         // Only the asset-lock route has the on-chain locking stage.
         if route == .coreToShielded {
-            steps.append(.init(label: String(localized: "Locking funds", comment: ""), phase: .locking))
+            steps.append(.init(label: String(localized: "Locking funds",
+                comment: "Shielded transfer progress checklist: step label, the coins are locked on the Core blockchain first."), phase: .locking))
         }
         // Only shielded legs build an Orchard proof.
         switch route {
         case .coreToShielded, .platformToShielded, .shieldedToCore, .shieldedToPlatform,
              .shieldedToShielded:
-            steps.append(.init(label: String(localized: "Generating proof", comment: ""), phase: .proving))
+            steps.append(.init(label: String(localized: "Generating proof",
+                comment: "Send › Confirm sheet: progress step while the wallet builds the cryptographic proof a private (shielded) transfer needs."), phase: .proving))
         case .platformToPlatform, .platformToCore, .coreToCore:
             break
         }
-        steps.append(.init(label: String(localized: "Broadcasting", comment: ""), phase: .broadcasting))
+        steps.append(.init(label: String(localized: "Broadcasting",
+            comment: "Send › Confirm sheet: progress step while the transaction is being sent to the Dash network, a status."), phase: .broadcasting))
         return steps
     }
 
     // MARK: - Actions
 
     private func confirm() {
+        submit(lockMinerFeeDuffs: coreLockMinerFeeDuffs)
+    }
+
+    /// `lockMinerFeeDuffs`: the Core → Shielded lock's fee ceiling, the miner
+    /// fee the sheet shows as this confirmation is made.
+    private func submit(lockMinerFeeDuffs: UInt64?) {
         Task {
             switch route {
             case .coreToShielded:
@@ -1650,7 +1784,8 @@ struct SendConfirmSheet: View {
                 }
                 await coordinator.performAssetLock(
                     recipientAmountDuffs: UInt64(dashDuffs),
-                    recipientRaw43: destinationRaw43)
+                    recipientRaw43: destinationRaw43,
+                    maxFeeDuffs: lockMinerFeeDuffs)
             case .platformToPlatform:
                 await coordinator.performPlatformSend(
                     destination: destinationAddress,
@@ -1666,8 +1801,6 @@ struct SendConfirmSheet: View {
             case .platformToCore:
                 await coordinator.performPlatformWithdraw(
                     amountCredits: creditsAmount,
-                    fullBalance: isFullPlatformWithdrawal,
-                    feeHeadroomCredits: withdrawalFeeCredits,
                     toCoreAddress: destinationAddress)
             case .shieldedToCore:
                 await coordinator.performWithdraw(
@@ -1696,6 +1829,25 @@ struct SendConfirmSheet: View {
         }
     }
 
+    /// After a failure that may have sent, the sheet says so instead of the
+    /// failure's own text, also next to a Try again that resumes the
+    /// payment's own lock.
+    nonisolated static func failureText(_ message: String, sentNothing: Bool) -> String {
+        PossibleSendText.failure(message, sentNothing: sentNothing)
+    }
+
+    /// A retry either resumes this send's recorded lock or sends afresh. A
+    /// fresh send is offered only when the payment may be sent again
+    /// (`lastFailureMaySendAgain`): after any other failure it could pay twice.
+    private var canTryAgain: Bool {
+        retriesRecordedLock || coordinator.lastFailureMaySendAgain
+    }
+
+    private var retriesRecordedLock: Bool {
+        route == .coreToShielded && !isCoreDrain
+            && coordinator.lastAssetLockOutPoint != nil && destinationRaw43 != nil
+    }
+
     private func tryAgain() {
         // If the just-failed Core → Shielded attempt already committed its
         // asset lock, RESUME that exact outpoint with the same recipient
@@ -1703,16 +1855,18 @@ struct SendConfirmSheet: View {
         // mirrors the internal transfer's retry. A drain that reached a lock
         // ends in `.submittedUnconfirmed`, never here; a failed one left no
         // marker, so it confirms afresh under a new operation.
-        if route == .coreToShielded, !isCoreDrain,
-           coordinator.lastAssetLockOutPoint != nil,
-           let destinationRaw43 {
+        if retriesRecordedLock, let destinationRaw43 {
             Task {
                 await coordinator.retryLastAssetLock(recipientRaw43: destinationRaw43)
             }
             return
         }
+        // A lock refused over its fee ceiling retries with the fee the sheet
+        // shows now, the one the SDK reported.
+        let lockMinerFeeDuffs = coreLockMinerFeeDuffs
+        if let raised = coordinator.raisedAssetLockFeeDuffs { raisedLockMinerFeeDuffs = raised }
         coordinator.reset()
-        confirm()
+        submit(lockMinerFeeDuffs: lockMinerFeeDuffs)
     }
 
     /// Continues the recorded lock to the same recipient. Never starts a
@@ -1734,7 +1888,7 @@ struct SyncGateNote: View {
                 .font(.system(size: 13))
                 .foregroundColor(.orange)
             Text(String(
-                localized: "Your restored wallet is completing its initial sync. Sending from your Transparent balance will be available once it finishes.",
+                localized: "Your restored wallet is completing its initial sync. Sending from your Core balance will be available once it finishes.",
                 comment: "Core send blocked during a restored wallet's initial sync"))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
@@ -1745,4 +1899,30 @@ struct SyncGateNote: View {
         .background(Color.orange.opacity(0.08))
         .cornerRadius(10)
     }
+}
+
+#Preview("Confirm: Platform to Core") {
+    SendConfirmSheet(
+        route: .platformToCore,
+        destinationAddress: "XpESxaUmonkq8RaLLp46Brx2K39ggQe226",
+        destinationRaw43: nil,
+        dashDuffs: 150_000_000,
+        creditsAmount: 150_000_000_000,
+        fiatText: "$45.00",
+        withdrawalFeeCredits: 28_600_000,
+        onCancel: {},
+        onCompleted: {})
+}
+
+#Preview("Confirm: Shielded to Core, Max") {
+    SendConfirmSheet(
+        route: .shieldedToCore,
+        destinationAddress: "XpESxaUmonkq8RaLLp46Brx2K39ggQe226",
+        destinationRaw43: nil,
+        dashDuffs: 2_099_972_640,
+        creditsAmount: 2_099_972_640_000,
+        fiatText: "$629.99",
+        isFullShieldedSweep: true,
+        onCancel: {},
+        onCompleted: {})
 }

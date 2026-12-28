@@ -38,8 +38,9 @@ enum InternalTransferSummaryFigures {
     /// out of its lock rather than an L1 network fee, and says so.
     static func feeRowLabel(route: InternalTransferRoute?) -> String {
         route == .coreToPlatform
-            ? String(localized: "Platform fee", comment: "")
-            : String(localized: "Network fee", comment: "")
+            ? String(localized: "Platform fee",
+                comment: "Payments › Internal transfer › Confirm sheet: label of the fee row for a move to Platform. Fee = the charge Dash Platform takes.")
+            : String(localized: "Network fee", comment: "Payments › Internal transfer › Confirm sheet: label of the fee row. Fee = the charge for sending a transaction.")
     }
 
     private static func feeFiatString(credits: UInt64) -> String {
@@ -70,16 +71,16 @@ enum InternalTransferSummaryFigures {
     }
 
     /// Fee for an identity withdrawal to `target`, as fiat: the protocol's
-    /// minimum fee for the transition it runs
-    /// (`IdentityWithdrawViewModel.minimumFeeCredits`). A lower bound, like
-    /// the Shield route's base fee — the SDK exposes no estimator for either
-    /// transition, and the reserve Max holds back is not what the transfer
-    /// costs.
+    /// minimum fee for the transition it runs plus, to Transparent, the Core
+    /// fee (`IdentityWithdrawViewModel.estimatedFeeCredits`). A lower bound,
+    /// like the Shield route's base fee — the SDK exposes no estimator for
+    /// either transition, and the reserve Max holds back is not what the
+    /// transfer costs.
     ///
     /// TODO(SwiftDashSDK): price this from the SDK once an identity-transition
     /// fee estimate is exposed.
     static func identityWithdrawalFeeFiat(target: IdentityWithdrawalTarget) -> String {
-        feeFiatString(credits: IdentityWithdrawViewModel.minimumFeeCredits(target: target))
+        feeFiatString(credits: IdentityWithdrawViewModel.estimatedFeeCredits(target: target))
     }
 
     /// The summary label for the identity endpoint, on whichever side it
@@ -119,11 +120,12 @@ enum InternalTransferSummaryFigures {
     static func balanceName(_ network: ChainNetwork) -> String {
         switch network {
         case .core:
-            return String(localized: "Transparent balance", comment: "The transparent (Core) balance of the Dash Wallet")
+            return String(localized: "Core balance", comment: "The transparent (Core) balance of the Dash Wallet")
         case .platform:
-            return String(localized: "Platform balance", comment: "The Dash Platform credits balance")
+            return String(localized: "Platform balance",
+                comment: "Payments › Internal transfer › Confirm sheet: name of the Platform balance as the From or To value. Platform = Dash Platform.")
         case .shielded:
-            return String(localized: "Shielded balance", comment: "")
+            return String(localized: "Shielded balance", comment: "Payments › Internal transfer › Confirm sheet: name of the private Shielded balance as the From or To value.")
         }
     }
 }

@@ -43,25 +43,30 @@ struct AboutDashView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    List1View(label: String(localized: "App version", comment: "AboutDash"), value: viewModel.appVersion)
+                    List1View(label: String(localized: "App version",
+                        comment: "Settings › About: row title; the value is the app's version number. A noun."), value: viewModel.appVersion)
                 }
                 .modifier(MenuViewModifier())
 
                 VStack(alignment: .leading, spacing: 2) {
-                    List1View(label: String(localized: "Explore Dash", comment: "AboutDash"), value: viewModel.exploreStatus)
-                    List1View(label: String(localized: "Last device sync", comment: "AboutDash"), value: viewModel.lastDeviceSync)
-                    List1View(label: String(localized: "Last device update", comment: "AboutDash"), value: viewModel.lastDeviceUpdate)
+                    List1View(label: String(localized: "Explore Dash",
+                        comment: "Settings › About: row title; its value is the sync status of the Explore Dash data. Explore Dash is a feature name."),
+                        value: viewModel.exploreStatus)
+                    List1View(label: String(localized: "Last device sync",
+                        comment: "Settings › About: row title; the value is when the Explore Dash merchant data was last synced to this device."), value: viewModel.lastDeviceSync)
+                    List1View(label: String(localized: "Last device update",
+                        comment: "Settings › About: row title; the value is the date of the Explore Dash merchant data now on this device."), value: viewModel.lastDeviceUpdate)
                 }
                 .modifier(MenuViewModifier())
 
                 VStack(alignment: .leading, spacing: 2) {
                     MenuItem(
-                        title: String(localized: "Review app", comment: "AboutDash"),
+                        title: String(localized: "Review app", comment: "Settings › About: row that opens the App Store to rate and review the app. A verb phrase."),
                         icon: .custom("app-review"),
                         action: { viewModel.reviewApp() }
                     )
                     MenuItem(
-                        title: String(localized: "Contact support", comment: "AboutDash"),
+                        title: String(localized: "Contact support", comment: "Settings › About: menu item, a verb phrase: contact the support team of this wallet app."),
                         icon: .custom("support"),
                         action: { onContactSupport?() }
                     )
@@ -70,7 +75,8 @@ struct AboutDashView: View {
 
                 VStack(alignment: .center, spacing: 2) {
                     VStack(alignment: .center, spacing: 2) {
-                        Text(String(localized: "Dash Wallet is an open sourced app forked from Bitcoin Wallet", comment: "AboutDash"))
+                        Text(String(localized: "Dash Wallet is an open sourced app forked from Bitcoin Wallet",
+                            comment: "Settings › About: note at the bottom of the screen. Dash Wallet and Bitcoin Wallet are app names, do not translate them."))
                             .dashFont(.footnote)
                             .foregroundStyle(Color.dash.tertiaryText)
                             .multilineTextAlignment(.center)
@@ -80,7 +86,8 @@ struct AboutDashView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
 
-                    Text(String(localized: "Copyright © 2026 Dash Core Group", comment: "AboutDash"))
+                    Text(String(localized: "Copyright © 2026 Dash Core Group",
+                        comment: "Settings › About: copyright line at the bottom of the screen. Dash Core Group is a company name, do not translate it."))
                         .dashFont(.footnote)
                         .foregroundStyle(Color.dash.tertiaryText)
                         .multilineTextAlignment(.center)
@@ -103,15 +110,16 @@ struct AboutDashView: View {
             ),
             presenting: viewModel.techInfo
         ) { _ in
-            Button(String(localized: "Copy", comment: "")) {
+            Button(String(localized: "Copy", comment: "Settings › About: button in the dialog with the app's technical details, a verb: copy the details to the clipboard.")) {
                 viewModel.copyTechInfo()
                 viewModel.techInfo = nil
             }
-            Button(String(localized: "Copy Logs", comment: "Log export")) {
+            Button(String(localized: "Copy Logs",
+                comment: "Settings › About › technical info alert: button that exports the app's diagnostic logs as a file to share. A verb phrase.")) {
                 viewModel.techInfo = nil
                 viewModel.exportLogs()
             }
-            Button(String(localized: "OK", comment: ""), role: .cancel) {
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {
                 viewModel.techInfo = nil
             }
         } message: { techInfo in
@@ -128,14 +136,14 @@ struct AboutDashView: View {
             }
         }
         .alert(
-            String(localized: "Export Logs", comment: "Log export"),
+            String(localized: "Export Logs", comment: "Settings › About: title of the error alert when the diagnostic logs could not be exported. A verb phrase."),
             isPresented: Binding(
                 get: { viewModel.logExportErrorMessage != nil },
                 set: { if !$0 { viewModel.logExportErrorMessage = nil } }
             ),
             presenting: viewModel.logExportErrorMessage
         ) { _ in
-            Button(String(localized: "OK", comment: "")) { viewModel.logExportErrorMessage = nil }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { viewModel.logExportErrorMessage = nil }
         } message: { message in
             Text(message)
         }

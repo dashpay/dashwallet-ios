@@ -79,16 +79,16 @@ final class PhraseRepairViewModel: ObservableObject, Identifiable {
     var title: String {
         switch state {
         case .searching:
-            return String(localized: "Recovering...", comment: "")
+            return String(localized: "Recovering...", comment: "Recover Wallet › repair phrase: screen title while the app searches for the missing words.")
         case .found(let words):
             return words.contains(" ")
-                ? String(format: String(localized: "Found missing words:\n%@", comment: ""), words)
-                : String(format: String(localized: "Found missing word:\n%@", comment: ""), words)
+                ? String(format: String(localized: "Found missing words:\n%@", comment: "Recover Wallet › repair phrase: result title. %@ = the words that were found, separated by spaces."), words)
+                : String(format: String(localized: "Found missing word:\n%@", comment: "Recover Wallet › repair phrase: result title. %@ = the word that was found."), words)
         case .candidates(let words):
-            return String(format: String(localized: "Found potential missing words:\n%@", comment: ""),
+            return String(format: String(localized: "Found potential missing words:\n%@", comment: "Recover Wallet › repair phrase: result title when several candidates fit. %@ = the candidate words, one per line."),
                           words.joined(separator: "\n"))
         case .notFound:
-            return String(localized: "Could not automatically recover missing or incorrect words", comment: "")
+            return String(localized: "Could not automatically recover missing or incorrect words", comment: "Recover Wallet › repair phrase: result title when no correct words could be found for the entered recovery phrase.")
         }
     }
 
@@ -201,15 +201,15 @@ struct PhraseRepairView: View {
     private var actions: some View {
         switch viewModel.state {
         case .searching:
-            action(String(localized: "Cancel", comment: ""), isCancel: true, action: viewModel.cancel)
+            action(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), isCancel: true, action: viewModel.cancel)
                 .disabled(viewModel.isCancelling)
         case .found, .notFound:
-            action(String(localized: "OK", comment: ""), isCancel: true, action: viewModel.dismiss)
+            action(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), isCancel: true, action: viewModel.dismiss)
         case .candidates(let words):
             ForEach(words.prefix(PhraseRepairViewModel.maxCandidates), id: \.self) { word in
                 action(word, isCancel: false) { viewModel.choose(word) }
             }
-            action(String(localized: "Cancel", comment: ""), isCancel: true, action: viewModel.dismiss)
+            action(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), isCancel: true, action: viewModel.dismiss)
         }
     }
 

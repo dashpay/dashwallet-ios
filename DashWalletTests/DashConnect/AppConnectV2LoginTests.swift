@@ -11,7 +11,7 @@ final class AppConnectV2LoginTests: XCTestCase {
     /// a CRITICAL group binding (0.5 DASH, 90 days), a DashPay `profile`
     /// binding (0.01 DASH, 90 days), an encryption binding on the app id,
     /// a connection id and a callback.
-    private static let requestUri = "dash-key:2fAANHHASdojyjV9Sqa2wf2nwZE8kLLqmeHpZWa8sBfaGsddVqyMG2ZVte7xJkTKsXvmFYbXzXbNnMo7bJQBxNcf79N8YWi7pLKyb39Rqv6b1KUmxw9UeJGYz2CV9hFGNUQtcyMYVq2Fg6vAxtxpYays61H8gLMcWqaG8TfgGA3H7setGAYiBsM5YmdZgeuCdGAHSwfNfav5cfFjXNDkPWv37UNSgFxj6o58jfXc3kCLKqLJtc5ZPjm1thEGYxK8HVYBi8fRQeEVy76n27DXGrVTyHz94CfJRuMnH76xGYbMgeuvurxjJMLrQgWUu53cjocYyzzNWdJrgs2D5?n=d&v=2&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62"
+    private static let requestUri = "dashpay://connect?v=2&n=d&r=AgPoPLkn6F-WrlCpXKO-Icx6N1UTmpQbFdmbAa9P7PDScPiDPHotWKuBbCSukV_iqpRnZYi0Z7oenyskwaPff9t4BVlhcHByAjICAbBZDlkmnGiFrPcdJ9386FGH4syXNsQulYEnzTW-bTjoAAAAC6Q7dAAAAAGi9760AAI6AQKiobSsb-8i6ioaaOgSNkSzV4dfa0EsGBCSgcFG57JxvAAAAAA7msoAAAABove-tAAHcHJvZmlsZQMQppsbT2ZmgUU97Dc0ZnpasgQh-IM8ei1Yq4FsJK6RX-KqlGdliLRnuh6fKyTBo99_23gBBggAAAGhKEJcAA&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62"
     private static let appEphemeralPubKey = Data(hex: "03e83cb927e85f96ae50a95ca3be21cc7a3755139a941b15d99b01af4fecf0d270")!
     private static let appId = Data(hex: "f8833c7a2d58ab816c24ae915fe2aa94676588b467ba1e9f2b24c1a3df7fdb78")!
     private static let groupId = Data(hex: "b0590e59269c6885acf71d27ddfce85187e2cc9736c42e958127cd35be6d38e8")!
@@ -25,7 +25,7 @@ final class AppConnectV2LoginTests: XCTestCase {
     private static let blockTimeMs = createdAt + 60_000
 
     private static func vectorUri() throws -> AppConnectUri {
-        try DashConnectUri.parseAppConnectRequest(requestUri)
+        try DashConnectUri.parseConnectRequest(requestUri)
     }
 
     private static func vectorPlan() throws -> AppConnect.GrantPlan {
@@ -196,27 +196,26 @@ final class AppConnectV2LoginTests: XCTestCase {
         }
     }
 
-    /// R12a / AC-09: a future-dated request asks the app for a new code; it
-    /// does not blame the phone's clock, which plays no part in the age.
-    func testAFutureDatedRequestIsRefusedAskingForANewCodeWithoutBlamingTheClock() throws {
+    /// R12a / AC-09: a future-dated request asks the app for a new code and
+    /// names the device's clock, the one it is judged by.
+    func testAFutureDatedRequestIsRefusedAskingForANewCodeNamingTheDevicesClock() throws {
         let uri = try Self.vectorUri()
         XCTAssertThrowsError(try AppConnect.grantPlan(
             for: uri, blockTimeMs: Self.createdAt - 3 * 60_000)) {
             let refusal = $0 as? AppConnect.Refusal
             XCTAssertEqual(refusal?.status, .stale)
             let text = refusal?.reason.lowercased() ?? ""
-            XCTAssertFalse(text.contains("clock"), text)
-            XCTAssertFalse(text.contains("device"), text)
             XCTAssertTrue(text.contains("new"), "it asks the app for a new code: \(text)")
             XCTAssertFalse(text.contains("expired"), text)
             XCTAssertTrue(text.contains("ahead"), "it gives the reason, the request is dated ahead: \(text)")
-            XCTAssertTrue(text.contains("network"), "it names the network's time: \(text)")
+            XCTAssertTrue(text.contains("device's clock"), "it names the device's clock: \(text)")
         }
     }
 
-    /// The edges of the window, by block time: 10 minutes old and 2 minutes
-    /// ahead are answered, a millisecond more is refused.
-    func testTheAgeWindowIsJudgedByBlockTimeToTheMillisecond() throws {
+    /// The edges of the window, with the phone's clock at the block time: 10
+    /// minutes old and 2 minutes ahead are answered, a millisecond more is
+    /// refused.
+    func testTheAgeWindowIsJudgedToTheMillisecond() throws {
         let uri = try Self.vectorUri()
         let minute: UInt64 = 60_000
         for blockTimeMs in [Self.createdAt + 10 * minute, Self.createdAt - 2 * minute] {
@@ -231,11 +230,9 @@ final class AppConnectV2LoginTests: XCTestCase {
         }
     }
 
-    /// A phone clock a year off neither refuses a fresh request nor admits a
-    /// stale one: only the block time counts.
-    /// The phone's clock is not an input: the age and both expiries of a
-    /// granted key are told from the proved block time alone.
-    func testTheAgeAndTheExpiriesAreToldFromTheBlockTime() throws {
+    /// Both expiries of a granted key are told from the proved block time
+    /// alone.
+    func testTheExpiriesAreToldFromTheBlockTime() throws {
         let yearLater = Self.createdAt + 365 * Self.dayMilliseconds
         let later = Self.groupBinding(expiresAt: yearLater + 2 * 365 * Self.dayMilliseconds)
         let unlimited = AppConnectRequest.AuthBinding(
@@ -245,8 +242,48 @@ final class AppConnectV2LoginTests: XCTestCase {
             for: Self.uri(authBindings: [later, unlimited], createdAt: yearLater), blockTimeMs: yearLater)
         XCTAssertEqual(plan.auth[0].expiresAt, yearLater + 365 * Self.dayMilliseconds)
         XCTAssertEqual(plan.auth[1].expiresAt, yearLater + 90 * Self.dayMilliseconds)
+    }
+
+    /// DIP App Connect: the age is judged by the wallet's clock. Mainnet
+    /// block time lags real time by minutes, so a request made just now must
+    /// not read as dated ahead of it.
+    func testARequestMadeNowIsAnsweredWhileTheBlockTimeLags() throws {
+        let uri = try Self.vectorUri()
+        let minute: UInt64 = 60_000
+        XCTAssertNoThrow(try AppConnect.grantPlan(
+            for: uri, blockTimeMs: Self.createdAt - 5 * minute, deviceNowMs: Self.createdAt))
+    }
+
+    func testTheAgeWindowIsJudgedByTheWalletsClock() throws {
+        let uri = try Self.vectorUri()
+        let minute: UInt64 = 60_000
+        let lagging = Self.createdAt - 15 * minute
+        for deviceNowMs in [Self.createdAt + 10 * minute, Self.createdAt - 2 * minute] {
+            XCTAssertNoThrow(try AppConnect.grantPlan(
+                for: uri, blockTimeMs: lagging, deviceNowMs: deviceNowMs), "\(deviceNowMs)")
+        }
+        for deviceNowMs in [Self.createdAt + 10 * minute + 1, Self.createdAt - 2 * minute - 1] {
+            XCTAssertThrowsError(try AppConnect.grantPlan(
+                for: uri, blockTimeMs: lagging, deviceNowMs: deviceNowMs), "\(deviceNowMs)") {
+                XCTAssertEqual(($0 as? AppConnect.Refusal)?.status, .stale)
+            }
+        }
+    }
+
+    /// A phone clock more than two minutes slow refuses a request made now,
+    /// as the DIP requires, however current the block time.
+    func testARequestAheadOfASlowPhoneClockIsRefused() throws {
         XCTAssertThrowsError(try AppConnect.grantPlan(
-            for: try Self.vectorUri(), blockTimeMs: Self.createdAt + 11 * 60_000)) {
+            for: try Self.vectorUri(), blockTimeMs: Self.createdAt, deviceNowMs: Self.createdAt - 3 * 60_000)) {
+            XCTAssertEqual(($0 as? AppConnect.Refusal)?.reason, AppConnect.futureRequestMessage)
+        }
+    }
+
+    /// A phone clock set back does not keep a request alive past ten minutes
+    /// of block time.
+    func testAStaleRequestIsRefusedByBlockTimeWhenThePhoneClockIsBehind() throws {
+        XCTAssertThrowsError(try AppConnect.grantPlan(
+            for: try Self.vectorUri(), blockTimeMs: Self.createdAt + 11 * 60_000, deviceNowMs: Self.createdAt)) {
             XCTAssertEqual(($0 as? AppConnect.Refusal)?.status, .stale)
         }
     }
@@ -902,17 +939,6 @@ final class AppConnectV2LoginTests: XCTestCase {
 
     // MARK: - URI and callback
 
-    func testOnlyAVersionTwoKeyUriIsAnAppConnectRequest() {
-        XCTAssertTrue(DashConnectUri.isAppConnectUri(Self.requestUri))
-        XCTAssertFalse(DashConnectUri.isAppConnectUri("dash-key:abc?n=d&v=1"))
-        XCTAssertFalse(DashConnectUri.isAppConnectUri("dash-st:abc?n=d&v=2"))
-        XCTAssertFalse(DashConnectUri.isAppConnectUri("dash-key:abc?n=d&v=22"))
-        // Read as the v2 parser reads the query: form-decoded.
-        XCTAssertTrue(DashConnectUri.isAppConnectUri("dash-key:abc?n=d&v=%32"))
-        XCTAssertTrue(DashConnectUri.isAppConnectUri("dash-key:abc?n=d&%76=2"))
-        XCTAssertFalse(DashConnectUri.isAppConnectUri("dash-key:abc?n=d&v"))
-    }
-
     func testTheCallbackKeepsItsQueryAndAddsTheStatus() throws {
         let callback = try XCTUnwrap(Self.vectorUri().callback)
         XCTAssertEqual(
@@ -1188,5 +1214,13 @@ final class AppConnectConnectionTermsTests: XCTestCase {
 
         XCTAssertFalse(returned is AppConnect.Refusal, "a refusal would hide the top-up")
         XCTAssertTrue(AppConnect.isInsufficientBalance(returned))
+    }
+}
+
+private extension AppConnect {
+    /// The wallet's clock reading the block time, for tests about anything
+    /// but the clocks.
+    static func grantPlan(for uri: AppConnectUri, blockTimeMs: UInt64?) throws -> GrantPlan {
+        try grantPlan(for: uri, blockTimeMs: blockTimeMs, deviceNowMs: blockTimeMs ?? 0)
     }
 }

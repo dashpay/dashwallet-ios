@@ -28,13 +28,24 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
     tests.mkdir(parents=True)
     policy = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockInputPolicy.swift"
     (source / policy.name).write_text(policy.read_text().replace("import SwiftDashSDK\n", ""))
+    # The completion event and the in-flight registry the top-up posts to are production code too.
+    for name in ("IdentityTopUpDidComplete.swift", "IdentityTopUpsInFlight.swift"):
+        event = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity" / name
+        (source / name).write_text(event.read_text().replace("import SwiftDashSDK\n", ""))
+    (source / "ShieldedProverWarmup.swift").symlink_to(
+        repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/ShieldedProverWarmup.swift")
+    (source / "ShieldedProverWarmupStub.swift").symlink_to(repository / "scripts/fixtures/ShieldedProverWarmupStub.swift")
     # The production control flow and error classification are unchanged.
     # Only the native SDK, persistence, and address-provider boundaries are fakes.
     methods = "\n".join(declaration(marker) for marker in (
         "    func canTopUp(",
         "    func topUp(",
+        "    static func suppliedCredits(",
+        "    private func executeTopUp(",
         "    enum TopUpError: LocalizedError {",
-        "    private func topUpFromShielded(",
+        "    private func noteFailure(",
+        "    private func logFailure(",
+        "    var mayHaveSent: Bool",
     ))
     scaffold = (repository / "scripts/fixtures/IdentityTopUpCompatibilityHarness.swift").read_text()
     scaffold = scaffold.replace("    // PRODUCTION_FUNDING_SOURCE", declaration("    enum FundingSource:"))
@@ -46,10 +57,16 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
     sender = (repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/SwiftDashSDKTransactionSender.swift").read_text()
     scaffold = scaffold.replace("    // PRODUCTION_SENDER_HELPERS", "\n".join(
         declaration(marker, sender) for marker in (
+            "    static func fee(forBytes", "    static func estimatedSizeBytes(",
             "    static func estimatedFee(", "    static func balancedChunks<T>(")))
+    host = (repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/SwiftDashSDKHost.swift").read_text()
+    host_sentinel = "    // PRODUCTION_HOST_SIGNER"
+    assert scaffold.count(host_sentinel) == 1
+    scaffold = scaffold.replace(host_sentinel, declaration("    func keychainSigner(over", host))
     sentinel = "    // PRODUCTION_TOP_UP"
     assert scaffold.count(sentinel) == 1
-    (source / "IdentityTopUpHarness.swift").write_text(scaffold.replace(sentinel, methods))
+    (source / "IdentityTopUpHarness.swift").write_text(
+        scaffold.replace(sentinel, methods) + "\n@MainActor\n" + declaration("struct IdentityCreditsTopUp {") + "\n")
     (tests / "IdentityTopUpCompatibilityTests.swift").symlink_to(
         repository / "scripts/fixtures/IdentityTopUpCompatibilityTests.swift")
     (package / "Package.swift").write_text("""// swift-tools-version: 5.9

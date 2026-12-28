@@ -119,7 +119,7 @@ struct PinBoxes: View {
         }
         .accessibilityElement()
         .accessibilityValue(String(localized: "\(filled) of \(length) digits entered",
-                                   comment: "Lock screen PIN, VoiceOver"))
+                                   comment: "PIN entry, VoiceOver value: progress of the PIN being typed. The first %lld is the number of digits entered so far, the second %lld is the total PIN length."))
     }
 }
 
@@ -178,7 +178,7 @@ struct PinKeypad: View {
                 key(action: onDelete) {
                     Image(systemName: "delete.left")
                 }
-                .accessibilityLabel(String(localized: "Delete", comment: "Number keyboard"))
+                .accessibilityLabel(String(localized: "Delete", comment: "PIN entry number keyboard, VoiceOver label of the key that deletes the last digit typed."))
             }
         }
         .frame(maxWidth: .infinity)
@@ -324,4 +324,45 @@ private struct SetupScreen<Content: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+}
+
+/// Covers the setup screens while a wallet restore runs: a spinner and a
+/// progress text, or only black once the restore has failed and an alert
+/// speaks for it. Modal for VoiceOver, so nothing under it can be reached.
+struct RestoreCoverView: View {
+    let isBusy: Bool
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if isBusy {
+                VStack(spacing: 16) {
+                    SwiftUI.ProgressView()
+                        .scaleEffect(1.5)
+                        .tint(.white)
+                    Text("Restoring your wallet…",
+                         comment: "Wallet setup screen: progress text shown under a spinner while the wallet is restored from the recovery phrase.")
+                        .font(.body)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 24)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+#Preview("Restoring") {
+    RestoreCoverView(isBusy: true)
+}
+
+#Preview("Failed") {
+    RestoreCoverView(isBusy: false)
+}
+
+#Preview("Restoring, large text") {
+    RestoreCoverView(isBusy: true)
+        .environment(\.dynamicTypeSize, .accessibility3)
 }

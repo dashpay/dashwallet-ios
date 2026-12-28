@@ -51,11 +51,11 @@ final class SetPinViewController: SetupScreenViewController {
         super.init(nibName: nil, bundle: nil)
         switch intent {
         case .createNewWallet:
-            title = String(localized: "Create a New Wallet", comment: "")
+            title = String(localized: "Create a New Wallet", comment: "Set PIN screen when creating a wallet: screen title, a verb phrase: create a new wallet.")
         case .changePin:
-            title = String(localized: "Change PIN", comment: "")
+            title = String(localized: "Change PIN", comment: "Settings › Security › Change PIN: screen title, a verb phrase: replace the app PIN with a new one.")
         case .setPin:
-            title = String(localized: "Set PIN", comment: "")
+            title = String(localized: "Set PIN", comment: "Set PIN screen: title, a verb phrase: choose the app PIN.")
         }
     }
 
@@ -78,5 +78,21 @@ final class SetPinViewController: SetupScreenViewController {
             self.delegate?.setPinViewControllerDidCancel(self)
         }
         embedScreen(SetPinView(viewModel: viewModel))
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if navigationBar.back != nil {
+            // Back on Confirm PIN starts over from Set PIN, as Cancel on the
+            // keypad did; on Set PIN it leaves.
+            navigationBar.back = { [weak self] in self?.viewModel.cancel() }
+        } else if closeHandler == nil {
+            // Presented with nothing under it (Forgot PIN on the lock
+            // screen): close is the only way out.
+            closeHandler = { [weak self] in
+                guard let self else { return }
+                self.delegate?.setPinViewControllerDidCancel(self)
+            }
+        }
     }
 }

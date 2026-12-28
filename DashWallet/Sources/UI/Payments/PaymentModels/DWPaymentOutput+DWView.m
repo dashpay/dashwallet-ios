@@ -25,13 +25,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-static NSString *sanitizeString(NSString *s) {
-    NSMutableString *sane = [NSMutableString stringWithString:(s) ? s : @""];
-    CFStringTransform((CFMutableStringRef)sane, NULL, kCFStringTransformToUnicodeName, NO);
-    return sane;
-}
-
-
 @implementation DWPaymentOutput (DWView)
 
 //- (id<DWTitleDetailItem> _Nullable)addressWith:(UIFont * _Nonnull)font tintColor:(UIColor * _Nonnull)tintColor {
@@ -86,12 +79,21 @@ static NSString *sanitizeString(NSString *s) {
 }
 
 - (nullable id<DWTitleDetailItem>)addressWithFont:(UIFont *)font tintColor:(UIColor *)tintColor {
-    if (self.isMerchantRequest) {
-        // don't show "send to" for BIP70 merchant requests
+    if (self.isMerchantRequest && self.isSecure) {
+        // A validly signed BIP70 request names its recipient by certificate, so the name row
+        // stands in for the address. An unsigned one names itself, so its address stays visible.
         return nil;
     }
     else {
-        NSString *title = NSLocalizedString(@"Send to", nil);
+        NSString *title = NSLocalizedString(@"Send to", @"Send › Confirm payment: row title above the recipient's Dash address. Send to = the address the payment goes to.");
+        const NSInteger recipientCount = [self merchantRecipientCount];
+        if (recipientCount > 1) {
+            // This row shows the request's first address only. Its title says so, because the
+            // row stays in place while the list of all the addresses scrolls above it.
+            title = [NSString localizedStringWithFormat:NSLocalizedString(@"Send to (1 of %ld)",
+                                                                          @"Send › Confirm payment: address row title when a request pays several addresses. %ld = how many addresses the request pays."),
+                                                        (long)recipientCount];
+        }
         {
             NSString *address = self.address;
             NSAttributedString *detail = [NSAttributedString dw_dashAddressAttributedString:address withFont:font];
@@ -117,7 +119,7 @@ static NSString *sanitizeString(NSString *s) {
 
     DWTitleDetailCellModel *fee =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
-                                                title:NSLocalizedString(@"Network fee", nil)
+                                                title:NSLocalizedString(@"Network fee", @"Send › Confirm payment: row title: the fee paid to the network for this payment.")
                                      attributedDetail:feeString];
 
     return fee;
@@ -132,7 +134,8 @@ static NSString *sanitizeString(NSString *s) {
                                                                                  font:font];
     DWTitleDetailCellModel *total =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
-                                                title:NSLocalizedString(@"Total", nil)
+                                                title:NSLocalizedString(@"Total",
+                                                                        @"Send › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.")
                                      attributedDetail:detail];
     return total;
 }
@@ -162,8 +165,14 @@ static NSString *sanitizeString(NSString *s) {
 #pragma mark - Private
 
 - (nullable NSString *)nameString {
+    DWBIP70ConfirmationBox *request = [self merchantRequest];
+    if (request) {
+        // The rules every confirm screen of a fetched request shares (BIP70InteractivePolicy).
+        return [DWBIP70ConfirmationBox recipientNameForMerchantName:self.name isSecure:self.isSecure];
+    }
+
     if (self.name.length > 0) {
-        NSString *sanitizedName = sanitizeString(self.name);
+        NSString *sanitizedName = self.name.spellingOutUnicodeNames;
         if (self.isSecure) {
             return [NSString stringWithFormat:@"🔒 %@", sanitizedName];
         }
@@ -175,11 +184,44 @@ static NSString *sanitizeString(NSString *s) {
     return nil;
 }
 
+/// The fetched BIP70 request this output pays; nil for a non-BIP70 output.
+- (nullable DWBIP70ConfirmationBox *)merchantRequest {
+    if (!self.isMerchantRequest || ![self.bip70Confirmation isKindOfClass:[DWBIP70ConfirmationBox class]]) {
+        return nil;
+    }
+    return (DWBIP70ConfirmationBox *)self.bip70Confirmation;
+}
+
+/// Number of different addresses a BIP70 request pays; 0 for a non-BIP70 output.
+- (NSInteger)merchantRecipientCount {
+    return [self merchantRequest].recipientCount;
+}
+
 - (nullable NSString *)generalInfoString {
     BOOL hasInfo = NO;
     NSString *info = @"";
-    if (self.memo.length > 0) {
-        info = sanitizeString(self.memo);
+    if (self.notice.length > 0) {
+        // The app's own words (a repriced request: nothing was sent), so they come first and
+        // never under the issuer's "Unverified note" label.
+        info = self.notice;
+        hasInfo = YES;
+    }
+    DWBIP70ConfirmationBox *request = [self merchantRequest];
+    // A fetched request's note and its several addresses follow the rules every confirm screen
+    // of a fetched request shares (BIP70InteractivePolicy).
+    NSString *note = request ? [DWBIP70ConfirmationBox noteForMemo:self.memo isSecure:self.isSecure]
+                             : (self.memo.length > 0 ? self.memo.spellingOutUnicodeNames : nil);
+    if (note.length > 0) {
+        info = info.length > 0 ? [NSString stringWithFormat:@"%@\n%@", info, note] : note;
+        hasInfo = YES;
+    }
+
+    NSString *recipientsNotice = [request recipientsNoticeIsSecure:self.isSecure];
+    if (recipientsNotice.length > 0) {
+        if (info.length > 0) {
+            info = [info stringByAppendingString:@"\n"];
+        }
+        info = [info stringByAppendingString:recipientsNotice];
         hasInfo = YES;
     }
 
@@ -188,7 +230,9 @@ static NSString *sanitizeString(NSString *s) {
         if (info.length > 0) {
             info = [info stringByAppendingString:@"\n"];
         }
-        info = [info stringByAppendingFormat:NSLocalizedString(@"Local requested amount: %@", nil), requestedAmount];
+        info = [info stringByAppendingFormat:NSLocalizedString(@"Local requested amount: %@",
+                                                               @"Send › Confirm payment: the requested amount in the currency the payment request used. %@ = a money amount with its currency sign (e.g. €10.00)."),
+                                             requestedAmount];
         hasInfo = YES;
     }
 

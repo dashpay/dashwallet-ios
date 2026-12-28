@@ -22,6 +22,8 @@ import SwiftUI
 import DashUIKit
 import UIKit
 
+private let logger = AppLogger(category: "enter-address-hosting-controller")
+
 class EnterAddressHostingController: UIViewController, NavigationBarDisplayable {
     var isNavigationBarHidden: Bool { true }
     #if DEBUG
@@ -143,19 +145,10 @@ class EnterAddressHostingController: UIViewController, NavigationBarDisplayable 
     // MARK: - QR Scanner
 
     private func presentQRScanner() {
-        let scanner = GenericQRScannerController()
-        scanner.modalPresentationStyle = .fullScreen
-
-        scanner.onQRCodeScanned = { [weak self, weak scanner] scannedValue in
-            scanner?.dismiss(animated: true) {
-                self?.viewModel.setAddress(scannedValue)
-            }
+        // The destination is on the swapped coin's chain, not Dash.
+        let scanner = QRScannerController.addressScanner(expectsDashAddress: false) { [weak self] address in
+            self?.viewModel.setAddress(address)
         }
-
-        scanner.onCancel = { [weak scanner] in
-            scanner?.dismiss(animated: true)
-        }
-
         present(scanner, animated: true)
     }
 
@@ -197,7 +190,7 @@ class EnterAddressHostingController: UIViewController, NavigationBarDisplayable 
                 try await Coinbase.shared.signIn(with: self)
                 viewModel.onCoinbaseLoginCompleted()
             } catch {
-                DWLogger.log("Maya: Coinbase login failed: \(error)")
+                logger.error("Maya: Coinbase login failed: \(error)")
             }
         }
     }

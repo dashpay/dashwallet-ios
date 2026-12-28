@@ -67,9 +67,10 @@ enum DiagnosticLogExportError: LocalizedError {
         case .noLogsFound:
             return String(
                 localized: "No diagnostic logs were found on this device. Logs are written from the next launch onward.",
-                comment: "Log export")
+                comment: "Wallet preparation screen › Export Logs: error when the device has no diagnostic log files to export yet.")
         case .zipFailed(let reason):
-            return String(localized: "Could not create the log archive: \(reason)", comment: "Log export")
+            return String(localized: "Could not create the log archive: \(reason)",
+                comment: "Wallet preparation screen › Export Logs: error when the log files could not be packed into a zip file. %@ = the technical reason, in English.")
         }
     }
 }
@@ -292,7 +293,8 @@ struct DiagnosticLogExporter {
         guard let rows = try? context.fetch(descriptor) else { return nil }
         let failures = failureStore.allFailures()
         return rows.compactMap { row in
-            guard row.statusRaw != consumedAssetLockStatus else { return nil }
+            // A complete lock (consumed, or a proven Max drain) needs no diagnosis.
+            guard AssetLockStatus(rawValue: row.statusRaw)?.isComplete != true else { return nil }
             return AssetLockDiagnosticRecord(
                 outPointHex: row.outPointHex,
                 fundingTypeRaw: row.fundingTypeRaw,
@@ -304,10 +306,6 @@ struct DiagnosticLogExporter {
                 lastFailure: failures[row.outPointHex])
         }
     }
-
-    /// `AssetLockStatus::Consumed` as it crosses the FFI — the one terminal
-    /// success, and the only status the section leaves out.
-    static let consumedAssetLockStatus = Int(ManagedAssetLockManager.AssetLockStatus.consumed.rawValue)
 
     /// The asset-lock section of `summary.txt`, one block per lock. Pure:
     /// `nil` records means the capture could not run (no wallet, fetch
@@ -329,7 +327,7 @@ struct DiagnosticLogExporter {
                 "  \(record.outPointHex)\(outPointNote)  "
                     + "type=\(record.fundingTypeRaw) (\(fundingTypeName(record.fundingTypeRaw)))  "
                     + "status=\(record.statusRaw) (\(assetLockStatusName(record.statusRaw)))  "
-                    + "amount=\(record.amountDuffs) duffs")
+                    + "amount=\(AppLogMessage.redacted)")
             lines.append(
                 "      created=\(iso.string(from: record.createdAt)) "
                     + "updated=\(iso.string(from: record.updatedAt))")

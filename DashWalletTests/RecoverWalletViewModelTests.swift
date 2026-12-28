@@ -256,9 +256,9 @@ final class RecoverWalletViewModelTests: XCTestCase {
         let model = FakeRecoverModel(action: .resetPin)
         model.hasPinSetValue = false
         let viewModel = RecoverWalletViewModel(model: model)
-        XCTAssertEqual(viewModel.title, String(localized: "Set PIN", comment: ""))
+        XCTAssertEqual(viewModel.title, String(localized: "Set PIN", comment: "Lock screen › Set PIN: title of the recovery phrase screen, a verb phrase: set an app PIN."))
         XCTAssertEqual(viewModel.heading,
-                       String(localized: "Enter your recovery phrase to set a new PIN", comment: ""))
+                       String(localized: "Enter your recovery phrase to set a new PIN", comment: "Lock screen › Set PIN: title of the recovery phrase screen used to set an app PIN when none is set."))
     }
 
     func testARepairedWordReplacesTheWrongOne() {
@@ -310,7 +310,7 @@ final class RecoverWalletViewModelTests: XCTestCase {
 
     func testAWipeThatFailsBeforeDeletionSaysTheWalletIsStored() {
         XCTAssertEqual(failedWipe(storedWalletPhrase: true).alert?.message,
-                       String(localized: "The wallet is still stored on this device. Please try again.", comment: ""))
+                       String(localized: "The wallet is still stored on this device. Please try again.", comment: "Delete wallet: alert message under 'Couldn’t Delete Wallet'."))
     }
 
     func testAWipeThatFailsAfterDeletionDoesNotSayTheWalletIsStored() {

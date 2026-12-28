@@ -18,6 +18,8 @@
 import Foundation
 import Combine
 
+private let logger = AppLogger(category: "piggy-cards-repository")
+
 class PiggyCardsRepository: DashSpendRepository {
     public static let shared: PiggyCardsRepository = .init()
     private let userDefaults = UserDefaults.standard
@@ -345,7 +347,8 @@ class PiggyCardsRepository: DashSpendRepository {
         // Payment info might come from either initial response or status response
         let payTo = orderResponse.payTo ?? orderStatus.data.payTo
         guard let paymentUri = payTo else {
-            throw DashSpendError.customError(String(localized: "No payment information received", comment: "DashSpend"))
+            throw DashSpendError.customError(String(localized: "No payment information received",
+                comment: "DashSpend › PiggyCards: error message when the gift card provider sent no payment details for the order."))
         }
         let paymentInfo = try Self.parsePaymentURI(paymentUri, message: orderResponse.payMessage)
 
@@ -456,26 +459,29 @@ class PiggyCardsRepository: DashSpendRepository {
     ) throws -> (address: String, amount: Decimal) {
         // Check for empty or invalid URI
         guard !payTo.isEmpty else {
-            let errorMessage = message ?? String(localized: "Payment URI unavailable", comment: "DashSpend")
+            let errorMessage = message ?? String(localized: "Payment URI unavailable",
+                comment: "DashSpend › PiggyCards: error message when the provider sent no payment link for the order. URI = a payment link.")
             throw DashSpendError.customError(errorMessage)
         }
 
         // Parse dash: URI format
         // Example: "dash:XsomeAddress?amount=1.234"
         guard payTo.hasPrefix("dash:") else {
-            throw DashSpendError.customError(String(localized: "Invalid payment URI format", comment: "DashSpend"))
+            throw DashSpendError.customError(String(localized: "Invalid payment URI format",
+                comment: "DashSpend › PiggyCards: error message when the provider's payment link is not a Dash payment link. URI = a payment link."))
         }
 
         let uriWithoutScheme = String(payTo.dropFirst(5)) // Remove "dash:"
         let components = uriWithoutScheme.split(separator: "?", maxSplits: 1)
 
         guard components.count >= 1 else {
-            throw DashSpendError.customError(String(localized: "Invalid payment URI: missing address", comment: "DashSpend"))
+            throw DashSpendError.customError(String(localized: "Invalid payment URI: missing address",
+                comment: "DashSpend › PiggyCards: error message when the provider's payment link has no Dash address. URI = a payment link."))
         }
 
         let address = String(components[0])
         guard isValidAddress(address) else {
-            DWLogger.log("PiggyCards payment refused: the payment address is not valid on this network")
+            logger.error("PiggyCards payment refused: the payment address is not valid on this network")
             throw GiftCardPaymentGuard.invalidPaymentAddressError
         }
 
@@ -498,7 +504,8 @@ class PiggyCardsRepository: DashSpendRepository {
         }
 
         guard amount > 0 else {
-            throw DashSpendError.customError(String(localized: "Invalid payment amount", comment: "DashSpend"))
+            throw DashSpendError.customError(String(localized: "Invalid payment amount",
+                comment: "DashSpend › buy a gift card: error when the payment request from the gift card provider has no valid amount."))
         }
 
         return (address: address, amount: amount)

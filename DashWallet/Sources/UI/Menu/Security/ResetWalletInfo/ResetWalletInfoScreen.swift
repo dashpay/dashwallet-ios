@@ -32,7 +32,8 @@ struct ResetWalletInfoScreen: View {
                     DashUIKit.NavigationBarElement.back.button(action: onCancel)
                 },
                 central: {
-                    Text(String(localized: "Wipe Wallet", comment: ""))
+                    Text(String(localized: "Wipe Wallet",
+                        comment: "Screen title (Settings › Security › Reset wallet, Recover Wallet › wipe), a verb phrase: delete this wallet from the device."))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.primaryText)
                         .accessibilityAddTraits(.isHeader)
@@ -44,13 +45,13 @@ struct ResetWalletInfoScreen: View {
                 Image("icon_warning")
                     .accessibilityHidden(true)
 
-                Text(String(localized: "Warning", comment: ""))
+                Text(String(localized: "Warning", comment: "Security › Reset Wallet: title above the warning that resetting removes this wallet from the device. A noun."))
                     .dashFont(.title3)
                     .foregroundColor(.dash.primaryText)
 
                 Text(String(
                     localized: "You are about to wipe this wallet from this device. Funds associated with this wallet can only be retrieved if you have your recovery phrase.",
-                    comment: ""))
+                    comment: "Security › Reset Wallet: warning text under Warning, before the user confirms removing this wallet from the device."))
                     .dashFont(.callout)
                     .foregroundColor(.dash.secondaryText)
             }
@@ -61,14 +62,14 @@ struct ResetWalletInfoScreen: View {
 
             VStack(spacing: 8) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Continue", comment: ""),
+                    text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue,
                     action: onContinue)
 
                 DashUIKit.DashButton(
-                    text: String(localized: "Cancel", comment: ""),
+                    text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     fillsWidth: true,
                     size: .large,
                     style: .plainBlue,
