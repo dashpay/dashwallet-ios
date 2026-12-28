@@ -178,21 +178,25 @@ final class EditProfileSaveGateTests: XCTestCase {
     }
 
     func testWhileASaveWaitsTheEditorTakesNoTouchAndNoTyping() {
+        // The live wait both save handlers use (`liveStep`), on the real editor.
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        let editor = UIViewController()
-        let field = UITextField(frame: CGRect(x: 0, y: 100, width: 300, height: 44))
-        editor.view.addSubview(field)
+        let editor = RootEditProfileViewController()
         window.rootViewController = editor
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
+        let field = UITextView(frame: CGRect(x: 0, y: 300, width: 300, height: 80))
+        field.text = "typed"
+        editor.view.addSubview(field)
         XCTAssertTrue(field.becomeFirstResponder())
+        let waiting = EditProfileSaveGate.liveWaiting(for: editor)
 
-        EditProfileSaveGate.takesNoInput(true, editor.view)
+        waiting(true)
         XCTAssertFalse(field.isFirstResponder, "typing during the wait would change nothing the save sends")
-        XCTAssertFalse(editor.view.isUserInteractionEnabled)
+        XCTAssertNil(editor.view.hitTest(CGPoint(x: 10, y: 310), with: nil), "a touch reached the editor during the wait")
 
-        EditProfileSaveGate.takesNoInput(false, editor.view)
-        XCTAssertTrue(editor.view.isUserInteractionEnabled, "a refused save leaves the editor usable with its input")
+        waiting(false)
+        XCTAssertNotNil(editor.view.hitTest(CGPoint(x: 10, y: 310), with: nil), "a refused save leaves the editor usable")
+        XCTAssertEqual(field.text, "typed", "the editor keeps its input")
     }
 
     // MARK: - What counts as being written

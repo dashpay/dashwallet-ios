@@ -263,6 +263,12 @@ final class DWProfileUpdateCoordinator: ObservableObject, DWShieldedAddressProfi
     /// the refusal always reaches Swift with it, so an error with no code is
     /// matched by that text as well.
     nonisolated static func isWrongVerb(_ error: Error, preferCreate: Bool) -> Bool {
+        // A write Rust classes as maybe sent or holding a lock may have landed, even with a refusal's code: the other
+        // verb would be a second signed write (OD-37).
+        switch (error as? PlatformWalletError)?.delivery {
+        case .maybeSent?, .lockHeld?: return false
+        case .notSent?, nil: break
+        }
         let refusal = PlatformRefusal.of(error)
         // An unconfirmed write may have landed: its text never flips the verb.
         let readText = PlatformRefusal.textMayNameRefusal(error)
