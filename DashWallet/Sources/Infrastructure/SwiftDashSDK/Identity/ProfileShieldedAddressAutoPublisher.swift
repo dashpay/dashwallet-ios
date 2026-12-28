@@ -289,6 +289,38 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         log("creditsRose attempt given back")
     }
 
+    /// Reads the scope's identity credits from Platform, waiting at most the reader's time limit: a read that does not
+    /// answer in time is left to finish on its own, and what it answers later reaches the next decision.
+    private func readCreditsWithinLimit(_ scope: IdentityShieldedScope) async {
+        let ended = ReadEnd()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            ended.continuation = continuation
+            Task { @MainActor [sources] in
+                await sources.readIdentityCredits(scope)
+                ended.resume()
+            }
+            Task { @MainActor [clock, log] in
+                await clock.sleep(seconds: ProfileShieldedAddressReader.timeLimit)
+                if ended.resume() { log("creditsCheck read timedOut") }
+            }
+        }
+    }
+
+    /// The end of a bounded read: whichever of the read and its time limit comes first resumes it, once.
+    @MainActor
+    private final class ReadEnd {
+        var continuation: CheckedContinuation<Void, Never>?
+
+        /// Resumes the waiting read once; true for the call that did.
+        @discardableResult
+        func resume() -> Bool {
+            guard let continuation else { return false }
+            self.continuation = nil
+            continuation.resume()
+            return true
+        }
+    }
+
     /// Ends `key`'s refusal and its credits reads, logging why when it ends without a grant.
     private func endRefusal(_ key: AttemptKey, reason: String?) {
         creditsRefusals[key] = nil
@@ -304,7 +336,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         guard let scope = store.scope, creditsRefusals[AttemptKey(scope)] != nil else { return }
         Task { @MainActor in
             log("creditsCheck read reason=event")
-            await sources.readIdentityCredits(scope)
+            await readCreditsWithinLimit(scope)
             tick()
         }
     }
@@ -387,12 +419,18 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         usedAttempts.insert(key)
         // A credits grant is used up by this attempt if it signs a write.
         let usedGrant = creditsGrants.removeValue(forKey: key)
+        // Taken before the attempt's first await: a wipe while it runs leaves no mark or message behind.
+        let ticket = record.ticket(scope)
         // The credits Platform answered before the write, read now if none were this session: a refusal's baseline
         // starts from them.
-        if sources.identityCredits(scope) == nil { await sources.readIdentityCredits(scope) }
+        if sources.identityCredits(scope) == nil { await readCreditsWithinLimit(scope) }
         let creditsBefore = sources.identityCredits(scope)
-        // Taken before the write's first await: a wipe while it runs leaves no mark behind.
-        let ticket = record.ticket(scope)
+        // A grant still holds after that read only while its wallet and the record were not cleared.
+        if let usedGrant, !record.isCurrent(usedGrant.ticket, walletId: usedGrant.walletId) {
+            isPublishing = false
+            log("creditsRose ignored reason=cleared")
+            return
+        }
         let outcome = await store.executeAutomatic(scope: scope, admit: { [unowned self] in self.admissionStop(scope) })
         isPublishing = false
         if Self.signed(outcome) {
@@ -422,7 +460,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             creditsRefusals[key] = CreditsRefusal(walletId: scope.walletId, ticket: ticket, baseline: creditsBefore)
             creditsChecks[key] = 0
             record.setCreditsMessage(scope, since: ticket)
-            await sources.readIdentityCredits(scope)
+            await readCreditsWithinLimit(scope)
             tickMetOperation = true
             scheduleCreditsCheck(scope)
             log("refused kind=credits")
@@ -543,7 +581,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             // Only for the session's scope: another one's refusal waits until its scope comes back.
             guard self.creditsRefusals[key] != nil, self.store.scope.map(AttemptKey.init) == key else { return }
             self.log("creditsCheck read count=\(count)")
-            await self.sources.readIdentityCredits(scope)
+            await self.readCreditsWithinLimit(scope)
             self.tick()
         }
     }

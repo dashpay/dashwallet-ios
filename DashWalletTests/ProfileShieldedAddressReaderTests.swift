@@ -299,7 +299,7 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         XCTAssertEqual(calls.calls, ["defaultAddress", "support", "query", "ownership"])
     }
 
-    func testAnotherAddressOfTheIdentitysOwnAccountIsAnotherAddressSoReplaceIsOffered() async {
+    func testAnotherAddressOfTheIdentitysOwnAccountReadsAsAnotherAddress() async {
         // A fresh (diversified) address of the same account, possibly handed to a contact (AC-02, OD-22).
         let calls = FakeCalls()
         calls.defaultAddress = .success(Data(repeating: 1, count: 43))
