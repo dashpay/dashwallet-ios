@@ -56,17 +56,21 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
 
     private let shuffledTiles: [Tile]
     private let markBackedUp: () -> Void
+    private let rejectionDuration: TimeInterval
     private var hasAppeared = false
 
     init(seedPhrase: DWSeedPhraseModel,
          validatePhrase: (String) -> Bool = { Mnemonic.validate($0) },
-         markBackedUp: @escaping () -> Void = { DWGlobalOptions.sharedInstance().walletNeedsBackup = false }) {
+         markBackedUp: @escaping () -> Void = { DWGlobalOptions.sharedInstance().walletNeedsBackup = false },
+         shuffle: ([Tile]) -> [Tile] = { $0.shuffled() },
+         rejectionDuration: TimeInterval = 0.45) {
         words = seedPhrase.words.map(\.word)
         isPhraseValid = !words.contains(where: \.isEmpty) && validatePhrase(words.joined(separator: " "))
         self.markBackedUp = markBackedUp
+        self.rejectionDuration = rejectionDuration
         let tiles = isPhraseValid ? words.enumerated().map { Tile(id: $0.offset, word: $0.element) } : []
         self.tiles = tiles
-        shuffledTiles = tiles.shuffled()
+        shuffledTiles = shuffle(tiles)
     }
 
     var isVerified: Bool {
@@ -142,7 +146,7 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
         withAnimation(.linear(duration: 0.35).delay(0.1)) { shakes[tile.id, default: 0] += 1 }
 
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(0.45))
+            try? await Task.sleep(for: .seconds(self?.rejectionDuration ?? 0))
             withAnimation(.linear(duration: 0.1)) { _ = self?.rejectedTiles.remove(tile.id) }
         }
     }
@@ -264,13 +268,13 @@ private struct RecoveryPhraseWordTile: View {
 struct RecoveryPhraseWordDrag {
     /// Known only to this app, and offered only within it: a word of the
     /// phrase must not be dropped into another app.
-    static let type = UTType(exportedAs: "org.dashfoundation.dash.recovery-phrase-word")
+    static let type = UTType(importedAs: "org.dashfoundation.dash.recovery-phrase-word")
 
     /// Unique to one screen, so that no item made elsewhere names its tiles.
     private let session = UUID().uuidString
 
     private func tileType(_ tileID: Int) -> UTType {
-        UTType(exportedAs: "\(Self.type.identifier).\(session).tile-\(tileID)")
+        UTType(importedAs: "\(Self.type.identifier).\(session).tile-\(tileID)")
     }
 
     /// Carries which tile is dragged, never its word.
@@ -337,9 +341,12 @@ private struct RecoveryPhraseDropDelegate: DropDelegate {
 #if DEBUG
 @MainActor
 private func previewModel(_ phrase: String, picked: Int = 0, rejecting: Bool = false) -> VerifyRecoveryPhraseViewModel {
+    // A fixed order, and a rejection that stays on screen.
     let model = VerifyRecoveryPhraseViewModel(seedPhrase: DWSeedPhraseModel(seed: phrase),
                                               validatePhrase: { !$0.isEmpty },
-                                              markBackedUp: { })
+                                              markBackedUp: { },
+                                              shuffle: { $0.reversed() },
+                                              rejectionDuration: 3600)
     for _ in 0..<picked {
         if let tile = model.tiles.first(where: model.canPick) { model.tap(tile) }
     }
