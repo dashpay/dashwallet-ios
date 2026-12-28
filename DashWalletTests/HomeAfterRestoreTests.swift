@@ -231,7 +231,7 @@ final class HomeAfterRestoreTests: XCTestCase {
     func testAChangedLockLookupAsksForAReload() {
         let lookup = ShieldedTxLookup()
         var changes = 0
-        let observation = HomeViewModel.changes(of: lookup).sink { changes += 1 }
+        let observation = HomeViewModel.lockReadingChanges(lookup: lookup).sink { changes += 1 }
         defer { observation.cancel() }
         let pending = ShieldedTxLookup.ShieldedLockInfo(
             amountDuffs: 1_000, statusRaw: 3, vout: 0, fundingTypeRaw: 5, walletId: walletId, drainOperation: nil)

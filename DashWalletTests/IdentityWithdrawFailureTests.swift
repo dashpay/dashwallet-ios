@@ -107,16 +107,12 @@ final class IdentityWithdrawFailureTests: XCTestCase {
             createdAt: Date(timeIntervalSince1970: 1_800_000_000), lastAttemptAt: nil, closedAt: nil, rebroadcasts: 0)
     }
 
-    func testShouldSayAnEarlierWithdrawalHoldsThisOne() throws {
+    /// The earlier withdrawal may be this same one, so a refusal it caused proves nothing about the money.
+    func testShouldReportAnUnknownOutcomeWhenAnEarlierWithdrawalHoldsThisOne() {
         let id = Data(repeating: 1, count: 16)
-        let inProgress = try XCTUnwrap(message(ViewModel.failure(
-            for: PlatformWalletError.pendingOperationInProgress(operationId: id, payment: notSent), target: .transparent, record: nil)))
-        let executed = try XCTUnwrap(message(ViewModel.failure(
-            for: PlatformWalletError.earlierOperationExecuted(operationId: id, payment: notSent), target: .transparent, record: nil)))
-
-        XCTAssertNotEqual(inProgress, executed)
-        for message in [inProgress, executed] {
-            XCTAssertFalse(message.contains("0101"), "the operation id is not for the user: \(message)")
+        for error in [PlatformWalletError.pendingOperationInProgress(operationId: id, payment: notSent),
+                      .earlierOperationExecuted(operationId: id, payment: notSent), .unknown(raw, payment: notSent)] {
+            XCTAssertEqual(ViewModel.failure(for: error, target: .transparent, record: nil), .unconfirmed, "\(error)")
         }
     }
 
@@ -130,7 +126,7 @@ final class IdentityWithdrawFailureTests: XCTestCase {
     }
 
     func testShouldKeepTheSDKsTextForAnUnnamedErrorThatWasNotSent() {
-        let error = PlatformWalletError.unknown(raw, payment: notSent)
+        let error = PlatformWalletError.unknown(raw, payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))
 
         XCTAssertEqual(ViewModel.failure(for: error, target: .transparent, record: nil), .failed(message: error.localizedDescription))
     }

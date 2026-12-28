@@ -240,6 +240,13 @@ class Transaction: TransactionDataItem, Identifiable {
         if let payment = dashPayPayment {
             return payment.isOutgoing ? .sent : .received
         }
+        // The net-change view reads an asset lock as a move of own funds; one
+        // paying someone else's Shielded or Platform address or identity,
+        // proven, is money leaving the Transparent balance. An undecided owner
+        // reads as an own lock.
+        // A payment to someone else whose lock is neither paid nor pending (`isUnsettledExternalLock`) left the Core
+        // balance all the same: never an own move.
+        if assetLockRecipientAddress != nil { return .sent }
         return _direction
     }
     private lazy var _direction: TransactionDirection = {
@@ -317,8 +324,70 @@ class Transaction: TransactionDataItem, Identifiable {
 
     private var shieldedTransferAmountDuffs: UInt64? { shieldedLockInfo?.amountDuffs }
 
-    /// True when this is the funding tx of a "to Shielded" transfer.
+    /// True when this is the funding tx of a "to Shielded" asset lock: a
+    /// transfer to the wallet's own Shielded balance, or a send to someone
+    /// else's Shielded address (`shieldedRecipientAddress`).
     var isShieldedTransfer: Bool { shieldedLockInfo != nil }
+
+    /// The recorded recipient of a "to Shielded" asset lock, in its display
+    /// form, when it is proven someone else's (`assetLockRecipientAddress` of a
+    /// Shielded lock). Drives the Shielded route and the details' To row.
+    var shieldedRecipientAddress: String? {
+        isShieldedTransfer ? assetLockRecipientAddress : nil
+    }
+
+    /// Whose the recorded recipient of this tx's asset lock is: a Shielded
+    /// address, a Platform address (type 4) or an identity (type 2), resolved
+    /// by `ShieldedTxLookup`; nil for a lock without a recorded recipient and
+    /// for every other transaction.
+    var assetLockRecipient: ShieldedTxLookup.ShieldedLockInfo.Recipient? {
+        shieldedLockInfo?.recipient ?? platformFundingLockInfo?.recipient ?? identityFundingLockInfo?.recipient
+    }
+
+    /// The recorded recipient of an asset lock, in its display form, when it
+    /// is proven someone else's ("Someone else" when this app's record says so
+    /// and the recipient cannot be read now). Nil for an own recipient, one whose
+    /// owner cannot be told now (it reads as an own lock), a lock that recorded
+    /// none, and every other transaction. The one read that takes any asset
+    /// lock out of its own-transfer reading: the direction, the route, the
+    /// title, the recipient pill, the details' To row and the tax report.
+    var assetLockRecipientAddress: String? {
+        switch assetLockRecipient {
+        case .external(let address)?: return address
+        case .externalUnnamed?: return Self.unnamedRecipientText
+        case .own?, .undecided?, nil: return nil
+        }
+    }
+
+    /// The recipient of a lock this app built to pay someone else, whose address cannot be read now.
+    static var unnamedRecipientText: String {
+        String(localized: "Someone else", comment: "Recipient of a payment whose address cannot be read now")
+    }
+
+    /// The lock pays someone else, proven: what makes it a send in
+    /// `direction` and a payment in `TaxReportGenerator.isReported`.
+    var isExternalAssetLockSend: Bool { assetLockRecipientAddress != nil && !isUnsettledExternalLock }
+
+    /// A Core payment to someone else's identity or Platform address whose lock is neither paid nor pending, as the
+    /// SDK reads such a lock: RecoveredFromChain, or reported already spent whatever status its row still shows
+    /// (`AssetLockRecoveryService.reading`), or a lock that records no recipient, which no resume can finish. Every reader takes it the same way: titled "Completion unknown" (the
+    /// details' status of a RecoveredFromChain lock), never an own transfer (no own route, a Core debit in the direction
+    /// and the sign, the Transfer Out tax default), left out of the tax report as a payment, its recipient still named
+    /// in the pill and the details' To row.
+    var isUnsettledExternalLock: Bool {
+        guard assetLockRecipientAddress != nil,
+              let lock = platformFundingLockInfo ?? identityFundingLockInfo else { return false }
+        switch assetLockRecipient {
+        case .externalUnnamed(true)?: return true
+        case .externalUnnamed?, .external?, .own?, .undecided?, nil: break
+        }
+        return AssetLockRecoveryService.reading(
+            statusRaw: lock.statusRaw, walletId: lock.walletId, txidWire: txHashData, vout: lock.vout) == .unsettled
+    }
+
+    static var completionUnknownText: String {
+        String(localized: "Completion unknown", comment: "Status of a chain-locked asset lock whose Platform-side consumption cannot be authenticated")
+    }
 
     /// Live info for this tx as a Core → Platform address funding (a Type-8
     /// asset lock with funding type 4). Same live-read rationale as
@@ -350,6 +419,13 @@ class Transaction: TransactionDataItem, Identifiable {
     var isPendingIdentityFunding: Bool {
         guard let status = identityFundingLockInfo?.statusRaw else { return false }
         return (1...3).contains(status)
+    }
+
+    /// A pending identity or Platform-address funding of the wallet's own
+    /// balances: the home row's "Pending" pill. A pending lock paying someone
+    /// else (`assetLockRecipientAddress`) shows its recipient instead.
+    var isPendingOwnFunding: Bool {
+        (isPendingIdentityFunding || isPendingPlatformFunding) && assetLockRecipientAddress == nil
     }
 
     /// The subset of pending identity fundings whose recovery lives in the
@@ -394,10 +470,11 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     var internalTransferRoute: InternalTransferRoute? {
-        if isShieldedTransfer { return .coreToShielded }
+        if isShieldedTransfer { return shieldedRecipientAddress != nil ? nil : .coreToShielded }
         if isShieldedWithdrawalReceipt { return .shieldedToCore }
-        if isPlatformFundingTransfer { return .coreToPlatform }
-        if isIdentityFundingTransfer { return .coreToIdentity }
+        // A lock paying someone else, settled or not (`isUnsettledExternalLock`), is never an own route.
+        if isPlatformFundingTransfer { return assetLockRecipientAddress != nil ? nil : .coreToPlatform }
+        if isIdentityFundingTransfer { return assetLockRecipientAddress != nil ? nil : .coreToIdentity }
         if direction == .moved { return .coreToCore }
         return nil
     }
@@ -548,7 +625,8 @@ class Transaction: TransactionDataItem, Identifiable {
         // `dashAmount`), so compute its fiat live too; other rows keep the
         // lazily-cached value.
         if dashPayPayment != nil || shieldedTransferAmountDuffs != nil || platformFundingAmountDuffs != nil || identityFundingAmountDuffs != nil {
-            return userInfo?.fiatAmountString(from: dashAmount) ?? String(localized: "Not available", comment: "")
+            return userInfo?.fiatAmountString(from: dashAmount) ?? String(localized: "Not available",
+                comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.")
         }
         return storedFiatAmount
     }
@@ -557,7 +635,8 @@ class Transaction: TransactionDataItem, Identifiable {
         state == .invalid ? "tx.invalid.icon" : direction.iconName
     }
 
-    private lazy var storedFiatAmount = userInfo?.fiatAmountString(from: _dashAmount) ?? String(localized: "Not available", comment: "");
+    private lazy var storedFiatAmount = userInfo?.fiatAmountString(from: _dashAmount) ?? String(localized: "Not available",
+        comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.");
 
     lazy var userInfo: TransactionMetadata? = TransactionMetadataDAOImpl.shared.get(by: txHashData, walletId: metadataWalletId)
 
@@ -644,14 +723,19 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     var stateTitle: String {
+        // A payment to someone else that is neither paid nor pending says so, never Sent or Sending.
+        if isUnsettledExternalLock { return Self.completionUnknownText }
         // Identity funding locks name their purpose — they buy identity
         // credits rather than moving between the wallet's balances.
-        if let identityType = identityFundingLockInfo?.fundingTypeRaw {
+        // A top-up of someone else's identity is a payment, not a purchase of
+        // the wallet's own credits.
+        if let identityType = identityFundingLockInfo?.fundingTypeRaw, !isExternalAssetLockSend {
             switch identityType {
             case 0:
                 return String(localized: "Identity registration", comment: "Asset lock funding a DashPay identity registration")
             case 3:
-                return String(localized: "Invitation", comment: "")
+                return String(localized: "Invitation",
+                    comment: "Transaction list and details: name of a transaction that funds a DashPay invitation (an invite for a new user). A noun.")
             default:
                 return String(localized: "Identity top-up", comment: "Asset lock topping up a DashPay identity's credits")
             }
@@ -663,8 +747,10 @@ class Transaction: TransactionDataItem, Identifiable {
         // overlaid `direction` already points the right way).
         if let payment = dashPayPayment, let name = payment.titleName {
             return payment.isOutgoing
-                ? String(localized: "Sent to \(name)", comment: "DashPay payment row — recipient's display name")
-                : String(localized: "Received from \(name)", comment: "DashPay payment row — sender's display name")
+                ? String(localized: "Sent to \(name)",
+                    comment: "Home › transaction list and details: title of a DashPay payment the user sent to a contact. %@ = the contact's name.")
+                : String(localized: "Received from \(name)",
+                    comment: "Home › transaction list and details: title of a DashPay payment the user received from a contact. %@ = the contact's name.")
         }
         // Every balance-to-balance transfer reads "Internal Transfer"; the
         // route is carried visually (source icon → destination badge), by
@@ -672,36 +758,55 @@ class Transaction: TransactionDataItem, Identifiable {
         // Covers the asset-lock fundings (which the generic .moved logic
         // would also label "Internal Transfer", but with a 0 amount) and the
         // Shielded → Transparent payout (which would read "Received").
+        // A lock paying someone else's Shielded or Platform address or
+        // identity, proven: Core confirms the lock before Platform credits the
+        // recipient, so "Sent" waits for the lock to be complete. An undecided
+        // owner reads as an own lock.
+        switch assetLockRecipient {
+        case .external?, .externalUnnamed?:
+            // The one terminal predicate: consumed, or a proven Max drain (DrainCompleted).
+            let lock = shieldedLockInfo ?? platformFundingLockInfo ?? identityFundingLockInfo
+            return lock.flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete == true
+                ? String(localized: "Sent", comment: "")
+                : String(localized: "Sending", comment: "")
+        case .own?, .undecided?, nil:
+            break
+        }
         if let route = internalTransferRoute, route != .coreToCore {
             return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
         }
         switch transactionType {
         case .classic:
-            if isAwaitingAccounting { return String(localized: "Amount unavailable", comment: "") }
+            if isAwaitingAccounting { return String(localized: "Amount unavailable", comment: "Transaction details: shown instead of the amount until the wallet has read the transaction's direction.") }
             switch direction {
             case .sent:
                 if state == .processing {
-                    return String(localized: "Sending", comment: "")
+                    return String(localized: "Sending",
+                        comment: "Home › transaction list and details: title of an outgoing transaction that is still being sent. Adjective: in progress, not yet sent.")
                 } else if state == .invalid {
-                    return String(localized: "Invalid", comment: "")
+                    return String(localized: "Invalid", comment: "Transaction list and Apple Watch: status of a transaction the network rejected. Adjective.")
                 } else {
-                    return String(localized: "Sent", comment: "")
+                    return String(localized: "Sent", comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.")
                 }
             case .received, .notAccountFunds:
-                return String(localized: "Received", comment: "")
+                return String(localized: "Received",
+                    comment: "Home › transaction list and details: title of an incoming transaction. Adjective, past tense: money that was received.")
             case .moved:
                 return String(localized: "Internal Transfer", comment:"Transaction within the wallet, transfer of own funds");
             }
         case .reward:
             return String(localized: "Mining Reward", comment: "Transaction type: coinbase/masternode mining reward")
         case .masternodeRegistration:
-            return String(localized: "Masternode Registration", comment: "")
+            return String(localized: "Masternode Registration",
+                comment: "Home › transaction list and details: title of a special transaction that registers a masternode on the network.")
         case .masternodeUpdate:
-            return String(localized: "Masternode Update", comment: "")
+            return String(localized: "Masternode Update", comment: "Home › transaction list and details: title of a special transaction that updates a masternode's registration.")
         case .masternodeRevoke:
-            return String(localized: "Masternode Revocation", comment: "")
+            return String(localized: "Masternode Revocation",
+                comment: "Home › transaction list and details: title of a special transaction that revokes (ends) a masternode's registration.")
         case .blockchainIdentityRegistration:
-            return String(localized: "DashPay Upgrade Fee", comment: "")
+            return String(localized: "DashPay Upgrade Fee",
+                comment: "Home › transaction list and details: title of the transaction that paid for upgrading the wallet to DashPay (creating its DashPay identity).")
         }
     }
 

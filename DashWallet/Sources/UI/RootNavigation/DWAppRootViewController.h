@@ -26,6 +26,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// after a successful PIN / biometric unlock. Not posted when the lock screen
 /// is disabled or was never required this session.
 extern NSNotificationName const DWAppDidUnlockNotification;
+/// Posted on each activation once the root has decided whether the lock screen comes up (`shouldShowLockScreen`), so
+/// an observer that shows something only in the unlocked app reads the lock state of this activation.
+extern NSNotificationName const DWAppDidCheckLockOnActivationNotification;
 
 @interface DWAppRootViewController : DWContainerViewController
 

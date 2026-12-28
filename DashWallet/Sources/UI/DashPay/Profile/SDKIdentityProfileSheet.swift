@@ -75,7 +75,8 @@ struct SDKIdentityProfileSheet: View {
                     infoSection
                     if identityIsLoading {
                         if identityLoadTimedOut {
-                            Button(String(localized: "Retry loading identity", comment: "Identity recovery")) {
+                            Button(String(localized: "Retry loading identity",
+                                comment: "DashPay: button, a verb phrase, that tries again to load the user's Dash Platform identity after it took too long.")) {
                                 DWCurrentUserIdentityInfo.shared.retryNameRefresh()
                                 identityLoadTimedOut = false
                                 identityLoadAttempt += 1
@@ -86,7 +87,8 @@ struct SDKIdentityProfileSheet: View {
                         }
                     } else if hasIdentity {
                         if dpnsNames.isEmpty && loadedUsername == nil && pendingContestedName == nil {
-                            Button(String(localized: "Finish username registration", comment: "DashPay registration recovery")) {
+                            Button(String(localized: "Finish username registration",
+                                comment: "DashPay row and identity profile: title/button that resumes registering a username for an identity that has none yet.")) {
                                 showingUsernameRecovery = true
                             }
                             .buttonStyle(.borderedProminent)
@@ -252,12 +254,14 @@ struct SDKIdentityProfileSheet: View {
             if pendingContestedName != nil {
                 VStack(spacing: 2) {
                     Label(
-                        String(localized: "Voting in progress", comment: "Usernames"),
+                        String(localized: "Voting in progress",
+                            comment: "User's username request: status that masternode owners are still voting on who gets the requested username."),
                         systemImage: "clock")
                         .font(.caption)
                         .foregroundColor(.orange)
                     if let pendingVotingEndTime {
-                        Text(String(localized: "Ends around \(DWDateFormatter.sharedInstance.dateAndTime(from: pendingVotingEndTime))", comment: "Usernames"))
+                        Text(String(localized: "Ends around \(DWDateFormatter.sharedInstance.dateAndTime(from: pendingVotingEndTime))",
+                            comment: "DashPay › My profile: text under 'Voting in progress'. %@ = the date and time the vote is expected to end."))
                             .font(.caption2)
                             .foregroundColor(.dash.secondaryText)
                     }
@@ -272,8 +276,10 @@ struct SDKIdentityProfileSheet: View {
     private var infoSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             infoRow(
-                title: String(localized: "Identity ID", comment: "SDK identity profile sheet"),
-                value: identityIdHex ?? String(localized: "Loading…", comment: ""),
+                title: String(localized: "Identity ID",
+                    comment: "DashPay › Identity profile sheet: label of the row with the identity's ID, a long code. Identity = the user's account on Dash Platform."),
+                value: identityIdHex ?? String(localized: "Loading…",
+                    comment: "DashPay › My profile: value shown in a row (identity ID, credit balance) while it is loading."),
                 monospaced: true,
                 copyable: identityIdHex != nil
             )
@@ -327,7 +333,7 @@ struct SDKIdentityProfileSheet: View {
             String(localized: "Identity Account Balance", comment: "SDK identity profile sheet — the identity's credit balance"),
             isPresented: $showingBalanceInfo
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
         } message: {
             Text(String(
                 localized: "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits.",
@@ -454,7 +460,7 @@ struct SDKIdentityProfileSheet: View {
 
     private var identityBalanceFormatted: String {
         guard let credits = identityBalanceCredits else {
-            return String(localized: "Loading…", comment: "")
+            return String(localized: "Loading…", comment: "DashPay › My profile: value shown in a row (identity ID, credit balance) while it is loading.")
         }
         let duffs = credits / 1000
         if duffs == 0 {
@@ -466,7 +472,7 @@ struct SDKIdentityProfileSheet: View {
     // MARK: - Side effects
 
     private func showCopyToast() {
-        copyToast = String(localized: "Copied", comment: "SDK identity profile sheet — copy confirmation")
+        copyToast = String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied.")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             withAnimation { copyToast = nil }
         }
@@ -511,9 +517,9 @@ final class IdentityTopUpViewModel: ObservableObject {
 
         var title: String {
             switch self {
-            case .shielded: return String(localized: "Shielded", comment: "The private shielded balance")
-            case .platform: return String(localized: "Platform", comment: "Identity top-up sheet — the DIP-17 Platform address balance")
-            case .transparent: return String(localized: "Core", comment: "Identity top-up sheet — the Core wallet balance")
+            case .shielded: return String(localized: "Shielded", comment: "DashPay › Identity profile › Top up: name of the private Shielded balance the top-up can be paid from. Adjective used as a name.")
+            case .platform: return String(localized: "Platform", comment: "DashPay › Identity profile › Top up: name of the Platform address balance the top-up can be paid from. Platform = Dash Platform, a proper name.")
+            case .transparent: return String(localized: "Core", comment: "DashPay › Identity top-up sheet: option for the source of the top-up: the wallet's balance on the main Dash chain (Dash Core). Keep it short.")
             }
         }
     }
@@ -655,7 +661,7 @@ final class IdentityTopUpViewModel: ObservableObject {
         spendCalled = false
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
-            errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+            errorMessage = String(localized: "Wallet is not ready", comment: "DashPay › Identity profile › Top up: error when the wallet is not loaded yet and the top-up cannot start.")
             failureSentNothing = true
             return nil
         }
@@ -680,6 +686,11 @@ final class IdentityTopUpViewModel: ObservableObject {
                 return nil
             }
         }
+        // After the checks above, so a refused top-up starts no key build; before
+        // the PIN prompt, so the two overlap.
+        let proofTiming = source == .shielded
+            ? ShieldedProverWarmup.shared.beginProofOperation(.shieldedToIdentity)
+            : nil
         do {
             try await authorizer.authorize()
         } catch {
@@ -687,7 +698,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             return nil
         }
         do {
-            try requireActiveWallet(wallet, manages: identityId)
+            try IdentityCreditsTopUp.requireActiveWallet(wallet, manages: identityId)
             switch source {
             case .transparent:
                 spendCalled = true
@@ -699,18 +710,22 @@ final class IdentityTopUpViewModel: ObservableObject {
                 }
 
             case .platform:
-                return try await topUpFromPlatform(
-                    identityId: identityId,
-                    amountDuffs: amountDuffs,
-                    wallet: wallet,
-                    modelContainer: modelContainer)
+                // `requireActiveWallet` above proved the wallet manages it.
+                return try await IdentityCreditsTopUp(spendStarting: { [weak self] in self?.spendCalled = true })
+                    .fromPlatform(
+                        identityId: identityId,
+                        amountDuffs: amountDuffs,
+                        wallet: wallet,
+                        modelContainer: modelContainer,
+                        destinationOwner: .spendingWallet(wallet.walletId))
 
             case .shielded:
                 return try await topUpFromShielded(
                     identityId: identityId,
                     amountDuffs: amountDuffs,
                     quote: shieldedQuote,
-                    wallet: wallet)
+                    wallet: wallet,
+                    proofTiming: proofTiming)
             }
         } catch where notedHeldRefusal(error, source: source) {
             return nil
@@ -734,7 +749,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             noteFailure(error, source: source, sentNothing: true)
             let text: String
             if case .insufficient(let required, let available) = error {
-                text = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
+                text = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "DashPay › My profile › Top up credits: error. First %@ = the amount needed, second %@ = the amount available, in Dash.")
             } else {
                 text = error.localizedDescription
             }
@@ -794,45 +809,13 @@ final class IdentityTopUpViewModel: ObservableObject {
         }
     }
 
-    /// Own Platform addresses, classical and post-quantum → identity. The SDK
-    /// selects the inputs on the balances it reads from Platform; the cached
-    /// ones only word a refusal it made before sending.
-    private func topUpFromPlatform(
-        identityId: Data,
-        amountDuffs: UInt64,
-        wallet: ManagedPlatformWallet,
-        modelContainer: ModelContainer
-    ) async throws -> UInt64 {
-        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
-            throw TopUpError.walletChanged
-        }
-        let coordinator = PlatformAddressSyncCoordinator.shared
-        let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-        do {
-            spendCalled = true
-            let newBalance = try await wallet.topUpIdentityFromAccountAddresses(
-                identityId: identityId,
-                accountIndex: coordinator.fundingAccountIndex ?? 0,
-                amountCredits: credits,
-                feeReserveCredits: PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits,
-                signer: signer)
-            coordinator.syncAfterIdentityFunding()
-            return newBalance
-        } catch {
-            throw PlatformPaymentIdentityFundingPolicy.shortfall(
-                behind: error,
-                candidates: (try? PlatformPaymentIdentityFundingPolicy.candidates(
-                    walletId: wallet.walletId, modelContainer: modelContainer)) ?? [],
-                targetCredits: credits)
-        }
-    }
-
     /// The privacy default: private pool → identity, in one transition.
     private func topUpFromShielded(
         identityId: Data,
         amountDuffs: UInt64,
         quote: ShieldedSpendQuote?,
-        wallet: ManagedPlatformWallet
+        wallet: ManagedPlatformWallet,
+        proofTiming: ShieldedProofTiming?
     ) async throws -> UInt64 {
         guard let manager = SwiftDashSDKHost.shared.manager else {
             throw SwiftDashSDKContactsService.ServiceError.noWallet
@@ -842,8 +825,12 @@ final class IdentityTopUpViewModel: ObservableObject {
         }
         let current = try await currentShieldedQuote(quote, amountDuffs: amountDuffs, wallet: wallet)
         spendCalled = true
-        return try await ShieldedPoolSpend.topUpIdentity(
-            identityId, on: manager, quote: current, wallet: wallet, balanceBefore: balanceBefore)
+        let spend = {
+            try await ShieldedPoolSpend.topUpIdentity(
+                identityId, on: manager, quote: current, wallet: wallet, balanceBefore: balanceBefore)
+        }
+        guard let proofTiming else { return try await spend() }
+        return try await proofTiming.measure(spend)
     }
 
     /// The confirmed quote priced again now; throws when it is not for this
@@ -864,15 +851,113 @@ final class IdentityTopUpViewModel: ObservableObject {
         ) { $0 == .identityTopUp }
         return try await ShieldedPoolSpend.renewed(confirmed, on: manager)
     }
+}
+
+// MARK: - IdentityCreditsTopUp
+
+/// The identity top-up from Platform credits, throwing. `IdentityTopUpViewModel` and the external send call it after
+/// they have authenticated; it never prompts.
+@MainActor
+struct IdentityCreditsTopUp {
+    /// Called right before the SDK spend call: from then on a failure proves nothing sent only by Rust's class
+    /// (`SpendFailureProof`).
+    var spendStarting: () -> Void = {}
+
+    /// Own Platform addresses, classical and post-quantum → identity. The SDK
+    /// selects the inputs on the balances it reads from Platform; the cached
+    /// ones only word a refusal it made before sending.
+    ///
+    /// `destinationOwner` is the caller's reading of whose `identityId` is: the Top Up sheet proved it the wallet's,
+    /// the new Send passes what its Confirm showed.
+    func fromPlatform(
+        identityId: Data,
+        amountDuffs: UInt64,
+        wallet: ManagedPlatformWallet,
+        modelContainer: ModelContainer,
+        destinationOwner: CreditSendDestinationOwner
+    ) async throws -> UInt64 {
+        // Signs on the running wallet's network (#1679).
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw IdentityTopUpViewModel.TopUpError.walletChanged
+        }
+        let coordinator = PlatformAddressSyncCoordinator.shared
+        let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+        do {
+            spendStarting()
+            let newBalance = try await IdentityTopUpFromAddresses.recordedTopUp(
+                spendingWalletId: wallet.walletId, identityId: identityId, amountCredits: credits,
+                destinationOwner: destinationOwner, ledger: .live
+            ) {
+                try await wallet.topUpIdentityFromAccountAddresses(
+                    identityId: identityId,
+                    accountIndex: coordinator.fundingAccountIndex ?? 0,
+                    amountCredits: credits,
+                    feeReserveCredits: PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits,
+                    signer: signer)
+            }
+            coordinator.syncAfterIdentityFunding()
+            return newBalance
+        } catch {
+            throw PlatformPaymentIdentityFundingPolicy.shortfall(
+                behind: error,
+                candidates: (try? PlatformPaymentIdentityFundingPolicy.candidates(
+                    walletId: wallet.walletId, modelContainer: modelContainer)) ?? [],
+                targetCredits: credits)
+        }
+    }
 
     /// Refuses a top-up whose wallet is no longer the active one or does not
     /// manage the identity. The Platform and Shielded calls top up any identity,
     /// so without this a wallet switch after the identity was read would pay
     /// another wallet's identity.
-    private func requireActiveWallet(_ wallet: ManagedPlatformWallet, manages identityId: Data) throws {
+    static func requireActiveWallet(_ wallet: ManagedPlatformWallet, manages identityId: Data) throws {
         guard SwiftDashSDKHost.shared.wallet?.walletId == wallet.walletId,
               (try? wallet.managedIdentity(identityId: identityId)) != nil else {
-            throw TopUpError.walletChanged
+            throw IdentityTopUpViewModel.TopUpError.walletChanged
+        }
+    }
+}
+
+// MARK: - IdentityTopUpFromAddresses
+
+/// The identity top-up from the wallet's Platform addresses that History shows: it runs the SDK call and records the
+/// send (`CreditSendLedger`) for the spending wallet, with the credits the identity is given. Used by
+/// `IdentityCreditsTopUp.fromPlatform`. The registration's top-ups from Platform addresses
+/// (`DWIdentityRegistrationCoordinator`) call the SDK directly and are not recorded.
+@MainActor
+enum IdentityTopUpFromAddresses {
+    /// The recording of the top-up around its SDK call (`spend`): an identity destination, so always a row
+    /// (`CreditSendLedger.recordingExternal`), settled by `outcome(of:)`.
+    static func recordedTopUp(
+        spendingWalletId: Data, identityId: Data, amountCredits: UInt64,
+        destinationOwner: CreditSendDestinationOwner, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> UInt64
+    ) async throws -> UInt64 {
+        let send = CreditSend(
+            source: .platform, destinationKind: .identity, destination: identityId.toBase58String(),
+            amountCredits: amountCredits)
+        return try await CreditSendLedger.recordingExternal(
+            send, spendingWalletId: spendingWalletId, destinationOwner: destinationOwner, context: ledger,
+            classify: outcome(of:), spend)
+    }
+
+    /// What a failed top-up from Platform addresses did: the one reading the ledger and the new Send's executor
+    /// (`LiveIdentityTopUpFromCredits`) share. A wallet removed or re-created before the broadcast
+    /// (`isRemovedBeforeSend`) sent nothing; every other error is read by `SendOutcome(error:)`.
+    static func outcome(of error: Error) -> SendOutcome {
+        if let error = error as? PlatformWalletError, isRemovedBeforeSend(error) { return .notSent(.failed) }
+        return SendOutcome(error: error)
+    }
+
+    /// FFI 98 on this path is `WalletRemovedBeforeSend`: the wallet was removed or re-created before the top-up was
+    /// broadcast (signing may already have run), so nothing was sent and the send starts over from preparation. Only
+    /// when the wallet classes it not sent: a 98 it classes maybe sent or lock held, or does not class, proves nothing
+    /// (`SpendFailureProof`).
+    nonisolated static func isRemovedBeforeSend(_ error: PlatformWalletError) -> Bool {
+        guard case .notFound = error else { return false }
+        switch error.delivery {
+        case .notSent?: return true
+        case .maybeSent?, .lockHeld?, nil: return false
         }
     }
 }
@@ -1008,7 +1093,8 @@ struct IdentityTopUpSheet: View {
                                 .font(.system(size: 12))
                                 .foregroundColor(.dash.secondaryText)
                         } else if !customText.isEmpty {
-                            Text(String(localized: "Enter at least \(IdentityTopUpViewModel.customMinimumDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH", comment: "Identity top-up sheet — custom amount below the floor"))
+                            Text(String(localized: "Enter at least \(IdentityTopUpViewModel.customMinimumDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                                comment: "DashPay › Identity profile › Top up: error, custom amount below the minimum. %@ = the minimum Dash amount, no sign (e.g. 0.001)."))
                                 .font(.system(size: 12))
                                 .foregroundColor(.orange)
                         }
@@ -1022,10 +1108,10 @@ struct IdentityTopUpSheet: View {
                         // Exact: the top-up runs the plan these come from.
                         let cost = TransferCost.shieldedPool(viewModel.shieldedQuote)
                         costRow(
-                            String(localized: "Network fee", comment: "Payment confirmation"),
+                            String(localized: "Network fee", comment: "DashPay › Identity profile › Top up: label of the row with the fee paid to the network for the top-up."),
                             cost.feeText ?? TransferConfirmSummary.unavailable)
                         costRow(
-                            String(localized: "Total", comment: ""),
+                            String(localized: "Total", comment: "DashPay › Identity profile › Top up: label of the row with the amount plus the network fee. Noun."),
                             cost.totalText ?? TransferConfirmSummary.unavailable)
                     } else {
                         costRow(
@@ -1090,7 +1176,7 @@ struct IdentityTopUpSheet: View {
                 Button {
                     dismiss()
                 } label: {
-                    Text(String(localized: "Cancel", comment: ""))
+                    Text(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."))
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.dash.blue)
                         .frame(maxWidth: .infinity)
@@ -1105,13 +1191,14 @@ struct IdentityTopUpSheet: View {
         .interactiveDismissDisabled(viewModel.isProcessing)
         .alert(
             viewModel.mayHaveSent
-                ? String(localized: "Confirmation pending", comment: "Identity transfer result unknown")
-                : String(localized: "Error", comment: ""),
+                ? String(localized: "Confirmation pending",
+                    comment: "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet.")
+                : String(localized: "Error", comment: "Title of an error alert. Noun."),
             isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
                 set: { if !$0 { viewModel.errorMessage = nil } })
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
@@ -1186,7 +1273,7 @@ struct IdentityTopUpSheet: View {
 
     private var estimatedFeeText: String {
         let duffs = IdentityTopUpViewModel.observedTopUpTransitionFeeCredits / 1000
-        return String(localized: "~\(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)))", comment: "DashPay: estimated network fee — DASH amount, then its local-currency equivalent")
+        return String(localized: "~\(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)))", comment: "DashPay: estimated network fee. First %@ = amount in Dash (e.g. 0.0001), second %@ = the same in local currency. ~ = about.")
     }
 
     private func confirm() {

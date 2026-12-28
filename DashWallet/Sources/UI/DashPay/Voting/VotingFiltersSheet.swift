@@ -41,10 +41,11 @@ struct VotingFiltersSheet: View {
                 navigationBar
                 ScrollView {
                     VStack(spacing: 20) {
-                        block(title: String(localized: "Sort by", comment: "Voting")) {
+                        block(title: String(localized: "Sort by", comment: "Username voting › Filters: title of the section with the list's sort order.")) {
                             ForEach(ContestSort.allCases) { sortRow($0) }
                         }
-                        block(title: String(localized: "Type", comment: "Voting")) {
+                        block(title: String(localized: "Type",
+                            comment: "Voting › Filters sheet: header of the options that filter usernames by kind (e.g. all, only contested). A noun.")) {
                             ForEach(VotingTypeFilter.allCases) { type in
                                 DashUIKit.RadioButtonRow(
                                     title: type.title,
@@ -55,18 +56,19 @@ struct VotingFiltersSheet: View {
                         }
                         card {
                             DashUIKit.RadioButtonRow(
-                                title: String(localized: "Only duplicates", comment: "Voting"),
+                                title: String(localized: "Only duplicates", comment: "Username voting › Filters: checkbox, only usernames asked for by several people."),
                                 isSelected: draft.onlyDuplicates,
                                 style: .checkbox) { draft.onlyDuplicates.toggle() }
                         }
                         card {
                             DashUIKit.RadioButtonRow(
-                                title: String(localized: "Only requests with links", comment: "Voting"),
+                                title: String(localized: "Only requests with links",
+                                    comment: "Username voting › Filters: checkbox, only requests whose requester published a proof link."),
                                 isSelected: draft.onlyWithLinks,
                                 style: .checkbox) { draft.onlyWithLinks.toggle() }
                         }
                         DashUIKit.DashButton(
-                            text: String(localized: "Reset filters", comment: "Voting"),
+                            text: String(localized: "Reset filters", comment: "Username voting › Filters: button that clears all filters of the contest list back to the default."),
                             isEnabled: draft != .default,
                             fillsWidth: true,
                             size: .large,
@@ -83,19 +85,19 @@ struct VotingFiltersSheet: View {
         DashUIKit.NavigationBar(
             leading: {
                 DashUIKit.DashButton(
-                    text: String(localized: "Cancel", comment: ""),
+                    text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     size: .small,
                     style: .plainBlack) { dismiss() }
             },
             central: {
-                Text(String(localized: "Filters", comment: "Voting"))
+                Text(String(localized: "Filters", comment: "Voting › Filters sheet: sheet title; the sheet sorts and filters the list of username votes. A noun, plural."))
                     .dashFont(.subheadMedium)
                     .foregroundStyle(Color.dash.primaryText)
                     .accessibilityAddTraits(.isHeader)
             },
             trailing: {
                 DashUIKit.DashButton(
-                    text: String(localized: "Apply", comment: ""),
+                    text: String(localized: "Apply", comment: "Username voting › Filters: button, a verb: apply the chosen filters. Keep it short: a small bar button."),
                     size: .small,
                     style: .tintedBlue) {
                     onApply(draft)

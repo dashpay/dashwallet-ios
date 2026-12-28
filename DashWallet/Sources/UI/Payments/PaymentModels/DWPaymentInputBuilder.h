@@ -34,6 +34,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (DWPaymentInput *)paymentInputWithBIP70Confirmation:(id)bip70Confirmation
                                                source:(DWPaymentInputSource)source;
 
+/// A fetched + verified request with the code it was read from: Send reads the destination from the code.
+- (DWPaymentInput *)paymentInputWithBIP70Confirmation:(id)bip70Confirmation
+                                            parsedURI:(DWParsedPaymentURI *)parsedURI
+                                               source:(DWPaymentInputSource)source;
+
+/// A code whose request failed to fetch, with the request dropped (`uriByClearingRequestURL`): marked so Send
+/// does not fetch it again.
+- (DWPaymentInput *)paymentInputWithClearedRequest:(DWParsedPaymentURI *)clearedURI
+                                            source:(DWPaymentInputSource)source;
+
 - (nullable DWPaymentInput *)payToAddress:(NSString *)address
                                    amount:(uint64_t)amount;
 - (void)payFirstFromArray:(NSArray<NSString *> *)array

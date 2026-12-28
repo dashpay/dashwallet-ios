@@ -148,6 +148,7 @@ struct OwnPlatformCredit: Equatable {
         }
         return credits
     }
+
 }
 
 // MARK: - Record

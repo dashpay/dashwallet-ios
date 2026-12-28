@@ -111,7 +111,7 @@ final class LocalNetworkSettingsViewModel: ObservableObject {
                 localized: "Saved. The wallet is reconnecting to the local network with the new settings.",
                 comment: "Local network settings")
         } else {
-            statusMessage = String(localized: "Saved.", comment: "Devnet")
+            statusMessage = String(localized: "Saved.", comment: "Settings › Local Network Settings: status after saving when nothing that affects the connection changed.")
         }
 
         // Written on the lifecycle queue, never straight to UserDefaults: a

@@ -33,8 +33,10 @@ final class KeysOverviewCell: UITableViewCell {
     }
 
     func update(with keyItem: MNKey, count: Int, used: Int) {
-        let keyCountText = String(localized: "\(count) key(s)", comment: "Masternode keys: number of keys")
-        let usedCountText = String.localizedStringWithFormat(String(localized: "%ld used", comment: "Masternode keys: number of keys in use"), used)
+        let keyCountText = String(localized: "\(count) key(s)",
+            comment: "Menu › Tools › Masternode Keychain: line under a key type. %lld = how many keys of this type the wallet has.")
+        let usedCountText = String.localizedStringWithFormat(String(localized: "%ld used",
+            comment: "Menu › Tools › Masternode Keychain: count at the end of a key type's row. %ld = how many keys of this type masternodes use."), used)
 
         keyNameLabel.text = keyItem.title
         keyCountLabel.text = keyCountText

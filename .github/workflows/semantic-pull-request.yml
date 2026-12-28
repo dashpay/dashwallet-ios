@@ -1,7 +1,8 @@
 name: "Check PR title format"
 
+# Not pull_request_target: GitHub blocks that event in public repositories by default.
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
@@ -13,7 +14,8 @@ permissions:
 jobs:
   main:
     name: Validate PR title
-    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-latest' }}
+    # GitHub-hosted, because pull_request also runs this job for pull requests from forks.
+    runs-on: ubuntu-latest
     steps:
       - uses: amannn/action-semantic-pull-request@e32d7e603df1aa1ba07e981f2a23455dee596825 # v5
         env:

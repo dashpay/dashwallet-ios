@@ -25,6 +25,9 @@ final class QRScannerController: UIViewController {
     /// A payment scanner that hands DashConnect codes to the router instead
     /// of refusing them. Set before presenting.
     @objc var readsDashConnectCodes = false
+    /// YES on the lock screen: while the wallet is locked no merchant is contacted, so a code's payment request is
+    /// handed on unfetched and Send fetches it after the unlock. Set before presenting.
+    @objc var defersPaymentRequests = false
 
     private let mode: QRScannerMode
 
@@ -70,6 +73,7 @@ final class QRScannerController: UIViewController {
         let scannerView = QRScannerView(
             mode: mode,
             readsDashConnect: readsDashConnectCodes,
+            defersPaymentRequests: defersPaymentRequests,
             onResult: { [weak self] result in
                 self?.handleResult(result)
             },

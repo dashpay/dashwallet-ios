@@ -36,6 +36,23 @@ final class WithdrawalCoreFeeTests: XCTestCase {
             123_456_000)
     }
 
+    // MARK: The range
+
+    /// One withdrawal range, in what the recipient receives, for every reader: its floor carried with the Core fee
+    /// on top is Platform's protocol-14 minimum reserve (`min_withdrawal_amount` 1_000_000 plus the Core fee,
+    /// `rs-dpp` `withdrawal::min_withdrawal_amount_with_core_fee`), and its top carried with that fee is Platform's
+    /// `max_withdrawal_amount` (500 DASH, the limit on the reserve up to protocol 15).
+    func testTheWithdrawalRangeIsInRecipientTermsForEveryReader() {
+        let range = IdentityWithdrawViewModel.withdrawalCreditsRange
+        XCTAssertEqual(range.lowerBound, 1_000_000)
+        XCTAssertEqual(WithdrawalCoreFee.grossCredits(forRecipientCredits: range.lowerBound), 1_000_000 + fee)
+        XCTAssertEqual(WithdrawalCoreFee.grossCredits(forRecipientCredits: range.upperBound), 50_000_000_000_000)
+        XCTAssertEqual(ShieldedTransferCoordinator.spendRange(feeKind: .withdrawal), range)
+        XCTAssertEqual(ExternalSendExecutor.withdrawalCreditsRange(.shieldedToCore), range)
+        XCTAssertEqual(ExternalSendExecutor.withdrawalCreditsRange(.identityToCore), range)
+        XCTAssertEqual(ShieldedTransferCoordinator.withdrawalCoreFeePerByte, WithdrawalCoreFee.ratePerByte)
+    }
+
     // MARK: A. Platform address → Core
 
     /// The SDK answered about the gross amount: its range is gross, its fee

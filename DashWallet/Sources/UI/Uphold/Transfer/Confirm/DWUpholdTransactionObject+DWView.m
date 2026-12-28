@@ -45,7 +45,7 @@
         return nil;
     }
 
-    NSString *detail = NSLocalizedString(@"Fee will be deducted from requested amount.", nil);
+    NSString *detail = NSLocalizedString(@"Fee will be deducted from requested amount.", @"Uphold › Transfer confirmation: note that the Uphold fee is taken out of the entered amount.");
     DWTitleDetailCellModel *info =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
                                                 title:nil
@@ -67,7 +67,7 @@
 
     DWTitleDetailCellModel *fee =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
-                                                title:NSLocalizedString(@"Fee", nil)
+                                                title:NSLocalizedString(@"Fee", @"Uphold › Transfer › Confirm: row title, the fee for the transfer. Noun: a charge, not a tip.")
                                      attributedDetail:feeString];
 
     return fee;
@@ -81,7 +81,7 @@
                                                                                  font:font];
     DWTitleDetailCellModel *total =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
-                                                title:NSLocalizedString(@"Total", nil)
+                                                title:NSLocalizedString(@"Total", @"Uphold › Transfer › Confirm: row title, the total amount, fees included.")
                                      attributedDetail:detail];
     return total;
 }

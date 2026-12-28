@@ -491,8 +491,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     private static let assetLockPollInterval: TimeInterval = 0.5
 
     /// Rust rejects Core identity top-ups below this floor. Purchases use
-    /// it when funding the explicitly accepted sale price.
-    private static let minimumCoreTopUpDuffs: UInt64 = 50_500
+    /// it when funding the explicitly accepted sale price; the external send
+    /// refuses a Core → Identity amount below it.
+    nonisolated static let minimumCoreTopUpDuffs: UInt64 = 50_500
 
     /// Fee headroom an existing identity must hold for each DPNS name
     /// registered in one run, on top of any contest fund: 0.01 DASH.
@@ -780,17 +781,21 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .noWallet:
-                return String(localized: "Wallet is not ready for identity registration", comment: "DashPay")
+                return String(localized: "Wallet is not ready for identity registration",
+                    comment: "DashPay › Username registration: error when the wallet is not loaded yet, so the identity cannot be registered.")
             case .noNetwork:
-                return String(localized: "Network is not configured", comment: "DashPay")
+                return String(localized: "Network is not configured",
+                    comment: "DashPay › Username registration: error when the app has no Dash network (mainnet or testnet) set up.")
             case .noModelContainer:
-                return String(localized: "Storage is not configured", comment: "DashPay")
+                return String(localized: "Storage is not configured", comment: "DashPay › Username registration: error when the app's local data storage is not set up.")
             case .noSDK:
-                return String(localized: "SDK is not initialized", comment: "DashPay")
+                return String(localized: "SDK is not initialized",
+                    comment: "DashPay › Username registration: error when the Dash Platform SDK (the app's connection library) has not started yet.")
             case .authCancelled:
-                return String(localized: "Authentication cancelled", comment: "DashPay")
+                return String(localized: "Authentication cancelled",
+                    comment: "Error message when the user cancelled the PIN or Face ID / Touch ID prompt, so the action did not run.")
             case .authFailed:
-                return String(localized: "Authentication failed", comment: "DashPay")
+                return String(localized: "Authentication failed", comment: "Error message when the PIN or Face ID / Touch ID check failed, so the action did not run.")
             case .keyDerivation(let underlying):
                 return PlatformRefusal.text(for: underlying)
             case .identityRegistration(let underlying):
@@ -798,7 +803,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .dpnsRegistration(let underlying):
                 return PlatformRefusal.text(for: underlying)
             case .purchaseCompletedInOriginalContext(let name, _):
-                return String(localized: "“\(name)” was purchased successfully. Switch back to the original wallet and network to see it. Do not purchase it again.", comment: "DashPay purchase context changed")
+                return String(localized: "“\(name)” was purchased successfully. Switch back to the original wallet and network to see it. Do not purchase it again.",
+                    comment: "DashPay › Username purchase: message after a username was bought while the user switched to another wallet or network. %@ = the purchased username.")
             case .purchase(let underlying):
                 // Marketplace-typed failures (price changed, delisted,
                 // insufficient credits) get their friendly wording.
@@ -813,65 +819,82 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     available / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
                 let requiredText = requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
                 let availableText = availableDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
-                return String(localized: "Platform Payment needs at least \(requiredText) DASH available; you have \(availableText) DASH. Add funds to Platform and try again.", comment: "DashPay Platform Payment funding shortfall")
+                return String(localized: "Platform Payment needs at least \(requiredText) DASH available; you have \(availableText) DASH. Add funds to Platform and try again.", comment: "DashPay › Username registration: error, Platform balance too small. First %@ = the amount needed, second %@ = amount available (numbers).")
             case .insufficientShieldedBalance:
-                return String(localized: "Not enough shielded balance to register an identity", comment: "DashPay")
+                return String(localized: "Not enough shielded balance to register an identity",
+                    comment: "DashPay › Username registration: error when the private (shielded) balance is too small to pay for the identity.")
             case .shieldedBalanceImmature(let readyAt):
                 let time = DateFormatter.localizedString(from: readyAt, dateStyle: .none, timeStyle: .short)
-                return String(localized: "Your shielded balance is still maturing. It will be ready around \(time).", comment: "DashPay")
+                return String(localized: "Your shielded balance is still maturing. It will be ready around \(time).",
+                    comment: "DashPay › Username registration: error when the private (shielded) funds are too new to spend yet. %@ = a time of day (e.g. 14:30).")
             case .shieldedPoolTooSmall(let currentNotes):
                 return ShieldedIdentityFundingReadiness.poolTooSmallMessage(current: currentNotes)
             case .noShieldedFallbackAddress:
-                return String(localized: "No Platform address is available yet for the shielded registration fallback. Try again after the wallet finishes syncing.", comment: "DashPay")
+                return String(localized: "No Platform address is available yet for the shielded registration fallback. Try again after the wallet finishes syncing.",
+                    comment: "DashPay › Username registration: error when no Dash Platform address can be used for the fallback way of paying from the private (shielded) balance.")
             case .shieldedCreateUnconfirmed:
-                return String(localized: "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately.", comment: "DashPay")
+                return String(localized: "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately.",
+                    comment: "DashPay › Username registration: error when it is unknown whether the registration was sent; the user must wait, not send it again.")
             case .shieldedRegistrationCharged, .shieldedRegistrationNotClassified:
                 return ShieldedChargedFailureExplanation.plain
             case .usernameAvailabilityUnknown:
                 return String(
                     localized: "Could not check username availability. Please try again.",
-                    comment: "DashPay registration recovery")
+                    comment: "DashPay › Username registration: error when the check whether the username is still free did not work.")
             case .contestFundUnavailable:
                 return String(
-                    localized: "Network error. Please check your connection and try again.", comment: "DashPay")
+                    localized: "Network error. Please check your connection and try again.",
+                    comment: "DashPay › Username registration: error when the Platform protocol version is unknown, so the contest fund cannot be stated; nothing was sent.")
             case .platformWriteUnconfirmed:
                 return String(
                     localized: "The operation may have been submitted, but its result could not be confirmed. Wait for the wallet to sync and check your identity and balances before continuing. Do not fund another identity or repeat the payment.",
                     comment: "DashPay registration or purchase result unknown")
             case .missingInvitation:
-                return String(localized: "This invitation link is not valid.", comment: "DashPay Invitations")
+                return String(localized: "This invitation link is not valid.", comment: "DashPay invitation: error message when the invitation link is damaged or missing.")
             case .alreadyInFlight:
-                return String(localized: "Identity registration already in progress", comment: "DashPay")
+                return String(localized: "Identity registration already in progress",
+                    comment: "DashPay › Username registration: error when the user starts a registration while another one is still running.")
             case .contextChanged:
-                return String(localized: "The active wallet or identity changed. Please try again.", comment: "DashPay registration recovery")
+                return String(localized: "The active wallet or identity changed. Please try again.",
+                    comment: "DashPay › Username registration: error when the user switched the wallet or identity while the registration was running.")
             case .usernameUnavailable:
-                return String(localized: "This username is no longer available. Please choose another one.", comment: "DashPay registration recovery")
+                return String(localized: "This username is no longer available. Please choose another one.",
+                    comment: "DashPay › Username registration: error when someone else took the chosen username in the meantime.")
             case .invalidTemporaryUsername:
-                return String(localized: "The temporary username must not itself require voting.", comment: "Usernames")
+                return String(localized: "The temporary username must not itself require voting.",
+                    comment: "DashPay › Username registration: error when the temporary username chosen while a contested name is voted on would itself need a vote.")
             case .identityTopUp(let underlying):
                 return PlatformRefusal.text(for: underlying)
             case .identityBalanceUnavailable:
-                return String(localized: "Couldn’t check your identity balance. Check your connection and try again.", comment: "DashPay: existing identity top-up before a username")
+                return String(localized: "Couldn’t check your identity balance. Check your connection and try again.",
+                    comment: "DashPay › Username registration: error when the balance of the user's identity could not be read before topping it up for the username.")
             case .insufficientCoreBalanceForTopUp(let neededDuffs, let availableDuffs):
-                return String(localized: "Your identity needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH more to register this name, but only \(availableDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH can be sent from your wallet. Add funds and try again.", comment: "DashPay: existing identity top-up before a username")
+                return String(localized: "Your identity needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH more to register this name, but only \(availableDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH can be sent from your wallet. Add funds and try again.", comment: "DashPay › Username registration: error, the top-up cannot be paid. First %@ = amount needed, second %@ = amount the wallet can send.")
             case .shieldedTopUpNotPriced(let reason):
                 return reason
             case .shieldedTopUpPending:
                 return String(localized: "An earlier top-up of your identity from Shielded is still being confirmed. Nothing was sent now. Try again in a few minutes.", comment: "DashPay: existing identity top-up before a username")
             case .topUpNotConfirmed(let neededDuffs):
-                return String(localized: "Registering this name needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your wallet to top up your identity, and that amount was not confirmed. Nothing was sent. Try again to confirm it.", comment: "DashPay: existing identity top-up before a username")
+                return String(localized: "Registering this name needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your wallet to top up your identity, and that amount was not confirmed. Nothing was sent. Try again to confirm it.",
+                    comment: "DashPay › Username registration: error, the identity top-up was not confirmed, so nothing was sent. %@ = the amount needed (Dash).")
             case .topUpExceedsConfirmed(let neededDuffs, let confirmedDuffs):
-                return String(localized: "Registering this name now needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your wallet, more than the \(confirmedDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH you confirmed. Nothing was sent. Try again to confirm the new amount.", comment: "DashPay: existing identity top-up before a username")
+                return String(localized: "Registering this name now needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your wallet, more than the \(confirmedDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH you confirmed. Nothing was sent. Try again to confirm the new amount.",
+                    comment: "DashPay › Username registration: error, the top-up costs more than confirmed. First %@ = the new amount, second %@ = amount confirmed.")
             case .invitationOtherIdentity, .invitationKeysTaken:
-                return String(localized: "You cannot claim this invite since this wallet already has a Dash identity", comment: "DashPay Invitations")
+                return String(localized: "You cannot claim this invite since this wallet already has a Dash identity",
+                    comment: "DashPay › Invitation: error when this wallet already has a DashPay identity (the user's account on the Dash network).")
             case .invitationRegistrationPending:
-                return String(localized: "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it.", comment: "DashPay Invitations")
+                return String(localized: "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it.",
+                    comment: "DashPay › Invitation: error when the user opens an invitation link while an already paid username registration is unfinished.")
             case .invitationUndetermined:
-                return String(localized: "Couldn't verify the invitation. Check your connection and try again.", comment: "DashPay Invitations")
+                return String(localized: "Couldn't verify the invitation. Check your connection and try again.",
+                    comment: "DashPay › Invitation: error when the app could not check the invitation with the Dash network.")
             case .invitationNotSynced:
-                return String(localized: "The wallet is still syncing with the network. Try again in a few minutes.", comment: "DashPay Invitations")
+                return String(localized: "The wallet is still syncing with the network. Try again in a few minutes.",
+                    comment: "DashPay › Invitation: error when an invitation is opened while the wallet is still syncing with the network.")
             case .invitationOwnClaimRecorded:
-                return String(localized: "This wallet already claimed this invitation. Check it on the Home screen to finish your username.", comment: "DashPay Invitations")
+                return String(localized: "This wallet already claimed this invitation. Check it on the Home screen to finish your username.",
+                    comment: "DashPay › Invitation: error when this wallet already claimed the invitation; the user finishes the username from the Home screen.")
             }
         }
     }
@@ -1298,6 +1321,14 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             throw CoordinatorError.identityRegistration(AssetLockInputLimit.TooManyInputsError(check: inputCheck))
         }
 
+        // The shielded route proves at the end of this flow. Confirming it
+        // before the PIN prompt lets any proving-key build start while the
+        // prompt is up: the warm-up runs on the main actor, so it could not
+        // start during the synchronous key derivation below.
+        let shieldedProofTiming = currentFundingSource == .shielded
+            ? ShieldedProverWarmup.shared.beginProofOperation(.identityFromShieldedPool)
+            : nil
+
         // PIN / biometric gate. Throws on cancel / failure; the
         // controller stays at `.idle` so the UI doesn't show
         // "Processing payment" for a cancellation.
@@ -1394,7 +1425,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 wallet: wallet, network: network, modelContainer: modelContainer,
                 signer: signer, pubkeys: pubkeys, fundingSource: fundingSource,
                 username: username, invitationURI: invitationURI,
-                requiredIdentityFundingDuffs: requiredIdentityFundingDuffs)
+                requiredIdentityFundingDuffs: requiredIdentityFundingDuffs,
+                shieldedProofTiming: shieldedProofTiming)
             // An invitation never reuses a local identity or resumes a lock:
             // it claims. Only a repeated claim probes the pinned slot (see
             // `createFundedIdentity`).
@@ -1443,6 +1475,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         let username: String
         let invitationURI: String?
         let requiredIdentityFundingDuffs: UInt64
+        /// Started when the user authorized a shielded-funded create.
+        let shieldedProofTiming: ShieldedProofTiming?
     }
 
     /// Submit only the selected funding route when no paid lock or identity exists.
@@ -1502,7 +1536,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             }
 
         case .shielded:
-            identityId = try await createIdentityFromShieldedPool(context)
+            identityId = try await createIdentityFromShieldedPool(
+                context,
+                proofTiming: context.shieldedProofTiming
+                    ?? ShieldedProverWarmup.shared.beginProofOperation(.identityFromShieldedPool))
 
         case .invitation:
             // DIP-13 claim: register the invitee's identity funded
@@ -1627,7 +1664,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 userInfo: [
                     NSLocalizedDescriptionKey: String(
                         localized: "The pending registration payment could not be restored.",
-                        comment: "DashPay registration recovery")
+                        comment: "DashPay › Username registration: error when an interrupted registration's payment cannot be resumed.")
                 ])
         }
         Self.logger.info("🪪 IDENT-COORD :: recovery — resuming original asset lock vout=\(outPoint.vout, privacy: .public)")
@@ -2454,7 +2491,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             resetState()
             completedRegistrationContextMessage = String(
                 localized: "The name request succeeded for the original identity. Switch back to the original wallet and network to see its status.",
-                comment: "DashPay registration context changed")
+                comment: "DashPay › Username registration: message after a username request succeeded while the user switched to another wallet or network.")
             Self.logger.info("DPNS completed in original context; current UI reconciliation deferred")
             return identityId
         }
@@ -3463,8 +3500,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         walletId: Data, identityId: Data?, modelContainer: ModelContainer
     ) -> Bool {
         let context = modelContainer.mainContext
-        // The lock records the topped-up identity's own HD index; an unbound
-        // top-up (type 2) is tied to none, so it counts for any identity.
+        // A bound top-up (type 1) records the topped-up identity's own HD
+        // index. An unbound top-up (type 2) counts only when its resume pays
+        // this identity: it records this identity. One that records none is
+        // refused by the resume, so it is no unfinished top-up of anyone.
         var identityIndex: Int32?
         if let identityId {
             let identityDescriptor = FetchDescriptor<PersistentIdentity>(
@@ -3482,7 +3521,14 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         return rows.contains { row in
             guard pendingStatuses.contains(row.statusRaw) else { return false }
             switch row.fundingTypeRaw {
-            case identityTopUpNotBound: return true
+            case identityTopUpNotBound:
+                // An unknown identity counts any lock that records a recipient, as the bound branch counts any index;
+                // one that records none is refused by the resume and is no unfinished top-up of anyone. Reported
+                // already spent: unsettled, not unfinished (`AssetLockRecoveryService.reading`).
+                let pays = identityId == nil
+                    ? row.identityRecipient != nil
+                    : AssetLockRecoveryService.unboundTopUpResumePays(identityId, recordedIdentity: row.identityRecipient)
+                return pays && AssetLockRecoveryService.reading(of: row) == .pending
             case identityTopUp: return identityIndex == nil || row.identityIndexRaw == identityIndex
             default: return false
             }
@@ -3714,7 +3760,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// pending-spend redrive persists the identity row on a later sync
     /// and the next attempt resumes past IdentityCreate via
     /// `lookupExistingIdentityId`.
-    private func createIdentityFromShieldedPool(_ context: IdentityCreationContext) async throws -> Identifier {
+    private func createIdentityFromShieldedPool(
+        _ context: IdentityCreationContext,
+        proofTiming: ShieldedProofTiming
+    ) async throws -> Identifier {
         let username = context.username
         let walletId = context.wallet.walletId
         let network = context.network
@@ -3762,19 +3811,21 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
 
         Self.logger.info("🪪 IDENT-COORD :: shielded create denomination=\(denomination, privacy: .private) contested=\(contested, privacy: .public)")
         do {
-            self.clearShieldedChargedFailureRecord(walletId: walletId, network: network)
-            let identityId = try await manager.shieldedIdentityCreateFromPool(
-                walletId: walletId,
-                // Per-operation Orchard spend authority (seedless
-                // shielded bind) — same pattern as the app's other
-                // shielded spends in `ShieldedTransferCoordinator`.
-                resolver: MnemonicResolver(),
-                account: 0,
-                identityIndex: Self.pinnedIdentityIndex,
-                identityPubkeys: pubkeys,
-                denomination: denomination,
-                sendToAddressOnCreationFailure: fallbackAddressBytes,
-                identitySigner: signer)
+            let identityId = try await proofTiming.measure {
+                self.clearShieldedChargedFailureRecord(walletId: walletId, network: network)
+                return try await manager.shieldedIdentityCreateFromPool(
+                    walletId: walletId,
+                    // Per-operation Orchard spend authority (seedless
+                    // shielded bind) — same pattern as the app's other
+                    // shielded spends in `ShieldedTransferCoordinator`.
+                    resolver: MnemonicResolver(),
+                    account: 0,
+                    identityIndex: Self.pinnedIdentityIndex,
+                    identityPubkeys: pubkeys,
+                    denomination: denomination,
+                    sendToAddressOnCreationFailure: fallbackAddressBytes,
+                    identitySigner: signer)
+            }
             PlatformAddressSyncCoordinator.shared
                 .refreshShieldedBalanceAfterSpend(using: manager)
             return identityId

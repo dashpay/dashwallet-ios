@@ -109,7 +109,7 @@ struct NetworkSettingsSaveSection: View {
 
     var body: some View {
         DashButton(
-            text: String(localized: "Save", comment: ""),
+            text: String(localized: "Save", comment: "Settings › Devnet Settings, Local Network Settings: button, a verb: save the entered network values."),
             style: .filled,
             size: .large,
             action: onSave

@@ -281,7 +281,7 @@ final class WalletAccountDetailViewModel: ObservableObject {
                     .map { AccountAddressItem(address: $0.address, index: $0.addressIndex, isUsed: $0.isUsed, balance: $0.balance) }
                 return AccountAddressSection(
                     name: bucket[0].poolTypeName,
-                    title: String(format: String(localized: "%@ Addresses (%d)", comment: "Wallet accounts — pool name + count"), bucket[0].poolTypeName, items.count),
+                    title: String(format: String(localized: "%@ Addresses (%d)", comment: "Menu › Wallets › account details: card title. %@ = an address group (e.g. External), %d = how many addresses."), bucket[0].poolTypeName, items.count),
                     items: items)
             }
         }
@@ -291,7 +291,7 @@ final class WalletAccountDetailViewModel: ObservableObject {
             typeName: account.accountTypeName,
             accountIndex: account.accountIndex,
             networkName: account.wallet.network.map { WalletEnvironment.displayName(of: $0) }
-                ?? String(localized: "Unknown", comment: ""),
+                ?? String(localized: "Unknown", comment: "Shown when a value is not known (a status, a date, a network name, an error type). Adjective."),
             showsBalance: showsBalance,
             isPlatformPayment: isPlatformPayment,
             isProviderKeyAccount: account.accountType == 10 || account.accountType == 11,

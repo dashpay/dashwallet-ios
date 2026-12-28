@@ -37,6 +37,9 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
                  "Infrastructure/SwiftDashSDK/WithdrawalCoreFee.swift"):
         spend = repository / "DashWallet/Sources" / path
         (source / spend.name).write_text(spend.read_text().replace("import SwiftDashSDK\n", ""))
+    (source / "ShieldedProverWarmup.swift").symlink_to(
+        repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/ShieldedProverWarmup.swift")
+    (source / "ShieldedProverWarmupStub.swift").symlink_to(repository / "scripts/fixtures/ShieldedProverWarmupStub.swift")
     # The production control flow and error classification are unchanged.
     # Only the native SDK, persistence, and address-provider boundaries are fakes.
     methods = "\n".join(declaration(marker) for marker in (
@@ -45,11 +48,10 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
         "    private func executeTopUp(",
         "    enum TopUpError: LocalizedError {",
         "    nonisolated static func isOutcomeUnknown(",
-        "    private func topUpFromPlatform(",
         "    private func topUpFromShielded(",
         "    private func currentShieldedQuote(",
-        "    private func requireActiveWallet(",
         "    private func noteFailure(",
+        "    func notedHeldRefusal(",
         "    private func logFailure(",
         "    var mayHaveSent: Bool",
     ))
@@ -71,7 +73,8 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
     scaffold = scaffold.replace(host_sentinel, declaration("    func keychainSigner(over", host))
     sentinel = "    // PRODUCTION_TOP_UP"
     assert scaffold.count(sentinel) == 1
-    (source / "IdentityTopUpHarness.swift").write_text(scaffold.replace(sentinel, methods))
+    (source / "IdentityTopUpHarness.swift").write_text(
+        scaffold.replace(sentinel, methods) + "\n@MainActor\n" + declaration("struct IdentityCreditsTopUp {") + "\n")
     (tests / "IdentityTopUpCompatibilityTests.swift").symlink_to(
         repository / "scripts/fixtures/IdentityTopUpCompatibilityTests.swift")
     (package / "Package.swift").write_text("""// swift-tools-version: 5.9

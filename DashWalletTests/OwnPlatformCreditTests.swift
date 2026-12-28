@@ -166,7 +166,10 @@ final class OwnPlatformCreditTests: XCTestCase {
     func testOnlyAPaymentThatProvablySentNothingDropsItsCredits() async {
         let failures: [(Error, Int64)] = [
             (PlatformWalletError.unknown(
-                "refused", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)), 0),
+                "refused", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)), 0),
+            // Another payment may have caused it, and that one may bring the credits.
+            (PlatformWalletError.unknown(
+                "blocked", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)), 10_000_000),
             (PlatformWalletError.unknown(
                 "lost", payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)), 10_000_000),
             (CocoaError(.userCancelled), 10_000_000),
@@ -190,7 +193,7 @@ final class OwnPlatformCreditTests: XCTestCase {
             topUp(recipient: recipient, remainder: remainder), walletId: wallet, networkRaw: network
         ) {
             throw PlatformWalletError.unknown(
-                "refused", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+                "refused", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))
         }
         XCTAssertEqual(expected(recipient), 10_000_000)
     }
