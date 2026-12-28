@@ -3,6 +3,7 @@
 //  DashWalletTests
 //
 
+import Combine
 import Foundation
 import UIKit
 import XCTest
@@ -48,6 +49,34 @@ final class TransactionDirectionTests: XCTestCase {
         XCTAssertEqual(detail.transaction.signedDashAmount, -100)
         XCTAssertNotEqual(detail.dashAmountString(with: .systemFont(ofSize: 16)).string, TxDetailModel.missingValue)
         XCTAssertEqual(detail.title, TransactionDirection.sent.title)
+    }
+
+    /// The screen's header is worked out from the transaction as it is at each
+    /// rebuild: once the accounting lands, a rebuild shows the amount and the
+    /// direction, with nothing kept from the transaction opened without them.
+    @MainActor
+    func testTheHeaderFollowsTheTransactionOnceItsAccountingLands() {
+        let sender = Data(repeating: 1, count: 32)
+        let row = PersistentTransaction(txid: Data(repeating: 3, count: 32), transactionData: Data(),
+                                        direction: 0, netAmount: 999)
+        let payment = PersistentTxo(transaction: row, vout: 0, amount: 100, address: "recipient")
+        row.outputs = [payment]
+        let pending = Transaction(persistentTransaction: row, walletId: sender)
+        XCTAssertTrue(pending.isAwaitingAccounting)
+        let detail = TxDetailModel(transaction: pending)
+        let viewModel = TxDetailViewModel(model: detail, recoveryInputs: Empty().eraseToAnyPublisher())
+
+        viewModel.rebuild()
+        XCTAssertEqual(viewModel.header?.dashAmount, TxDetailModel.missingValue)
+        XCTAssertEqual(viewModel.header?.title, String(localized: "Amount unavailable"))
+
+        row.walletAccounting = [PersistentTransactionAccounting(walletId: sender, txid: row.txid, netAmount: -110,
+                                                                direction: 1, fee: 10, transaction: row)]
+        XCTAssertTrue(detail.applyAccounting(Transaction(persistentTransaction: row, walletId: sender)))
+        viewModel.rebuild()
+
+        XCTAssertNotEqual(viewModel.header?.dashAmount, TxDetailModel.missingValue)
+        XCTAssertEqual(viewModel.header?.title, TransactionDirection.sent.title)
     }
 
     func testSharedMixingRoundUsesEachWalletsRoles() {
