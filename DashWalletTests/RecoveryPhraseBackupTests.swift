@@ -236,4 +236,19 @@ final class BackupInfoViewControllerTests: XCTestCase {
 
         XCTAssertFalse(controller.revealSession.isCurrent(token))
     }
+
+    func testARequestFromBeforeResigningActiveShowsNothing() {
+        let root = UIViewController()
+        let controller = BackupInfoViewController.controller(with: .reminder)
+        let navigation = UINavigationController(rootViewController: root)
+        navigation.pushViewController(controller, animated: false)
+        controller.loadViewIfNeeded()
+        let token = controller.revealSession.token
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+
+        controller.showSeedPhrase(token: token)
+
+        XCTAssertEqual(navigation.viewControllers, [root, controller])
+        XCTAssertNil(controller.presentedViewController)
+    }
 }

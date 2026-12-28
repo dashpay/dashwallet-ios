@@ -85,6 +85,9 @@ final class BackupInfoViewController: BaseViewController {
     private let navigationBar = NavigationBarModel()
     let revealSession = RevealSession()
     private weak var failureAlert: UIAlertController?
+    /// The latest Show Recovery Phrase request waiting for the wallet to be
+    /// stored; the words show only if it is still from the running session.
+    private var pendingRevealToken: Int?
     /// Generates the phrase and creates the wallet, when `createsNewWallet`.
     private var seedPhraseModel: DWPreviewSeedPhraseModel?
 
@@ -133,7 +136,8 @@ final class BackupInfoViewController: BaseViewController {
     }
 
     /// Wallet storage goes on, but a pending request to show the phrase ends,
-    /// and so does a retry offered for it: both ask for the PIN again.
+    /// and an alert offering a retry goes with it. A new request starts from
+    /// Show Recovery Phrase again, and with the PIN where that asks for it.
     @objc
     private func applicationWillResignActive() {
         revealSession.end()
@@ -162,15 +166,18 @@ final class BackupInfoViewController: BaseViewController {
 
     private func backupButtonAction() {
         let authManager = AuthenticationService.shared
+        // Taken before the PIN prompt, so an answer that arrives after the
+        // app left the foreground does not show the words.
+        let token = revealSession.token
 
         if type == .setup && authManager.didAuthenticate {
-            showSeedPhrase()
+            showSeedPhrase(token: token)
         } else {
             authManager.authenticate(withPrompt: nil,
                                      usingBiometricAuthentication: false,
                                      alertIfLockout: true) { [weak self] authenticated, _, _ in
                 guard authenticated, let self else { return }
-                self.showSeedPhrase()
+                self.showSeedPhrase(token: token)
             }
         }
     }
@@ -178,13 +185,17 @@ final class BackupInfoViewController: BaseViewController {
     /// A new wallet's phrase once the wallet is stored; an existing wallet's
     /// phrase only when it can be read and is a valid phrase, so the backup
     /// never runs on anything else.
-    private func showSeedPhrase() {
+    func showSeedPhrase(token: Int) {
+        guard revealSession.isCurrent(token) else { return }
+
         if createsNewWallet, let seedPhraseModel {
-            let token = revealSession.token
-            createNewWallet { [weak self] in
-                guard let self, self.revealSession.isCurrent(token) else { return }
+            pendingRevealToken = token
+            createNewWallet(then: { [weak self] in
+                guard let self, let pending = self.pendingRevealToken else { return }
+                self.pendingRevealToken = nil
+                guard self.revealSession.isCurrent(pending) else { return }
                 self.showSeedPhraseViewController(model: seedPhraseModel)
-            }
+            }, retry: { [weak self] in self?.backupButtonAction() })
             return
         }
 
@@ -192,7 +203,7 @@ final class BackupInfoViewController: BaseViewController {
         do {
             mnemonic = try DWPreviewSeedPhraseModel.activeWalletMnemonic()
         } catch {
-            showFailure { [weak self] in self?.showSeedPhrase() }
+            showFailure { [weak self] in self?.backupButtonAction() }
             return
         }
         showSeedPhraseViewController(model: DWPreviewSeedPhraseModel(existingSeedPhrase: mnemonic))
@@ -202,7 +213,8 @@ final class BackupInfoViewController: BaseViewController {
     /// wallet from it, then runs `next`. `DWPreviewSeedPhraseModel` keeps the
     /// phrase, so the next screen shows exactly the words stored, and a retry
     /// after a failure stores the same words.
-    private func createNewWallet(then next: @escaping () -> Void) {
+    /// A failure offers `retry`, which by default creates the wallet again.
+    private func createNewWallet(then next: @escaping () -> Void, retry: (() -> Void)? = nil) {
         guard let seedPhraseModel, !viewModel.isCreatingWallet else { return }
         viewModel.isCreatingWallet = true
         reloadCloseButton()
@@ -216,7 +228,7 @@ final class BackupInfoViewController: BaseViewController {
             if error == nil {
                 next()
             } else {
-                self.showFailure { [weak self] in self?.createNewWallet(then: next) }
+                self.showFailure(retry: retry ?? { [weak self] in self?.createNewWallet(then: next) })
             }
         }
     }
