@@ -15,14 +15,15 @@
 //  limitations under the License.
 //
 
+import Combine
 import Foundation
 import SwiftDashSDK
 
 #if DASHPAY
 
 /// The pay choice of an established contact (SCR-02, AC-01, AC-02, AC-03): Core always, Shielded once a fresh read
-/// shows the contact can be paid privately. One read per opening and one per Check again; a new opening reuses
-/// nothing. The app never picks the way on its own.
+/// shows the contact can be paid privately. One read per opening, one per Check again, and one per change of the
+/// listed contact's username or published shielded address; a new opening reuses nothing. The app never picks the way on its own.
 @MainActor
 final class ContactPayChoiceViewModel: ObservableObject {
     enum ShieldedState: Equatable {
@@ -55,16 +56,23 @@ final class ContactPayChoiceViewModel: ObservableObject {
         }
     }
 
-    let contact: ContactItem
+    /// The contact as the contact list shows it now: a profile the SDK refreshed replaces the earlier one in place.
+    @Published private(set) var contact: ContactItem
     @Published private(set) var shielded: ShieldedState
 
-    /// The host's next step for each way: Core's existing payment, or Send for a shielded payment.
+    /// The host's next step for each way: Core's existing payment, or Send for a shielded payment. Shielded is handed
+    /// the contact its row was checked for, the one a shielded payment pays.
     var onCore: (() -> Void)?
-    var onShielded: (() -> Void)?
+    var onShielded: ((ContactItem) -> Void)?
     var onClose: (() -> Void)?
 
     private let reader: ContactRecipientReading
+    private let profiles: ContactProfileRefreshing
+    private let contacts: EstablishedContactChecking
+    private var contactsCancellable: AnyCancellable?
     private var didOpen = false
+    /// Counts the reads started; only the latest one's answer is shown.
+    private var readsStarted = 0
 
     /// The sheet's title: the contact list's display name, or the username when it holds none (OD-28).
     var title: String { Self.title(of: contact) }
@@ -78,17 +86,50 @@ final class ContactPayChoiceViewModel: ObservableObject {
             contact.displayTitle)
     }
 
-    init(contact: ContactItem, reader: ContactRecipientReading) {
+    init(contact: ContactItem, reader: ContactRecipientReading, profiles: ContactProfileRefreshing,
+         contacts: EstablishedContactChecking = LiveEstablishedContacts(),
+         notificationCenter: NotificationCenter = .default) {
         self.contact = contact
         self.reader = reader
+        self.profiles = profiles
+        self.contacts = contacts
         shielded = Self.hasUsername(contact) ? .checking : .usernameNotKnown
+        // The sheet follows the contact list, so a profile refreshed on opening shows in place (MO-1237 AC-3).
+        contactsCancellable = notificationCenter
+            .publisher(for: SwiftDashSDKContactsService.contactsDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.followContactList() }
+            }
     }
 
-    /// The opening's one read; a second appearance of the same sheet reads nothing.
+    /// The opening's reads: a refresh of the contact's profile, and whether it can be paid privately. A second
+    /// appearance of the same sheet reads nothing.
     func open() async {
         guard !didOpen else { return }
         didOpen = true
+        let contactIdentityId = contact.contactIdentityId
+        Task { [profiles] in await profiles.refresh(contactIdentityId: contactIdentityId) }
         await read()
+    }
+
+    /// A contact no longer listed keeps the values the sheet shows; its choices refuse it further on. Everything the
+    /// sheet shows follows the listed contact: a changed username or published shielded address is read again (a
+    /// missing username is shown as not known), so the Shielded row never answers for an earlier recipient.
+    private func followContactList() {
+        guard let listed = contacts.contact(contactIdentityId: contact.contactIdentityId) else { return }
+        let usernameChanged = listed.username != contact.username
+        // The recipient read checks the username and the published shielded address: a change of either is read again.
+        let recipientChanged = usernameChanged || listed.shieldedAddress != contact.shieldedAddress
+        contact = listed
+        guard recipientChanged, !hasChosen else { return }
+        guard didOpen else {
+            if usernameChanged { shielded = Self.hasUsername(listed) ? .checking : .usernameNotKnown }
+            return
+        }
+        // Started here, before any tap can be handled: the earlier recipient's state and answer stop counting at once.
+        guard let request = beginRead() else { return }
+        Task { await finishRead(request) }
     }
 
     /// One more read, offered only after a read that could not be checked.
@@ -116,19 +157,38 @@ final class ContactPayChoiceViewModel: ObservableObject {
     func chooseShielded() {
         guard !hasChosen, shielded.isSelectable else { return }
         hasChosen = true
-        onShielded?()
+        onShielded?(contact)
     }
 
     private func read() async {
+        guard let request = beginRead() else { return }
+        await finishRead(request)
+    }
+
+    private struct ReadRequest {
+        let number: Int
+        let username: String
+    }
+
+    /// A read's synchronous start: the earlier read's answer stops counting, and the row shows «Checking…», or that
+    /// the username is not known (then nothing is read).
+    private func beginRead() -> ReadRequest? {
+        readsStarted += 1
         guard let username = contact.username, !username.isEmpty else {
             shielded = .usernameNotKnown
-            return
+            return nil
         }
         shielded = .checking
+        return ReadRequest(number: readsStarted, username: username)
+    }
+
+    private func finishRead(_ request: ReadRequest) async {
         // No source is chosen yet: the wallet's Shielded account is read. The pay choice uses only whether the contact
         // can be paid privately; an earlier payment from the source the send picks is refused at Continue (OD-27).
         let answer = await reader.read(
-            username: username, contactIdentityId: contact.contactIdentityId, source: Self.readSource)
+            username: request.username, contactIdentityId: contact.contactIdentityId, source: Self.readSource)
+        // A later read (a changed username or shielded address) answers for the sheet; this one's answer is dropped.
+        guard request.number == readsStarted else { return }
         shielded = Self.state(for: answer)
     }
 

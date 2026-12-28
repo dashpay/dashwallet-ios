@@ -1123,27 +1123,7 @@ class HomeViewModel: ObservableObject {
             self.txByHash[self.coinJoinWithdrawalSet.id] = item
         }
 
-        // Restored shielded entries with no recoverable date (`hasKnownDate
-        // == false`, date == .distantPast) collect under one dedicated
-        // trailing group instead of a spurious epoch-day header; the
-        // distantPast sentinel makes both sorts place them last.
-        let unknownDateKey = String(
-            localized: "Date unknown",
-            comment: "History group header for restored shielded operations whose original date is not recoverable")
-        items.sortInHistoryOrder()
-        let groupedItems = Dictionary(
-            grouping: items,
-            by: {
-                $0.hasKnownDate
-                    ? DWDateFormatter.sharedInstance.dateOnly(from: $0.date)
-                    : unknownDateKey
-            }
-        )
-
-        let array = groupedItems.compactMap { key, items -> TransactionGroup? in
-            guard let first = items.first else { return nil }
-            return TransactionGroup(id: key, date: first.date, items: items)
-        }.sorted { $0.date > $1.date }
+        let array = items.historyGroups()
 
         let now = Date()
         let elapsedMs = Int(now.timeIntervalSince(startedAt) * 1000)
