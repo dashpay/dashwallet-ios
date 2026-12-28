@@ -248,6 +248,8 @@ def check_static_checks_per_commit(static_checks):
         problems.append("cancel-in-progress is not limited to pull requests")
     if "develop" not in ((triggers(static_checks).get("push") or {}).get("branches") or []):
         problems.append("no push trigger on develop")
+    if "workflow_dispatch" not in triggers(static_checks):
+        problems.append("no workflow_dispatch trigger")
     return problems
 
 
@@ -443,7 +445,9 @@ class StaticChecks(unittest.TestCase):
         no_push = copy.deepcopy(static)
         no_push[True]["push"] = None
         self.assertEqual(check_static_checks_per_commit(static), [])
-        for broken in (shared, cancels, no_push):
+        no_dispatch = copy.deepcopy(static)
+        del no_dispatch[True]["workflow_dispatch"]
+        for broken in (shared, cancels, no_push, no_dispatch):
             self.assertNotEqual(check_static_checks_per_commit(broken), [], "the check missed a broken copy")
 
     def test_pr_template_has_one_pre_merge_release_run_item(self):
