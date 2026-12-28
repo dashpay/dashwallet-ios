@@ -53,7 +53,7 @@ final class SetPinViewController: SetupScreenViewController {
         case .createNewWallet:
             title = String(localized: "Create a New Wallet", comment: "Set PIN screen when creating a wallet: screen title, a verb phrase: create a new wallet.")
         case .changePin:
-            title = String(localized: "Change PIN", comment: "")
+            title = String(localized: "Change PIN", comment: "Settings › Security › Change PIN: screen title, a verb phrase: replace the app PIN with a new one.")
         case .setPin:
             title = String(localized: "Set PIN", comment: "Set PIN screen: title, a verb phrase: choose the app PIN.")
         }
