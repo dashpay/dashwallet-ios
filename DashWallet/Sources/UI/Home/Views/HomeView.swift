@@ -365,8 +365,11 @@ struct HomeViewContent<Content: View>: View {
                             .frame(height: viewModel.headerHeight)
                     }
                     
-                    ProtocolCompatibilityBanner(controller: SwiftDashSDKHost.shared.protocolCompatibility)
-                        .padding(.horizontal, 16)
+                    // Live state of the user's own wallet: not in the onboarding demo.
+                    if !viewModel.isOnboardingDemo {
+                        ProtocolCompatibilityBanner(controller: SwiftDashSDKHost.shared.protocolCompatibility)
+                            .padding(.horizontal, 16)
+                    }
 
                     SyncingHeaderView(onFilterTap: {
                         showFilterDialog = true

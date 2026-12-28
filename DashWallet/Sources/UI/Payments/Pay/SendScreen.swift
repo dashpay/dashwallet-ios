@@ -651,6 +651,9 @@ struct ExternalSendAmountScreen: View {
     }
 
     private func continueAction() {
+        // The onboarding demo takes no touches, but a hardware keyboard still
+        // reaches its keypad: nothing it types may start a real payment step.
+        guard !viewModel.isOnboardingDemo else { return }
         submittedAmounts = (dash: dashAmountText, fiat: fiatAmountText)
         if isContactSend {
             // Never straight to the broadcast: this signs the payment and
@@ -828,6 +831,7 @@ struct ExternalSendAmountScreen: View {
         Binding(
             get: { viewModel.amountText == "0" ? "" : viewModel.amountText },
             set: { newValue in
+                guard !viewModel.isOnboardingDemo else { return }
                 if newValue.isEmpty {
                     viewModel.amountText = "0"
                 // Shorter text always passes: a unit switch can leave more decimals than
