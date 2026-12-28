@@ -387,7 +387,9 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         usedAttempts.insert(key)
         // A credits grant is used up by this attempt if it signs a write.
         let usedGrant = creditsGrants.removeValue(forKey: key)
-        // The credits Platform last answered before the write: a refusal's baseline starts from them.
+        // The credits Platform answered before the write, read now if none were this session: a refusal's baseline
+        // starts from them.
+        if sources.identityCredits(scope) == nil { await sources.readIdentityCredits(scope) }
         let creditsBefore = sources.identityCredits(scope)
         // Taken before the write's first await: a wipe while it runs leaves no mark behind.
         let ticket = record.ticket(scope)

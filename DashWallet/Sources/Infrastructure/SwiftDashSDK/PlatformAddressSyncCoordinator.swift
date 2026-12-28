@@ -359,18 +359,17 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 // cache); a read that changes them posts `.DWDashPayRegistrationStatusUpdated`, which ticks the
                 // auto-publisher.
                 identityCredits: { scope in
-                    let snapshot = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
-                    return identityCredits(scope: scope, snapshotIdentityId: snapshot.identityId,
-                                           platformCredits: snapshot.networkReadCredits)
+                    identityCredits(scope: scope, snapshot: DWCurrentUserIdentityInfo.shared.refreshedSnapshot())
                 },
                 readIdentityCredits: { _ in await DWCurrentUserIdentityInfo.shared.refreshCurrentBalanceFromNetwork() })
         }
 
-        /// The credits Platform answered for the snapshot's identity, which count only when the snapshot is of the
-        /// scope's identity: after a switch of wallet or identity the snapshot may still hold the one before.
-        static func identityCredits(scope: IdentityShieldedScope, snapshotIdentityId: Data?,
-                                    platformCredits: UInt64?) -> UInt64? {
-            snapshotIdentityId == scope.identityId ? platformCredits : nil
+        /// The credits Platform answered this session for the snapshot's identity (never its cached balance), which
+        /// count only when the snapshot is of the scope's identity: after a switch of wallet or identity the snapshot
+        /// may still hold the one before.
+        static func identityCredits(scope: IdentityShieldedScope,
+                                    snapshot: DWCurrentUserIdentityInfo.Snapshot) -> UInt64? {
+            snapshot.identityId == scope.identityId ? snapshot.networkReadCredits : nil
         }
 
         /// The identity snapshot's usernames count only when the snapshot is of the scope's identity: after a switch

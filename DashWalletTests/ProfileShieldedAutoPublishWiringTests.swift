@@ -239,15 +239,23 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         XCTAssertEqual(creditsReads, readsAfterRefusal + 2, "the foreground did not read the credits")
     }
 
-    func testTheIdentityCreditsCountOnlyForTheScopesIdentity() {
+    func testTheIdentityCreditsArePlatformsAnswerForTheScopesIdentityNeverTheCache() {
         let scope = IdentityShieldedScope(walletId: walletId, network: "1", identityId: Data(repeating: 1, count: 32),
                                           identityIndex: 0, managerInstance: ObjectIdentifier(manager))
+        func snapshot(identity: Data, cached: UInt64?, platform: UInt64?) -> DWCurrentUserIdentityInfo.Snapshot {
+            DWCurrentUserIdentityInfo.Snapshot(
+                balanceCredits: cached, networkReadCredits: platform, identityId: identity, identityIdHex: nil,
+                username: nil, usernames: [], displayName: nil, avatarURL: nil, publicMessage: nil)
+        }
         typealias Dependencies = PlatformAddressSyncCoordinator.AutoPublishDependencies
-        XCTAssertEqual(Dependencies.identityCredits(scope: scope, snapshotIdentityId: scope.identityId, platformCredits: 0),
-                       0, "a zero Platform answered was not known")
-        XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshotIdentityId: Data(repeating: 2, count: 32),
-                                                  platformCredits: 500), "another identity's credits counted")
-        XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshotIdentityId: scope.identityId, platformCredits: nil))
+        XCTAssertEqual(Dependencies.identityCredits(scope: scope, snapshot: snapshot(identity: scope.identityId,
+                                                                                     cached: 500, platform: 0)), 0)
+        XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshot: snapshot(identity: scope.identityId,
+                                                                                   cached: 500, platform: nil)),
+                     "a cached balance counted with no Platform answer")
+        XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshot: snapshot(identity: Data(repeating: 2, count: 32),
+                                                                                   cached: nil, platform: 700)),
+                     "another identity's credits counted")
     }
 
     func testTheEndOfAPendingSaveTicks() async {

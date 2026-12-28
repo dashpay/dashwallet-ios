@@ -81,7 +81,8 @@ and that every write after an `await` checks against a wipe ticket.
   counts — the Top Up the credits banner opens, a Send, a top-up that ended «sent, not confirmed»
   and landed later, a resumed lock — and the rule lives in one place, the publisher, over the
   credits `DWCurrentUserIdentityInfo` holds for the identity as Platform last answered them in
-  the session (never a cache). The baseline is the credits Platform answered before the refused write, lowered to
+  the session (never a cache). The baseline is the credits Platform answered before the refused write (read just before
+  it when none were this session), lowered to
   any lower credits seen since; a rise above it grants, so a top-up during the write counts. The
   refusal waits from its outcome on, and the credits are read right then. The publisher checks on every tick (a read
   that changes the credits posts the registration status, which ticks it), reads the credits

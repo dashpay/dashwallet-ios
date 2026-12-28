@@ -92,11 +92,16 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
                        },
                        isOtherWriteInFlight: { [unowned self] in self.otherWrite },
                        identityCredits: { [unowned self] _ in self.credits },
-                       readIdentityCredits: { [unowned self] _ in self.readCredits() }),
+                       readIdentityCredits: { [unowned self] _ in await self.readCredits() }),
         log: { [unowned self] in self.lines.append($0) })
 
-    private func readCredits() {
+    /// While set, a read waits until the test lets it go.
+    private var holdCreditsRead = false
+    private var heldRead: CheckedContinuation<Void, Never>?
+
+    private func readCredits() async {
         creditsReads += 1
+        if holdCreditsRead { await withCheckedContinuation { heldRead = $0 } }
         if let creditsOnPlatform { credits = creditsOnPlatform }
     }
 
@@ -479,7 +484,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
             sources: .init(hasRegisteredUsername: { [unowned self] _ in self.hasUsername },
                            isOtherWriteInFlight: { [unowned self] in self.otherWrite },
                            identityCredits: { [unowned self] _ in self.credits },
-                           readIdentityCredits: { [unowned self] _ in self.readCredits() }),
+                           readIdentityCredits: { [unowned self] _ in await self.readCredits() }),
             log: { [unowned self] in self.lines.append($0) })
     }
 
@@ -604,12 +609,50 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         let active = ready()
         credits = 100
         store.outcomes = [.refusedCredits, .published]
+        holdCreditsRead = true
         await tick()
-        // The refusal waits from its outcome on: a completed top-up reads the credits again.
+        XCTAssertNotNil(heldRead, "the credits were not read after the refusal")
+        // The refusal waits from its outcome on: a completed top-up during that read is read too.
+        holdCreditsRead = false
+        let readsBefore = creditsReads
+        autoPublisher.readCreditsIfARefusalWaits()
+        await settle()
+        XCTAssertEqual(creditsReads, readsBefore + 1, "a top-up during the read after the refusal was dropped")
         creditsOnPlatform = 150
+        heldRead?.resume()
+        heldRead = nil
+        await settle()
         autoPublisher.readCreditsIfARefusalWaits()
         await settle()
         XCTAssertEqual(store.executions, [active, active])
+    }
+
+    func testCreditsNeverReadThisSessionAreReadBeforeTheWriteSoATopUpDuringItCounts() async {
+        let active = ready()
+        creditsOnPlatform = 100
+        store.outcomes = [.refusedCredits, .published]
+        store.hold = true
+        await tick()
+        XCTAssertEqual(creditsReads, 1, "the credits were not read before the write")
+        creditsOnPlatform = 150
+        store.hold = false
+        store.release()
+        await settle()
+        XCTAssertEqual(store.executions, [active, active], "a top-up during the write with no earlier read gave no retry")
+    }
+
+    func testCreditsThatArrivedBeforeTheWriteGiveOneExtraWriteAtMost() async {
+        // Platform last answered 100; 150 arrived before the write, still short: the read after the refusal looks like
+        // a rise once, and the second refusal starts from 150, so nothing loops.
+        let active = ready()
+        credits = 100
+        creditsOnPlatform = 150
+        store.outcomes = [.refusedCredits, .refusedCredits]
+        await tick()
+        XCTAssertEqual(store.executions, [active, active])
+        for _ in 0..<6 { await pass(60) }
+        await tick()
+        XCTAssertEqual(store.executions, [active, active], "a short balance that did not rise wrote again")
     }
 
     func testAZeroBalanceThenATopUpRetries() async {
