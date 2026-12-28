@@ -7,6 +7,7 @@ prose, not `% s`; a number is ASCII digits only, as Foundation reads it. Foundat
 text that takes an argument is refused when it holds a percent CODE does not account for (unread).
 """
 import re
+import unicodedata
 
 # A width never starts with 0, which is the flag: with no character that both the flags and the width can take,
 # a failed match gives each character back once, so a scan is linear in the text (a long `%000…` included).
@@ -95,6 +96,46 @@ def unread(english, translation):
     for m in _PERCENT.finditer(translation):
         if m.group("unread") or "*" in m.group(0):
             return m.group(0).strip()
+    return None
+
+
+# Scripts that write no space between words: a code may touch their letters (ja "%@を", ko "%@로").
+_UNSPACED_SCRIPTS = ("CJK", "HIRAGANA", "KATAKANA", "HANGUL", "THAI", "LAO", "KHMER", "MYANMAR", "TIBETAN")
+# Languages that write no space between words: a code may touch any letter in them (zh "收到%@Dash").
+UNSPACED_LANGUAGES = {"ja", "zh", "th", "lo", "km", "my", "bo"}
+
+
+def _word_character(character):
+    if not (character.isalpha() or character.isdigit()):
+        return False
+    return not unicodedata.name(character, "").startswith(_UNSPACED_SCRIPTS)
+
+
+def touching(text, language=None):
+    """The first code or variable of `text` written against a letter or digit, with the word it touches
+    ("%@tarifa", "1%@"), else None: on screen the argument runs into that word. A neighbour that belongs to
+    another code (`%1$lld%2$@`) is none, nor a letter of a script, or any letter in a language, that writes
+    no space between words. A unit of one or two letters after a number is no word either ("%lldd", "%.1fh")."""
+    if language in UNSPACED_LANGUAGES:
+        return None
+    tokens = list(_TOKEN.finditer(text))
+    taken = {i for m in tokens for i in range(m.start(), m.end())}
+
+    def word_at(i):
+        return 0 <= i < len(text) and i not in taken and _word_character(text[i])
+
+    for m in tokens:
+        if m.group(0) == "%%" or not (word_at(m.start() - 1) or word_at(m.end())):
+            continue
+        start, end = m.start(), m.end()
+        while word_at(start - 1):
+            start -= 1
+        while word_at(end):
+            end += 1
+        unit = start == m.start() and end - m.end() <= 2 and text[m.end():end].isalpha()
+        if unit and (m.group(0) == ARG or (m.group(3) and kind(m.group(3)) != OBJECT)):
+            continue
+        return text[start:end]
     return None
 
 

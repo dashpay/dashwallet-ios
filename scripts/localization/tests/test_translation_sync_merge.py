@@ -224,6 +224,36 @@ class PlaceholderTests(unittest.TestCase):  # AC-05
         self.assertEqual(d.reason, "placeholder-mismatch")
 
 
+class TouchingWordTests(unittest.TestCase):  # AC-05
+    def test_a_code_against_a_word_is_refused_and_the_catalog_keeps_its_value(self):
+        d = decide(unit("%@ fee"), unit("Tarifa de %@"), unit("%@ fee"), unit("%@tarifa"), locale="es")
+        self.assertEqual((d.outcome, d.value, d.reason, d.detail),
+                         ("refused", None, "placeholder-touches-word", 'a format code touches a word: "%@tarifa"'))
+
+    def test_a_stray_digit_before_a_code_is_refused(self):
+        d = decide(unit('No matches for "%@"'), None, unit('No matches for "%@"'), unit('Sin coincidencias para "1%@"'),
+                   locale="es")
+        self.assertEqual(d.detail, 'a format code touches a word: "1%@"')
+
+    def test_every_plural_form_is_checked(self):
+        d = decide(EN_WORDS, None, EN_WORDS, plural(one="%lld слово", few="%lldслова", many="%lld слів", other="%lld слова"),
+                   needed=UK, locale="uk")
+        self.assertEqual((d.reason, d.detail), ("placeholder-touches-word", 'a format code touches a word: "%lldслова"'))
+
+    def test_a_code_set_apart_is_taken(self):
+        d = decide(unit("%@ fee"), None, unit("%@ fee"), unit("Tarifa de %@"), locale="es")
+        self.assertEqual((d.outcome, d.value), ("added", unit("Tarifa de %@")))
+
+    def test_a_language_without_spaces_is_taken(self):
+        d = decide(unit("You will receive %@ Dash"), None, unit("You will receive %@ Dash"), unit("收到%@Dash"),
+                   locale="zh_TW")
+        self.assertEqual(d.outcome, "added")
+
+    def test_a_code_the_english_also_writes_against_a_word_is_taken(self):
+        d = decide(unit("%@x faster"), None, unit("%@x faster"), unit("%@x schneller"))
+        self.assertEqual(d.outcome, "added")
+
+
 class PluralTests(unittest.TestCase):  # AC-04, AC-16
     def test_forms_by_category_respelled_and_only_the_needed_ones(self):
         service = plural(other="%d слова", many="%d слів", few="%d слова", one="%d слово", zero="%d нуль")
@@ -929,7 +959,8 @@ class OutcomesTests(unittest.TestCase):
     def test_outcomes_and_reasons_are_named(self):
         self.assertEqual(pull_merge.OUTCOMES, ("added", "replaced", "same", "kept", "refused"))
         self.assertEqual(pull_merge.REASONS, ("english-changed", "direction-control", "placeholder-mismatch",
-                                              "plural-form-missing", "format-in-english"))
+                                              "plural-form-missing", "format-in-english",
+                                              "placeholder-touches-word"))
 
 
 def entry(stale=False, **localizations):

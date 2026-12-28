@@ -17,9 +17,11 @@ import zero_loss_check
 ADDED, REPLACED, SAME, KEPT, REFUSED = "added", "replaced", "same", "kept", "refused"
 OUTCOMES = (ADDED, REPLACED, SAME, KEPT, REFUSED)
 
-ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH = \
-    "english-changed", "direction-control", "placeholder-mismatch", "plural-form-missing", "format-in-english"
-REASONS = (ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH)
+ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH, PLACEHOLDER_TOUCHES_WORD = \
+    "english-changed", "direction-control", "placeholder-mismatch", "plural-form-missing", "format-in-english", \
+    "placeholder-touches-word"
+REASONS = (ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH,
+           PLACEHOLDER_TOUCHES_WORD)
 
 # Languages whose CLDR plural rules define a `zero` category. A taken value keeps the service's `zero`
 # form in these languages in addition to the needed categories (apple_lists.needed_categories), which
@@ -174,6 +176,20 @@ def _format_in_english(catalog_en, service_value):
         return False
     words = placeholders.words(catalog_en["stringUnit"]["value"])
     return bool(words) and placeholders.words(service_value["stringUnit"]["value"]) == words
+
+
+def _touching(locale, catalog_en, service_value):
+    """The first code of a text of the translation written against a word ("%@tarifa"), where its English
+    reference has no such code; None otherwise."""
+    english, language = texts(catalog_en), locale.replace("_", "-").split("-")[0]
+    for path, text in sorted(texts(service_value).items()):
+        reference = _reference(english, path)
+        if reference is None or placeholders.touching(reference):
+            continue
+        found = placeholders.touching(text, language)
+        if found:
+            return found
+    return None
 
 
 def _kept_categories(locale, needed):
@@ -332,6 +348,9 @@ def decide(locale, catalog_en, catalog_value, service_en, service_value, needed,
         return Decision(REFUSED, None, PLURAL_FORM_MISSING, _missing_detail(missing))
     if _format_in_english(catalog_en, service_value):
         return Decision(REFUSED, None, FORMAT_IN_ENGLISH, "the text around the plural variable is English")
+    touched = _touching(locale, catalog_en, service_value)
+    if touched:
+        return Decision(REFUSED, None, PLACEHOLDER_TOUCHES_WORD, 'a format code touches a word: "%s"' % touched)
     value = _take(catalog_en, service_value, _kept_categories(locale, needed))
     structure = zero_loss_check.translation_structure
     if catalog_value is not None and (structure(catalog_value) == structure(value)

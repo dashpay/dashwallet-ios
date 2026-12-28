@@ -197,6 +197,30 @@ class PositionTests(unittest.TestCase):  # positions as Foundation reads them
         self.assertEqual(placeholders.mismatch("%lld words", "%lld %arg", "other"), "%arg extra")
 
 
+class TouchingTests(unittest.TestCase):  # AC-05: an argument that runs into a word on screen
+    def test_a_code_against_a_letter_or_digit_gives_the_word(self):
+        for text, want in (("%@tarifa", "%@tarifa"), ("Na voljo imate še%lld poskusov", "še%lld"),
+                           ("%lldالمحاولات المتبقية", "%lldالمحاولات"), ("coincidencias para \"1%@\"", "1%@"),
+                           ("Je koopt een %1$@ cadeaukaart voor%2$@ (%3$@%% korting)", "voor%2$@"),
+                           ("%#@count@сек", "%#@count@сек"), ("в %arg", None), ("в%arg", "в%arg"),
+                           ("%lldMinuten", "%lldMinuten"), ("%@d", "%@d"), ("x%lldd", "x%lldd")):
+            self.assertEqual(placeholders.touching(text), want, text)
+
+    def test_a_code_set_apart_is_no_word(self):
+        for text in ("%@ tarifa", "Tarifa de %@", "%@-Adresse", "%@'ye", "«%@»", "(%3$@%% korting)", "%@%%",
+                     "%@.", "%lld%%", "Confirm (%1$lld%2$@)", "50% since", "%lldd", "%.1fh", "%argms"):
+            self.assertIsNone(placeholders.touching(text), text)
+
+    def test_letters_of_a_script_without_spaces_are_no_word(self):
+        for text in ("%@로 보내기", "%@を受け取ります", "收到%@。", "ส่ง%@แล้ว"):
+            self.assertIsNone(placeholders.touching(text, "ko"), text)
+
+    def test_a_language_without_spaces_may_touch_any_letter(self):
+        for language in ("ja", "zh", "th"):
+            self.assertIsNone(placeholders.touching("%@Dashを受け取ります", language), language)
+        self.assertEqual(placeholders.touching("%@Dash 받기", "ko"), "%@Dash")
+
+
 class RespellTests(unittest.TestCase):
     def test_d_becomes_lld(self):
         self.assertEqual(placeholders.respell("%lld words", "%d Wörter"), "%lld Wörter")
