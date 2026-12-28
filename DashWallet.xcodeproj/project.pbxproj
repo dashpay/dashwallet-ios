@@ -58,6 +58,13 @@
 		C4A7E5D10000000000000007 /* ContactPaymentMinimumTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000006 /* ContactPaymentMinimumTests.swift */; };
 		C4A7E5D10000000000000502 /* ContactPaymentOutcomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000501 /* ContactPaymentOutcomeTests.swift */; };
 		C4A7E5D10000000000000702 /* ContactRecipientReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000701 /* ContactRecipientReaderTests.swift */; };
+		C4A7E5D10000000000000FA2 /* ShieldedSourceStates.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000FA1 /* ShieldedSourceStates.swift */; };
+		C4A7E5D10000000000000F86 /* ContactPaymentRecipientStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000F85 /* ContactPaymentRecipientStoreTests.swift */; };
+		C4A7E5D10000000000000F02 /* SelectSourceViewModelContactTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000F01 /* SelectSourceViewModelContactTests.swift */; };
+		C4A7E5D10000000000001A02 /* SendAmountViewModelContactTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000001A01 /* SendAmountViewModelContactTests.swift */; };
+		C4A7E5D10000000000001B02 /* SendAmountViewModelContactRefusalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000001B01 /* SendAmountViewModelContactRefusalTests.swift */; };
+		C4A7E5D10000000000001C02 /* ConfirmViewModelContactTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000001C01 /* ConfirmViewModelContactTests.swift */; };
+		C4A7E5D10000000000001D02 /* SendOutcomeRouterContactTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000001D01 /* SendOutcomeRouterContactTests.swift */; };
 		C4A7E5D10000000000000902 /* ExecutorContactPrepareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000901 /* ExecutorContactPrepareTests.swift */; };
 		C4A7E5D10000000000000102 /* EstablishedContactCheckingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000101 /* EstablishedContactCheckingTests.swift */; };
 		E5E0D0010000000000000061 /* SendOutcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0010000000000000060 /* SendOutcome.swift */; };
@@ -2358,6 +2365,13 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		C4A7E5D10000000000000006 /* ContactPaymentMinimumTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPaymentMinimumTests.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000501 /* ContactPaymentOutcomeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPaymentOutcomeTests.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000701 /* ContactRecipientReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactRecipientReaderTests.swift; sourceTree = "<group>"; };
+		C4A7E5D10000000000000FA1 /* ShieldedSourceStates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedSourceStates.swift; sourceTree = "<group>"; };
+		C4A7E5D10000000000000F85 /* ContactPaymentRecipientStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPaymentRecipientStoreTests.swift; sourceTree = "<group>"; };
+		C4A7E5D10000000000000F01 /* SelectSourceViewModelContactTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectSourceViewModelContactTests.swift; sourceTree = "<group>"; };
+		C4A7E5D10000000000001A01 /* SendAmountViewModelContactTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendAmountViewModelContactTests.swift; sourceTree = "<group>"; };
+		C4A7E5D10000000000001B01 /* SendAmountViewModelContactRefusalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendAmountViewModelContactRefusalTests.swift; sourceTree = "<group>"; };
+		C4A7E5D10000000000001C01 /* ConfirmViewModelContactTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmViewModelContactTests.swift; sourceTree = "<group>"; };
+		C4A7E5D10000000000001D01 /* SendOutcomeRouterContactTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendOutcomeRouterContactTests.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000901 /* ExecutorContactPrepareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExecutorContactPrepareTests.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000101 /* EstablishedContactCheckingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EstablishedContactCheckingTests.swift; sourceTree = "<group>"; };
 		E5E0D1B50000000000000001 /* ExternalShieldedSendHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalShieldedSendHistoryTests.swift; sourceTree = "<group>"; };
@@ -4407,6 +4421,13 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C4A7E5D10000000000000006 /* ContactPaymentMinimumTests.swift */,
 				C4A7E5D10000000000000501 /* ContactPaymentOutcomeTests.swift */,
 				C4A7E5D10000000000000701 /* ContactRecipientReaderTests.swift */,
+				C4A7E5D10000000000000FA1 /* ShieldedSourceStates.swift */,
+				C4A7E5D10000000000000F85 /* ContactPaymentRecipientStoreTests.swift */,
+				C4A7E5D10000000000000F01 /* SelectSourceViewModelContactTests.swift */,
+				C4A7E5D10000000000001A01 /* SendAmountViewModelContactTests.swift */,
+				C4A7E5D10000000000001B01 /* SendAmountViewModelContactRefusalTests.swift */,
+				C4A7E5D10000000000001C01 /* ConfirmViewModelContactTests.swift */,
+				C4A7E5D10000000000001D01 /* SendOutcomeRouterContactTests.swift */,
 				C4A7E5D10000000000000901 /* ExecutorContactPrepareTests.swift */,
 				C4A7E5D10000000000000101 /* EstablishedContactCheckingTests.swift */,
 			);
@@ -10945,6 +10966,13 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C4A7E5D10000000000000007 /* ContactPaymentMinimumTests.swift in Sources */,
 				C4A7E5D10000000000000502 /* ContactPaymentOutcomeTests.swift in Sources */,
 				C4A7E5D10000000000000702 /* ContactRecipientReaderTests.swift in Sources */,
+				C4A7E5D10000000000000FA2 /* ShieldedSourceStates.swift in Sources */,
+				C4A7E5D10000000000000F86 /* ContactPaymentRecipientStoreTests.swift in Sources */,
+				C4A7E5D10000000000000F02 /* SelectSourceViewModelContactTests.swift in Sources */,
+				C4A7E5D10000000000001A02 /* SendAmountViewModelContactTests.swift in Sources */,
+				C4A7E5D10000000000001B02 /* SendAmountViewModelContactRefusalTests.swift in Sources */,
+				C4A7E5D10000000000001C02 /* ConfirmViewModelContactTests.swift in Sources */,
+				C4A7E5D10000000000001D02 /* SendOutcomeRouterContactTests.swift in Sources */,
 				C4A7E5D10000000000000902 /* ExecutorContactPrepareTests.swift in Sources */,
 				C4A7E5D10000000000000102 /* EstablishedContactCheckingTests.swift in Sources */,
 				E5E0D0040000000000000002 /* AmountRulesTests.swift in Sources */,

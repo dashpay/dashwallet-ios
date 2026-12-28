@@ -51,6 +51,11 @@ final class ConfirmViewModel: ObservableObject {
         /// A typed Shielded amount was refused at planning: Send shows its reason under the amount and keeps Continue
         /// off only where the refusal says so (`ShieldedRefusal.blocksContinue`).
         case amountRefused(ShieldedRefusal)
+        /// Continue for a contact was refused, with nothing held or recorded (pay-contact-shielded).
+        case contactRefused(ContactPrepareRefusal)
+        /// A contact payment's plan no longer held at Confirm, with nothing sent: Send reviews a new plan for the
+        /// same amount (AC-14).
+        case planChanged
         /// The source is held after a transfer, with nothing planned: Send reads it again and says it is not read.
         case sourceHeld
         /// A Core top-up's owner (the Current identity or someone else's) could not be confirmed: Send says it cannot
@@ -85,12 +90,32 @@ final class ConfirmViewModel: ObservableObject {
     @Published private(set) var warningItems: [Warning] = []
     /// The To row shows the whole recipient instead of the short one.
     @Published private(set) var isRecipientExpanded = false
+    /// A contact payment's recipient differs from the one on file (AC-12): Confirm stays off until acknowledged.
+    /// Set only with `cautionAddress`: a caution is never shown without the address it asks to check.
+    @Published private(set) var hasAddressCaution = false
+    /// The payer acknowledged the caution on this Confirm; a new Confirm asks again (OD-31).
+    @Published private(set) var isCautionAcknowledged = false
+    /// The shielded address the reviewed contact payment pays, encoded for the active network, while the caution is
+    /// shown: the address it asks the payer to check (AC-12); nil otherwise.
+    @Published private(set) var cautionAddress: String?
+    /// After a contact payment's Max: «Stays on <source>» with what stays, «cannot be moved» for an unmovable rest
+    /// that feature 1 judged on a sweep of the payment plan's input; a plain amount when feature 1 did not judge it,
+    /// judged another input or found nothing staying while more credits are read (AC-06, SCR-07); nil when nothing
+    /// stays.
+    @Published private(set) var staysRow: IdentityShieldedReviewViewModel.StaysRow?
+    /// What `staysRow` names.
+    private var stays: IdentityShieldedStays?
     /// The binding fee in DASH (an identity's credits converted); nil until prepared.
     @Published private var feeDuffs: UInt64?
     /// The prepared amount or fee was rounded to duffs from the plan's credits: fee and total show as an estimate.
     @Published private var isPreparedRounded = false
     /// The prepared amount itself (a Max's sweep) was rounded down to duffs: the amount shows as an estimate.
     @Published private var isPreparedAmountRounded = false
+    /// A contact payment's SDK plan once prepared: the sheet shows its credits exactly, as the Identity Shielded review
+    /// does (MO-1240 AC-1); nil before and on every other route.
+    private var contactPlan: PlannedShieldedSpend?
+    /// The amount the sheet shows in duffs: the request's (a contact payment shows its plan's credits instead).
+    private var shownAmount: UInt64 { request.amount }
     /// The running preparation: closing the sheet cancels it, and a plan that lands afterwards is discarded.
     private var preparation: Task<Void, Never>?
 
@@ -127,7 +152,12 @@ final class ConfirmViewModel: ObservableObject {
 
     // MARK: - What the sheet shows
 
-    var amountText: String { request.amount.formattedDashAmount }
+    var amountText: String {
+        contactPlan.map { PlatformCreditsFormatter.dashString($0.recipientCredits) } ?? shownAmount.formattedDashAmount
+    }
+    /// A contact payment's amount as its plan sends it, every credit, without the unit (the sheet draws the Dash
+    /// symbol): drawn in place of `amountDuffs`; nil on every other route.
+    var exactAmountFigure: String? { contactPlan.map { PlatformCreditsFormatter.numberString($0.recipientCredits) } }
     /// The amount is an estimate of the plan's credits, rounded to duffs: the sheet marks it "~".
     var isAmountEstimate: Bool { isPreparedAmountRounded }
     /// What VoiceOver reads for an estimated amount ("about"); nil for an exact one, read as shown.
@@ -140,20 +170,38 @@ final class ConfirmViewModel: ObservableObject {
         let format = String(localized: "about %1$@, %2$@", comment: "Send › Confirm sheet: VoiceOver label of an estimated amount. First %1$@ = the Dash amount with its currency, second %2$@ = its value in the local currency.")
         return String(format: format, amountText, fiat)
     }
-    var amountDuffs: Int64 { Int64(clamping: request.amount) }
-    var amountFiatText: String? { converter.fiatText(forDuffs: request.amount) }
+    var amountDuffs: Int64 { Int64(clamping: shownAmount) }
+    /// The amount in fiat; a contact payment's from its plan's credits, as the Identity Shielded review's.
+    var amountFiatText: String? {
+        guard let contactPlan else { return converter.fiatText(forDuffs: shownAmount) }
+        return converter.fiatText(forCredits: contactPlan.recipientCredits)
+    }
+    /// A contact payment names its source as Send does (SCR-07); #1358's shielded routes say «Shielded balance».
     var fromText: String {
-        request.route.source == .shielded
+        request.route.source == .shielded && !request.isContactPayment
             ? String(localized: "Shielded balance", comment: "Send › Confirm sheet: value of the From row when paying from the private Shielded balance. Shielded is an adjective used as a name.")
             : request.route.source.title
     }
 
     /// The address, short, or whole once expanded (`toggleRecipient`); an Identity ID shows its username (or "Your
-    /// identity"), a link its label and a payment request its merchant before it.
+    /// identity"), a link its label and a payment request its merchant before it. A contact shows its title, and its
+    /// username on a line of its own, so neither breaks mid-word (SCR-07); with the changed-address caution also the
+    /// whole address the payment pays, on a line of its own, expanded or not (`cautionAddress`, AC-12).
     var toText: String {
-        named(isRecipientExpanded
+        if case .dashPayContact(let target) = request.destination.type {
+            let contact = SendAmountViewModel.contactTitle(of: target) + "\n" + target.shownUsername
+            return cautionAddress.map { contact + "\n" + $0 } ?? contact
+        }
+        return named(isRecipientExpanded
             ? SendAmountViewModel.fullAddress(of: request.destination)
             : SendAmountViewModel.shortAddress(of: request.destination))
+    }
+
+    /// The recipient as the success screen names it: a contact as this sheet's To row shows it (its name, its username
+    /// and, with the changed-address caution, the address the payment paid); any other recipient in full.
+    private var sentToText: String {
+        if case .dashPayContact = request.destination.type { return toText }
+        return named(SendAmountViewModel.fullAddress(of: request.destination))
     }
 
     /// The send as this sheet shows it, sent at `date`: the success screen of a send with no Core transaction.
@@ -161,14 +209,14 @@ final class ConfirmViewModel: ObservableObject {
         // Also where this sheet showed the amount as an estimate (a rounded sweep).
         let isAmountEstimate = Self.recipientGetsAnEstimate(request.route, isMax: request.isMax)
             || isPreparedAmountRounded
-        let figure = SendSuccessDetails.amountFigure(of: amountDuffs)
+        let figure = exactAmountFigure ?? SendSuccessDetails.amountFigure(of: amountDuffs)
         let spoken = String(localized: "\(figure) DASH", comment: "Send › Confirm sheet: VoiceOver label of a Dash amount. %@ = the amount as a number, e.g. 0.5. DASH is the currency code, keep it.")
         let about: (String) -> String = { isAmountEstimate ? String(localized: "about \($0)", comment: "Send › Confirm sheet: VoiceOver label of an estimated amount. 'about' means approximately. %@ = a Dash amount with its currency, or its value in the local currency.") : $0 }
         return SendSuccessDetails(
-            amountDuffs: amountDuffs, isAmountEstimate: isAmountEstimate,
+            amountDuffs: amountDuffs, exactAmountFigure: exactAmountFigure, isAmountEstimate: isAmountEstimate,
             amountAccessibilityText: [about(spoken), amountFiatText.map(about)].compactMap { $0 }.joined(separator: ", "),
             fiatText: amountFiatText.map { isAmountEstimate ? "~ " + $0 : $0 }, fromText: fromText,
-            toText: named(SendAmountViewModel.fullAddress(of: request.destination)), feeText: feeText,
+            toText: sentToText, feeText: feeText,
             feeAccessibilityText: feeAccessibilityValue, date: date, dateText: SendSuccessDetails.dateText(of: date))
     }
 
@@ -192,31 +240,57 @@ final class ConfirmViewModel: ObservableObject {
         }
     }
 
-    /// What VoiceOver reads for the To row: the whole recipient, expanded or not.
-    var toAccessibilityValue: String { named(SendAmountViewModel.fullAddress(of: request.destination)) }
-
-    /// Whether the fee shown is the one the send pays; otherwise fee and total are an estimate marked "~".
-    var isFeeExact: Bool { request.route.isFeeExact && !isPreparedRounded }
-
-    /// The fee in DASH, "~ " before an estimate; nil while preparing.
-    var feeText: String? {
-        feeDuffs.map { estimateMark + $0.formattedDashAmount }
+    /// What VoiceOver reads for the To row: the whole recipient, expanded or not; a contact's name, then its username,
+    /// then, with the changed-address caution, the address the payment pays, as the row shows them.
+    var toAccessibilityValue: String {
+        if case .dashPayContact(let target) = request.destination.type {
+            let contact = SendAmountViewModel.contactTitle(of: target) + ", " + target.shownUsername
+            return cautionAddress.map { contact + ", " + $0 } ?? contact
+        }
+        return named(SendAmountViewModel.fullAddress(of: request.destination))
     }
 
+    /// Whether the fee shown is the one the send pays; otherwise fee and total are an estimate marked "~". A contact
+    /// payment's are its plan's own credits.
+    var isFeeExact: Bool { contactPlan != nil || request.route.isFeeExact && !isPreparedRounded }
+
+    /// The fee in DASH, "~ " before an estimate; a contact payment's plan fee in credits; nil while preparing.
+    var feeText: String? {
+        if let contactPlan { return PlatformCreditsFormatter.dashString(contactPlan.feeCredits) }
+        return feeDuffs.map { estimateMark + $0.formattedDashAmount }
+    }
+
+    /// The total in DASH; a contact payment's plan debit in credits.
     var totalText: String? {
-        feeDuffs.map { estimateMark + (request.amount + $0).formattedDashAmount }
+        if let contactPlan { return PlatformCreditsFormatter.dashString(contactPlan.totalDebitedCredits) }
+        return feeDuffs.map { estimateMark + (shownAmount + $0).formattedDashAmount }
     }
 
     /// What VoiceOver reads for the fee and the total: "about" in place of "~".
     var feeAccessibilityValue: String { spoken(feeDuffs, feeRowText) }
-    var totalAccessibilityValue: String { spoken(feeDuffs.map { request.amount + $0 }, totalRowText) }
+    var totalAccessibilityValue: String { spoken(feeDuffs.map { shownAmount + $0 }, totalRowText) }
 
     var feeRowText: String { feeText ?? Self.calculating }
     var totalRowText: String { totalText ?? Self.calculating }
 
     var warnings: [String] { warningItems.map(\.text) }
 
-    var isConfirmEnabled: Bool { state == .ready }
+    /// The value of the «Stays on» row: the amount, «<amount>, cannot be moved» for an unmovable rest (SCR-07), as one
+    /// localizable text.
+    var staysValueText: String? {
+        guard let row = staysRow, let stays else { return nil }
+        switch stays {
+        case .none: return nil
+        case .movable, .notJudged: return row.amountText
+        case .unmovableRemainder:
+            return String.localizedStringWithFormat(
+                String(localized: "%@, cannot be moved",
+                       comment: "Send › Confirm sheet, private payment to a contact: value of the Stays on row after Max. %@ = a Dash amount that stays and cannot be moved."),
+                row.amountText)
+        }
+    }
+
+    var isConfirmEnabled: Bool { state == .ready && (!hasAddressCaution || isCautionAcknowledged) }
     /// Send's checks run: the button shows busy.
     var isChecking: Bool { state == .checking }
     /// The send runs: the money may already be moving.
@@ -248,8 +322,17 @@ final class ConfirmViewModel: ObservableObject {
         await preparation.value
     }
 
+    /// Whether a tap on the To row shows more of the recipient: a contact's row shows all it has.
+    var isRecipientExpandable: Bool { !request.isContactPayment }
+
     func toggleRecipient() {
         isRecipientExpanded.toggle()
+    }
+
+    /// «I checked the new address»: counts for this Confirm only.
+    func acknowledgeAddressCaution() {
+        guard hasAddressCaution else { return }
+        isCautionAcknowledged = true
     }
 
     /// Runs the refusals that need no PIN (`.checking`), asks for the PIN for the whole debit (`.authorizing`), then
@@ -257,7 +340,7 @@ final class ConfirmViewModel: ObservableObject {
     /// releases the prepared send and goes back to Send, where Continue prepares it again (ADR-0093). A sheet closed
     /// meanwhile reports nothing.
     func confirm() async {
-        guard state == .ready, let prepared else { return }
+        guard isConfirmEnabled, let prepared else { return }
         state = .checking
         let authorization = await executor.authorize(prepared, promptOpens: { [weak self] in
             guard let self, state == .checking, self.prepared === prepared else { return }
@@ -271,6 +354,11 @@ final class ConfirmViewModel: ObservableObject {
         case .refused(let outcome):
             // The executor discarded the send and wrote its outcome line.
             self.prepared = nil
+            // A contact payment's plan no longer held, nothing was sent: Send reviews a new plan (AC-14, ADR-0007).
+            if case .notSent(.balanceChanged) = outcome, request.isContactPayment {
+                backToSend(.planChanged)
+                return
+            }
             // A Core top-up whose identity's owner no longer verifies goes back to Send's identity line, before the PIN.
             if case .notSent(.identityUnverified) = outcome {
                 backToSend(.identityUnverified)
@@ -299,6 +387,12 @@ final class ConfirmViewModel: ObservableObject {
         isWaitingForNetwork = false
         guard !isReleasedWhileSending else {
             onLateOutcome?(outcome)
+            return
+        }
+        // A contact payment's plan no longer held, nothing was sent: Send reviews a new plan for the same amount, with
+        // no result screen (AC-14, ADR-0007).
+        if case .notSent(.balanceChanged) = outcome, request.isContactPayment {
+            backToSend(.planChanged)
             return
         }
         // A Max not confirmed at send (`.balanceChanged`) is an outcome like any other: Send failed says why, and the
@@ -353,10 +447,16 @@ final class ConfirmViewModel: ObservableObject {
     #if DEBUG
     /// Lets a SwiftUI preview show a state without the executor and the balance readers.
     func setPreview(state: State, feeDuffs: UInt64?, warnings: [Warning] = [], waitingForNetwork: Bool = false,
-                    amountRounded: Bool = false) {
+                    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil, cautionAddress: String? = nil,
+                    contactPlan: PlannedShieldedSpend? = nil) {
         self.state = state
+        self.contactPlan = contactPlan
+        self.cautionAddress = cautionAddress
+        hasAddressCaution = cautionAddress != nil
         isPreparedRounded = amountRounded
         isPreparedAmountRounded = amountRounded
+        self.stays = stays
+        staysRow = stays?.row(sourceName: fromText)
         isWaitingForNetwork = waitingForNetwork
         self.feeDuffs = feeDuffs
         warningItems = warnings
@@ -410,14 +510,41 @@ final class ConfirmViewModel: ObservableObject {
             }
             isPreparedRounded = result.isRounded
             isPreparedAmountRounded = result.isAmountRounded
+            // A contact payment shows its plan's credits: what arrives, the fee and the debit (MO-1240 AC-1, SCR-07).
+            if request.isContactPayment { contactPlan = result.shieldedPlan }
+            guard takeAddressCaution(of: result) else { return }
+            stays = result.contactStays
+            staysRow = result.contactStays?.row(sourceName: fromText)
             warningItems = makeWarnings(reserveCheck: reserveCheck)
             guard !isClosed else { return }
             state = .ready
         } catch let error as ExternalSendError {
             handle(error)
+        } catch let refusal as ContactPrepareRefusal {
+            backToSend(.contactRefused(refusal))
         } catch {
             handle(.feeUnavailable)
         }
+    }
+
+    /// A contact payment whose recipient changed since the last payment shows the caution with the whole address it
+    /// pays (AC-12). The caution asks the payer to check that address, so one that cannot be shown is not offered:
+    /// nothing was sent, and Send's next Continue reads and plans again. False when it went back to Send.
+    private func takeAddressCaution(of result: PreparedExternalSend) -> Bool {
+        guard case .changed = result.contactRecipientChange else { return true }
+        guard let address = result.contactPayment.flatMap({ review in
+            Bech32m.shieldedDisplayAddress(
+                raw43: review.expectedRecipient.address, mainnet: WalletEnvironment.isMainnet)
+        }) else {
+            DWLogger.log("Contact payment Confirm: the changed address cannot be shown, not offered")
+            executor.discard(result)
+            prepared = nil
+            backToSend(.contactRefused(.couldNotBeChecked))
+            return false
+        }
+        hasAddressCaution = true
+        cautionAddress = address
+        return true
     }
 
     private func handle(_ error: ExternalSendError) {
@@ -471,7 +598,11 @@ final class ConfirmViewModel: ObservableObject {
         if reserveCheck == .okWithReserveWarning {
             items.append(Self.line(.caution, SendAmountViewModel.reserveWarningText))
         }
-        if let note = SendAmountViewModel.note(of: request.destination) {
+        if hasAddressCaution {
+            items.append(Self.content(of: .contactAddressChanged, destination: request.destination.type))
+        }
+        // A contact's note is Send's privacy line; Confirm says it as its own warning.
+        if !request.isContactPayment, let note = SendAmountViewModel.note(of: request.destination) {
             items.append(Self.line(.info, note))
         }
         if let recipients = request.destination.verifiedRequest?.recipientsNotice {

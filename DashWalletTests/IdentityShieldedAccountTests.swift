@@ -1373,6 +1373,37 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(store.scope, makeScope(identity: 1, index: 0))
     }
 
+    /// The coordinator hands the identity's store the figure it publishes for the identity's account:
+    /// held with no amount before two passes, then the read made while held plus the figure.
+    func testTheCoordinatorGivesTheStoreTheFigureItPublishes() async throws {
+        let sdk = FakeSDK()
+        sdk.readResults = Array(repeating: .success(.scannedThisSession(7)), count: 8)
+        let store = makeStore(sdk)
+        let account = IdentityShieldedAccountStore.accountBase
+        let coordinator = PlatformAddressSyncCoordinator(
+            identityShieldedStore: store, notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in self.inputs([self.candidate(1, index: 0, main: true)]) },
+            shieldedHoldReading: { _ in
+                ShieldedHoldRead(
+                    scope: ShieldedOwnershipScope(
+                        walletId: Data(repeating: 7, count: 32), network: "testnet",
+                        managerInstance: ObjectIdentifier(self.manager)),
+                    held: [account: ShieldedBalanceHold(
+                        reason: .awaitingScan, since: Date(timeIntervalSince1970: 1), missingCredits: 5)])
+            },
+            holdLog: { _ in })
+        coordinator.refreshIdentityShieldedScope(trigger: "test")
+        await store.syncPassFinished()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        await waitUntil { sdk.readCalls.count == 2 }
+        XCTAssertEqual(store.state, .held(expected: nil), "no figure before two passes")
+
+        coordinator.shieldedPassCompleted()
+        coordinator.shieldedPassCompleted()
+        await waitUntil { store.state == .held(expected: 12) }
+        XCTAssertEqual(store.state, .held(expected: 12))
+    }
+
     func testAFailedHoldReadKeepsThePublishedHolds() async throws {
         let store = makeStore(FakeSDK())
         let since = Date(timeIntervalSince1970: 1)

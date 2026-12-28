@@ -36,6 +36,9 @@ enum SendSuccessView: Equatable {
 /// and no action but Close.
 struct SendSuccessDetails: Equatable {
     let amountDuffs: Int64
+    /// A contact payment's amount as its plan sent it, every credit, without the unit (Confirm's
+    /// `exactAmountFigure`): drawn in place of `amountDuffs`; nil for every other send.
+    var exactAmountFigure: String? = nil
     /// The amount is the estimate of a Max whose payout is what the charged fee leaves: it shows with "~", and its
     /// fiat value too.
     let isAmountEstimate: Bool
@@ -56,7 +59,7 @@ struct SendSuccessDetails: Equatable {
     /// The same send, sent at `date` (a held lock finished later than Confirm sent).
     func sent(at date: Date) -> SendSuccessDetails {
         SendSuccessDetails(
-            amountDuffs: amountDuffs, isAmountEstimate: isAmountEstimate,
+            amountDuffs: amountDuffs, exactAmountFigure: exactAmountFigure, isAmountEstimate: isAmountEstimate,
             amountAccessibilityText: amountAccessibilityText, fiatText: fiatText, fromText: fromText, toText: toText,
             feeText: feeText, feeAccessibilityText: feeAccessibilityText, date: date,
             dateText: Self.dateText(of: date))
@@ -117,6 +120,8 @@ struct SendFailedContent: Equatable {
     let reason: String
     /// "Nothing was sent. Your money is still in your <source> balance."
     let info: String
+    /// Retry only where a repeat can end differently (`NotSentReason.offersRetry`, AC-17).
+    var offersRetry = true
 }
 
 /// Where a send outcome goes after Confirm (SCR-09, SCR-10).
@@ -149,9 +154,16 @@ struct SendOutcomeRouter {
             return .lockHeld(lock)
         case .notSent(let reason):
             return .sendFailed(SendFailedContent(
-                title: String(localized: "Send failed", comment: "Send › Send failed sheet: title, the payment did not go through."),
+                title: reason == .earlierPaymentMayArrive
+                    ? String(localized: "Nothing was sent now", comment: "Send › Send failed sheet: title, this attempt sent nothing; an earlier attempt of the same payment may still reach the recipient.")
+                    : String(localized: "Send failed", comment: "Send › Send failed sheet: title, the payment did not go through."),
                 reason: reason.localizedMessage,
-                info: String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "Send › Send failed sheet: message. %@ = the name of the balance the payment came from, Core, Shielded, Platform or Identity.")))
+                // An earlier payment may be this same one and may already have paid: no claim about the balance.
+                // It can come from any source of the wallet, so the line names none.
+                info: reason == .earlierPaymentMayArrive
+                    ? String(localized: "This payment was not sent. An earlier payment from this wallet may still arrive.", comment: "Send › Send failed sheet: message, this payment was not sent; an earlier payment from this wallet, from any of its balances, may still reach its recipient.")
+                    : String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "Send › Send failed sheet: message. %@ = the name of the balance the payment came from, Core, Shielded, Platform or Identity."),
+                offersRetry: reason.offersRetry))
         }
     }
 }

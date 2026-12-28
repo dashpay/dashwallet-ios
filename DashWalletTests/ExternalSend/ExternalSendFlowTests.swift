@@ -88,6 +88,8 @@ final class ExternalSendFlowTests: XCTestCase {
         let fetcher: FakePaymentRequests
         let clipboard: FakeClipboard
         let balances: FakeBalances
+        /// Shielded's and Identity Shielded's state: their reads and readable events.
+        let states: ShieldedSourceStates
         let identity: FakeCurrentIdentity
         let restoreSync: RestoreSyncState
         let finishes: FinishLog
@@ -106,10 +108,12 @@ final class ExternalSendFlowTests: XCTestCase {
     private func makeHarness(
         balances: [SendSource: UInt64]? = nil, fetchResult: Result<PaymentRequestDetails, Error>? = nil,
         executor customExecutor: ExternalSendExecuting? = nil, lockResumer: HeldAssetLockResuming? = nil,
-        proverWarmUp: ShieldedProverWarmUp? = nil
+        proverWarmUp: ShieldedProverWarmUp? = nil, maxPlanner: SendMaxPlanning = FakeMaxPlanner()
     ) -> Harness {
         let table = balances ?? [.core: 5 * oneDash, .shielded: 3 * oneDash, .platform: 2 * oneDash]
-        let fakeBalances = FakeBalances(values: table)
+        let states = ShieldedSourceStates(
+            shieldedDuffs: table[.shielded], identityShieldedDuffs: table[.identityShielded])
+        let fakeBalances = FakeBalances(values: table, states: states)
         let executor = FakeExecutor()
         let estimator = FakeEstimator()
         let lookup = FakeLookup()
@@ -120,17 +124,20 @@ final class ExternalSendFlowTests: XCTestCase {
         if let fetchResult { fetcher.result = fetchResult }
         let flow = ExternalSendFlow(
             network: network, identityLookup: lookup, executor: customExecutor ?? executor, balances: fakeBalances,
-            feeEstimator: estimator, maxPlanner: FakeMaxPlanner(), converter: FakeConverter(),
+            feeEstimator: estimator, maxPlanner: maxPlanner, converter: FakeConverter(),
             currentIdentity: identity, paymentRequests: fetcher, clipboard: clipboard,
             initialRestoreSync: Just(false).eraseToAnyPublisher(),
             initialRestoreSyncNow: { restoreSync.isRunning }, lockResumer: lockResumer ?? FakeLockResumer(),
             proverWarmUp: proverWarmUp ?? ShieldedProverWarmUp(
-                isHostReady: { false }, shieldedCredits: { nil }, isProverReady: { true }, build: {}, log: { _ in }))
+                isHostReady: { false }, shieldedCredits: { nil }, isProverReady: { true }, build: {}, log: { _ in }),
+            contactPlanChecks: FakeContactPlanChecks(), contactSmallestFee: { 114_140_001 },
+            sourceReadability: states.readability)
         let log = FinishLog()
         flow.onFinish = { log.all.append($0) }
         flow.onRequestFailed = { log.requestFailures.append($0) }
         return Harness(flow: flow, executor: executor, estimator: estimator, lookup: lookup, fetcher: fetcher,
-                       clipboard: clipboard, balances: fakeBalances, identity: identity, restoreSync: restoreSync,
+                       clipboard: clipboard, balances: fakeBalances, states: states, identity: identity,
+                       restoreSync: restoreSync,
                        finishes: log)
     }
 
@@ -494,6 +501,8 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(send.amountDuffs, oneDash * 3 / 2)
         XCTAssertEqual(send.source, .core)
         XCTAssertEqual(send.shortAddress, SendAmountViewModel.shortAddress(of: coreDestination()))
+        XCTAssertEqual(send.toCardTrailingText, send.shortAddress, "an address keeps its short form as trailing text")
+        XCTAssertNil(send.toCardSubtitle)
     }
 
     /// The scanner's own fetch failed and it cleared the request: the flow opens the code's Core address with its
@@ -1098,6 +1107,40 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertFalse(send.isContinueEnabled)
     }
 
+    /// Continue's prepare found the source held (a hold that started while Send was open): Confirm closes back onto
+    /// Send, which reads the source again and says it is not read, with the amount kept.
+    func testASourceHeldAtContinueReadsTheSourceAgainOnSend() async throws {
+        let harness = makeHarness()
+        harness.executor.prepareResults = [.failure(.sourceHeld)]
+        let send = try await openSend(harness, pinned: .shielded)
+        XCTAssertTrue(send.isContinueEnabled)
+        let reads = harness.balances.reads
+        XCTAssertFalse(harness.states.hasPendingEvents, "the events Send opened on were delivered as it subscribed")
+        harness.states.startHold(.shielded)
+
+        await send.proceed()
+        let deadline = Date().addingTimeInterval(5)
+        while send.state != .sourceNotRead, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
+        // The unreadable event lands after Send found the source held.
+        harness.states.deliverEvents()
+
+        XCTAssertEqual(harness.flow.step, .send)
+        XCTAssertNil(harness.flow.confirmViewModel)
+        XCTAssertGreaterThan(harness.balances.reads, reads, "Send reads the source again")
+        XCTAssertEqual(send.state, .sourceNotRead)
+        XCTAssertFalse(send.isContinueEnabled)
+        XCTAssertEqual(send.amountDuffs, oneDash, "the amount is kept")
+
+        // Read once the hold ends, on its readable event: the amount is not marked refused, as «Balance not enough»
+        // would mark it.
+        harness.states.endHold(.shielded)
+        harness.states.deliverEvents()
+        let ready = Date().addingTimeInterval(5)
+        while send.state != .ready, Date() < ready { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(send.state, .ready)
+        XCTAssertTrue(send.isContinueEnabled)
+    }
+
     /// A prepare that cannot read the fee or the balance stays on Send, which opens its own could-not-calculate
     /// dialog with Try again.
     func testAFeeFailureAtContinueStaysOnSendWithItsRetry() async throws {
@@ -1595,6 +1638,73 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.finishes.all.count, 1)
         XCTAssertEqual(content.reason, NotSentReason.offline.localizedMessage)
         XCTAssertNotEqual(harness.flow.step, .sendFailed(content), "no sheet opens for a host that is gone")
+    }
+
+    #if DASHPAY
+    /// Every outcome of a detached flow ends it, with what it means: a contact payment whose plan no longer held at
+    /// the send (`.notSent(.balanceChanged)`, which Confirm turns into a return to Send) has no Send to go back to once
+    /// its host left, so it ends the flow once, as not sent, and the host that holds the flow hears it.
+    func testAContactPaymentsPlanChangeAfterItsHostLeftEndsTheFlowAsNotSent() async throws {
+        let harness = makeHarness()
+        harness.executor.holdsSend = true
+        harness.executor.sendOutcome = .notSent(.balanceChanged)
+        let contact = ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))
+        await harness.flow.start(destination: Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))))
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await send.load()
+        XCTAssertEqual(send.route, .shieldedToContact)
+        await send.setAmountText("0.01")
+        await send.proceed()
+        let confirm = try XCTUnwrap(harness.flow.confirmViewModel)
+        let sending = Task { await confirm.confirm() }
+        for _ in 0 ..< 200 where !harness.executor.isHoldingSend { await Task.yield() }
+        XCTAssertTrue(harness.flow.isSending)
+        harness.flow.detach()
+
+        harness.executor.releaseSend()
+        await sending.value
+
+        guard case .failedAfterLeaving(let content) = harness.finishes.all.first else {
+            return XCTFail("expected failedAfterLeaving, got \(harness.finishes.all)")
+        }
+        XCTAssertEqual(harness.finishes.all.count, 1, "the flow ended once, with no success")
+        XCTAssertEqual(content.reason, NotSentReason.failed.localizedMessage)
+    }
+    #endif
+
+    /// A contact payment starts only while its Confirm is on screen: while Confirm's Send asks for the PIN nothing is
+    /// sending, so the host's dismissal (a link, a scan, DashConnect) ends the flow closed and voids the check, and a
+    /// PIN given afterwards sends nothing. With Confirm still on screen a given check sends as before.
+    func testADismissalWhileConfirmsCheckIsAskedSendsNothing() async throws {
+        for dismissed in [true, false] {
+            let harness = makeHarness()
+            harness.executor.holdsAuthorize = true
+            let confirm = try await openConfirm(harness)
+            let confirming = Task { await confirm.confirm() }
+            for _ in 0 ..< 200 where !harness.executor.isHoldingAuthorize { await Task.yield() }
+            XCTAssertEqual(confirm.state, .authorizing)
+            XCTAssertFalse(harness.flow.isSending, "nothing is sending while the check is asked")
+            XCTAssertFalse(confirm.isDismissLocked)
+            XCTAssertFalse(confirm.isConfirmEnabled, "no second tap while the check is asked")
+            if dismissed {
+                // What the host does when it leaves with no send running (`viewDidDisappear`).
+                harness.flow.detach()
+                harness.flow.close()
+            }
+
+            harness.executor.releaseAuthorize()
+            await confirming.value
+
+            XCTAssertEqual(harness.executor.sendCount, dismissed ? 0 : 1, "dismissed=\(dismissed)")
+            if dismissed {
+                XCTAssertEqual(harness.finishes.all, [.closed])
+            } else {
+                guard case .success = harness.finishes.all.first else {
+                    return XCTFail("expected success, got \(harness.finishes.all)")
+                }
+            }
+        }
     }
 
     /// A lock held while the host was gone: no sheet opens for it; a Toast says to finish it from the transaction
@@ -2735,6 +2845,115 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.finishes.all, [.closed])
     }
 
+    // MARK: - A contact payment back on Send (AC-06, AC-13, AC-14, SCR-04 «returned»)
+
+    private func openContactSend(_ harness: Harness) async throws -> SendAmountViewModel {
+        let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice",
+                                          createdAt: Date(timeIntervalSince1970: 1))
+        await harness.flow.start(destination: Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))))
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await send.load()
+        return send
+    }
+
+    /// Waits until `done` holds, for up to 5 s of wall time (a busy test host cannot outrun it).
+    private func settle(_ send: SendAmountViewModel, _ done: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(5)
+        while !done(), Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
+    }
+
+    /// Continue's prepare refused the contact payment: the flow returns to the same Send, which shows the refusal
+    /// with the amount kept.
+    func testAContactRefusedAtContinueShowsTheRefusalOnSend() async throws {
+        let harness = makeHarness(balances: [.shielded: 3 * oneDash])
+        let send = try await openContactSend(harness)
+        await send.setAmountText("0.5")
+        harness.executor.contactRefusal = .notPublished
+        await send.proceed()
+
+        XCTAssertEqual(harness.flow.step, .send)
+        XCTAssertIdentical(harness.flow.sendViewModel, send)
+        XCTAssertNil(harness.flow.confirmViewModel)
+        XCTAssertEqual(send.amountErrorMessage, ContactPrepareRefusal.notPublished.message)
+        XCTAssertEqual(send.amountDuffs, oneDash / 2)
+    }
+
+    /// Confirm found the plan changed: the flow returns to the same Send, which reads the balance again and offers
+    /// the same amount for a new review, with no text.
+    func testAContactPaymentWhosePlanChangedReturnsToSendReadyToReviewAgain() async throws {
+        let harness = makeHarness(balances: [.shielded: 3 * oneDash])
+        harness.executor.sendOutcome = .notSent(.balanceChanged)
+        let send = try await openContactSend(harness)
+        await send.setAmountText("0.5")
+        await send.proceed()
+        let reads = harness.balances.reads
+        await harness.flow.confirmViewModel?.confirm()
+        await settle(send) { harness.balances.reads > reads && send.isContinueEnabled }
+
+        XCTAssertEqual(harness.flow.step, .send)
+        XCTAssertIdentical(harness.flow.sendViewModel, send)
+        XCTAssertGreaterThan(harness.balances.reads, reads, "the balance is read again")
+        XCTAssertEqual(send.amountDuffs, oneDash / 2)
+        XCTAssertNil(send.amountErrorMessage)
+        XCTAssertTrue(send.isContinueEnabled)
+    }
+
+    /// A Max returned after the plan changed is planned again and sent as a Max, never as the old number.
+    func testAContactMaxWhosePlanChangedIsPlannedAgain() async throws {
+        let planner = FakeSweepPlanner(SendMaxPlan(duffs: 2 * oneDash, sweepCredits: 2 * oneDash * 1000 + 500))
+        let harness = makeHarness(balances: [.shielded: 3 * oneDash], maxPlanner: planner)
+        harness.executor.sendOutcome = .notSent(.balanceChanged)
+        let send = try await openContactSend(harness)
+        await send.tapMax()
+        await send.proceed()
+        planner.plan = SendMaxPlan(duffs: oneDash, sweepCredits: oneDash * 1000 + 500)
+        await harness.flow.confirmViewModel?.confirm()
+        await settle(send) { send.amountDuffs == oneDash && send.isContinueEnabled }
+
+        XCTAssertEqual(send.amountDuffs, oneDash)
+        await send.proceed()
+        XCTAssertEqual(harness.executor.preparedMax.last?.isMax, true)
+        XCTAssertEqual(harness.executor.preparedMax.last?.sweepCredits, oneDash * 1000 + 500)
+    }
+
+    /// Retry from Send failed for a contact: Send reads the source again and a Max is planned again (AC-13, AC-17).
+    func testRetryForAContactReadsTheSourceAgainAndPlansAMaxAgain() async throws {
+        let planner = FakeSweepPlanner(SendMaxPlan(duffs: 2 * oneDash, sweepCredits: 2 * oneDash * 1000 + 500))
+        let harness = makeHarness(balances: [.shielded: 3 * oneDash], maxPlanner: planner)
+        harness.executor.sendOutcome = .notSent(.rejected)
+        let send = try await openContactSend(harness)
+        await send.tapMax()
+        await send.proceed()
+        await harness.flow.confirmViewModel?.confirm()
+        guard case .sendFailed = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        planner.plan = SendMaxPlan(duffs: oneDash, sweepCredits: oneDash * 1000 + 500)
+        let reads = harness.balances.reads
+
+        harness.flow.retryFromSendFailed()
+        await settle(send) { send.amountDuffs == oneDash && send.isContinueEnabled }
+
+        XCTAssertEqual(harness.flow.step, .send)
+        XCTAssertGreaterThan(harness.balances.reads, reads, "the balance is read again")
+        XCTAssertEqual(send.amountDuffs, oneDash)
+        XCTAssertTrue(send.isContinueEnabled)
+    }
+
+    /// A contact's Send was opened from the contact: Back leaves the flow, never to an Address it did not show
+    /// (SCR-04).
+    func testBackFromAContactsSendLeavesTheFlow() async throws {
+        let harness = makeHarness()
+        let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice",
+                                          createdAt: Date(timeIntervalSince1970: 1))
+        await harness.flow.start(destination: Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))))
+        XCTAssertEqual(harness.flow.step, .send)
+
+        harness.flow.backFromSend()
+
+        XCTAssertEqual(harness.finishes.all, [.backToMenu])
+    }
+
     /// The request behind a resolved link is fetched in a task the flow keeps; leaving Address meanwhile cancels it,
     /// so a fetch that returns afterwards does not open Send on a finished flow.
     func testLeavingAddressWhileTheRequestIsFetchedOpensNothingWhenItReturns() async throws {
@@ -3043,24 +3262,33 @@ private final class FakeLookup: IdentityLooking {
 
 private final class FakeBalances: ExternalSendBalanceReading {
     let values: [SendSource: UInt64]
+    /// Shielded and Identity Shielded, read as the live reader reads them (a hold included); nil: from `values`.
+    let states: ShieldedSourceStates?
     /// When set, the next read suspends until `release`.
     var holds = false
     private(set) var reads = 0
     private var held: CheckedContinuation<Void, Never>?
 
-    init(values: [SendSource: UInt64]) {
+    init(values: [SendSource: UInt64], states: ShieldedSourceStates? = nil) {
         self.values = values
+        self.states = states
     }
 
     var isHolding: Bool { held != nil }
 
-    func spendableBalance(of source: SendSource) async -> UInt64? {
+    func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
         reads += 1
         if holds {
             holds = false
             await withCheckedContinuation { held = $0 }
         }
-        return values[source]
+        if let states, let read = await states.read(source) { return read }
+        return values[source].map { .known($0) } ?? .unknown
+    }
+
+    /// As the live reader: a held source has no spendable balance (one read, through `sourceBalance`).
+    func spendableBalance(of source: SendSource) async -> UInt64? {
+        await sourceBalance(of: source).known
     }
 
     func release() {
@@ -3102,6 +3330,30 @@ private final class FakeEstimator: SendFeeEstimating {
     }
 }
 
+/// A sweep planner whose plan a test changes between Max taps.
+private final class FakeSweepPlanner: SendMaxPlanning {
+    var plan: SendMaxPlan?
+
+    init(_ plan: SendMaxPlan?) {
+        self.plan = plan
+    }
+
+    func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
+        plan.map { .planned($0) } ?? .unavailable(reason: nil)
+    }
+    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
+        -> SendFundingCheck { .notChecked }
+    func fundingLimit(route: SendRoute) async -> SendFundingLimit { .none }
+}
+
+/// Feature 1 with no answer, and a paying account whose rest is not read.
+@MainActor
+private final class FakeContactPlanChecks: ContactSourcePlanChecking {
+    func outcome(route: SendRoute, amount: IdentityShieldedSpendAmount) async -> IdentityShieldedPlanOutcome? { nil }
+    func spendableCredits(route: SendRoute) async -> UInt64? { nil }
+    func maxRefusal(route: SendRoute) async -> ContactPrepareRefusal? { nil }
+}
+
 private struct FakeMaxPlanner: SendMaxPlanning {
     func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
         .unavailable(reason: nil)
@@ -3118,6 +3370,7 @@ private struct FakeConverter: SendAmountConverting {
     func fiat(forDuffs duffs: UInt64) -> Decimal? { nil }
     func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
     func fiatText(forDuffs duffs: UInt64) -> String? { nil }
+    func fiatText(forCredits credits: UInt64) -> String? { nil }
 }
 
 /// The executor at its protocol. A Core to Core prepare carries a standard plan with `coreTxHash`, as the live one
@@ -3155,15 +3408,24 @@ private final class FakeExecutor: ExternalSendExecuting {
     /// False: a Core to Core prepare carries no txid, as a routed plan does.
     var coreHasTxid = true
     private(set) var preparedDestinations: [Destination] = []
+    /// Each prepare's Max and the sweep credits it carried.
+    private(set) var preparedMax: [(isMax: Bool, sweepCredits: UInt64?)] = []
     /// Runs when `prepare` is called, before it answers.
     var onPrepare: (() -> Void)?
+    /// When set, the next prepare refuses the contact payment with it.
+    var contactRefusal: ContactPrepareRefusal?
 
     func prepare(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
         destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend {
         preparedDestinations.append(destination)
+        preparedMax.append((isMax, sweepCredits))
         onPrepare?()
+        if let refusal = contactRefusal {
+            contactRefusal = nil
+            throw refusal
+        }
         let fee: UInt64
         if prepareResults.isEmpty {
             fee = 226
@@ -3200,17 +3462,32 @@ private final class FakeExecutor: ExternalSendExecuting {
     /// When set, a send reports that it waits on the network before it answers.
     var reportsSlowNetwork = false
 
-    /// What `authorize` answers, one per call; none left authorizes.
+    /// What `authorize` answers, one per call; none left authorizes (or, with `authorizes` off, a refused prompt).
+    /// When `holdsAuthorize` is set it suspends at the prompt until `releaseAuthorize`.
     var authorizeResults: [ConfirmAuthorization] = []
+    var authorizes = true
+    var holdsAuthorize = false
+    private var heldAuthorize: CheckedContinuation<Void, Never>?
+    var isHoldingAuthorize: Bool { heldAuthorize != nil }
     private(set) var authorizations = 0
     private(set) var sends = 0
+    var sendCount: Int { sends }
+
+    func releaseAuthorize() {
+        holdsAuthorize = false
+        heldAuthorize?.resume()
+        heldAuthorize = nil
+    }
 
     func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
         -> ConfirmAuthorization {
         authorizations += 1
-        let result = authorizeResults.isEmpty ? .authorized : authorizeResults.removeFirst()
-        if case .authorized = result { promptOpens() }
-        return result
+        let result = authorizeResults.isEmpty
+            ? (authorizes ? ConfirmAuthorization.authorized : .promptRefused) : authorizeResults.removeFirst()
+        guard case .authorized = result else { return result }
+        promptOpens()
+        if holdsAuthorize { await withCheckedContinuation { heldAuthorize = $0 } }
+        return authorizes ? result : .promptRefused
     }
 
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {

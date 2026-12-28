@@ -874,6 +874,101 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertTrue(paidRecipients.records.isEmpty)
     }
 
+    /// Through Confirm: a check not given goes back to Send, where Continue reads and plans again, with nothing sent
+    /// and the plan dropped (AC-11); a given one sends the reviewed plan.
+    func testConfirmsTapAsksThenSendsAndANotGivenCheckGoesBackToSend() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        for (result, sends) in [(AuthenticationService.AuthOutcome.cancelled, false),
+                                (.authenticated(usedBiometrics: false), true)] {
+            prompt.result = result
+            let confirm = ConfirmViewModel(
+                request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+            var back: [ConfirmViewModel.BackToSend] = []
+            var outcomes: [SendOutcome] = []
+            confirm.onBackToSend = { back.append($0) }
+            confirm.onOutcome = { outcomes.append($0) }
+            await confirm.start()
+            XCTAssertEqual(confirm.state, .ready)
+            let calls = prompt.calls
+            await confirm.confirm()
+            XCTAssertEqual(prompt.calls, calls + 1)
+            XCTAssertEqual(payments.reviews.count, sends ? 1 : 0, "\(result)")
+            XCTAssertEqual(back, sends ? [] : [.cancelled], "\(result)")
+            XCTAssertEqual(outcomes.count, sends ? 1 : 0, "\(result)")
+        }
+    }
+
+    /// AC-14: a plan that no longer held at the send goes back to Send from Confirm, with no result screen; a flow
+    /// whose host left ends instead (`ExternalSendFlowTests`).
+    func testAPlanThatNoLongerHeldAtTheSendGoesBackToSend() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        payments.outcome = .failed(.shieldedPlanChanged("x", payment: Self.notSent))
+        let confirm = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        var back: [ConfirmViewModel.BackToSend] = []
+        var outcomes: [SendOutcome] = []
+        confirm.onBackToSend = { back.append($0) }
+        confirm.onOutcome = { outcomes.append($0) }
+        await confirm.start()
+        await confirm.confirm()
+        XCTAssertEqual(back, [.planChanged])
+        XCTAssertTrue(outcomes.isEmpty)
+    }
+
+    /// AC-14 before the PIN: a source held or not readable when Confirm's Send is tapped refuses the plan with nothing
+    /// sent; Confirm goes back to Send for a new plan, with no result screen and no PIN, on both contact routes.
+    func testAPlanRefusedBeforeThePinGoesBackToSend() async throws {
+        for (route, source) in [(SendRoute.shieldedToContact, SendSource.shielded),
+                                (.identityShieldedToContact, .identityShielded)] {
+            for unread in [false, true] {
+                balances.heldSources = []
+                balances.unreadSources = []
+                let request = SendAmountRequest(route: route, destination: try destination(), amount: amount,
+                                                isMax: false, isOwnIdentityDestination: false)
+                let confirm = ConfirmViewModel(
+                    request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+                var back: [ConfirmViewModel.BackToSend] = []
+                var outcomes: [SendOutcome] = []
+                confirm.onBackToSend = { back.append($0) }
+                confirm.onOutcome = { outcomes.append($0) }
+                await confirm.start()
+                if unread { balances.unreadSources = [source] } else { balances.heldSources = [source] }
+                let calls = prompt.calls
+
+                await confirm.confirm()
+
+                let name = "\(route) unread=\(unread)"
+                XCTAssertEqual(back, [.planChanged], name)
+                XCTAssertTrue(outcomes.isEmpty, "no result screen: \(name)")
+                XCTAssertEqual(prompt.calls, calls, "no PIN asked: \(name)")
+            }
+        }
+        balances.heldSources = []
+        balances.unreadSources = []
+        XCTAssertTrue(payments.reviews.isEmpty)
+    }
+
+    /// A contact payment starts only while its Confirm is on screen: Confirm closed while its check is asked (the
+    /// host dismissed, Cancel) sends nothing, even when the check is then given.
+    func testConfirmClosedWhileItsCheckIsAskedSendsNothing() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let confirm = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        var back: [ConfirmViewModel.BackToSend] = []
+        var outcomes: [SendOutcome] = []
+        confirm.onBackToSend = { back.append($0) }
+        confirm.onOutcome = { outcomes.append($0) }
+        await confirm.start()
+        prompt.whileAsked = { MainActor.assumeIsolated { confirm.cancel() } }
+        await confirm.confirm()
+        XCTAssertEqual(prompt.calls, 1)
+        XCTAssertEqual(back, [.cancelled])
+        XCTAssertTrue(outcomes.isEmpty)
+        XCTAssertTrue(payments.reviews.isEmpty)
+        XCTAssertTrue(paidRecipients.records.isEmpty)
+    }
+
     /// A payment its own checks already refuse asks nothing on Confirm's Send: the send reports the refusal.
     func testARefusedPaymentAsksNoCheckOnConfirmsSend() async throws {
         struct Refusal {
@@ -938,6 +1033,96 @@ final class ExecutorContactPrepareTests: XCTestCase {
         guard case .authorized = await executor.authorize(prepared) else { return XCTFail("authorized") }
         let outcome = await executor.send(prepared)
         XCTAssertEqual(reason(outcome), .contactNotEstablished)
+        XCTAssertTrue(payments.reviews.isEmpty)
+    }
+
+    // MARK: - Confirm's To row with the changed-address caution (AC-12)
+
+    /// The caution asks the payer to check the new address: the To row shows the whole address the payment pays,
+    /// encoded for the active network, on a line of its own, collapsed or expanded, and VoiceOver reads what the row
+    /// shows. Without the caution the row stays the contact's name and username.
+    func testTheChangedAddressCautionShowsTheAddressThePaymentPays() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let address = try XCTUnwrap(Bech32m.shieldedDisplayAddress(
+            raw43: review.recipient.address, mainnet: WalletEnvironment.isMainnet))
+        let previous = ShieldedTipRecipient(identityId: review.recipient.identityId,
+                                            address: Data(repeating: 0xD5, count: 43))
+        reader.answer = .payable(ShieldedTipReview(
+            recipient: review.recipient, change: .changed(previous: previous), unresolved: false))
+        let changed = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await changed.start()
+        XCTAssertTrue(changed.hasAddressCaution)
+        XCTAssertEqual(changed.cautionAddress, address)
+        let target = try XCTUnwrap(ContactTarget(contact: contact))
+        let title = SendAmountViewModel.contactTitle(of: target)
+        let shown = title + "\n" + target.shownUsername + "\n" + address
+        XCTAssertEqual(changed.toText, shown, "collapsed: the address shows before the caution can be acknowledged")
+        XCTAssertEqual(changed.toAccessibilityValue, title + ", " + target.shownUsername + ", " + address)
+        XCTAssertFalse(changed.isRecipientExpandable, "a contact's row shows all it has")
+        changed.toggleRecipient()
+        XCTAssertEqual(changed.toText, shown)
+        XCTAssertFalse(changed.isConfirmEnabled)
+        changed.acknowledgeAddressCaution()
+        XCTAssertTrue(changed.isConfirmEnabled)
+        XCTAssertEqual(changed.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000)).toText, shown,
+                       "Sent names the contact as Confirm did, with the address the caution asked to check")
+
+        reader.answer = .payable(review)
+        let unchanged = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await unchanged.start()
+        unchanged.toggleRecipient()
+        XCTAssertFalse(unchanged.hasAddressCaution)
+        XCTAssertNil(unchanged.cautionAddress)
+        XCTAssertFalse(unchanged.toText.contains(address))
+        XCTAssertFalse(unchanged.toAccessibilityValue.contains(address))
+        XCTAssertFalse(unchanged.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000)).toText.contains(address))
+    }
+
+    /// The caution's warning asks to check with the contact, locks Confirm until acknowledged on this Confirm only: a
+    /// new Confirm of the same changed recipient asks again.
+    func testAChangedAddressLocksEachConfirmUntilAcknowledged() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let previous = ShieldedTipRecipient(identityId: review.recipient.identityId,
+                                            address: Data(repeating: 0xD5, count: 43))
+        reader.answer = .payable(ShieldedTipReview(
+            recipient: review.recipient, change: .changed(previous: previous), unresolved: false))
+        let first = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await first.start()
+        XCTAssertTrue(first.warnings.contains(
+            "This contact's address changed since you last paid them. Check with them before you send."))
+        XCTAssertFalse(first.isConfirmEnabled)
+        first.acknowledgeAddressCaution()
+        XCTAssertTrue(first.isCautionAcknowledged)
+        XCTAssertTrue(first.isConfirmEnabled)
+
+        let second = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await second.start()
+        XCTAssertTrue(second.hasAddressCaution)
+        XCTAssertFalse(second.isCautionAcknowledged)
+        XCTAssertFalse(second.isConfirmEnabled)
+    }
+
+    /// A caution is never shown without the address it asks to check: a changed recipient whose address cannot be
+    /// shown is not offered on Confirm. Nothing is sent; Send's next Continue reads and plans again.
+    func testAChangedAddressThatCannotBeShownIsNotOffered() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let unshowable = ShieldedTipRecipient(identityId: review.recipient.identityId,
+                                              address: Data(repeating: 0xD4, count: 42))
+        reader.answer = .payable(ShieldedTipReview(
+            recipient: unshowable, change: .changed(previous: review.recipient), unresolved: false))
+        let confirm = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        var back: [ConfirmViewModel.BackToSend] = []
+        confirm.onBackToSend = { back.append($0) }
+        await confirm.start()
+        XCTAssertEqual(back, [.contactRefused(.couldNotBeChecked)])
+        XCTAssertEqual(confirm.state, .preparing)
+        XCTAssertFalse(confirm.hasAddressCaution)
+        XCTAssertFalse(confirm.isConfirmEnabled)
+        await confirm.confirm()
+        XCTAssertEqual(prompt.calls, 0)
         XCTAssertTrue(payments.reviews.isEmpty)
     }
 
