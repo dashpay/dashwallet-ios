@@ -71,6 +71,11 @@ private final class FakeTipSDK: ShieldedSpendSDK {
     ) async throws -> ShieldedSpendPlan {
         throw PlatformWalletError.shieldedPlanChanged("not exercised")
     }
+    func shieldedPlanWithdrawal(
+        account: UInt32, toCoreAddress: String, amount: ShieldedSpendAmount, coreFeePerByte: UInt32
+    ) async throws -> ShieldedSpendPlan {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
     func shieldedIdentityTopUpFromPool(
         account: UInt32, identityId: Data, amount: UInt64, plan: ShieldedSpendPlan?
     ) async throws {}
@@ -270,6 +275,48 @@ final class ContactPaymentCoordinatorTests: XCTestCase {
         XCTAssertTrue(isSent(again), "\(again)")
     }
 
+    /// The refusals the payment meets before its PIN are answered the same, asked without sending, marking or asking
+    /// for a PIN: Confirm's Send asks them before its prompt (`contactPaymentRefusal`). A held or unread source, a
+    /// stale scope, a review already submitted, another payment running; none for a payment that would go.
+    func testThePaymentsRefusalsBeforeItsPINAreAskedWithoutSending() async throws {
+        let f = try makeFixture()
+        let review = try makeReview()
+        XCTAssertNil(f.coordinator.contactPaymentRefusal(review))
+        for refusal in [ShieldedSpendRefusal.held(.pending), .balanceNotRead] {
+            f.gate.refusal = refusal
+            guard case .refused(let asked) = f.coordinator.contactPaymentRefusal(review), asked == refusal else {
+                return XCTFail("\(refusal)")
+            }
+            guard case .refused(let sent) = await f.coordinator.sendContactPayment(review), sent == refusal else {
+                return XCTFail("send \(refusal)")
+            }
+        }
+        f.gate.refusal = nil
+        XCTAssertTrue(f.sdk.tips.isEmpty)
+        XCTAssertEqual(f.authCalls(), 0)
+        XCTAssertNil(f.coordinator.contactPaymentRefusal(review), "asking marks nothing: the review is still sendable")
+        let sent = await f.coordinator.sendContactPayment(review)
+        XCTAssertTrue(isSent(sent), "\(sent)")
+        guard case .alreadySubmitted = f.coordinator.contactPaymentRefusal(review) else {
+            return XCTFail("a submitted review")
+        }
+
+        let stale = try makeFixture(storeScope: makeScope(identity: 2))
+        guard case .staleScope = stale.coordinator.contactPaymentRefusal(try makeReview()) else {
+            return XCTFail("stale scope")
+        }
+
+        let busy = try makeFixture()
+        busy.sdk.holdTip = true
+        let first = Task { await busy.coordinator.sendContactPayment(try makeReview()) }
+        for _ in 0 ..< 200 where !busy.sdk.tipIsHeld { await Task.yield() }
+        guard case .busy = busy.coordinator.contactPaymentRefusal(try makeReview()) else {
+            return XCTFail("another payment running")
+        }
+        busy.sdk.releaseTip()
+        _ = try await first.value
+    }
+
     /// A hold that starts while the PIN is asked is refused at the spend's start: nothing is sent.
     func testAHoldThatStartsAfterThePINIsRefusedAtTheSpend() async throws {
         let f = try makeFixture()
@@ -327,6 +374,23 @@ final class ContactPaymentCoordinatorTests: XCTestCase {
         guard case .busy = outcome else { return XCTFail("\(outcome)") }
         XCTAssertTrue(f.sdk.tips.isEmpty)
         XCTAssertEqual(f.authCalls(), 0, "no PIN is asked for a payment that cannot start")
+    }
+
+    /// The door's answer is asked before Confirm's prompt without taking the door: busy while a route transfer runs,
+    /// and with no PIN asked; the coordinator's own refusals otherwise.
+    func testTheDoorsRefusalIsAskedBeforeThePromptWithoutTakingTheDoor() async throws {
+        let f = try makeFixture()
+        let runner = InternalTransferRunner.makeForTesting(coordinator: f.coordinator)
+        XCTAssertNil(runner.contactPaymentRefusal(try makeReview()))
+        f.gate.refusal = .balanceNotRead
+        guard case .refused(.balanceNotRead) = runner.contactPaymentRefusal(try makeReview()) else {
+            return XCTFail("the coordinator's refusal")
+        }
+        f.gate.refusal = nil
+        let route = await DWIdentityAuthorizer.preauthorized { await runner.start(routeRequest()) }
+        XCTAssertEqual(route, .started)
+        guard case .busy = runner.contactPaymentRefusal(try makeReview()) else { return XCTFail("door") }
+        XCTAssertEqual(f.authCalls(), 0)
     }
 
     /// A contact payment goes through the reviewed-send door: the coordinator's phase while it is sent never reaches

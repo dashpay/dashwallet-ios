@@ -41,8 +41,9 @@ enum SendMaxPlanResult: Equatable {
 
 /// The Max for one route, or why there is none.
 protocol SendMaxPlanning {
-    /// `limit` is the source's read of the route's funding limit, which a Platform to Shielded Max is.
-    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult
+    /// `limit` is the source's read of the route's funding limit, which a Platform to Shielded Max is. `destination`
+    /// is the one a Shielded withdrawal's sweep is planned for (`LiveShieldedSpendPlanner`).
+    func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult
     /// The route's funding step (`PlatformSendFundingChecking.fundingCheck`); `fee` is the estimate, nil when unknown,
     /// `isMax` exempts a Max the seam sizes itself, as preparation does, and `limit` is the source's one read of it.
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
@@ -75,8 +76,8 @@ struct CoreMaxRead {
 /// transfer pays from, less the fee reserve, as preparation checks it. Platform to an Identity is the most the
 /// top-up's input planning can fund (`PlatformPaymentIdentityFundingPolicy.maxFundableDuffs`). A Shielded source's Max
 /// is the SDK's sweep plan for the route's spend (`shieldedPlanSpend`, a withdrawal's capped at Platform's largest
-/// withdrawal), which Continue plans again for exactly those credits. The other route the old Send has no Max for (Core
-/// to an Identity) sends exactly the amount, so their Max is the source balance less the Send screen's fee estimate.
+/// withdrawal), which Continue plans again for exactly those credits. A Core lock to an Identity or a Platform address is
+/// planned from the final coins less the Platform fee and the lock's own fee ceiling (`AssetLockFeeQuote.maxLock`).
 /// The Identity source's Max is the ViewModel's (`AmountRules.identityMax`). A route with no Max now says why, in the
 /// old screens' words, or that what it plans from could not be read (`SendMaxPlanResult.unavailable`).
 struct LiveSendMaxPlanner: SendMaxPlanning {
@@ -87,6 +88,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     private let shieldedPlans: ShieldedSpendPlanning
     /// Whether an earlier Shielded spend still confirms (`ShieldedTransferCoordinator.spendWaitingForConfirmation`).
     private let shieldedSpendWaiting: @MainActor () -> ShieldedSpendWaiting
+    /// The coins a Core lock spends (`AssetLockFeeQuote.pooledCoins`): final now, and all of them.
+    private let pooledCoins: @MainActor () -> AssetLockFeeQuote.PooledCoins?
 
     nonisolated init(fees: SendFeeEstimating = ExternalSendFeeEstimator(),
                      coreRead: @escaping @MainActor () -> CoreMaxRead = { CoreMaxRead.live() },
@@ -95,7 +98,11 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
                      shieldedPlans: ShieldedSpendPlanning = LiveShieldedSpendPlanner(),
                      shieldedSpendWaiting: @escaping @MainActor () -> ShieldedSpendWaiting = {
                          ShieldedTransferCoordinator.spendWaitingForConfirmation()
+                     },
+                     pooledCoins: @escaping @MainActor () -> AssetLockFeeQuote.PooledCoins? = {
+                         AssetLockFeeQuote.pooledCoins()
                      }) {
+        self.pooledCoins = pooledCoins
         self.fees = fees
         self.coreRead = coreRead
         self.fundingCandidates = fundingCandidates
@@ -104,13 +111,30 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         self.shieldedSpendWaiting = shieldedSpendWaiting
     }
 
-    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
+    /// A planned Max is never an amount the route refuses: one below the route's minimum (`SendAmountViewModel
+    /// .minimumDuffs`) is unavailable with Send's minimum reason, and a route whose minimum cannot be read
+    /// (`ExternalSendExecutor.routeMinimum`) has no Max (the fee failure, Try again), as Send reads a typed amount. Applied once, to
+    /// every source's Max, in `SendAmountViewModel.planMax`.
+    @MainActor
+    static func checkingMinimum(_ result: SendMaxPlanResult, route: SendRoute) -> SendMaxPlanResult {
+        // A Max of nothing keeps its own reason (`planMax`): there is no amount to check.
+        guard case .planned(let plan) = result, plan.duffs > 0 else { return result }
+        if ExternalSendExecutor.routeMinimum(route) == .unreadable {
+            return .unavailable(reason: nil)
+        }
+        guard let minimum = SendAmountViewModel.minimumDuffs(route), plan.duffs < minimum else { return result }
+        return .unavailable(reason: SendAmountViewModel.minimumAmountText(minimum))
+    }
+
+    func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
         switch route {
         // A contact's Max is the sweep of the paying account: Shielded's or the active identity's (AC-06).
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity, .shieldedToContact,
              .identityShieldedToContact:
             guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .unavailable(reason: nil) }
-            return await sweepPlan(route, feeKind: feeKind)
+            return await sweepPlan(
+                route, feeKind: feeKind,
+                toCoreAddress: LiveShieldedSpendPlanner.coreAddress(route: route, destination: destination))
         case .coreToShielded:
             return await coreDrainMax()
         // One SDK answer gives the Max or says why there is none, as on the old Send.
@@ -120,8 +144,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             // One read of the wallet state gives the Max and why it is 0.
             let core = await MainActor.run { coreRead() }
             return Self.plan(core.feeAwareMax, zeroReason: core.zeroReason)
-        case .coreToIdentity:
-            return await balanceLessFee(route)
+        case .coreToIdentity, .coreToPlatform:
+            return await lockMax(route)
         case .platformToPlatform:
             let duffs = await platformFunding.transferAccountCredits().map {
                 TransferSpendAmountPolicy.spendableCredits(
@@ -169,18 +193,32 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage))
     }
 
-    /// The Core balance less the fee; unread when the balance or the fee cannot be read. The balance and why it is 0
-    /// come from one read (`CoreMaxRead`): with no Core balance the balance itself is why, in Core to Core's words;
-    /// with one the fee takes, the fee is.
-    private func balanceLessFee(_ route: SendRoute) async -> SendMaxPlanResult {
+    /// A Core lock's Max (to an Identity or a Platform address); unread when the balance, the fee or the coins cannot
+    /// be read. With no Core balance the balance itself is why, in Core to Core's words (`CoreMaxRead`); with coins
+    /// that only fund it once confirmed, that is why; with one the fee takes, the fee is.
+    private func lockMax(_ route: SendRoute) async -> SendMaxPlanResult {
         let core = await MainActor.run { coreRead() }
         guard let balance = core.spendable else { return .unavailable(reason: nil) }
         guard balance > 0 else { return .unavailable(reason: core.zeroReason) }
-        guard case .fee(let fee, _) = await fees.estimate(route: route, amount: balance) else {
+        guard case .fee(let fee, let minerFee) = await fees.estimate(route: route, amount: balance) else {
             return .unavailable(reason: nil)
         }
-        return Self.plan(balance > fee ? balance - fee : 0,
-                         zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+        // Every final coin less the Platform fee and the lock's own fee ceiling (`AssetLockFeeQuote.maxLock`), the
+        // fee Confirm shows; the pool estimate's miner fee is no part of it.
+        let platformFee = fee - min(fee, minerFee)
+        switch AssetLockFeeQuote.maxLock(coins: await MainActor.run(body: { pooledCoins() }), platformFeeDuffs: platformFee) {
+        case .max(let amount, _):
+            return Self.plan(amount, zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+        case let .coversOnceFinal(confirming, nothingUsableYet):
+            return .unavailable(reason: SendAmountError.fundsStillConfirming(
+                confirming, nothingUsableYet: nothingUsableYet).errorDescription)
+        case .cannotCover:
+            return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+        case .tooManyInputs:
+            return .unavailable(reason: CoreShieldedDrainMaxController.inputLimitNotice)
+        case .unreadable:
+            return .unavailable(reason: nil)
+        }
     }
 
     /// The same one-shot quote the controller's `refresh` takes, without its recovery states: a Max transfer still
@@ -236,7 +274,9 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
 
     /// The SDK's sweep plan of the route's spend; a sweep waiting for an earlier spend to confirm says an earlier
     /// payment is pending, without asking the SDK.
-    private func sweepPlan(_ route: SendRoute, feeKind: PlatformWalletManager.ShieldedFeeKind) async -> SendMaxPlanResult {
+    private func sweepPlan(
+        _ route: SendRoute, feeKind: PlatformWalletManager.ShieldedFeeKind, toCoreAddress: String?
+    ) async -> SendMaxPlanResult {
         switch await ShieldedSpendWaiting.of(route, { await MainActor.run(body: { shieldedSpendWaiting() }) }) {
         case .clear:
             break
@@ -249,7 +289,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         }
         let planned: Result<PlannedShieldedSpend, ShieldedRefusal>
         do {
-            planned = .success(try await shieldedPlans.plan(route: route, amount: .sweepAll))
+            planned = .success(try await shieldedPlans.plan(route: route, amount: .sweepAll, toCoreAddress: toCoreAddress))
         } catch {
             let waiting = await ShieldedSpendWaiting.of(route, { await MainActor.run(body: { shieldedSpendWaiting() }) })
             let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: waiting)
@@ -271,12 +311,16 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             guard plan.amountCredits >= PlatformPaymentIdentityFundingPolicy.creditsPerDuff else {
                 return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
             }
-            if let outside = ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind) {
+            // What the recipient receives: a withdrawal's sweep less the Core fee (`WithdrawalCoreFee`).
+            if let outside = ShieldedTransferCoordinator.withdrawalRangeError(plan.recipientCredits, feeKind: feeKind) {
                 return .unavailable(reason: outside.errorDescription)
             }
             return .planned(SendMaxPlan(
-                duffs: plan.amountCredits / PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
-                sweepCredits: plan.amountCredits, sweepFeeCredits: plan.feeCredits))
+                duffs: plan.recipientCredits / PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
+                // Everything that leaves the pool beyond what the recipient receives: the pool fee and, on a
+                // withdrawal, the Core fee the sweep carries.
+                sweepCredits: plan.amountCredits,
+                sweepFeeCredits: plan.totalDebitedCredits - min(plan.totalDebitedCredits, plan.recipientCredits)))
         case .failure(.notesShort):
             return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
         case .failure(.earlierPaymentPending), .failure(.blockedByAnotherPayment):

@@ -57,7 +57,7 @@ struct SendFailedSheet: View {
             }
             HStack(spacing: 8) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Close", comment: "External send"),
+                    text: String(localized: "Close", comment: "Send › Send failed sheet: button, a verb: closes the sheet."),
                     fillsWidth: true,
                     size: .large,
                     style: .tintedGray,
@@ -65,7 +65,7 @@ struct SendFailedSheet: View {
                     .accessibilityIdentifier("send_failed_close")
                 if content.offersRetry {
                     DashUIKit.DashButton(
-                        text: String(localized: "Retry", comment: "External send"),
+                        text: String(localized: "Retry", comment: "Send › Send failed sheet: button, a verb: go back to Send and try the payment again."),
                         isEnabled: !isRetrying,
                         isLoading: isRetrying,
                         fillsWidth: true,
@@ -87,7 +87,10 @@ private func previewSheet(_ reason: NotSentReason, source: String = "Core") -> s
     let content = SendFailedContent(
         title: reason == .earlierPaymentMayArrive ? "Nothing was sent now" : "Send failed",
         reason: reason.localizedMessage,
-        info: "Nothing was sent. Your money is still in your \(source) balance.", offersRetry: reason.offersRetry)
+        info: reason == .earlierPaymentMayArrive
+            ? "This payment was not sent. An earlier payment from this wallet may still arrive."
+            : "Nothing was sent. Your money is still in your \(source) balance.",
+        offersRetry: reason.offersRetry)
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { SendFailedSheet(content: content, onClose: {}, onRetry: {}) }
 }
@@ -106,7 +109,7 @@ private func previewSheet(_ reason: NotSentReason, source: String = "Core") -> s
 
 #Preview("Contact, username moved, no Retry") { previewSheet(.contactUsernameMoved, source: "Shielded") }
 
-#Preview("Contact, earlier payment may arrive") { previewSheet(.earlierPaymentMayArrive, source: "Shielded") }
+#Preview("Contact, earlier payment may arrive") { previewSheet(.earlierPaymentMayArrive) }
 
 #Preview("Failed, generic") { previewSheet(.failed) }
 

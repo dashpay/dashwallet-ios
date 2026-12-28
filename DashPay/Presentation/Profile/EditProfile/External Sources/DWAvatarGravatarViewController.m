@@ -53,8 +53,10 @@ NS_ASSUME_NONNULL_END
     DWAvatarExternalSourceConfig *config = [[DWAvatarExternalSourceConfig alloc] init];
     config.icon = [UIImage imageNamed:@"ava_gravatar"];
     config.title = @"Gravatar";
-    config.subtitle = NSLocalizedString(@"Enter your Gravatar Email ID", nil);
-    config.desc = NSLocalizedString(@"Your Email is not stored in the DashPay wallet nor on any servers. It is used once to get your Gravatar account details and then discarded.", nil);
+    config.subtitle = NSLocalizedString(@"Enter your Gravatar Email ID",
+        @"DashPay › Edit profile › Gravatar photo: subtitle asking for the email address of the user's Gravatar account. Do not translate Gravatar.");
+    config.desc = NSLocalizedString(@"Your Email is not stored in the DashPay wallet nor on any servers. It is used once to get your Gravatar account details and then discarded.",
+        @"DashPay › Edit profile › Gravatar photo: privacy note under the email field. DashPay is the app's name; do not translate Gravatar.");
     config.keyboardType = UIKeyboardTypeEmailAddress;
     config.placeholder = @"example@email.com";
     return config;
@@ -69,7 +71,8 @@ NS_ASSUME_NONNULL_END
         return YES;
     }
     else {
-        [self showError:NSLocalizedString(@"Please enter a valid gravatar email ID.", nil)];
+        [self showError:NSLocalizedString(@"Please enter a valid gravatar email ID.",
+            @"DashPay › Edit profile › Gravatar photo: error when the entered text is not a valid email address. Do not translate Gravatar.")];
         return NO;
     }
 }
@@ -99,7 +102,8 @@ NS_ASSUME_NONNULL_END
                            [strongSelf.delegate externalSourceViewController:self didLoadImage:image url:url shouldCrop:NO];
                        }
                        else {
-                           [strongSelf showError:NSLocalizedString(@"Unable to fetch your Gravatar. Please enter a valid gravatar email ID.", nil)];
+                           [strongSelf showError:NSLocalizedString(@"Unable to fetch your Gravatar. Please enter a valid gravatar email ID.",
+                               @"DashPay › Edit profile › Gravatar photo: error when no Gravatar picture could be loaded for the entered email. Do not translate Gravatar.")];
                        }
                    }];
 }

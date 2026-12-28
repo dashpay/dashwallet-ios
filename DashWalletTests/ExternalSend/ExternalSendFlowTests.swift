@@ -89,6 +89,8 @@ final class ExternalSendFlowTests: XCTestCase {
         let fetcher: FakePaymentRequests
         let clipboard: FakeClipboard
         let balances: FakeBalances
+        /// Shielded's and Identity Shielded's state: their reads and readable events.
+        let states: ShieldedSourceStates
         let identity: FakeCurrentIdentity
         let restoreSync: RestoreSyncState
         let finishes: FinishLog
@@ -110,7 +112,9 @@ final class ExternalSendFlowTests: XCTestCase {
         proverWarmUp: ShieldedProverWarmUp? = nil, maxPlanner: SendMaxPlanning = FakeMaxPlanner()
     ) -> Harness {
         let table = balances ?? [.core: 5 * oneDash, .shielded: 3 * oneDash, .platform: 2 * oneDash]
-        let fakeBalances = FakeBalances(values: table)
+        let states = ShieldedSourceStates(
+            shieldedDuffs: table[.shielded], identityShieldedDuffs: table[.identityShielded])
+        let fakeBalances = FakeBalances(values: table, states: states)
         let executor = FakeExecutor()
         let estimator = FakeEstimator()
         let lookup = FakeLookup()
@@ -128,12 +132,13 @@ final class ExternalSendFlowTests: XCTestCase {
             proverWarmUp: proverWarmUp ?? ShieldedProverWarmUp(
                 isHostReady: { false }, shieldedCredits: { nil }, isProverReady: { true }, build: {}, log: { _ in }),
             contactPlanChecks: FakeContactPlanChecks(), contactSmallestFee: { 114_140_001 },
-            sourceBecameReadable: Empty().eraseToAnyPublisher())
+            sourceReadability: states.readability)
         let log = FinishLog()
         flow.onFinish = { log.all.append($0) }
         flow.onRequestFailed = { log.requestFailures.append($0) }
         return Harness(flow: flow, executor: executor, estimator: estimator, lookup: lookup, fetcher: fetcher,
-                       clipboard: clipboard, balances: fakeBalances, identity: identity, restoreSync: restoreSync,
+                       clipboard: clipboard, balances: fakeBalances, states: states, identity: identity,
+                       restoreSync: restoreSync,
                        finishes: log)
     }
 
@@ -179,15 +184,15 @@ final class ExternalSendFlowTests: XCTestCase {
     private func executor(paymentRequestSend: FakePaymentRequestSend) -> ExternalSendExecutor {
         ExternalSendExecutor(
             paymentRequestSend: paymentRequestSend,
-            balances: FakeBalances(values: [.core: 5 * oneDash]), logOutcome: { _, _ in },
+            balances: FakeBalances(values: [.core: 5 * oneDash]), prompt: AllowingPrompt(), logOutcome: { _, _ in },
             paymentNetwork: { .testnet })
     }
 
     /// Opens Send for a Core address and enters `amount` duffs, so Continue is enabled.
-    private func openSend(_ harness: Harness, pinned: SendSource? = nil,
+    private func openSend(_ harness: Harness, pinned: SendSource? = nil, address: String? = nil,
                           amount: String = "1") async throws -> SendAmountViewModel {
         if let pinned { harness.flow.start(pinned: pinned) } else { harness.flow.start() }
-        harness.flow.addressViewModel?.setText(coreAddress)
+        harness.flow.addressViewModel?.setText(address ?? coreAddress)
         await harness.flow.addressViewModel?.continueTapped()
         let send = try XCTUnwrap(harness.flow.sendViewModel)
         await send.load()
@@ -935,7 +940,7 @@ final class ExternalSendFlowTests: XCTestCase {
             fetchResult: .failure(FakeFetchError(message: "Request expired")),
             executor: ExternalSendExecutor(
                 standardSend: standardSend, balances: FakeBalances(values: [.core: 5 * oneDash]),
-                logOutcome: { _, _ in }, paymentNetwork: { .testnet }))
+                prompt: AllowingPrompt(), logOutcome: { _, _ in }, paymentNetwork: { .testnet }))
 
         await scan(
             harness, "dash:\(coreAddress)?amount=1&r=\(requestURL.absoluteString)&sender=merchantapp",
@@ -989,8 +994,8 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(confirm.amountDuffs, Int64(oneDash))
     }
 
-    /// The PIN prompt and the Confirm sheet must never be presented at once: Continue authenticates and prepares
-    /// while Send is on screen with Continue busy, and Confirm opens only afterwards.
+    /// Continue prepares while Send is on screen with Continue busy, and Confirm opens only afterwards; the PIN
+    /// prompt comes on Confirm's Send (ADR-0093).
     func testContinuePreparesWhileSendIsShownAndOpensConfirmWhenPrepared() async throws {
         let harness = makeHarness()
         let send = try await openSend(harness)
@@ -1015,22 +1020,50 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertFalse(send.isContinueLoading)
     }
 
-    func testCancelledAuthenticationAtContinueNeverOpensConfirm() async throws {
+    /// ADR-0093: a cancelled or failed prompt sends nothing and goes back to Send, where Continue prepares again.
+    func testARefusedPromptOnConfirmsSendGoesBackToSend() async throws {
+        for refusal in [ConfirmAuthorization.promptRefused] {
+            let harness = makeHarness()
+            harness.executor.authorizeResults = [refusal]
+            let send = try await openSend(harness)
+            await send.proceed()
+            let confirm = try XCTUnwrap(harness.flow.confirmViewModel)
+            XCTAssertEqual(harness.executor.authorizations, 0, "Continue asks for no PIN")
+
+            await confirm.confirm()
+
+            XCTAssertEqual(harness.executor.authorizations, 1, "\(refusal)")
+            XCTAssertEqual(harness.flow.step, .send, "\(refusal): nothing was sent; back on Send")
+            XCTAssertNil(harness.flow.confirmViewModel, "\(refusal)")
+            XCTAssertEqual(harness.executor.sends, 0, "\(refusal)")
+            XCTAssertTrue(harness.finishes.all.isEmpty, "\(refusal)")
+
+            await confirm.confirm()
+            XCTAssertEqual(harness.executor.sends, 0, "\(refusal): the closed Confirm sends nothing")
+
+            await send.proceed()
+            let again = try XCTUnwrap(harness.flow.confirmViewModel, "\(refusal): Continue prepares again")
+            await again.confirm()
+
+            XCTAssertEqual(harness.executor.authorizations, 2, "\(refusal): the next Send asks again, once")
+            XCTAssertEqual(harness.executor.sends, 1, "\(refusal)")
+        }
+    }
+
+    /// A refusal Confirm's Send found before its prompt ends the send on Send failed, in its own words; nothing is
+    /// sent and no prompt was asked.
+    func testARefusalBeforeThePromptEndsOnSendFailed() async throws {
         let harness = makeHarness()
-        harness.executor.prepareResults = [.failure(.authenticationCancelled)]
-        let send = try await openSend(harness)
-        var steps: [ExternalSendFlow.Step?] = []
-        let watch = harness.flow.$step.sink { steps.append($0) }
-        defer { watch.cancel() }
+        harness.executor.authorizeResults = [.refused(.notSent(.offline))]
+        let confirm = try await openConfirm(harness)
 
-        await send.proceed()
+        await confirm.confirm()
 
-        XCTAssertEqual(harness.executor.preparedDestinations.count, 1, "Continue tried to prepare")
-        XCTAssertFalse(steps.contains(.confirm), "Confirm never opened: \(steps)")
-        XCTAssertEqual(harness.flow.step, .send)
-        XCTAssertNil(harness.flow.confirmViewModel)
-        XCTAssertFalse(send.isContinueLoading)
-        XCTAssertTrue(send.isContinueEnabled, "Continue can be tapped again")
+        guard case .sendFailed = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        XCTAssertEqual(harness.executor.authorizations, 1)
+        XCTAssertEqual(harness.executor.sends, 0)
     }
 
     func testCancellingConfirmReturnsToSendKeepingTheAmount() async throws {
@@ -1046,7 +1079,7 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertTrue(harness.finishes.all.isEmpty)
     }
 
-    func testAuthenticationNotCompletedReturnsToSendWithoutAnError() async throws {
+    func testAPreparationThatReportsAPromptReturnsToSendWithoutAnError() async throws {
         let harness = makeHarness()
         harness.executor.prepareResults = [.failure(.authenticationCancelled)]
         let send = try await openSend(harness)
@@ -1083,11 +1116,14 @@ final class ExternalSendFlowTests: XCTestCase {
         let send = try await openSend(harness, pinned: .shielded)
         XCTAssertTrue(send.isContinueEnabled)
         let reads = harness.balances.reads
-        harness.balances.heldSources = [.shielded]
+        XCTAssertFalse(harness.states.hasPendingEvents, "the events Send opened on were delivered as it subscribed")
+        harness.states.startHold(.shielded)
 
         await send.proceed()
         let deadline = Date().addingTimeInterval(5)
         while send.state != .sourceNotRead, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
+        // The unreadable event lands after Send found the source held.
+        harness.states.deliverEvents()
 
         XCTAssertEqual(harness.flow.step, .send)
         XCTAssertNil(harness.flow.confirmViewModel)
@@ -1096,15 +1132,18 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertFalse(send.isContinueEnabled)
         XCTAssertEqual(send.amountDuffs, oneDash, "the amount is kept")
 
-        // Read once the hold ends: the amount is not marked refused, as «Balance not enough» would mark it.
-        harness.balances.heldSources = []
-        await send.retryFee()
+        // Read once the hold ends, on its readable event: the amount is not marked refused, as «Balance not enough»
+        // would mark it.
+        harness.states.endHold(.shielded)
+        harness.states.deliverEvents()
+        let ready = Date().addingTimeInterval(5)
+        while send.state != .ready, Date() < ready { try? await Task.sleep(nanoseconds: 1_000_000) }
         XCTAssertEqual(send.state, .ready)
         XCTAssertTrue(send.isContinueEnabled)
     }
 
-    /// Try again inside Confirm would authenticate over the open sheet, so a prepare that cannot read the fee or the
-    /// balance stays on Send, which opens its own could-not-calculate dialog with Try again.
+    /// A prepare that cannot read the fee or the balance stays on Send, which opens its own could-not-calculate
+    /// dialog with Try again.
     func testAFeeFailureAtContinueStaysOnSendWithItsRetry() async throws {
         for failure in [ExternalSendError.feeUnavailable, .balanceUnavailable] {
             let harness = makeHarness()
@@ -1270,6 +1309,26 @@ final class ExternalSendFlowTests: XCTestCase {
 
         XCTAssertEqual(harness.flow.step, .send)
         await eventually(harness.estimator.calls > estimatesBefore, "Send did not call confirmReportedNotEnough")
+    }
+
+    /// Preparation found that only coins still confirming would fund the lock: Send says they are still confirming,
+    /// never the fee failure.
+    func testCoinsStillConfirmingAtContinueReturnToSendWithTheirReason() async throws {
+        let harness = makeHarness()
+        harness.executor.prepareResults = [.failure(.fundsStillConfirming(confirmingDuffs: 70_000_000,
+                                                                          nothingUsableYet: false))]
+        let savedMinOutput = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        defer { ExternalSendFeeEstimator.minOutputCredits = savedMinOutput }
+        let send = try await openSend(harness, address: platformAddress)
+        XCTAssertEqual(send.route, .coreToPlatform, "the asset-lock route that produces this refusal")
+
+        await send.proceed()
+
+        XCTAssertEqual(harness.flow.step, .send)
+        let confirming = SendAmountError.fundsStillConfirming(70_000_000, nothingUsableYet: false).errorDescription
+        await eventually(send.amountErrorMessage == confirming, "Send did not say the funds are still confirming")
+        XCTAssertNotEqual(send.state, .feeFailed)
     }
 
     // MARK: - Outcomes (ADR-0040)
@@ -1580,6 +1639,73 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.finishes.all.count, 1)
         XCTAssertEqual(content.reason, NotSentReason.offline.localizedMessage)
         XCTAssertNotEqual(harness.flow.step, .sendFailed(content), "no sheet opens for a host that is gone")
+    }
+
+    #if DASHPAY
+    /// Every outcome of a detached flow ends it, with what it means: a contact payment whose plan no longer held at
+    /// the send (`.notSent(.balanceChanged)`, which Confirm turns into a return to Send) has no Send to go back to once
+    /// its host left, so it ends the flow once, as not sent, and the host that holds the flow hears it.
+    func testAContactPaymentsPlanChangeAfterItsHostLeftEndsTheFlowAsNotSent() async throws {
+        let harness = makeHarness()
+        harness.executor.holdsSend = true
+        harness.executor.sendOutcome = .notSent(.balanceChanged)
+        let contact = ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))
+        await harness.flow.start(destination: Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))))
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await send.load()
+        XCTAssertEqual(send.route, .shieldedToContact)
+        await send.setAmountText("0.01")
+        await send.proceed()
+        let confirm = try XCTUnwrap(harness.flow.confirmViewModel)
+        let sending = Task { await confirm.confirm() }
+        for _ in 0 ..< 200 where !harness.executor.isHoldingSend { await Task.yield() }
+        XCTAssertTrue(harness.flow.isSending)
+        harness.flow.detach()
+
+        harness.executor.releaseSend()
+        await sending.value
+
+        guard case .failedAfterLeaving(let content) = harness.finishes.all.first else {
+            return XCTFail("expected failedAfterLeaving, got \(harness.finishes.all)")
+        }
+        XCTAssertEqual(harness.finishes.all.count, 1, "the flow ended once, with no success")
+        XCTAssertEqual(content.reason, NotSentReason.failed.localizedMessage)
+    }
+    #endif
+
+    /// A contact payment starts only while its Confirm is on screen: while Confirm's Send asks for the PIN nothing is
+    /// sending, so the host's dismissal (a link, a scan, DashConnect) ends the flow closed and voids the check, and a
+    /// PIN given afterwards sends nothing. With Confirm still on screen a given check sends as before.
+    func testADismissalWhileConfirmsCheckIsAskedSendsNothing() async throws {
+        for dismissed in [true, false] {
+            let harness = makeHarness()
+            harness.executor.holdsAuthorize = true
+            let confirm = try await openConfirm(harness)
+            let confirming = Task { await confirm.confirm() }
+            for _ in 0 ..< 200 where !harness.executor.isHoldingAuthorize { await Task.yield() }
+            XCTAssertEqual(confirm.state, .authorizing)
+            XCTAssertFalse(harness.flow.isSending, "nothing is sending while the check is asked")
+            XCTAssertFalse(confirm.isDismissLocked)
+            XCTAssertFalse(confirm.isConfirmEnabled, "no second tap while the check is asked")
+            if dismissed {
+                // What the host does when it leaves with no send running (`viewDidDisappear`).
+                harness.flow.detach()
+                harness.flow.close()
+            }
+
+            harness.executor.releaseAuthorize()
+            await confirming.value
+
+            XCTAssertEqual(harness.executor.sendCount, dismissed ? 0 : 1, "dismissed=\(dismissed)")
+            if dismissed {
+                XCTAssertEqual(harness.finishes.all, [.closed])
+            } else {
+                guard case .success = harness.finishes.all.first else {
+                    return XCTFail("expected success, got \(harness.finishes.all)")
+                }
+            }
+        }
     }
 
     /// A lock held while the host was gone: no sheet opens for it; a Toast says to finish it from the transaction
@@ -2396,7 +2522,7 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertIdentical(harness.flow.sendViewModel, send)
         XCTAssertEqual(send.amountDuffs, oneDash)
         XCTAssertEqual(send.source, .core)
-        XCTAssertTrue(send.isContinueEnabled, "Continue authenticates again")
+        XCTAssertTrue(send.isContinueEnabled, "Continue prepares again")
         XCTAssertTrue(harness.finishes.all.isEmpty)
     }
 
@@ -2549,6 +2675,53 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.flow.sendViewModel?.source, .core)
         XCTAssertEqual(harness.flow.sendViewModel?.amountDuffs, oneDash * 3 / 2)
         XCTAssertEqual(paymentRequests.sentCount, 2)
+    }
+
+    /// A payment request refused before its PIN (offline here) was given back: Send failed says why, and Retry goes
+    /// back to Send with the same request, fetching nothing (offline, a fetch would only fail).
+    func testARetryAfterARefusalBeforeThePINReturnsToSendWithoutFetching() async throws {
+        let paymentRequests = FakePaymentRequestSend()
+        paymentRequests.prepareError = NSError(
+            domain: WalletSendService.errorDomain, code: WalletSendService.ErrorCode.offline.rawValue)
+        let attempted = details()
+        let harness = makeHarness(fetchResult: .success(attempted),
+                                  executor: executor(paymentRequestSend: paymentRequests))
+        await scan(harness, "dash:?r=\(requestURL.absoluteString)")
+        _ = try await confirmThroughTheFlow(harness)
+        guard case .sendFailed = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+
+        harness.flow.retryFromSendFailed()
+
+        XCTAssertEqual(harness.flow.step, .send)
+        XCTAssertFalse(harness.flow.isRefetchingRequest)
+        XCTAssertEqual(harness.fetcher.fetched, [requestURL], "Retry fetched nothing")
+        let confirmed = try await confirmThroughTheFlow(harness)
+        let confirm = try XCTUnwrap(confirmed)
+        await confirm.confirm()
+        XCTAssertIdentical(paymentRequests.prepared.last, attempted.confirmation, "the same request, built again")
+        XCTAssertEqual(paymentRequests.sentCount, 1)
+    }
+
+    /// Retry builds a payment request again as it is only after a refusal that passes by itself and gave its claim
+    /// back; an expired request, one refused itself (another network), any other failure, or a held claim fetch anew.
+    func testRetryFetchesTheRequestAgainUnlessAPassingRefusalGaveItBack() throws {
+        let box = BIP70ConfirmationBox.fixture(address: coreAddress, amount: oneDash)
+        let request = SendAmountRequest(
+            route: .coreToCore,
+            destination: Destination(type: .paymentRequest, text: coreAddress, paymentRequestURL: requestURL,
+                                     verifiedRequest: box),
+            amount: oneDash, isMax: false, isOwnIdentityDestination: false)
+        typealias Flow = ExternalSendFlow
+        XCTAssertFalse(Flow.failedRequestNeedsRefetch(.notSent(.offline), request: request))
+        XCTAssertFalse(Flow.failedRequestNeedsRefetch(.notSent(.earlierPaymentPending), request: request))
+        for outcome in [SendOutcome.notSent(.expired), .notSent(.failed), .notSent(.rejected), .inFlight] {
+            XCTAssertTrue(Flow.failedRequestNeedsRefetch(outcome, request: request), "\(outcome)")
+        }
+        try box.confirmation.sendGuard.begin()
+        XCTAssertTrue(Flow.failedRequestNeedsRefetch(.notSent(.offline), request: request), "a held claim")
+        box.confirmation.sendGuard.reset()
     }
 
     /// O14: the Send-failed sheet is on screen when Retry's fetch fails, so the error shows there; nothing is presented
@@ -3206,34 +3379,33 @@ private final class FakeLookup: IdentityLooking {
 
 private final class FakeBalances: ExternalSendBalanceReading {
     let values: [SendSource: UInt64]
+    /// Shielded and Identity Shielded, read as the live reader reads them (a hold included); nil: from `values`.
+    let states: ShieldedSourceStates?
     /// When set, the next read suspends until `release`.
     var holds = false
     private(set) var reads = 0
     private var held: CheckedContinuation<Void, Never>?
-    /// Sources held after a transfer.
-    var heldSources: Set<SendSource> = []
 
-    init(values: [SendSource: UInt64]) {
+    init(values: [SendSource: UInt64], states: ShieldedSourceStates? = nil) {
         self.values = values
+        self.states = states
     }
 
     var isHolding: Bool { held != nil }
 
     func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
-        if heldSources.contains(source) {
-            reads += 1
-            return .held
-        }
-        return await spendableBalance(of: source).map { .known($0) } ?? .unknown
-    }
-
-    func spendableBalance(of source: SendSource) async -> UInt64? {
         reads += 1
         if holds {
             holds = false
             await withCheckedContinuation { held = $0 }
         }
-        return values[source]
+        if let states, let read = await states.read(source) { return read }
+        return values[source].map { .known($0) } ?? .unknown
+    }
+
+    /// As the live reader: a held source has no spendable balance (one read, through `sourceBalance`).
+    func spendableBalance(of source: SendSource) async -> UInt64? {
+        await sourceBalance(of: source).known
     }
 
     func release() {
@@ -3283,7 +3455,7 @@ private final class FakeSweepPlanner: SendMaxPlanning {
         self.plan = plan
     }
 
-    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
+    func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
         plan.map { .planned($0) } ?? .unavailable(reason: nil)
     }
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
@@ -3300,7 +3472,9 @@ private final class FakeContactPlanChecks: ContactSourcePlanChecking {
 }
 
 private struct FakeMaxPlanner: SendMaxPlanning {
-    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult { .unavailable(reason: nil) }
+    func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
+        .unavailable(reason: nil)
+    }
     /// Every amount fits; Platform to Core answers with the SDK's acceptance, as the live planner does.
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
         -> SendFundingCheck {
@@ -3313,6 +3487,7 @@ private struct FakeConverter: SendAmountConverting {
     func fiat(forDuffs duffs: UInt64) -> Decimal? { nil }
     func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
     func fiatText(forDuffs duffs: UInt64) -> String? { nil }
+    func fiatText(forCredits credits: UInt64) -> String? { nil }
 }
 
 /// The executor at its protocol. A Core to Core prepare carries a standard plan with `coreTxHash`, as the live one
@@ -3330,6 +3505,15 @@ private final class FakeLockResumer: HeldAssetLockResuming {
         await onResume?()
         if let failure { throw failure }
         return .completed
+    }
+}
+
+/// Confirm's Send prompt, passed: the real executor asks it before every send (ADR-0093).
+@MainActor
+private final class AllowingPrompt: SendAuthenticationPrompting {
+    var didAuthenticate: Bool { false }
+    func authenticate(usingBiometrics: Bool, spendAmount: UInt64?) async -> AuthenticationService.AuthOutcome {
+        .authenticated(usedBiometrics: false)
     }
 }
 
@@ -3395,7 +3579,36 @@ private final class FakeExecutor: ExternalSendExecuting {
     /// When set, a send reports that it waits on the network before it answers.
     var reportsSlowNetwork = false
 
+    /// What `authorize` answers, one per call; none left authorizes (or, with `authorizes` off, a refused prompt).
+    /// When `holdsAuthorize` is set it suspends at the prompt until `releaseAuthorize`.
+    var authorizeResults: [ConfirmAuthorization] = []
+    var authorizes = true
+    var holdsAuthorize = false
+    private var heldAuthorize: CheckedContinuation<Void, Never>?
+    var isHoldingAuthorize: Bool { heldAuthorize != nil }
+    private(set) var authorizations = 0
+    private(set) var sends = 0
+    var sendCount: Int { sends }
+
+    func releaseAuthorize() {
+        holdsAuthorize = false
+        heldAuthorize?.resume()
+        heldAuthorize = nil
+    }
+
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization {
+        authorizations += 1
+        let result = authorizeResults.isEmpty
+            ? (authorizes ? ConfirmAuthorization.authorized : .promptRefused) : authorizeResults.removeFirst()
+        guard case .authorized = result else { return result }
+        promptOpens()
+        if holdsAuthorize { await withCheckedContinuation { heldAuthorize = $0 } }
+        return authorizes ? result : .promptRefused
+    }
+
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
+        sends += 1
         onSend?()
         if reportsSlowNetwork { prepared.onSlowNetwork?() }
         if holdsSend { await withCheckedContinuation { heldSend = $0 } }
@@ -3450,8 +3663,15 @@ private final class FakePaymentRequestSend: CorePaymentRequestSending {
         heldPrepare = nil
     }
 
+    /// Thrown by the next prepare, before the request is claimed (as a refusal before the PIN gives it back).
+    var prepareError: Error?
+
     func preparePaymentRequestSend(_ request: BIP70ConfirmationBox) async throws -> PreparedPaymentRequestSend {
         prepared.append(request)
+        if let prepareError {
+            self.prepareError = nil
+            throw prepareError
+        }
         let txidWire = Self.txidWire(ofPrepare: prepared.count)
         if holdsNextPrepare {
             holdsNextPrepare = false
@@ -3461,6 +3681,11 @@ private final class FakePaymentRequestSend: CorePaymentRequestSending {
                 throw heldFailure
             }
         }
+        // The request's single-use claim, as the live send takes it: held from the build, given back by `release`,
+        // and kept once the send ran. Two preparations of one request may overlap here (the live one refuses the
+        // second): only the one that took the claim gives it back.
+        let claim = request.confirmation.sendGuard
+        let ownsClaim = (try? claim.begin()) != nil
         let txidDisplay = Data(txidWire.reversed())
         return PreparedPaymentRequestSend(
             txidWire: txidWire, fee: 226,
@@ -3471,7 +3696,10 @@ private final class FakePaymentRequestSend: CorePaymentRequestSending {
                     txidHexDisplay: String(repeating: "b2", count: 32), txHashDisplay: txidDisplay, fee: 226,
                     amount: request.amount, primaryAddress: nil, ackMemo: nil, callbackURL: callbackURL)
             },
-            release: { [unowned self] in releases += 1 })
+            release: { [unowned self] in
+                releases += 1
+                if ownsClaim { claim.reset() }
+            })
     }
 }
 

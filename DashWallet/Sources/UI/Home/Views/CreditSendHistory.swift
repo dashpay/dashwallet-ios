@@ -113,7 +113,7 @@ struct CreditSendActivityItem: Identifiable, Equatable {
         switch send.destinationKind {
         case .core:
             return String(
-                localized: "Your Transparent balance", comment: "Shielded activity: source/destination of an internal move")
+                localized: "Your Core balance", comment: "Shielded activity: source/destination of an internal move")
         case .platform:
             return String(
                 localized: "Your Platform balance", comment: "Shielded activity: source/destination of an internal move")
@@ -183,7 +183,7 @@ struct CreditSendActivityDetailsView: View {
                     copyableRow(String(localized: "To", comment: ""), item.destinationName)
                 }
                 if let status = item.trailingStatusText {
-                    infoRow(String(localized: "Status", comment: "Transaction details"), status)
+                    infoRow(String(localized: "Status", comment: "Transaction details › Platform payment: row title of the payment's status, a noun."), status)
                 }
                 infoRow(String(localized: "Date", comment: ""), dateText)
             }

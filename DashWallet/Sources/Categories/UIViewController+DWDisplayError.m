@@ -33,11 +33,11 @@
     NSString *message = [errorStrings componentsJoinedByString:@"\n\n"];
 
     UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:NSLocalizedString(@"Error", nil)
+        alertControllerWithTitle:NSLocalizedString(@"Error", @"Title of an error alert. Noun.")
                          message:message
                   preferredStyle:UIAlertControllerStyleAlert];
 
-    UIAlertAction *okAction = [UIAlertAction actionWithTitle:NSLocalizedString(@"OK", nil)
+    UIAlertAction *okAction = [UIAlertAction actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                                                        style:UIAlertActionStyleCancel
                                                      handler:nil];
     [alert addAction:okAction];

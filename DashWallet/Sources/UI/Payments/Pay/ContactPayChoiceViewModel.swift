@@ -16,6 +16,9 @@
 //
 
 import Foundation
+import SwiftDashSDK
+
+#if DASHPAY
 
 /// The pay choice of an established contact (SCR-02, AC-01, AC-02, AC-03): Core always, Shielded once a fresh read
 /// shows the contact can be paid privately. One read per opening and one per Check again; a new opening reuses
@@ -37,17 +40,17 @@ final class ContactPayChoiceViewModel: ObservableObject {
         var reason: String {
             switch self {
             case .checking:
-                return String(localized: "Checking…", comment: "Pay contact")
+                return String(localized: "Checking…", comment: "Send to a contact › Pay choice sheet: text under the Shielded option while the app reads the contact's profile. Present participle.")
             case .payable:
-                return String(localized: "Private payment. The contact won't see who sent it.", comment: "Pay contact")
+                return String(localized: "Private payment. The contact won't see who sent it.", comment: "Send to a contact › Pay choice sheet: text under the Shielded option: the payment is private, and the contact will not see who paid.")
             case .usernameNotKnown:
-                return String(localized: "This contact's username is not known yet", comment: "Pay contact")
+                return String(localized: "This contact's username is not known yet", comment: "Send to a contact › Pay choice sheet: text under the Shielded option while the contact's DashPay username has not loaded, so a private payment cannot be offered.")
             case .usernameMoved:
-                return String(localized: "This contact's username now belongs to someone else", comment: "Pay contact")
+                return String(localized: "This contact's username now belongs to someone else", comment: "Send to a contact › Pay choice sheet: text under the Shielded option, the contact's username was moved to another DashPay user.")
             case .notPublished:
-                return String(localized: "This contact has not published a shielded address", comment: "Pay contact")
+                return String(localized: "This contact has not published a shielded address", comment: "Send to a contact › Pay choice sheet: text under the Shielded option, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately.")
             case .couldNotBeChecked:
-                return String(localized: "Could not be checked", comment: "Pay contact")
+                return String(localized: "Could not be checked", comment: "Send to a contact › Pay choice sheet: text under the Shielded option, the contact's profile could not be read; the Check again button below tries again.")
             }
         }
     }
@@ -64,8 +67,15 @@ final class ContactPayChoiceViewModel: ObservableObject {
     private var didOpen = false
 
     /// The sheet's title: the contact list's display name, or the username when it holds none (OD-28).
-    var title: String {
-        String(localized: "Pay \(contact.displayTitle)", comment: "Pay contact")
+    var title: String { Self.title(of: contact) }
+
+    /// The title read from `bundle` (the app's when nil). Its own key: "Pay %@" is DashSpend's button, translated for
+    /// an amount, not a person.
+    static func title(of contact: ContactItem, bundle: Bundle? = nil) -> String {
+        String(format: String(
+            localized: "Pay %@ (contact)", defaultValue: "Pay %@", bundle: bundle,
+            comment: "Send to a contact › Pay choice sheet: title of the sheet, a verb: pay the contact (a person). %@ = the contact's name."),
+            contact.displayTitle)
     }
 
     init(contact: ContactItem, reader: ContactRecipientReading) {
@@ -115,9 +125,15 @@ final class ContactPayChoiceViewModel: ObservableObject {
             return
         }
         shielded = .checking
-        let answer = await reader.read(username: username, contactIdentityId: contact.contactIdentityId)
+        // No source is chosen yet: the wallet's Shielded account is read. The pay choice uses only whether the contact
+        // can be paid privately; an earlier payment from the source the send picks is refused at Continue (OD-27).
+        let answer = await reader.read(
+            username: username, contactIdentityId: contact.contactIdentityId, source: Self.readSource)
         shielded = Self.state(for: answer)
     }
+
+    /// The account the pay choice's read names: the wallet's Shielded account, as a Shielded payment pays from.
+    static let readSource = ShieldedTipSource.account(0)
 
     private static func hasUsername(_ contact: ContactItem) -> Bool {
         contact.username.map { !$0.isEmpty } ?? false
@@ -133,3 +149,4 @@ final class ContactPayChoiceViewModel: ObservableObject {
         }
     }
 }
+#endif

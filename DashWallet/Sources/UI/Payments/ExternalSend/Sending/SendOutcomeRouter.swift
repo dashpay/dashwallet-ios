@@ -27,7 +27,7 @@ enum SendSuccessView: Equatable {
     case toast(message: String)
 
     static var sentToast: SendSuccessView {
-        .toast(message: String(localized: "Sent", comment: "External send"))
+        .toast(message: String(localized: "Sent", comment: "Send › success: toast shown over Home after a payment was sent. Past participle."))
     }
 }
 
@@ -36,6 +36,9 @@ enum SendSuccessView: Equatable {
 /// and no action but Close.
 struct SendSuccessDetails: Equatable {
     let amountDuffs: Int64
+    /// A contact payment's amount as its plan sent it, every credit, without the unit (Confirm's
+    /// `exactAmountFigure`): drawn in place of `amountDuffs`; nil for every other send.
+    var exactAmountFigure: String? = nil
     /// The amount is the estimate of a Max whose payout is what the charged fee leaves: it shows with "~", and its
     /// fiat value too.
     let isAmountEstimate: Bool
@@ -56,7 +59,7 @@ struct SendSuccessDetails: Equatable {
     /// The same send, sent at `date` (a held lock finished later than Confirm sent).
     func sent(at date: Date) -> SendSuccessDetails {
         SendSuccessDetails(
-            amountDuffs: amountDuffs, isAmountEstimate: isAmountEstimate,
+            amountDuffs: amountDuffs, exactAmountFigure: exactAmountFigure, isAmountEstimate: isAmountEstimate,
             amountAccessibilityText: amountAccessibilityText, fiatText: fiatText, fromText: fromText, toText: toText,
             feeText: feeText, feeAccessibilityText: feeAccessibilityText, date: date,
             dateText: Self.dateText(of: date))
@@ -85,15 +88,15 @@ struct SendSuccessDetails: Equatable {
 /// A title and the sentence after it, on one line (a Toast, a message box). The joining is a localized format, so a
 /// language can order and punctuate the two its own way.
 enum SendOutcomeText {
-    static var inProgressTitle: String { String(localized: "Send in progress", comment: "External send") }
+    static var inProgressTitle: String { String(localized: "Send in progress", comment: "Send › in progress: title of the notice shown while a payment is still being confirmed.") }
     static var inProgressMessage: String {
-        String(localized: "Don't send it again. It can take a few minutes to finish.", comment: "External send")
+        String(localized: "Don't send it again. It can take a few minutes to finish.", comment: "Send › in progress: message under 'Send in progress': the payment must not be sent again, it can take a few minutes.")
     }
     /// An entry refused because another payment is running: a payment that never started (so not "in progress"),
     /// or the scanner opened then.
-    static var anotherRunningTitle: String { String(localized: "Another payment is in progress", comment: "External send") }
+    static var anotherRunningTitle: String { String(localized: "Another payment is in progress", comment: "Send › scan or link: title of the notice shown when a scan or link is opened while another payment is being sent.") }
     static var notStartedMessage: String {
-        String(localized: "This payment was not started. Try again once the other one finishes.", comment: "External send")
+        String(localized: "This payment was not started. Try again once the other one finishes.", comment: "Send › scan or link: message under 'Another payment is in progress': the new payment was not started.")
     }
     /// The scanner refused before any payment was read: there is no "this payment" to speak of.
     static var tryOnceFinishedMessage: String {
@@ -105,9 +108,9 @@ enum SendOutcomeText {
         let endsSentence = title.last.map { ".!?".contains($0) } ?? false
         return endsSentence
             ? String(localized: "\(title) \(message)",
-                     comment: "External send: a title that already ends a sentence, then the sentence after it")
+                     comment: "Send › result notice: a title that already ends a sentence, then the sentence after it. First %@ = the title, second %@ = the message.")
             : String(localized: "\(title). \(message)",
-                     comment: "External send: a title, then the sentence after it")
+                     comment: "Send › result notice: a title, then the sentence after it. First %@ = the title, second %@ = the message.")
     }
 }
 
@@ -152,10 +155,14 @@ struct SendOutcomeRouter {
         case .notSent(let reason):
             return .sendFailed(SendFailedContent(
                 title: reason == .earlierPaymentMayArrive
-                    ? String(localized: "Nothing was sent now", comment: "External send")
-                    : String(localized: "Send failed", comment: "External send"),
+                    ? String(localized: "Nothing was sent now", comment: "Send › Send failed sheet: title, this attempt sent nothing; an earlier attempt of the same payment may still reach the recipient.")
+                    : String(localized: "Send failed", comment: "Send › Send failed sheet: title, the payment did not go through."),
                 reason: reason.localizedMessage,
-                info: String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "External send"),
+                // An earlier payment may be this same one and may already have paid: no claim about the balance.
+                // It can come from any source of the wallet, so the line names none.
+                info: reason == .earlierPaymentMayArrive
+                    ? String(localized: "This payment was not sent. An earlier payment from this wallet may still arrive.", comment: "Send › Send failed sheet: message, this payment was not sent; an earlier payment from this wallet, from any of its balances, may still reach its recipient.")
+                    : String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "Send › Send failed sheet: message. %@ = the name of the balance the payment came from, Core, Shielded, Platform or Identity."),
                 offersRetry: reason.offersRetry))
         }
     }

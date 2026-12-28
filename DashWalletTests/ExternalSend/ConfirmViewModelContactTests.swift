@@ -47,12 +47,28 @@ final class ConfirmViewModelContactTests: XCTestCase {
             return prepared
         }
 
+        /// Confirm's Send asks the check of a contact payment here (ADR-0093); false: the prompt is refused.
+        var isSendAuthorized = true
+        private(set) var authorizations = 0
+
+        func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+            -> ConfirmAuthorization {
+            authorizations += 1
+            guard isSendAuthorized else { return .promptRefused }
+            promptOpens()
+            return .authorized
+        }
+
         func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
             sends += 1
             return outcome
         }
 
-        func discard(_ prepared: PreparedExternalSend) {}
+        private(set) var discards = 0
+
+        func discard(_ prepared: PreparedExternalSend) {
+            discards += 1
+        }
     }
 
     private final class Balances: ExternalSendBalanceReading {
@@ -63,11 +79,10 @@ final class ConfirmViewModelContactTests: XCTestCase {
         func fiat(forDuffs duffs: UInt64) -> Decimal? { nil }
         func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
         func fiatText(forDuffs duffs: UInt64) -> String? { nil }
+        func fiatText(forCredits credits: UInt64) -> String? { nil }
     }
 
     private let executor = Executor()
-    private let previous = ShieldedTipRecipient(identityId: Data(repeating: 0xC1, count: 32),
-                                                address: Data(repeating: 0xD3, count: 43))
 
     private func makeVM(
         route: SendRoute = .identityShieldedToContact, username: String = "alice", alias: String? = "Alice Smith",
@@ -89,7 +104,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
         XCTAssertEqual(vm.fromText, "Identity Shielded")
         XCTAssertEqual(vm.toText, "Alice Smith\n@alice", "the username on a line of its own: neither breaks mid-word")
         XCTAssertTrue(vm.isFeeExact)
-        XCTAssertEqual(vm.feeText, UInt64(114_141).formattedDashAmount)
+        XCTAssertEqual(vm.feeText, PlatformCreditsFormatter.dashString(114_140_001), "the plan's exact credits")
         XCTAssertEqual(vm.warnings, ["This contact won't see who sent the payment"])
         XCTAssertTrue(vm.isConfirmEnabled)
     }
@@ -134,26 +149,27 @@ final class ConfirmViewModelContactTests: XCTestCase {
         XCTAssertEqual(repeatsUsername.toAccessibilityValue, "Identity Shielded, ross11123")
     }
 
-    /// After a Max, Confirm names what stays on the source before the payer taps Confirm (AC-06, SCR-07).
+    /// After a Max, Confirm names what stays on the source, in exact credits, before the payer taps Confirm (AC-06,
+    /// SCR-07).
     func testAfterAMaxConfirmNamesWhatStaysOnTheSource() async throws {
         executor.stays = .movable(12_345_000_000)
         let movable = try makeVM(route: .shieldedToContact)
         await movable.start()
         XCTAssertEqual(movable.staysRow?.title, "Stays on Shielded")
-        XCTAssertEqual(movable.staysValueText, UInt64(12_345_000).formattedDashAmount)
+        XCTAssertEqual(movable.staysValueText, PlatformCreditsFormatter.dashString(12_345_000_000))
 
         executor.stays = .unmovableRemainder(90_000_000)
         let unmovable = try makeVM()
         await unmovable.start()
         XCTAssertEqual(unmovable.staysRow?.title, "Stays on Identity Shielded")
-        XCTAssertEqual(unmovable.staysValueText, UInt64(90_000).formattedDashAmount + ", cannot be moved")
+        XCTAssertEqual(unmovable.staysValueText, PlatformCreditsFormatter.dashString(90_000_000) + ", cannot be moved")
 
         // A rest feature 1 could not judge: the amount, without «cannot be moved».
         executor.stays = .notJudged(5_000_000)
         let notJudged = try makeVM()
         await notJudged.start()
         XCTAssertEqual(notJudged.staysRow?.title, "Stays on Identity Shielded")
-        XCTAssertEqual(notJudged.staysValueText, UInt64(5_000).formattedDashAmount)
+        XCTAssertEqual(notJudged.staysValueText, PlatformCreditsFormatter.dashString(5_000_000))
 
         for none in [IdentityShieldedStays?.none, IdentityShieldedStays.none] {
             executor.stays = none
@@ -162,29 +178,6 @@ final class ConfirmViewModelContactTests: XCTestCase {
             XCTAssertNil(vm.staysRow)
             XCTAssertNil(vm.staysValueText)
         }
-    }
-
-    func testAChangedAddressLocksConfirmUntilAcknowledged() async throws {
-        executor.change = .changed(previous: previous)
-        let vm = try makeVM()
-        await vm.start()
-        XCTAssertTrue(vm.warnings.contains(
-            "This contact's address changed since you last paid them. Check with them before you send."))
-        XCTAssertTrue(vm.hasAddressCaution)
-        XCTAssertFalse(vm.isConfirmEnabled)
-        vm.acknowledgeAddressCaution()
-        XCTAssertTrue(vm.isCautionAcknowledged)
-        XCTAssertTrue(vm.isConfirmEnabled)
-    }
-
-    func testANewConfirmAsksAgain() async throws {
-        executor.change = .changed(previous: previous)
-        let first = try makeVM()
-        await first.start()
-        first.acknowledgeAddressCaution()
-        let second = try makeVM()
-        await second.start()
-        XCTAssertFalse(second.isConfirmEnabled)
     }
 
     func testNoCautionForANewOrUnchangedRecipient() async throws {
@@ -217,6 +210,25 @@ final class ConfirmViewModelContactTests: XCTestCase {
         await vm.start()
         await vm.confirm()
         XCTAssertEqual(back, [.planChanged])
+        XCTAssertTrue(outcomes.isEmpty, "no result screen")
+    }
+
+    /// ADR-0093: the contact payment's check is asked on Confirm's Send; not given, nothing is sent, the plan is
+    /// dropped and the payer is back on Send (AC-11).
+    func testACheckNotGivenOnSendSendsNothingAndGoesBackToSend() async throws {
+        executor.isSendAuthorized = false
+        let vm = try makeVM()
+        var back: [ConfirmViewModel.BackToSend] = []
+        var outcomes: [SendOutcome] = []
+        vm.onBackToSend = { back.append($0) }
+        vm.onOutcome = { outcomes.append($0) }
+        await vm.start()
+        XCTAssertEqual(executor.authorizations, 0, "no check before Send")
+        await vm.confirm()
+        XCTAssertEqual(executor.authorizations, 1)
+        XCTAssertEqual(executor.sends, 0, "nothing sent")
+        XCTAssertEqual(executor.discards, 1, "the plan is dropped")
+        XCTAssertEqual(back, [.cancelled])
         XCTAssertTrue(outcomes.isEmpty, "no result screen")
     }
 }

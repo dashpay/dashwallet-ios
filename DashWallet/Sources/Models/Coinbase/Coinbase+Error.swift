@@ -34,24 +34,27 @@ extension Coinbase {
             var errorDescription: String? {
                 switch self {
                 case .noActiveUser:
-                    return String(localized: "No active user", comment: "Coinbase")
+                    return String(localized: "No active user", comment: "Coinbase: error message when no Coinbase account is signed in.")
                 case .revokedToken:
-                    return String(localized: "For your security, you have been signed out.", comment: "Coinbase")
+                    return String(localized: "For your security, you have been signed out.",
+                        comment: "Coinbase: error message when Coinbase ended the session; the user has to link the account again.")
                 case .noPaymentMethods:
-                    return String(localized: "Please add a payment method on Coinbase", comment: "Coinbase/Buy Dash")
+                    return String(localized: "Please add a payment method on Coinbase",
+                        comment: "Coinbase › Buy Dash: alert message when the Coinbase account has no payment method.")
                 case .noCashAccount:
-                    return String(localized: "No cash account found", comment: "Coinbase")
+                    return String(localized: "No cash account found",
+                        comment: "Coinbase: error message when the Coinbase account has no account for money such as dollars or euros.")
                 case .rateNotFound:
-                    return String(localized: "Could not find exchange rate.", comment: "")
+                    return String(localized: "Could not find exchange rate.", comment: "Coinbase: error message when the exchange rate needed for the order is not available.")
                 case .depositFailed:
-                    return String(localized: "Couldn't complete the transfer", comment: "Coinbase")
+                    return String(localized: "Couldn't complete the transfer", comment: "Coinbase › Transfer Dash: error when moving Dash from Coinbase to the wallet failed.")
                 }
             }
             
             var failureReason: String? {
                 switch self {
                 case .noPaymentMethods:
-                    return String(localized: "No payment methods found", comment: "Coinbase/Buy Dash")
+                    return String(localized: "No payment methods found", comment: "Coinbase › Buy Dash: title of the alert shown when the Coinbase account has no payment method.")
                 default:
                     return ""
                 }
@@ -60,7 +63,7 @@ extension Coinbase {
             var recoverySuggestion: String? {
                 switch self {
                 case .noPaymentMethods:
-                    return String(localized: "Add", comment: "Coinbase/Buy Dash")
+                    return String(localized: "Add", comment: "Coinbase › Buy Dash: button in the 'no payment method' alert, a verb: add a payment method in Coinbase.")
                 default:
                     return ""
                 }
@@ -74,9 +77,9 @@ extension Coinbase {
             var errorDescription: String? {
                 switch self {
                 case .failedToStartAuthSession:
-                    return String(localized: "Failed to start auth session", comment: "Coinbase")
+                    return String(localized: "Failed to start auth session", comment: "Coinbase: error message when the Coinbase sign-in page could not be opened.")
                 case .failedToRetrieveCode:
-                    return String(localized: "oAuth failed", comment: "Coinbase")
+                    return String(localized: "oAuth failed", comment: "Coinbase: error message when signing in to Coinbase failed. OAuth is the name of a sign-in method.")
                 }
             }
         }
@@ -123,21 +126,27 @@ extension Coinbase {
                 switch self {
                 case .invalidAmount:
                     let amountString = CoreTxConstants.minOutputAmount.formattedDashAmount
-                    return String(localized: "Dash payments can't be less than \(amountString)", comment: "Coinbase")
+                    return String(localized: "Dash payments can't be less than \(amountString)",
+                        comment: "Coinbase › Transfer Dash: error, the amount is below the smallest amount the network accepts. %@ = that minimum with the Dash sign.")
                 case .failedToObtainNewAddress:
-                    return String(localized: "There was an error while obtaining new address", comment: "Coinbase")
+                    return String(localized: "There was an error while obtaining new address",
+                        comment: "Coinbase: error message when the wallet address to receive the Dash could not be obtained.")
                 case .twoFactorRequired:
-                    return String(localized: "Two factor auth required", comment: "Coinbase")
+                    return String(localized: "Two factor auth required", comment: "Coinbase: error message when Coinbase asks for a two-factor authentication code.")
                 case .invalidVerificationCode:
-                    return String(localized: "The code is incorrect. Please check and try again!", comment: "Coinbase")
+                    return String(localized: "The code is incorrect. Please check and try again!",
+                        comment: "Coinbase › Two-factor code screen: error shown when the entered code is wrong.")
                 case .notEnoughFunds:
-                    return String(localized: "Insufficient funds", comment: "Coinbase")
+                    return String(localized: "Insufficient funds", comment: "Coinbase › Transfer Dash: error when the Coinbase account has too little money for the amount.")
                 case .enteredAmountTooLow(let minAmount):
-                    return String(localized: "The minimum amount you can send is \(minAmount)", comment: "Coinbase")
+                    return String(localized: "The minimum amount you can send is \(minAmount)",
+                        comment: "Coinbase › Transfer Dash: error message when the amount is too small. %@ = a Dash amount with its currency code (e.g. DASH 0.1).")
                 case .limitExceded:
-                    return String(localized: "You exceeded the authorization limit on Coinbase.", comment: "Coinbase")
+                    return String(localized: "You exceeded the authorization limit on Coinbase.",
+                        comment: "Coinbase: error message when the amount is over the limit allowed for this wallet's access to Coinbase. Limit = the largest amount allowed.")
                 case .unknown:
-                    return String(localized: "There was an error, please try again later", comment: "Coinbase")
+                    return String(localized: "There was an error, please try again later",
+                        comment: "Coinbase: general error message when a Coinbase request failed for an unknown reason.")
                 case .message(let msg):
                     return msg
                 }
@@ -153,7 +162,8 @@ extension Coinbase {
         var errorDescription: String? {
             switch self {
             case .userSessionRevoked:
-                return String(localized: "For your security, you have been signed out.", comment: "Coinbase")
+                return String(localized: "For your security, you have been signed out.",
+                    comment: "Coinbase: error message when Coinbase ended the session; the user has to link the account again.")
             case .general(let r):
                 return r.localizedDescription
             case .authFailed(let r):
@@ -161,7 +171,7 @@ extension Coinbase {
             case .transactionFailed(let r):
                 return r.localizedDescription
             case .unknownError:
-                return String(localized: "Unknown", comment: "Coinbase")
+                return String(localized: "Unknown", comment: "Shown when a value is not known (a status, a date, a network name, an error type). Adjective.")
             }
         }
     }

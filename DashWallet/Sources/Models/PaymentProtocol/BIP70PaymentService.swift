@@ -38,6 +38,9 @@ protocol WalletSending {
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend
     /// Broadcast a previously-prepared tx; returns the display-order txid hex.
     func broadcast(_ prepared: PreparedSend) async throws -> String
+    /// Throws if the wallet or network that signed `prepared` is no longer the active one: before the merchant or the
+    /// network sees the bytes, and before the PIN is asked for them.
+    func refuseIfSignerChanged(_ prepared: PreparedSend) throws
 }
 
 /// The wallet's own next receive address, for `Payment.refund_to`. nil ⇒ send empty refund_to.
@@ -75,6 +78,13 @@ final class BIP70SendGuard {
         lock.lock()
         claimed = false
         lock.unlock()
+    }
+
+    /// Whether a send holds the claim, or spent it: the request cannot be built again while it does.
+    var isClaimed: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return claimed
     }
 }
 
@@ -260,12 +270,23 @@ final class BIP70PaymentService {
         let recipients = try ScriptAddressCodec.resolveOutputs(details.outputs, network: network)
         guard !recipients.isEmpty else { throw BIP70Error.malformedRequest }
 
-        // A request whose outputs do not sum within UInt64 is malformed, not a crash.
+        // A merchant-controlled total: checked, and within the coin supply.
         var amount: UInt64 = 0
         for recipient in recipients {
-            let (sum, overflowed) = amount.addingReportingOverflow(recipient.amount)
-            guard !overflowed else { throw BIP70Error.malformedRequest }
+            let (sum, overflow) = amount.addingReportingOverflow(recipient.amount)
+            guard !overflow, sum <= kMaxDashSupplyDuffs else { throw BIP70Error.malformedRequest }
             amount = sum
+        }
+        // A payment_url the wallet can't post to is refused, not taken for none: without it the
+        // send would skip the merchant's acknowledgement.
+        var paymentURL: URL?
+        if let raw = details.paymentURL {
+            // Taken as written: a URL Foundation had to repair is not the merchant's endpoint.
+            guard let url = URL(string: raw), url.absoluteString == raw, url.host?.isEmpty == false,
+                  ["http", "https"].contains(url.scheme?.lowercased()) else {
+                throw BIP70Error.malformedRequest
+            }
+            paymentURL = url
         }
         // The fee is charged on top, so the total must fit too.
         let estimatedFee = Self.estimatedFee(recipientCount: recipients.count)
@@ -280,7 +301,7 @@ final class BIP70PaymentService {
             amount: amount,
             estimatedFee: estimatedFee,
             network: network,
-            paymentURL: details.paymentURL.flatMap { URL(string: $0) },
+            paymentURL: paymentURL,
             scheme: scheme,
             merchantData: details.merchantData,
             memo: details.memo,
@@ -340,6 +361,16 @@ final class BIP70PaymentService {
         return BuiltSend(confirmation: confirmation, prepared: prepared)
     }
 
+    /// Throws if the wallet or network that signed `built` is no longer the active one.
+    func refuseIfSignerChanged(_ built: BuiltSend) throws {
+        try wallet.refuseIfSignerChanged(built.prepared)
+    }
+
+    /// Throws `expired` if `built`'s request expired by `clock`: Confirm's Send checks it before its prompt.
+    func refuseIfExpired(_ built: BuiltSend) throws {
+        try Self.assertNotExpired(built.confirmation.request.details.expires, now: clock())
+    }
+
     /// The second half of the send: POST the Payment, then broadcast. Spends the claim `buildForSend` took.
     /// Re-checks expiry first: Confirm builds when it opens and this runs at the tap, so the request may have
     /// expired in between. An expired request releases the claim with nothing POSTed or broadcast. Checks it again
@@ -364,6 +395,15 @@ final class BIP70PaymentService {
             confirmation.sendGuard.reset()
             logger.info("BIP70: built fee \(prepared.fee, privacy: .private) above the approved \(confirmation.estimatedFee, privacy: .private); refused before sending")
             throw BIP70Error.feeAboveConfirmed(builtFee: prepared.fee)
+        }
+
+        // The signing wallet and network are still the active ones, before the merchant sees the bytes: the merchant
+        // can broadcast them, so a refusal at the broadcast would come too late.
+        do {
+            try wallet.refuseIfSignerChanged(prepared)
+        } catch {
+            confirmation.sendGuard.reset()
+            throw error
         }
 
         // 5. Merchant round-trip BEFORE broadcast, if there's a payment_url. A decoded ACK is

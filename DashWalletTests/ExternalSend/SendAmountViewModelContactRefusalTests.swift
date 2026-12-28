@@ -34,6 +34,10 @@ final class SendAmountViewModelContactRefusalTests: XCTestCase {
             throw refusal
         }
 
+        func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+            -> ConfirmAuthorization {
+            .authorized
+        }
         func send(_ prepared: PreparedExternalSend) async -> SendOutcome { .sent }
         func discard(_ prepared: PreparedExternalSend) {}
     }
@@ -56,7 +60,7 @@ final class SendAmountViewModelContactRefusalTests: XCTestCase {
     }
 
     private final class MaxPlanner: SendMaxPlanning {
-        func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult { .unavailable(reason: nil) }
+        func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult { .unavailable(reason: nil) }
         func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
             -> SendFundingCheck {
             .notChecked
@@ -68,6 +72,7 @@ final class SendAmountViewModelContactRefusalTests: XCTestCase {
         func fiat(forDuffs duffs: UInt64) -> Decimal? { nil }
         func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
         func fiatText(forDuffs duffs: UInt64) -> String? { nil }
+        func fiatText(forCredits credits: UInt64) -> String? { nil }
     }
 
     private struct Identity: CurrentIdentityReading {

@@ -52,14 +52,14 @@ struct SendLockHeldSheet: View {
             }
             HStack(spacing: 8) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Close", comment: "External send"),
+                    text: String(localized: "Close", comment: "Send › Finish transfer sheet: button, a verb: closes the sheet without finishing the transfer."),
                     fillsWidth: true,
                     size: .large,
                     style: .tintedGray,
                     action: onClose)
                     .accessibilityIdentifier("send_lock_held_close")
                 DashUIKit.DashButton(
-                    text: String(localized: "Finish", comment: "External send"),
+                    text: String(localized: "Finish", comment: "Send › Finish transfer sheet: button, a verb: finish the held transfer now."),
                     isEnabled: !viewModel.isFinishing,
                     isLoading: viewModel.isFinishing,
                     fillsWidth: true,

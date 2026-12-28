@@ -184,6 +184,39 @@ final class SendLockHeldViewModelTests: XCTestCase {
         }
     }
 
+    /// A lock that pays someone else and records no recipient now can never be finished: a Platform funding without
+    /// its recipients and an unbound top-up without its identity end the sheet, wrapped by the recovery or thrown as
+    /// they are (the identity top-up resume rethrows the SDK's error); a recipients read that failed keeps Try again.
+    func testALockWithoutItsRecipientEndsTheSheetWrappedOrNot() async {
+        let refusals: [Error] = [
+            PlatformAddressSyncCoordinator.SendError.externalLockWithoutRecipients,
+            ShieldedTransferCoordinator.CoordinatorError.transferFailed(
+                PlatformAddressSyncCoordinator.SendError.externalLockWithoutRecipients),
+            PlatformWalletError.assetLockRecipientUnknown("x"),
+        ]
+        for refusal in refusals {
+            for thrown in [AssetLockRecoveryService.RecoveryError.failed("x", underlying: refusal), refusal] {
+                results = []
+                resumer.result = .failure(thrown)
+                let viewModel = makeViewModel()
+
+                await viewModel.finish()
+
+                XCTAssertNil(viewModel.failureMessage, "\(thrown)")
+                XCTAssertEqual(results, [.info(
+                    "This transfer can't be finished here. Check it in the original transaction's details.")],
+                               "\(thrown)")
+            }
+        }
+        results = []
+        resumer.result = .failure(AssetLockRecoveryService.RecoveryError.failed(
+            "x", underlying: PlatformAddressSyncCoordinator.SendError.recordedRecipientsUnreadable))
+        let viewModel = makeViewModel()
+        await viewModel.finish()
+        XCTAssertNotNil(viewModel.failureMessage, "an unreadable read can pass later")
+        XCTAssertTrue(results.isEmpty)
+    }
+
     /// A recipient only unavailable for now (the wallet reloading) is no refusal: the sheet keeps Try again.
     func testARecipientUnavailableForNowKeepsTryAgain() async {
         resumer.result = .failure(AssetLockRecoveryService.RecoveryError.failed(

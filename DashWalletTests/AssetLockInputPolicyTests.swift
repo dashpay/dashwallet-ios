@@ -491,15 +491,28 @@ final class SpendFailureProofTests: XCTestCase {
     private let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
     private let check = AssetLockInputLimit.Check(amountDuffs: 1_000, inputBudget: 100)
 
-    func testAnyFailureBeforeTheSpendCallProvesNothingWasSent() {
-        let errors: [Error] = [
+    /// Before the spend call a failure proves nothing was sent, unless Rust classes it as a payment that may have left
+    /// or a lock it holds: Rust's class outranks where the app thinks the attempt was.
+    func testBeforeTheSpendCallOnlyAnUnclassedOrNotSentFailureProvesNothingWasSent() {
+        let provesIt: [Error] = [
             NSError(domain: "test", code: 1),
             ShieldedTransferCoordinator.CoordinatorError.noWallet,
             ShieldedTransferCoordinator.CoordinatorError.transferFailed(NSError(domain: "test", code: 2)),
-            PlatformWalletError.walletOperation("unclassified", payment: .maybeSent),
+            PlatformWalletError.walletOperation("unclassified"),
+            PlatformWalletError.walletOperation("not sent", payment: notSent),
         ]
-        for error in errors {
+        for error in provesIt {
             XCTAssertTrue(SpendFailureProof.sentNothing(error, afterSpendCall: false), "\(error)")
+        }
+        let lock = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!
+        let classedLeft: [Error] = [
+            PlatformWalletError.walletOperation("maybe sent", payment: .maybeSent),
+            ShieldedTransferCoordinator.CoordinatorError.transferFailed(
+                PlatformWalletError.walletOperation("lock held", payment: PlatformPaymentClass(
+                    delivery: .lockHeld(lock), isRetryable: false))),
+        ]
+        for error in classedLeft {
+            XCTAssertFalse(SpendFailureProof.sentNothing(error, afterSpendCall: false), "\(error)")
         }
     }
 

@@ -296,23 +296,26 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
         var errorDescription: String? {
             switch self {
             case .noWallet:
-                return String(localized: "Wallet is not ready", comment: "DashPay")
+                return String(localized: "Wallet is not ready", comment: "DashPay › Edit profile: error when the wallet is not loaded yet and the profile cannot be saved.")
             case .noModelContainer:
-                return String(localized: "Storage is not configured", comment: "DashPay")
+                return String(localized: "Storage is not configured",
+                    comment: "DashPay › Edit profile: error when the wallet's local storage is not set up and the profile cannot be saved.")
             case .noIdentity:
-                return String(localized: "No DashPay identity is registered", comment: "DashPay")
+                return String(localized: "No DashPay identity is registered",
+                    comment: "DashPay › Edit profile: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.")
             case .authCancelled:
-                return String(localized: "Authentication cancelled", comment: "DashPay")
+                return String(localized: "Authentication cancelled",
+                    comment: "DashPay › Edit profile: error when the user cancelled the PIN or Face ID check, so the profile was not saved.")
             case .authFailed:
-                return String(localized: "Authentication failed", comment: "DashPay")
+                return String(localized: "Authentication failed", comment: "DashPay › Edit profile: error when the PIN or Face ID check failed, so the profile was not saved.")
             case .profileWrite(let underlying):
                 return underlying.localizedDescription
             case .writeInFlight:
                 return String(localized: "A profile change is being written. Save again when it has finished.",
-                              comment: "Profile shielded address")
+                              comment: "DashPay › Edit profile: message when Save is refused because another change to the profile is still being written to Dash Platform.")
             case .targetChanged:
                 return String(localized: "The wallet, the identity or the profile changed meanwhile. Nothing was sent.",
-                              comment: "Profile shielded address")
+                              comment: "DashPay › Edit profile: error when the wallet, the identity or the profile changed after Save was confirmed, so the profile was not saved.")
             }
         }
     }

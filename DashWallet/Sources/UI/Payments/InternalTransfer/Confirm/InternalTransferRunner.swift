@@ -215,7 +215,7 @@ final class InternalTransferRunner: ObservableObject {
     private var isCoreDrainRecovery = false
 
     /// Private: one transfer at a time holds only while every Internal Transfer route and the Identity Shielded
-    /// review go through `shared` (ADR-0109), whose coordinator also sends the review (`sendReviewedPlan(_:)`).
+    /// review go through `shared` (ADR-0123), whose coordinator also sends the review (`sendReviewedPlan(_:)`).
     private convenience init() {
         self.init(coordinator: ShieldedTransferCoordinator())
     }
@@ -669,13 +669,16 @@ final class InternalTransferRunner: ObservableObject {
 @MainActor
 protocol ContactPaymentSending: AnyObject {
     func sendContactPayment(_ review: ContactPaymentReview) async -> ContactPaymentSendOutcome
+    /// What `sendContactPayment` would refuse before anything is sent, asked now without sending, taking the door or
+    /// marking anything; nil when it would be admitted now. Confirm's Send asks it before its prompt.
+    func contactPaymentRefusal(_ review: ContactPaymentReview) -> ContactPaymentSendOutcome?
 }
 
 extension InternalTransferRunner: ContactPaymentSending {}
 
 extension InternalTransferRunner: IdentityShieldedPlanSending {
     /// Sends a reviewed Identity Shielded plan through the runner's coordinator, so one transfer at a time
-    /// holds across every Internal Transfer route (ADR-0109). Refused while a route transfer runs or waits
+    /// holds across every Internal Transfer route (ADR-0123). Refused while a route transfer runs or waits
     /// for its PIN; holds that same door while the review is checked and sent, so no route starts meanwhile.
     func sendReviewedPlan(_ review: IdentityShieldedReview) async -> IdentityShieldedSendOutcome {
         guard let outcome = await throughReviewDoor({ await self.coordinator.sendReviewedPlan(review) }) else {
@@ -696,11 +699,25 @@ extension InternalTransferRunner: IdentityShieldedPlanSending {
         return outcome
     }
 
+    /// The door's refusal of a reviewed contact payment (`.busy`), then the coordinator's own refusals before its PIN
+    /// (`ShieldedTransferCoordinator.contactPaymentRefusal`), asked without taking the door.
+    func contactPaymentRefusal(_ review: ContactPaymentReview) -> ContactPaymentSendOutcome? {
+        guard admitsReviewedSend else {
+            DWLogger.log("Contact payment \(ContactPaymentLog.source(review.source)): before Confirm's prompt, refused, busy")
+            return .busy
+        }
+        return coordinator.contactPaymentRefusal(review)
+    }
+
+    /// Whether the door admits a reviewed send now: no route transfer runs or waits for its PIN, and no other reviewed
+    /// send holds it.
+    private var admitsReviewedSend: Bool { phase != .inFlight && !isAwaitingAuthorization }
+
     /// The one door for a reviewed send: nil while a route transfer runs or waits for its PIN. While the send runs
     /// it holds the door, so no route starts, and the coordinator's phase does not reach the route's state: the
     /// outcome of the route before it stays on screen.
     private func throughReviewDoor<Outcome>(_ send: () async -> Outcome) async -> Outcome? {
-        guard phase != .inFlight, !isAwaitingAuthorization else { return nil }
+        guard admitsReviewedSend else { return nil }
         isAwaitingAuthorization = true
         isSendingReview = true
         defer {

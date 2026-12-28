@@ -157,7 +157,7 @@ class MainMenuViewModel: ObservableObject {
         
         // Explore
         allItems.append(MenuItemModel(
-            title: String(localized: "Explore", comment: ""),
+            title: String(localized: "Explore", comment: "More menu: row title that opens the Explore section (merchants, ATMs, usernames)."),
             icon: .custom("image.explore", maxHeight: 30),
             action: { [weak self] in
                 self?.navigationDestination = .explore
@@ -166,7 +166,7 @@ class MainMenuViewModel: ObservableObject {
         
         // Sync Info
         allItems.append(MenuItemModel(
-            title: String(localized: "Sync Info", comment: ""),
+            title: String(localized: "Sync Info", comment: "Menu › Sync Info: screen title. The screen lists diagnostic pages about how the wallet syncs with the Dash network."),
             icon: .system("arrow.triangle.2.circlepath"),
             action: { [weak self] in
                 self?.navigationDestination = .syncInfo
@@ -176,7 +176,7 @@ class MainMenuViewModel: ObservableObject {
         if showsAdvancedRows {
             // Wallets
             allItems.append(MenuItemModel(
-                title: String(localized: "Wallets", comment: ""),
+                title: String(localized: "Wallets", comment: "More menu: item that opens the list of wallets stored on this device."),
                 icon: .custom(DashIcon.Menu.wallet.rawValue, bundle: .dashUIKit, maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .wallets
@@ -185,7 +185,8 @@ class MainMenuViewModel: ObservableObject {
 
             // Identities — the device's Dash Platform identities (under Wallets)
             allItems.append(MenuItemModel(
-                title: String(localized: "Identities", comment: "Identities"),
+                title: String(localized: "Identities",
+                    comment: "More menu: item that opens the list of Dash Platform identities, the on-chain accounts behind usernames. A noun, plural."),
                 icon: .custom(DashIcon.Menu.identities.rawValue, bundle: .dashUIKit, maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .identities
@@ -195,7 +196,7 @@ class MainMenuViewModel: ObservableObject {
 
         // Security
         allItems.append(MenuItemModel(
-            title: String(localized: "Security", comment: ""),
+            title: String(localized: "Security", comment: "More menu: item that opens the security options (recovery phrase, PIN, biometrics). A noun."),
             icon: .custom(DashIcon.Menu.security.rawValue, bundle: .dashUIKit, maxHeight: 30),
             action: { [weak self] in
                 self?.navigationDestination = .security
@@ -204,7 +205,7 @@ class MainMenuViewModel: ObservableObject {
         
         // Settings
         allItems.append(MenuItemModel(
-            title: String(localized: "Settings", comment: ""),
+            title: String(localized: "Settings", comment: "More menu: item that opens the app's settings. A noun."),
             icon: .custom(DashIcon.Menu.settings.rawValue, bundle: .dashUIKit, maxHeight: 30),
             action: { [weak self] in
                 self?.navigationDestination = .settings
@@ -213,7 +214,7 @@ class MainMenuViewModel: ObservableObject {
         
         // Tools
         allItems.append(MenuItemModel(
-            title: String(localized: "Tools", comment: ""),
+            title: String(localized: "Tools", comment: "Menu: row that opens the Tools screen (key export, CSV export, logs and other utilities). Noun, plural."),
             icon: .custom(DashIcon.Menu.tools.rawValue, bundle: .dashUIKit, maxHeight: 30),
             action: { [weak self] in
                 self?.navigationDestination = .tools
@@ -226,7 +227,8 @@ class MainMenuViewModel: ObservableObject {
         // wallet is in. Behind Settings → "Enable Voting".
         if VotingPrefs.shared.votingEnabled {
             allItems.append(MenuItemModel(
-                title: String(localized: "Voting", comment: ""),
+                title: String(localized: "Voting",
+                    comment: "More menu: row title, a noun: opens Username voting, where masternode owners vote on requested usernames. Keep it short: a menu row."),
                 icon: .custom(DashIcon.Menu.voting.rawValue, bundle: .dashUIKit, maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .voting
@@ -237,7 +239,7 @@ class MainMenuViewModel: ObservableObject {
 
         // Support
         allItems.append(MenuItemModel(
-            title: String(localized: "Support", comment: ""),
+            title: String(localized: "Support", comment: "More menu: item that contacts the Dash support team. A noun."),
             icon: .custom(DashIcon.Menu.support.rawValue, bundle: .dashUIKit, maxHeight: 30),
             action: { [weak self] in
                 self?.navigationDestination = .support
@@ -249,7 +251,7 @@ class MainMenuViewModel: ObservableObject {
         // Masternodes is a Core-side surface every build configuration has.
         if showsAdvancedRows {
             allItems.append(MenuItemModel(
-                title: String(localized: "Governance", comment: "Governance"),
+                title: String(localized: "Governance", comment: "More menu: item that opens the Governance screen with the masternode tools."),
                 icon: .system("server.rack"),
                 action: { [weak self] in
                     self?.navigationDestination = .governance

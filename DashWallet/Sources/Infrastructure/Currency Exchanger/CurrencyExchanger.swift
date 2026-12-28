@@ -281,11 +281,11 @@ extension CurrencyExchanger {
             let amount = try convertDash(amount: dashAmount, to: currency)
             return amount.formattedFiatAmount
         } catch CurrencyExchanger.Error.ratesAreFetching {
-            return String(localized: "Fetching rates…", comment: "Balance")
+            return String(localized: "Fetching rates…", comment: "Shown in place of a money amount in the local currency while the exchange rates are still loading.")
         } catch CurrencyExchanger.Error.ratesNotAvailable {
-            return String(localized: "Fetching rates…", comment: "Balance")
+            return String(localized: "Fetching rates…", comment: "Shown in place of a money amount in the local currency while the exchange rates are still loading.")
         } catch {
-            return String(localized: "Invalid amount", comment: "Balance")
+            return String(localized: "Invalid amount", comment: "Shown in place of a money amount in the local currency when it cannot be calculated.")
         }
     }
 
