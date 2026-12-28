@@ -32,7 +32,8 @@ protocol ContactProfileRefreshing {
 /// The SDK's DashPay pass, run now.
 @MainActor
 protocol DashPaySyncRequesting {
-    func syncNow() async throws
+    /// false when no pass ran: one was already running, or the SDK is shutting down.
+    func syncNow() async throws -> Bool
 }
 
 /// The one place the screens ask for a contact's profile to be refreshed on opening (MO-1237 AC-3). It holds nothing:
@@ -52,8 +53,9 @@ final class ContactProfileRefresher: ContactProfileRefreshing {
 
     func refresh(contactIdentityId: Data) async {
         do {
-            try await syncing.syncNow()
-            DWLogger.log("Contact profile refresh: DashPay pass asked")
+            let ran = try await syncing.syncNow()
+            let outcome = ran ? "DashPay pass ran" : "no pass ran, one was running or the SDK was stopping"
+            DWLogger.log("Contact profile refresh: \(outcome)")
         } catch {
             DWLogger.log("Contact profile refresh: not answered, \(AppLogMessage.errorSummary(error))")
         }
@@ -71,9 +73,10 @@ struct LiveDashPaySync: DashPaySyncRequesting {
     // swiftlint:disable:next unneeded_synthesized_initializer
     nonisolated init() {}
 
-    func syncNow() async throws {
+    func syncNow() async throws -> Bool {
         guard let manager = SwiftDashSDKHost.shared.manager else { throw Unavailable.noManager }
-        try await manager.dashPaySyncNow()
+        // The SDK answers a pass it did not run with its all-zero summary.
+        return try await manager.dashPaySyncNow().syncUnixSeconds != 0
     }
 }
 

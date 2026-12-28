@@ -28,9 +28,10 @@ final class ContactProfileRefresherTests: XCTestCase {
         var failure: Error?
         private(set) var passes = 0
 
-        func syncNow() async throws {
+        func syncNow() async throws -> Bool {
             passes += 1
             if let failure { throw failure }
+            return true
         }
     }
 
