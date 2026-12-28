@@ -22,8 +22,8 @@ import SwiftDashSDK
 #if DASHPAY
 
 /// The pay choice of an established contact (SCR-02, AC-01, AC-02, AC-03): Core always, Shielded once a fresh read
-/// shows the contact can be paid privately. One read per opening and one per Check again; a new opening reuses
-/// nothing. The app never picks the way on its own.
+/// shows the contact can be paid privately. One read per opening, one per Check again, and one per change of the
+/// listed contact's username or published shielded address; a new opening reuses nothing. The app never picks the way on its own.
 @MainActor
 final class ContactPayChoiceViewModel: ObservableObject {
     enum ShieldedState: Equatable {
@@ -114,8 +114,8 @@ final class ContactPayChoiceViewModel: ObservableObject {
     }
 
     /// A contact no longer listed keeps the values the sheet shows; its choices refuse it further on. Everything the
-    /// sheet shows follows the listed contact: a changed username is read again (or shown as not known), so the
-    /// Shielded row never answers for another username than the title's.
+    /// sheet shows follows the listed contact: a changed username or published shielded address is read again (a
+    /// missing username is shown as not known), so the Shielded row never answers for an earlier recipient.
     private func followContactList() {
         guard let listed = contacts.contact(contactIdentityId: contact.contactIdentityId) else { return }
         let usernameChanged = listed.username != contact.username
@@ -187,7 +187,7 @@ final class ContactPayChoiceViewModel: ObservableObject {
         // can be paid privately; an earlier payment from the source the send picks is refused at Continue (OD-27).
         let answer = await reader.read(
             username: request.username, contactIdentityId: contact.contactIdentityId, source: Self.readSource)
-        // A later read (a changed username) answers for the sheet; this one's answer is dropped.
+        // A later read (a changed username or shielded address) answers for the sheet; this one's answer is dropped.
         guard request.number == readsStarted else { return }
         shielded = Self.state(for: answer)
     }
