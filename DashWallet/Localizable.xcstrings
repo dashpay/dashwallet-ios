@@ -374284,7 +374284,7 @@
       }
     },
     "Pay %@" : {
-      "comment" : "DashSpend › Price updated dialog: button, a verb: pay the new price. %@ = a Dash amount without its currency (e.g. 0.1234).\nSend to a contact › Pay choice sheet: title of the sheet, a verb: pay the contact. %@ = the contact's name.",
+      "comment" : "DashSpend › Price updated dialog: button, a verb: pay the new price. %@ = a Dash amount without its currency (e.g. 0.1234).",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -374332,6 +374332,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сплатити %@"
+          }
+        }
+      }
+    },
+    "Pay %@ (contact)" : {
+      "comment" : "Send to a contact › Pay choice sheet: title of the sheet, a verb: pay the contact (a person). %@ = the contact's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pay %@"
           }
         }
       }

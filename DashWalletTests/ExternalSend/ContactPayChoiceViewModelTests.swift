@@ -128,6 +128,17 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
                        "Private payment. The contact won't see who sent it.")
     }
 
+    /// The title pays a person, so it does not borrow DashSpend's "Pay %@" (pay an amount) and its translations.
+    func testTheTitleNamesTheContactUnderItsOwnKey() throws {
+        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        XCTAssertEqual(vm.title, "Pay Alice")
+        let de = try XCTUnwrap(Bundle(for: ContactPayChoiceViewModel.self)
+            .path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:)))
+        let priceButton = de.localizedString(forKey: "Pay %@", value: nil, table: nil)
+        XCTAssertNotEqual(priceButton, "Pay %@", "the price button is translated in German")
+        XCTAssertNotEqual(de.localizedString(forKey: "Pay %@ (contact)", value: nil, table: nil), priceButton)
+    }
+
     // MARK: - Reads
 
     func testOneReadPerOpeningAndPerCheckAgain() async {

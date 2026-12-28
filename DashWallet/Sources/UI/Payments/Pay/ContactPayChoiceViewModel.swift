@@ -68,7 +68,10 @@ final class ContactPayChoiceViewModel: ObservableObject {
 
     /// The sheet's title: the contact list's display name, or the username when it holds none (OD-28).
     var title: String {
-        String(localized: "Pay \(contact.displayTitle)", comment: "Send to a contact › Pay choice sheet: title of the sheet, a verb: pay the contact. %@ = the contact's name.")
+        // Its own key: "Pay %@" is DashSpend's button, translated for an amount, not a person.
+        String(
+            localized: "Pay %@ (contact)", defaultValue: "Pay \(contact.displayTitle)",
+            comment: "Send to a contact › Pay choice sheet: title of the sheet, a verb: pay the contact (a person). %@ = the contact's name.")
     }
 
     init(contact: ContactItem, reader: ContactRecipientReading) {
