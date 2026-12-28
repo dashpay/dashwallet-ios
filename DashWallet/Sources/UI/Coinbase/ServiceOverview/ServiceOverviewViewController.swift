@@ -112,11 +112,35 @@ extension ServiceOverviewViewController: ASWebAuthenticationPresentationContextP
 
 extension ServiceOverviewViewController: ServiceOverviewScreenModelDelegate {
     func didSignIn() {
-        let vc = IntegrationViewController.controller(model: CoinbaseEntryPointModel())
-        navigationController?.pushViewController(vc, animated: true)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let nc = self.navigationController else { return }
+            self.hideActivityIndicator()
+
+            // Replace this screen with the integration screen, so Back never
+            // returns to the "Link your Coinbase account" screen. Opened from
+            // the home shortcut this screen is the root: the integration screen
+            // becomes the root and keeps the close button.
+            let vc = IntegrationViewController.controller(model: CoinbaseEntryPointModel())
+            if self.navigationItem.rightBarButtonItem != nil {
+                vc.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak vc] _ in
+                    vc?.navigationController?.dismiss(animated: true)
+                })
+            }
+            let stack = nc.viewControllers.filter { $0 !== self } + [vc]
+            nc.setViewControllers(stack, animated: true)
+        }
     }
 
     func signInDidFail(error: Error) {
-        navigationController?.popViewController(animated: true)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            // The user closed the browser or sign-in failed: stop the spinner.
+            self.hideActivityIndicator()
+
+            // Leave only when pushed (Buy & Sell); as the root (home shortcut) stay.
+            if let nc = self.navigationController, nc.viewControllers.first !== self {
+                nc.popViewController(animated: true)
+            }
+        }
     }
 }
