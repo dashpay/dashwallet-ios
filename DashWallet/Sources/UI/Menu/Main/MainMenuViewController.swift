@@ -724,11 +724,11 @@ extension MainMenuScreen {
             // already been broadcast, and against a mock counter that had
             // nothing to do with the identity.
             Task { @MainActor in
-                // A profile change being written refuses the save before the credits are asked; the editor stays open.
-                switch await EditProfileSaveGate.liveStep(
-                    refuse: { await controller.showProfileSaveRefusal($0) },
-                    creditGate: { await controller.confirmAgainstIdentityCredits() }) {
+                // A profile change being written refuses the save before the credits are asked, an automatic one after
+                // up to 30 s of waiting; the editor stays open.
+                switch await EditProfileSaveGate.liveStep(for: controller) {
                 case .refused:
+                    // The editor stays open with its input.
                     return
                 case .credits(.proceed):
                     break
@@ -745,11 +745,13 @@ extension MainMenuScreen {
                     return
                 }
 
-                viewModel.userProfileModel?.updateModel.update(
-                    withDisplayName: rawDisplayName,
-                    aboutMe: rawAboutMe,
-                    avatarURLString: avatarURLString,
-                    avatarImage: avatarImage)
+                let updateModel = viewModel.userProfileModel?.updateModel
+                EditProfileSaveGate.handOver(updateModel.map { model in
+                    {
+                        model.update(withDisplayName: rawDisplayName, aboutMe: rawAboutMe,
+                                     avatarURLString: avatarURLString, avatarImage: avatarImage)
+                    }
+                }, endPending: { DWProfileUpdateCoordinator.shared.endSavePending() })
                 controller.dismiss(animated: true)
             }
             #else

@@ -360,6 +360,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // The wallet devnet was last entered from is gone too.
         WalletEnvironment.devnetProvisioningSourceWalletId = nil
 #if DASHPAY
+        // Nor may an identity's auto-publish mark keep a later wallet of the same seed from publishing.
+        clearProfileShieldedAddressRecordsForWipe()
         // The row reads its registration reports ahead of contest and
         // ownership state, so an old approval or "interrupted" would otherwise
         // come back on a wallet created or restored after the reset. After the
@@ -1089,6 +1091,14 @@ final class SwiftDashSDKWalletWiper: NSObject {
         SPVChainResyncMarker.resetForWipe()
     }
 
+#if DASHPAY
+    /// The full wipe's clear of the automatic publish's record: every wallet's auto-publish mark and last known
+    /// publish state, beside the username registration records.
+    static func clearProfileShieldedAddressRecordsForWipe() {
+        ProfileShieldedAddressPublishRecord(defaults: .standard).clearAll()
+    }
+#endif
+
     /// Full per-wallet SwiftDashSDK deletion of a single wallet: the Rust
     /// manager state + this wallet's SwiftData rows and Keychain mnemonic via
     /// `PlatformWalletManager.deleteWallet(walletId:)`. Before it, while a
@@ -1213,6 +1223,11 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // runs).
         GeneratedWalletIdentityMarker.clear(walletId: walletId)
 #if DASHPAY
+        // Nor its identities' auto-publish mark and last known publish state, on every network; a wallet kept on
+        // another scope keeps them, as it keeps its username registration reports.
+        if !keepsWalletOnAnotherScope {
+            ProfileShieldedAddressPublishRecord(defaults: .standard).clear(walletIdHex: walletId.hexEncodedString())
+        }
         // Nor its username registration reports (in-flight, completed, lost,
         // failed instant name) and form drafts, which would resurface under
         // the same keys. One wallet id covers every devnet scope it has rows

@@ -144,7 +144,7 @@ final class SwiftDashSDKProfileDocumentWriter: DWProfileDocumentWriting {
 }
 
 @MainActor
-final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
+final class DWProfileUpdateCoordinator: ObservableObject, DWShieldedAddressProfileWriting {
 
     static let shared = DWProfileUpdateCoordinator()
 
@@ -157,7 +157,7 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
     /// The one profile write slot. A side holds it from the start of its write — an Edit Profile save from
     /// `updateProfile`'s first line, the section's confirmed change from before its PIN — until the write ended
     /// on every path; the other side is refused before it asks anything or signs anything (OD-34).
-    private(set) var reservation: ProfileWriteReservation? {
+    @Published private(set) var reservation: ProfileWriteReservation? {
         didSet {
             let saves = reservation.flatMap { $0.kind == .editProfile ? [$0.target.identityId] : nil } ?? []
             if saves != editProfileSaves { editProfileSaves = saves }
@@ -187,6 +187,11 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
     /// The identity whose Edit Profile save holds the slot: from `updateProfile`'s call to its end on every path
     /// (the PIN included, cancelled or failed alike). My Profile's shielded-address section waits on it.
     @Published private(set) var editProfileSaves: [Identifier] = []
+
+    /// An Edit Profile save passed its gate and has not ended: from the gate (or the start of `updateProfile`) to
+    /// the end of its write, to its PIN being cancelled, or to the gate stopping it. The automatic publish waits
+    /// while it is set, and another save is refused.
+    @Published private(set) var savePending = false
 
     private let writer: DWProfileDocumentWriting
     /// What a finished write tells the rest of the app; tests pass a no-op.
@@ -258,6 +263,12 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
     /// the refusal always reaches Swift with it, so an error with no code is
     /// matched by that text as well.
     nonisolated static func isWrongVerb(_ error: Error, preferCreate: Bool) -> Bool {
+        // A write Rust classes as maybe sent or holding a lock may have landed, even with a refusal's code: the other
+        // verb would be a second signed write (OD-37).
+        switch (error as? PlatformWalletError)?.delivery {
+        case .maybeSent?, .lockHeld?: return false
+        case .notSent?, nil: break
+        }
         let refusal = PlatformRefusal.of(error)
         // An unconfirmed write may have landed: its text never flips the verb.
         let readText = PlatformRefusal.textMayNameRefusal(error)
@@ -343,6 +354,9 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
         avatarUrl: String?,
         avatarBytes: Data?
     ) async throws -> DashPayProfile {
+        // A save that did not come through Edit Profile's gate (a retry) is pending from here.
+        beginSavePending()
+        defer { endSavePending() }
         Self.logger.info("🪪 PROFILE-COORD :: updateProfile displayName=\(displayName != nil, privacy: .public) avatar=\(avatarUrl != nil, privacy: .public) bytes=\(avatarBytes?.count ?? 0, privacy: .public)")
 
         let taken = try reserveEditProfileSave()
@@ -409,10 +423,21 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
             object: nil)
     }
 
+    /// Marks an Edit Profile save that passed its gate as pending.
+    func beginSavePending() {
+        savePending = true
+    }
+
+    /// Ends the pending save: its write ended, its PIN was cancelled, or it stopped before either.
+    func endSavePending() {
+        savePending = false
+    }
+
     /// Writes Edit Profile's fields for the reservation's identity once the holder is authorized. The shielded
-    /// address and the other payment addresses are kept (`.keep`), so a save never writes one. The verb comes
-    /// from the SDK's cached profile and flips once on the SDK's wrong-verb refusal. An empty text is sent as no
-    /// text: DIP-15 needs at least one character in each profile string field, and has no «clear» signal.
+    /// address and the other payment addresses are kept (`.keep`), so a save never writes one: only the automatic
+    /// publish writes the shielded address. The verb comes from the SDK's cached profile and flips once on the
+    /// SDK's wrong-verb refusal. An empty text is sent as no text: DIP-15 needs at least one character in each
+    /// profile string field, and has no «clear» signal.
     @discardableResult
     func saveFields(displayName: String?, publicMessage: String?, avatarUrl: String?, avatarBytes: Data?,
                     reservation taken: ProfileWriteReservation) async throws -> DashPayProfile {

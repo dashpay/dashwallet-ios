@@ -416,11 +416,11 @@ extension HomeViewController: RootEditProfileViewControllerDelegate {
         // for must not be broadcast, and a balance running low is worth saying
         // once — before the write, not after it.
         Task { @MainActor in
-            // A profile change being written refuses the save before the credits are asked; the editor stays open.
-            switch await EditProfileSaveGate.liveStep(
-                refuse: { await controller.showProfileSaveRefusal($0) },
-                creditGate: { await controller.confirmAgainstIdentityCredits() }) {
+            // A profile change being written refuses the save before the credits are asked, an automatic one after
+            // up to 30 s of waiting; the editor stays open.
+            switch await EditProfileSaveGate.liveStep(for: controller) {
             case .refused:
+                // The editor stays open with its input.
                 return
             case .credits(.proceed):
                 break

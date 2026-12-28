@@ -109,6 +109,7 @@ where they disagree, ADR-0001 wins.
 | [0109](0109-decide-merchant-and-provider-visibility-from-one-set-of-offered-providers.md) | Decide merchant and provider visibility from one set of offered providers | payments | Proposed | |
 | [0117](0117-read-the-own-profile-with-a-proved-document-query-that-reports-failure.md) | Read the own profile with a proved document query that reports failure | platform | Proposed | |
 | [0123](0123-send-internal-transfer-shielded-spends-through-the-coordinator-with-their-source-account.md) | Send Internal Transfer shielded spends through the coordinator with their source account | payments | Proposed | |
+| [0125](0125-publish-the-shielded-address-from-a-session-owned-publisher-through-the-profile-store.md) | Publish the shielded address from a session-owned publisher through the profile store | platform | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

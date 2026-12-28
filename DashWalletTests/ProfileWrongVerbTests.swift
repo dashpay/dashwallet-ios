@@ -39,6 +39,26 @@ final class ProfileWrongVerbTests: XCTestCase {
         XCTAssertFalse(DWProfileUpdateCoordinator.isWrongVerb(other, preferCreate: false))
     }
 
+    func testARefusalThatMayHaveLandedNeverFlipsTheVerb() {
+        // Rust's class wins over the code: a write that may have landed is never followed by a second signed one.
+        let lock = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 5, count: 36))
+        let mayHaveLanded = [PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)]
+            + [lock.map { PlatformPaymentClass(delivery: .lockHeld($0), isRetryable: false) }].compactMap { $0 }
+        XCTAssertEqual(mayHaveLanded.count, 2)
+        for payment in mayHaveLanded {
+            let create = PlatformWalletError.consensusRejection(
+                PlatformConsensusError(code: 40_105, kind: .state), "reworded", payment: payment)
+            let update = PlatformWalletError.consensusRejection(
+                PlatformConsensusError(code: 40_101, kind: .state), "reworded", payment: payment)
+            XCTAssertFalse(DWProfileUpdateCoordinator.isWrongVerb(create, preferCreate: true), "\(payment)")
+            XCTAssertFalse(DWProfileUpdateCoordinator.isWrongVerb(update, preferCreate: false), "\(payment)")
+        }
+        let proved = PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: 40_105, kind: .state), "reworded",
+            payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        XCTAssertTrue(DWProfileUpdateCoordinator.isWrongVerb(proved, preferCreate: true))
+    }
+
     func testTheRefusalOfOneVerbDoesNotFlipTheOther() {
         XCTAssertFalse(DWProfileUpdateCoordinator.isWrongVerb(rejection(40_105), preferCreate: false))
         XCTAssertFalse(DWProfileUpdateCoordinator.isWrongVerb(rejection(40_101), preferCreate: true))

@@ -206,7 +206,11 @@ private struct PreviewSection: View {
 }
 
 #Preview("Writing") {
-    PreviewSection(state: PreviewStates.make(PreviewStates.reading(.none), store: .writing))
+    PreviewSection(state: PreviewStates.make(PreviewStates.reading(.none), store: .writing(.holder(.publish))))
+}
+
+#Preview("Updating the profile, automatic write") {
+    PreviewSection(state: PreviewStates.make(nil, store: .writing(.automatic), savingProfile: true))
 }
 
 #Preview("Unconfirmed") {
