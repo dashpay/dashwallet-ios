@@ -241,7 +241,7 @@ struct RecoveryPhraseWords: View {
                     // One word at a time, with its place in the phrase, and
                     // only once it is on screen.
                     .accessibilityLabel(String(localized: "Word \(index + 1) of \(words.count): \(word)",
-                                               comment: "Recovery phrase: VoiceOver label of one word, with its position"))
+                                               comment: "Recovery phrase screen, VoiceOver label of one word. The first %lld is the word's position in the phrase, the second %lld is the total number of words, %@ is the recovery word itself."))
                     .accessibilityHidden(index >= visibleWords)
             }
         }

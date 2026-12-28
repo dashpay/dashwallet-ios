@@ -682428,7 +682428,7 @@
       }
     },
     "Word %lld of %lld: %@" : {
-      "comment" : "Recovery phrase: VoiceOver label of one word, with its position",
+      "comment" : "Recovery phrase screen, VoiceOver label of one word. The first %lld is the word's position in the phrase, the second %lld is the total number of words, %@ is the recovery word itself.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
