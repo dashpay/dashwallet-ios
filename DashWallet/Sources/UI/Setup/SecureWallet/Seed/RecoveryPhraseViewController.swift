@@ -109,12 +109,17 @@ final class RecoveryPhraseViewController: SetupScreenViewController {
     /// (verification, which shows the words too, and "why no screenshot").
     /// As the root of a modal, the phrase stays: the presenter dismisses the
     /// whole modal when the app leaves the foreground. Once the backup is
-    /// verified, the success screen stays: the words are off screen.
+    /// verified, the success screen stays and the screens with the words under
+    /// it go, so Back from it cannot reach them.
     func closePhrase() {
         guard let navigationController,
               let index = navigationController.viewControllers.firstIndex(of: self) else { return }
         let above = navigationController.viewControllers[(index + 1)...]
-        guard !above.contains(where: { $0 is VerifiedSuccessfullyViewController }) else { return }
+        if let success = above.last(where: { $0 is VerifiedSuccessfullyViewController }) {
+            let before = Array(navigationController.viewControllers[..<index])
+            navigationController.setViewControllers(before + [success], animated: false)
+            return
+        }
         if index > 0 {
             navigationController.popToViewController(navigationController.viewControllers[index - 1], animated: false)
         } else {
