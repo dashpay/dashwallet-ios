@@ -4,7 +4,7 @@
 //
 //  Sending a reviewed Identity Shielded plan through the coordinator
 //  (identity-shielded AC-09, AC-10, AC-15, AC-16; ADR-0106, ADR-0107,
-//  ADR-0109): one-submit guard per review, then the PIN / biometric check, then
+//  ADR-0123): one-submit guard per review, then the PIN / biometric check, then
 //  the scope re-check against the store and the live wallet, manager and
 //  network, then the destination's default address, then the SDK's plan-bound
 //  transfer exactly once. The result is one value of a closed set, never Platform's text.
@@ -90,6 +90,12 @@ private final class FakeSpendSDK: ShieldedSpendSDK {
     /// The external send's plan-bound spends are not exercised by these tests: each refuses, sending nothing.
     func shieldedPlanSpend(
         account: UInt32, kind: ShieldedSpendKind, amount: ShieldedSpendAmount, coreFeePerByte: UInt32?
+    ) async throws -> ShieldedSpendPlan {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
+    func shieldedPlanWithdrawal(
+        account: UInt32, toCoreAddress: String, amount: ShieldedSpendAmount, coreFeePerByte: UInt32
     ) async throws -> ShieldedSpendPlan {
         throw PlatformWalletError.shieldedPlanChanged("not exercised")
     }
@@ -577,6 +583,20 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         XCTAssertTrue(refused.allSatisfy { $0.contains("source=identityShielded") }, "\(refused)")
     }
 
+    // A failed read of the destination's address proves nothing about it: refused before the PIN, review not used up.
+    func testAFailedDestinationReadIsRefusedBeforeThePINAndTheReviewStaysConfirmable() async throws {
+        let f = try makeFixture()
+        f.sdk.addressError = PlatformWalletError.invalidHandle(rawPlatformText)
+        let review = makeReview(source: 0, digest: 6)
+        let outcome = await f.coordinator.sendReviewedPlan(review)
+        XCTAssertEqual(outcome, .refused(.balanceNotRead))
+        XCTAssertEqual(f.auth.calls, 0)
+        f.sdk.addressError = nil
+        f.sdk.addresses = [0: mainAddress, identityAccount: mainAddress]
+        let again = await f.coordinator.sendReviewedPlan(review)
+        XCTAssertNotEqual(again, .busy, "the review was used up by a failed read")
+    }
+
     func testAnUnavailableDestinationLineNamesTheError() async throws {
         let f = try makeFixture()
         f.sdk.addressError = PlatformWalletError.invalidHandle(rawPlatformText)
@@ -649,7 +669,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
             PlatformWalletError.transactionBroadcastUnconfirmed(rawPlatformText)))
     }
 
-    // MARK: - ADR-0109: one transfer at a time across Internal Transfer
+    // MARK: - ADR-0123: one transfer at a time across Internal Transfer
 
     private func routeRequest() -> InternalTransferRequest {
         InternalTransferRequest(

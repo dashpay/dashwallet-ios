@@ -218,12 +218,10 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
             contactsByAddress: attributions(names), owns: owns)
     }
 
-    /// A Sent row shows the fee Confirm showed: the debit rounded up less the amount rounded down
-    /// (`IdentityShieldedPlanDuffs`), so a Max of 2_000_000_600 credits with a fee of 114_140_700 shows 114_142, and
-    /// a fee below a duff still shows. An unshield, a pool top-up of an identity (kind 9, read as a spend) and an
-    /// identity create store the same figures and show the same fee; a withdrawal's stored amount is gross of the
-    /// Core fee, and other tags read as a spend store no amount that arrived, so their fee rounds up.
-    func testASentRowShowsTheFeeConfirmShowed() throws {
+    /// A shielded row's fee is the charged credits rounded up to duffs: never below what was charged, so a fee below
+    /// a duff still shows (Confirm shows the plan's exact credits). A Max of 2_000_000_600 credits with a fee of
+    /// 114_140_700 shows 114_141, whatever the row's kind.
+    func testARowsFeeIsNeverBelowWhatWasCharged() throws {
         let items = try read(names: [aliceAddress: "Alice"]) {
             self.insert($0, id: 1, account: self.shielded, status: .confirmed, counterparty: self.aliceAddress,
                         amount: 2_000_000_600, fee: 114_140_700)
@@ -232,7 +230,7 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         }
         let max = try XCTUnwrap(items.first { $0.accountIndex == shielded })
         XCTAssertEqual(max.amountDuffs, 2_000_000)
-        XCTAssertEqual(max.feeDuffs, 114_142)
+        XCTAssertEqual(max.feeDuffs, 114_141)
         let tiny = try XCTUnwrap(items.first { $0.accountIndex == identity })
         XCTAssertEqual(tiny.feeDuffs, 1)
 
@@ -244,12 +242,8 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
                 hasFee: true, blockHeight: 0, hasBlockHeight: false, createdAtMs: 1_800_000_000_000,
                 identityId: Data(), counterparty: Data(), memo: Data(), noteCmxs: Data(), spentNullifiers: Data()))
         }
-        XCTAssertEqual(stored(ShieldedActivityItem.Kind.unshield.rawValue).feeDuffs, 114_142)
-        XCTAssertEqual(stored(ShieldedActivityItem.poolIdentityTopUpKindTag).feeDuffs, 114_142, "a pool top-up")
-        XCTAssertEqual(stored(ShieldedActivityItem.Kind.identityCreate.rawValue).feeDuffs, 114_142)
-        XCTAssertEqual(stored(ShieldedActivityItem.Kind.withdrawal.rawValue).feeDuffs, 114_141)
-        // Other tags read as a spend store no amount that arrived (a private contact request stores its fee as both).
-        for tag in [10, 11, 12, 13, 14] {
+        for tag in [ShieldedActivityItem.Kind.unshield.rawValue, ShieldedActivityItem.Kind.identityCreate.rawValue,
+                    ShieldedActivityItem.Kind.withdrawal.rawValue, 9, 10, 11, 12, 13, 14] {
             XCTAssertEqual(stored(tag).feeDuffs, 114_141, "tag \(tag)")
         }
     }

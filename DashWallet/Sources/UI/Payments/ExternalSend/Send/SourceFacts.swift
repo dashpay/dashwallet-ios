@@ -118,12 +118,15 @@ enum ConfirmRefusal: Equatable {
     case notEnough
     /// Core to Core: the built transaction's fee, which Send never sees, did not fit; not enough, Continue off.
     case coreMarked
+    /// A typed Core lock only coins still confirming would fund: they are still confirming
+    /// (`SendAmountError.fundsStillConfirming`); Continue plans again.
+    case stillConfirming(UInt64, nothingUsableYet: Bool)
 
     /// Whether Continue stays off while it holds.
     var blocksContinue: Bool {
         switch self {
         case .shielded(let refusal): return refusal.blocksContinue
-        case .notEnough: return false
+        case .notEnough, .stillConfirming: return false
         case .coreMarked: return true
         }
     }
@@ -139,7 +142,7 @@ enum ConfirmRefusal: Equatable {
                  .recipientShortOfLink, .unreadable:
                 return false
             }
-        case .notEnough, .coreMarked:
+        case .notEnough, .coreMarked, .stillConfirming:
             return false
         }
     }
@@ -156,7 +159,7 @@ enum ConfirmRefusal: Equatable {
                  .needsRecovery, .permanent, .recipientShortOfLink, .unreadable:
                 return false
             }
-        case .notEnough, .coreMarked:
+        case .notEnough, .coreMarked, .stillConfirming:
             return false
         }
     }

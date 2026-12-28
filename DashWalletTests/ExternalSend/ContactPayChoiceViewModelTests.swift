@@ -40,9 +40,12 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
             held = nil
         }
 
-        func read(username: String, contactIdentityId: Data) async -> ContactRecipientAnswer {
+        private(set) var sources: [ShieldedTipSource] = []
+
+        func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer {
             calls += 1
             usernames.append(username)
+            sources.append(source)
             if hold { await withCheckedContinuation { held = $0 } }
             return answer
         }
@@ -95,6 +98,16 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         XCTAssertEqual(reader.usernames, ["alice.dash"])
     }
 
+    /// No source is chosen on the pay choice: its read names the wallet's Shielded account, and an earlier payment
+    /// (`maybePaid` included) is not shown here but refused at Continue (OD-27).
+    func testThePayChoiceReadsTheShieldedAccountAndShowsNoEarlierPayment() async {
+        let maybePaid = ShieldedTipReview(
+            recipient: review.recipient, change: .maybePaid(recipient: review.recipient), unresolved: false)
+        let vm = await opened(.payable(maybePaid))
+        XCTAssertEqual(reader.sources, [.account(0)])
+        XCTAssertEqual(vm.shielded, .payable)
+    }
+
     func testAContactWithoutAUsernameIsNotReadAndHasNoCheckAgain() async {
         let vm = await opened(.payable(review), username: nil)
         XCTAssertEqual(vm.shielded, .usernameNotKnown)
@@ -113,6 +126,21 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.couldNotBeChecked.reason, "Could not be checked")
         XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.payable.reason,
                        "Private payment. The contact won't see who sent it.")
+    }
+
+    /// The title pays a person, so it does not borrow DashSpend's "Pay %@" (pay an amount) and its translations.
+    /// After a translation pull this compares real German: if the service fills "Pay %@ (contact)" with the price
+    /// button's text, it fails on purpose — the title needs its own translation.
+    func testTheTitleNamesTheContactUnderItsOwnKey() throws {
+        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        XCTAssertEqual(vm.title, "Pay Alice")
+        let de = try XCTUnwrap(Bundle(for: ContactPayChoiceViewModel.self)
+            .path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:)))
+        let priceButton = de.localizedString(forKey: "Pay %@", value: nil, table: nil)
+        XCTAssertNotEqual(priceButton, "Pay %@", "the price button is translated in German")
+        let titleInGerman = ContactPayChoiceViewModel.title(of: contact(), bundle: de)
+        XCTAssertNotEqual(titleInGerman, String(format: priceButton, "Alice"))
+        XCTAssertTrue(titleInGerman.contains("Alice"))
     }
 
     // MARK: - Reads

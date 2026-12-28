@@ -24,7 +24,7 @@ import UIKit
 /// finishes does to the screens around it. Every way the host leaves the screen closes the flow, except while a send
 /// runs: then the flow is detached and its outcome is shown later (`DetachedSendOutcomes`).
 final class ExternalSendHostController: UIHostingController<ExternalSendFlowScreen> {
-    /// Where an end that closes the flow's screens lands (ADR-0002).
+    /// Where an end that closes the flow's screens lands (pay-contact-from-profile ADR-0002).
     enum Origin: Equatable {
         /// Down to the window's root, so the screens the flow was opened from go too (Home and its Send entries).
         case root
@@ -339,17 +339,25 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     /// A held lock's notice kept until the screens are gone (`postHeldLockNotice`): posted over a screen about to be
     /// dismissed, it would go with it.
     private var pendingHeldLockNotice: ExternalSendFlow.Finish?
+    /// Runs once that notice has left the screen, whichever of the two posts it: the host's own end settles then.
+    private var heldLockNoticeGone: (() -> Void)?
 
     /// Posts the held lock's notice once the screens are gone: from the dismissal's completion and from
     /// `viewDidDisappear`, whichever comes first; the other finds nothing.
+    /// `heldLockNoticeGone` runs once the notice has left the screen, or at once when there is none to show.
     private func postHeldLockNotice() {
-        guard let pending = pendingHeldLockNotice, let notice = pending.heldLockNotice else { return }
+        let onGone = heldLockNoticeGone
+        heldLockNoticeGone = nil
+        guard let pending = pendingHeldLockNotice, let notice = pending.heldLockNotice else {
+            onGone?()
+            return
+        }
         pendingHeldLockNotice = nil
         var progress: ProgressNotice?
         if case .leftHeldLock(finishing: true) = pending { progress = progressNotice }
         Self.reportAfterLeaving(
             notice, walletGeneration: flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration,
-            progressNotice: progress)
+            progressNotice: progress, onGone: onGone)
     }
 
     private func handle(_ finish: ExternalSendFlow.Finish) {
@@ -358,20 +366,23 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         // gone, waiting in `DetachedSendOutcomes` when the app is not on screen.
         if case .leftHeldLock = finish {
             pendingHeldLockNotice = finish
+            // The payer is on the opener once the screens are gone; the end settles once the notice has left too.
+            heldLockNoticeGone = { self.settle() }
             return dismissAll(to: origin) { _ in
+                self.land()
                 self.postHeldLockNotice()
-                self.settle()
             }
         }
         // The unlocked app is not active on screen (locked, in the background, or inactive: on the way back the root
         // decides the lock only once the app is active) while the send ran with this host still up: nothing of the outcome (a
         // Toast, the transaction screen, the merchant's callback, which iOS would not open from the background) shows
         // or opens before it is; a Core send's transaction screen then becomes the Sent Toast.
+        // The end settles once that outcome has shown and left the screen, or was discarded.
         if DetachedSendOutcomes.mustWait(), finish.isSendOutcome {
-            Self.reportAfterLeaving(
-                finish, walletGeneration: flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration,
-                progressNotice: progressNotice)
-            return end(.dismiss(to: origin))
+            let generation = flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration
+            Self.reportAfterLeaving(finish, walletGeneration: generation, progressNotice: progressNotice,
+                                    onGone: { self.settle() })
+            return end(.dismiss(to: origin)) { _ in }
         }
         let ending = Self.ending(for: finish, on: flow.step, origin: origin)
         switch finish {
@@ -455,8 +466,10 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     /// send was made in is unlocked and on screen: the merchant's callback still opens. A Core send's transaction
     /// screen is not opened over another flow; the Sent Toast says it went. An "in progress" Toast carries the send's
     /// `progressNotice`, so it is not shown once the send's definite outcome overtook it in the queue.
+    /// `onGone` runs once the outcome's Toast has left the screen, or at once when nothing is posted; a discarded
+    /// outcome runs it as it is dropped.
     static func reportAfterLeaving(_ finish: ExternalSendFlow.Finish, walletGeneration: UInt64,
-                                   progressNotice: ProgressNotice? = nil) {
+                                   progressNotice: ProgressNotice? = nil, onGone: (() -> Void)? = nil) {
         let toast: (style: ToastStyle, text: String)?
         switch finish {
         case .closed, .backToMenu, .payViaCore:
@@ -466,7 +479,7 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         case let .success(view, _, _):
             switch view {
             case .transactionDetails, .sendDetails:
-                guard case .toast(let message) = SendSuccessView.sentToast else { return }
+                guard case .toast(let message) = SendSuccessView.sentToast else { onGone?(); return }
                 toast = (.success, message)
             case .toast(let message):
                 toast = (.success, message)
@@ -476,20 +489,21 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
                 title: content.title, message: SendOutcomeText.joined(title: content.reason, message: content.info)))
         case .leftHeldLock(let finishing):
             // A lock held once the host had left: its notice, the in-progress one tied to the send's progress notice.
-            guard let notice = finish.heldLockNotice else { return }
+            guard let notice = finish.heldLockNotice else { onGone?(); return }
             return reportAfterLeaving(
-                notice, walletGeneration: walletGeneration, progressNotice: finishing ? progressNotice : nil)
+                notice, walletGeneration: walletGeneration, progressNotice: finishing ? progressNotice : nil,
+                onGone: onGone)
         }
         DWLogger.log("External send: outcome after the screen closed: \(finish.logLabel)")
         var callbackURL: URL?
         if case .success(_, _, let url) = finish { callbackURL = url }
-        guard toast != nil || callbackURL != nil else { return }
+        guard toast != nil || callbackURL != nil else { onGone?(); return }
         // Only the in-progress Toast is the one a definite outcome supersedes; a held lock's notice always shows.
         var progress: ProgressNotice?
         if case .toast(let title, _) = finish, title == SendOutcomeText.inProgressTitle { progress = progressNotice }
         DetachedSendOutcomes.post(.init(
             style: toast?.style ?? .success, text: toast?.text, callbackURL: callbackURL,
-            walletGeneration: walletGeneration, progress: progress))
+            walletGeneration: walletGeneration, progress: progress, onGone: onGone))
     }
 
     /// The Toast has one text line, so the title leads the message; VoiceOver reads the two as one label.
@@ -605,16 +619,15 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     // MARK: - Scanner
 
     func presentScanner() {
-        guard !(presentedViewController is DWQRScanViewController) else { return }
+        guard !(presentedViewController is QRScannerController) else { return }
         guard !Self.refusedWhileASendRuns(over: self, entry: "the scanner", startsAPayment: false) else { return }
-        let scanner = DWQRScanViewController()
-        scanner.model.delegate = self
+        let scanner = QRScannerController.paymentScanner()
+        scanner.onPaymentInput = { [weak self] paymentInput in self?.didScan(paymentInput) }
+        scanner.onCancel = { [weak self] in self?.dismiss(animated: true) }
         present(scanner, animated: true)
     }
-}
 
-extension ExternalSendHostController: DWQRScanModelDelegate {
-    func qrScanModel(_ viewModel: DWQRScanModel, didScanPaymentInput paymentInput: DWPaymentInput) {
+    private func didScan(_ paymentInput: DWPaymentInput) {
         guard let input = ScanInput(paymentInput) else {
             dismiss(animated: true) { [weak self] in self.map(Self.presentInvalidAddressAlert) }
             return
@@ -624,16 +637,12 @@ extension ExternalSendHostController: DWQRScanModelDelegate {
             self?.flow.open(input)
         }
     }
-
-    func qrScanModelDidCancel(_ viewModel: DWQRScanModel) {
-        dismiss(animated: true)
-    }
 }
 
 extension ExternalSendHostController: SuccessTxDetailViewControllerDelegate {
     /// Ends on the root whatever the origin: the transaction details show only for a Core txid, and a contact
     /// payment, the one send a profile opens, ends on the send's success screen instead, whose Close ends on the
-    /// origin (`presentSendDetails`, ADR-0002).
+    /// origin (`presentSendDetails`, pay-contact-from-profile ADR-0002).
     func txDetailViewControllerDidFinish(controller: SuccessTxDetailViewController) {
         transactionDetailsClosed()
     }
@@ -865,6 +874,8 @@ enum DetachedSendOutcomes {
         let walletGeneration: UInt64
         /// Set on an "in progress" Toast: it is skipped once its send's definite outcome superseded it.
         var progress: ExternalSendHostController.ProgressNotice?
+        /// Runs once the notice has left the screen, or was dropped without showing.
+        var onGone: (() -> Void)?
     }
 
     /// Whether the lock screen is up, or may come up: after the app resigned active, until the root decided the lock
@@ -894,8 +905,11 @@ enum DetachedSendOutcomes {
     static var currentWalletGeneration: () -> UInt64 = { SwiftDashSDKWalletRuntime.activeWalletGeneration }
     static var show: (Notice, UIViewController) -> Void = { notice, presenter in
         if let url = notice.callbackURL { UIApplication.shared.open(url) }
-        guard let text = notice.text else { return }
-        let toast = presenter.presentDashUIKitToast(style: notice.style, message: text)
+        guard let text = notice.text else {
+            notice.onGone?()
+            return
+        }
+        let toast = presenter.presentDashUIKitToast(style: notice.style, message: text, onGone: notice.onGone)
         notice.progress?.shownToast = toast
         // The Toast takes no focus: VoiceOver says it, the only word a failure after the screen closed gets.
         UIAccessibility.post(notification: .announcement, argument: text)
@@ -933,10 +947,12 @@ enum DetachedSendOutcomes {
         for notice in notices {
             guard notice.walletGeneration == current else {
                 DWLogger.log("External send: an outcome was discarded, the wallet changed since its send")
+                notice.onGone?()
                 continue
             }
             if notice.progress?.isSuperseded == true {
                 DWLogger.log("External send: the in-progress Toast was dropped, the outcome came first")
+                notice.onGone?()
                 continue
             }
             show(notice, presenter)

@@ -35,7 +35,7 @@ struct SendSuccessDetailsView: View {
                 .padding(.bottom, 24)
             }
             DashUIKit.DashButton(
-                text: String(localized: "Close", comment: "External send"),
+                text: String(localized: "Close", comment: "Send › Sent details screen: button, a verb: closes the screen."),
                 fillsWidth: true,
                 size: .large,
                 style: .filledBlue,
@@ -59,7 +59,7 @@ struct SendSuccessDetailsView: View {
                 .padding(.top, 48)
                 .padding(.bottom, 8)
 
-            Text(String(localized: "Sent", comment: "External send"))
+            Text(String(localized: "Sent", comment: "Send › Sent details screen: title, past participle: the payment was sent."))
                 .dashFont(.headline)
                 .foregroundStyle(Color.dash.primaryText)
                 .accessibilityAddTraits(.isHeader)
@@ -92,29 +92,61 @@ struct SendSuccessDetailsView: View {
                     .font(.system(size: fontSize, weight: .bold))
                     .foregroundStyle(Color.dash.primaryText)
             }
-            DashUIKit.DashAmount(
-                amount: details.amountDuffs, fontSize: fontSize, weight: .bold, sign: .none,
-                maximumFractionDigits: SendSuccessDetails.amountFractionDigits)
+            if let figure = details.exactAmountFigure {
+                ExactDashAmount(figure: figure, fontSize: fontSize)
+            } else {
+                DashUIKit.DashAmount(
+                    amount: details.amountDuffs, fontSize: fontSize, weight: .bold, sign: .none,
+                    maximumFractionDigits: SendSuccessDetails.amountFractionDigits)
+            }
         }
         .fixedSize()
     }
 
     private var card: some View {
         VStack(spacing: 0) {
-            DashUIKit.List1View(label: String(localized: "From", comment: "External send"), value: details.fromText)
+            DashUIKit.List1View(label: String(localized: "From", comment: "Send › Sent details screen: label of the row with the balance the payment came from. Preposition."), value: details.fromText)
                 .accessibilityElement(children: .combine)
-            DashUIKit.List1View(label: String(localized: "To", comment: "External send"), value: details.toText)
+            DashUIKit.List1View(label: String(localized: "To", comment: "Send › Sent details screen: label of the row with the recipient. Preposition, where the money went."), value: details.toText)
                 .accessibilityElement(children: .combine)
             if let feeText = details.feeText {
-                DashUIKit.List1View(label: String(localized: "Network fee", comment: "External send"), value: feeText)
+                DashUIKit.List1View(label: String(localized: "Network fee", comment: "Send › Sent details screen: label of the row with the fee paid to the network for this payment."), value: feeText)
                     .accessibilityElement(children: .combine)
                     .accessibilityValue(details.feeAccessibilityText)
             }
-            DashUIKit.List1View(label: String(localized: "Date", comment: "External send"), value: details.dateText)
+            DashUIKit.List1View(label: String(localized: "Date", comment: "Send › Sent details screen: label of the row with the date and time of the payment. Noun."), value: details.dateText)
                 .accessibilityElement(children: .combine)
         }
         .modifier(DashUIKit.MenuViewModifier())
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// A figure at credit precision with the Dash symbol, drawn as `DashUIKit.DashAmount` draws a duff amount: a contact
+/// payment's amount on Confirm and on the success screen (MO-1240 AC-1). `DashAmount` takes whole duffs only.
+struct ExactDashAmount: View {
+    let figure: String
+    let fontSize: CGFloat
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(verbatim: figure)
+                .font(.system(size: fontSize, weight: .bold))
+                .lineLimit(1)
+            DashIcon.Common.iconDashCurrency.image
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: fontSize, height: fontSize)
+                .padding(.leading, 2)
+        }
+        // One element: the amount and its currency. The symbol alone is read as its asset name.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: Self.spoken(figure)))
+    }
+
+    /// The figure as VoiceOver reads it, with the currency the symbol shows.
+    static func spoken(_ figure: String) -> String {
+        String(localized: "\(figure) DASH", comment: "Send › Confirm sheet: VoiceOver label of a Dash amount. %@ = the amount as a number, e.g. 0.5. DASH is the currency code, keep it.")
     }
 }
 
@@ -159,6 +191,16 @@ private func previewDetails(
 #Preview("Largest text size") {
     SendSuccessDetailsView(details: previewDetails(isEstimate: true, fee: "~ 0.00002 DASH")) {}
         .dynamicTypeSize(.accessibility5)
+}
+
+#Preview("Contact payment, exact credits") {
+    let figure = "0.02000000613"
+    SendSuccessDetailsView(details: SendSuccessDetails(
+        amountDuffs: 2_000_000, exactAmountFigure: figure, isAmountEstimate: false,
+        amountAccessibilityText: ExactDashAmount.spoken(figure) + ", € 0.50", fiatText: "€ 0.50",
+        fromText: "Identity Shielded", toText: "Alice Smith\n@alice", feeText: "0.00114140787 DASH",
+        feeAccessibilityText: "0.00114140787 DASH", date: Date(timeIntervalSince1970: 1_796_000_000),
+        dateText: "29 November 2026 at 10:13")) {}
 }
 
 #Preview("Long name, large amount") {

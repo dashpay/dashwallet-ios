@@ -185,7 +185,8 @@ final class WalletAccountDetailViewModel: ObservableObject {
             sections = items.isEmpty
                 ? []
                 : [AccountAddressSection(
-                    name: String(localized: "Platform Addresses", comment: "Wallet accounts"),
+                    name: String(localized: "Platform Addresses",
+                        comment: "Menu › Wallets › account details: name of the account's Dash Platform addresses group, shown as a card title."),
                     items: items)]
         } else {
             sections = [UInt8(0), 1, 2, 3].compactMap { tag in
@@ -202,7 +203,7 @@ final class WalletAccountDetailViewModel: ObservableObject {
             typeName: account.accountTypeName,
             accountIndex: account.accountIndex,
             networkName: account.wallet.network.map { WalletEnvironment.displayName(of: $0) }
-                ?? String(localized: "Unknown", comment: ""),
+                ?? String(localized: "Unknown", comment: "Shown when a value is not known (a status, a date, a network name, an error type). Adjective."),
             showsBalance: showsBalance,
             isPlatformPayment: isPlatformPayment,
             isProviderKeyAccount: account.accountType == 10 || account.accountType == 11,

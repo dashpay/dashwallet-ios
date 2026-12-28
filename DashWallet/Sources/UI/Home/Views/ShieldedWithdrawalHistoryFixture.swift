@@ -1,7 +1,7 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
 import SwiftData
-import SwiftDashSDK
+@testable import SwiftDashSDK
 import SwiftUI
 import UIKit
 
@@ -98,6 +98,9 @@ final class ShieldedWithdrawalHistoryFixture: ObservableObject {
         output.coreAddress = address
         output.walletId = Self.walletId
         transaction.outputs = [output]
+        transaction.walletAccounting = [PersistentTransactionAccounting(
+            walletId: Self.walletId, txid: transaction.txid, netAmount: Int64(amountDuffs),
+            direction: 0, fee: nil, transaction: transaction)]
         container.mainContext.insert(transaction)
         container.mainContext.insert(output)
         try container.mainContext.save()

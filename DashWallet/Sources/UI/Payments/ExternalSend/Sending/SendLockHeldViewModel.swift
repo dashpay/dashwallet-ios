@@ -79,20 +79,20 @@ final class SendLockHeldViewModel: ObservableObject {
     var title: String { Self.titleText }
 
     private static var titleText: String {
-        String(localized: "Transfer not finished", comment: "External send")
+        String(localized: "Transfer not finished", comment: "Send › Finish transfer sheet: title, the transfer started but is not finished, so the Dash is held.")
     }
 
     /// A held lock whose sheet is gone (the host left while the send ran): a Toast that says where to finish it.
     static var leftFinish: ExternalSendFlow.Finish {
         .toast(title: titleText, message: String(
             localized: "Your Dash is held for this transfer. Finish it from the transaction details.",
-            comment: "External send"))
+            comment: "Send › Finish transfer: toast message after the sheet was left: the Dash is held and can be finished from the transaction details."))
     }
 
     var message: String {
         String(
             localized: "Your Dash is held for this transfer. Finish it now, or later from the transaction details.",
-            comment: "External send")
+            comment: "Send › Finish transfer sheet: message: the Dash is held and can be finished now or later from the transaction details.")
     }
 
     /// The coordinator's text when another attempt is using the lock: shown instead of the plain failure.
@@ -103,7 +103,7 @@ final class SendLockHeldViewModel: ObservableObject {
         if let inProgressText { return inProgressText }
         return String(
             localized: "The transfer could not be finished. Try again, or finish it later from the transaction details.",
-            comment: "External send")
+            comment: "Send › Finish transfer sheet: error message after finishing failed: try again now, or later from the transaction details.")
     }
 
     /// How a Finish ended.
@@ -186,7 +186,7 @@ final class SendLockHeldViewModel: ObservableObject {
     private static var refusedText: String {
         String(
             localized: "This transfer can't be finished here. Check it in the original transaction's details.",
-            comment: "External send")
+            comment: "Send › Finish transfer sheet: message when this kind of held transfer cannot be finished here; the original transaction's details show it.")
     }
 
     static func result(for outcome: AssetLockRecoveryService.Outcome) -> Result {
@@ -213,29 +213,40 @@ final class SendLockHeldViewModel: ObservableObject {
     }
 
     /// A refusal no later Finish can change: the lock's recorded recipient refuses the resume (the app's or the SDK's
-    /// check, wrapped or not), a drain whose recipient is unknown, a lock the store has no row for now (the sheet sends the holder to the
-    /// transaction details, which can try again once a restore wrote it) or the wallet does
-    /// not track, or a route the recovery has no resume for. Anything that can change (the wallet reloading, another
-    /// attempt on the lock, a failed read, a failed submission) keeps Try again.
+    /// check, wrapped or not), a lock that pays someone else and records no recipient now (an unbound top-up without
+    /// its identity, a Platform funding without its recipients), a drain whose recipient is unknown, a lock the store
+    /// has no row for now (the sheet sends the holder to the transaction details, which can try again once a restore
+    /// wrote it) or the wallet does not track, or a route the recovery has no resume for. Read the same whether the
+    /// recovery wraps it (`RecoveryError.failed`) or throws it as it is (an identity top-up resume). Anything that can
+    /// change (the wallet reloading, another attempt on the lock, a failed read, a failed submission) keeps Try again.
     static func isFinal(_ error: Error) -> Bool {
-        guard let recoveryError = error as? AssetLockRecoveryService.RecoveryError else { return false }
+        guard let recoveryError = error as? AssetLockRecoveryService.RecoveryError else {
+            return isFinalRefusal(AssetLockInputLimit.innermost(error))
+        }
         switch recoveryError {
         case .unsupportedRoute:
             return true
         case .notReady, .noIdentity, .inProgress, .failed(_, nil):
             return false
         case .failed(_, let underlying?):
-            switch AssetLockInputLimit.innermost(underlying) {
-            case let coordinatorError as ShieldedTransferCoordinator.CoordinatorError:
-                return isFinal(coordinatorError)
-            // The SDK's own refusals no later call changes (dashpay/platform `PlatformWalletError`). An allow-list:
-            // its other cases (a wide union of every wallet failure) and any other error type keep Try again, which
-            // never ends the sheet wrongly; a new final refusal is added here by name.
-            case PlatformWalletError.assetLockRecipientMismatch, PlatformWalletError.assetLockNotTracked:
-                return true
-            default:
-                return false
-            }
+            return isFinalRefusal(AssetLockInputLimit.innermost(underlying))
+        }
+    }
+
+    private static func isFinalRefusal(_ error: Error) -> Bool {
+        switch error {
+        case let coordinatorError as ShieldedTransferCoordinator.CoordinatorError:
+            return isFinal(coordinatorError)
+        // The SDK's own refusals no later call changes (dashpay/platform `PlatformWalletError`). An allow-list: its
+        // other cases (a wide union of every wallet failure) and any other error type keep Try again, which never ends
+        // the sheet wrongly; a new final refusal is added here by name.
+        case PlatformWalletError.assetLockRecipientMismatch, PlatformWalletError.assetLockNotTracked,
+             PlatformWalletError.assetLockRecipientUnknown:
+            return true
+        case PlatformAddressSyncCoordinator.SendError.externalLockWithoutRecipients:
+            return true
+        default:
+            return false
         }
     }
 

@@ -49,6 +49,12 @@ final class SendAmountViewModelTests: XCTestCase {
                     amountDuffs: amountDuffs, paymentRequestURL: requestURL)
     }
 
+    /// A script-form Platform address: the one destination Core still cannot pay (the SDK's external Platform-address
+    /// funding takes P2PKH recipients only), so it exercises a pinned or picked Core being replaced.
+    private var scriptPlatformAddress: Destination {
+        Destination(type: .platformAddress, text: "tdash1script", isScriptForm: true)
+    }
+
     // MARK: - Fakes
 
     /// Main-actor isolated, like the test: a call checks its gate and registers its continuation in one step, so the
@@ -65,6 +71,9 @@ final class SendAmountViewModelTests: XCTestCase {
 
         /// Sources held after a transfer: no balance to spend, and not a failure.
         var heldSources: Set<SendSource> = []
+        /// When set, Shielded and Identity Shielded are read from these states as the live reader reads them, and
+        /// `table` and `heldSources` answer only the other sources.
+        var states: ShieldedSourceStates?
 
         func spendableBalance(of source: SendSource) async -> UInt64? {
             await sourceBalance(of: source).known
@@ -73,6 +82,7 @@ final class SendAmountViewModelTests: XCTestCase {
         func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
             reads += 1
             if source == holdSource { await withCheckedContinuation { held.append($0) } }
+            if let read = states?.read(source) { return read }
             if heldSources.contains(source) { return .held }
             return table[source].map { .known($0) } ?? .unknown
         }
@@ -87,6 +97,14 @@ final class SendAmountViewModelTests: XCTestCase {
     @MainActor
     private final class FakeIdentity: CurrentIdentityReading {
         var current: SelectSourceIdentity?
+        /// The read does not know the Current identity yet (its context or snapshot is loading).
+        var isUnknown = false
+
+        func currentIdentityRead() async -> CurrentIdentityRead {
+            let unknown = isUnknown
+            let identity = await currentIdentity()
+            return unknown ? .unknown : .known(identity)
+        }
         /// When set, a read suspends until `release` and answers what `current` was when it began.
         var hold = false
         private var held: CheckedContinuation<Void, Never>?
@@ -202,7 +220,7 @@ final class SendAmountViewModelTests: XCTestCase {
         }
 
         /// Platform to Core answers as the live planner does, from the SDK's Max lookup (`withdrawalProbe`).
-        func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
+        func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
             requested.append(route)
             let result: SendMaxPlanResult
             if route == .platformToCore {
@@ -297,6 +315,10 @@ final class SendAmountViewModelTests: XCTestCase {
         func fiatText(forDuffs duffs: UInt64) -> String? {
             fiat(forDuffs: duffs).map { "$\($0)" }
         }
+
+        func fiatText(forCredits credits: UInt64) -> String? {
+            rate.map { "$\(Decimal(credits) / 100_000_000_000 * $0)" }
+        }
     }
 
     private let balances = FakeBalances()
@@ -385,8 +407,18 @@ final class SendAmountViewModelTests: XCTestCase {
     private var continued: [SendAmountRequest] = []
     private var restoreSyncBlocks = false
 
+    private var savedMinOutput: (() -> UInt64?)?
+
+    override func tearDown() {
+        if let savedMinOutput { ExternalSendFeeEstimator.minOutputCredits = savedMinOutput }
+        super.tearDown()
+    }
+
     override func setUp() {
         super.setUp()
+        // Platform's minimum address-funds output as the SDK reads it (500,000 credits).
+        savedMinOutput = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
         balances.table = [.core: coreBalance, .shielded: shieldedBalance, .platform: platformBalance,
                           .identity: identityCredits]
         identity.current = SelectSourceIdentity(id: ownID, username: "alice")
@@ -405,12 +437,37 @@ final class SendAmountViewModelTests: XCTestCase {
                                      converter: converter, currentIdentity: identity,
                                      initialRestoreSync: restoreSync(startingAt: restoreSyncBlocks),
                                      chainSynced: chainSyncGate.eraseToAnyPublisher(),
-                                     decimalSeparator: decimalSeparator)
+                                     decimalSeparator: decimalSeparator,
+                                     contactSmallestFee: { [unowned self] in contactSmallestFee },
+                                     contactPlanChecks: contactPlans,
+                                     sourceReadability: readability.eraseToAnyPublisher())
         vm.typingDebounce = .zero
         vm.onContinue = { [unowned self] request in continued.append(request) }
         if load { await vm.load() }
         return vm
     }
+
+    /// The smallest transfer fee a contact's Send reads, in credits; nil when it cannot be read.
+    private var contactSmallestFee: UInt64?
+
+    /// Feature 1's planner for a contact's paying account, for every view model `makeVM` makes.
+    private let contactPlans = NoContactPlanRefusals()
+
+    /// Feature 1's planner for a contact's paying account that refuses nothing and reads nothing; `onCheck` runs while
+    /// it is asked about an amount.
+    @MainActor
+    private final class NoContactPlanRefusals: ContactSourcePlanChecking {
+        var onCheck: (() -> Void)?
+        func outcome(route: SendRoute, amount: IdentityShieldedSpendAmount) async -> IdentityShieldedPlanOutcome? {
+            onCheck?()
+            return nil
+        }
+        func spendableCredits(route: SendRoute) async -> UInt64? { nil }
+        func maxRefusal(route: SendRoute) async -> ContactPrepareRefusal? { nil }
+    }
+
+    /// A shielded source turning readable or not, for every view model `makeVM` makes; `send` moves it.
+    private let readability = PassthroughSubject<SourceReadability, Never>()
 
     /// Whether the chain is synced, for every view model `makeVM` makes; `send` moves it.
     private let chainSyncGate = CurrentValueSubject<Bool, Never>(true)
@@ -436,6 +493,55 @@ final class SendAmountViewModelTests: XCTestCase {
         }
         XCTAssertTrue(estimator.isWaiting(amount), "the estimate never started for \(amount)")
     }
+
+    #if DASHPAY
+    /// AC-07: Send refuses a contact payment that is not more than its transfer fee, also when a pick overtook the load
+    /// that chose the starting source: the fee is read with the source.
+    func testAContactPaymentBelowItsFeeIsRefusedAfterAPickOvertookTheLoad() async throws {
+        let fee: UInt64 = 1_000_000_000
+        contactSmallestFee = fee
+        balances.table = [.core: oneDash, .shielded: oneDash, .platform: oneDash, .identityShielded: oneDash]
+        let contact = ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))
+        let vm = await makeVM(Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))), load: false)
+        identity.hold = true
+        let loading = Task { await vm.load() }
+        for _ in 0 ..< 200 where !identity.isHolding { await Task.yield() }
+        XCTAssertTrue(identity.isHolding)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        identity.release()
+        await loading.value
+        XCTAssertEqual(vm.source, .shielded)
+
+        await vm.setAmountText("0.001")
+
+        XCTAssertEqual(vm.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: fee))
+        XCTAssertFalse(vm.isContinueEnabled)
+    }
+
+    /// A contact's fee that could not be read is the operation's last word: a hold that begins while feature 1 is asked
+    /// shows the source not read, with no fee failure from the estimate before it.
+    func testAContactsUnreadFeeIsNotAFailureWhenAHoldBeginsDuringItsCheck() async throws {
+        contactSmallestFee = 1_000
+        balances.table = [.core: oneDash, .shielded: oneDash, .platform: oneDash]
+        let contact = ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))
+        let vm = await makeVM(Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))))
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented, "the load's own estimate is read")
+        // Only the typed amount's estimate fails: a load that failed would end in a fee failure of its own.
+        estimator.results[.shieldedToContact] = .unavailable
+        contactPlans.onCheck = { [unowned self] in
+            balances.heldSources = [.shielded]
+            XCTAssertFalse(vm.isFeeFailureDialogPresented, "no fee failure while feature 1 is asked")
+        }
+
+        await vm.setAmountText("0.01")
+
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+    }
+    #endif
 
     // MARK: - AC-04 / AC-01: what the screen names
 
@@ -537,17 +643,27 @@ final class SendAmountViewModelTests: XCTestCase {
 
     func testNoFundedSourceStartsAtTheFirstPayableSourceAtZeroAndBlocksContinue() async {
         balances.table = [.core: 0, .shielded: 0, .platform: 0, .identity: identityCredits]
-        let vm = await makeVM(destination(.identityID, text: otherID))
-        XCTAssertEqual(vm.source, .shielded, "Core cannot pay someone else's identity")
+        let vm = await makeVM(scriptPlatformAddress)
+        XCTAssertEqual(vm.source, .shielded, "Core cannot pay a script-form Platform address")
         XCTAssertEqual(vm.sourceBalanceDuffs, 0)
         XCTAssertEqual(vm.state, .notEnough)
         XCTAssertFalse(vm.isContinueEnabled)
     }
 
     func testSkipsASourceThatCannotPayTheDestination() async {
-        let vm = await makeVM(destination(.identityID, text: otherID))
+        let vm = await makeVM(scriptPlatformAddress)
         XCTAssertEqual(vm.source, .shielded)
-        XCTAssertEqual(vm.route, .shieldedToIdentity)
+        XCTAssertEqual(vm.route, .shieldedToPlatform)
+    }
+
+    /// Core pays someone else's identity (dashpay/platform#5931) and Platform address (#5930).
+    func testCorePaysSomeoneElsesIdentityAndPlatformAddress() async {
+        let identity = await makeVM(destination(.identityID, text: otherID), recipient: recipient())
+        XCTAssertEqual(identity.source, .core)
+        XCTAssertEqual(identity.route, .coreToIdentity)
+        let platform = await makeVM(Destination(type: .platformAddress, text: "tdash1key", isScriptForm: false))
+        XCTAssertEqual(platform.source, .core)
+        XCTAssertEqual(platform.route, .coreToPlatform)
     }
 
     // MARK: - AC-11: DASH and local currency
@@ -716,6 +832,23 @@ final class SendAmountViewModelTests: XCTestCase {
             50_000 + ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs, topUpMinimum, "the lock meets the SDK minimum")
     }
 
+    /// A Core to Identity Max can never build a lock below the SDK's top-up minimum: the lock carries the top-up's
+    /// Platform fee, which is that minimum, so any Max of at least one duff meets it; a Max of nothing is not offered,
+    /// to the holder's own identity or someone else's.
+    func testACoreToIdentityMaxNeverBuildsALockBelowTheTopUpMinimum() async {
+        XCTAssertEqual(ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs, topUpMinimum)
+        XCTAssertEqual(ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs(), 1)
+        XCTAssertEqual(LiveCoreTwoStepSend.identityTopUpLockDuffs(
+            amountDuffs: 1, platformFeeDuffs: ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs), topUpMinimum + 1)
+        planner.table[.coreToIdentity] = 0
+        for (text, own) in [(ownID, true), (otherID, false)] {
+            let vm = await makeVM(destination(.identityID, text: text), recipient: recipient(text, own: own))
+            await vm.tapMax()
+            XCTAssertNotEqual(vm.state, .ready, "own: \(own)")
+            XCTAssertFalse(vm.isContinueEnabled)
+        }
+    }
+
     func testACoreToIdentityMaxBelowTheOldAmountFloorContinues() async {
         planner.table[.coreToIdentity] = topUpMinimum - 100
         let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(own: true))
@@ -728,10 +861,12 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// A typed Shielded to Core or Identity to Core amount below Platform's minimum withdrawal is refused on Send with
-    /// the minimum, the one the send path refuses it by, instead of only at send.
+    /// the minimum, the one the send path refuses it by, instead of only at send. The typed amount is what the Core
+    /// recipient receives (#1606, `WithdrawalCoreFee`): the Core fee is added on top at the SDK call, so the minimum
+    /// is Platform's `min_withdrawal_amount` alone, in recipient terms.
     func testAWithdrawalToCoreBelowPlatformsMinimumIsBelowMinimumOnSend() async {
-        // Platform's floor from protocol 14: `min_withdrawal_amount` plus the Core fee of the asset unlock at 1 per byte.
-        let minimumDuffs: UInt64 = 1_000 + 190
+        let minimumDuffs: UInt64 = 1_000
+        XCTAssertEqual(IdentityWithdrawViewModel.minimumWithdrawalCredits, minimumDuffs * 1000)
         for route in [SendRoute.shieldedToCore, .identityToCore] {
             XCTAssertEqual(ExternalSendExecutor.minimumWithdrawalCredits(route), minimumDuffs * 1000, "\(route)")
         }
@@ -748,6 +883,43 @@ final class SendAmountViewModelTests: XCTestCase {
         }
     }
 
+    /// A Core to Core amount below the Core output minimum is refused on Send with that minimum, typed or Max, instead
+    /// of reaching the build, which refuses it (`refuseOutputsBelowMinimum`) and Confirm would read as a fee failure.
+    func testACoreToCoreAmountBelowTheOutputMinimumIsBelowMinimumOnSend() async {
+        let minimum = CoreTxConstants.minOutputAmount
+        let vm = await makeVM()
+        XCTAssertEqual(vm.route, .coreToCore)
+        await vm.setAmountText(typed(minimum - 1))
+        XCTAssertEqual(vm.state, .belowMinimum)
+        XCTAssertEqual(vm.amountErrorMessage, "The minimum amount you can send is \(minimum.formattedDashAmount)")
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.setAmountText(typed(minimum))
+        XCTAssertEqual(vm.state, .ready, "the minimum itself")
+
+        // A Max below the minimum is no Max: unavailable, with the same minimum reason.
+        planner.table[.coreToCore] = minimum - 1
+        let max = await makeVM()
+        await max.tapMax()
+        XCTAssertEqual(max.state, .maxUnavailable, "Max")
+        XCTAssertEqual(max.amountErrorMessage, "The minimum amount you can send is \(minimum.formattedDashAmount)")
+        XCTAssertFalse(max.isContinueEnabled)
+    }
+
+    /// The Identity Max goes through the same minimum check as every other source's: an Identity to Core Max below
+    /// Platform's minimum withdrawal is unavailable with Send's minimum reason, never filled in.
+    func testAnIdentityToCoreMaxBelowTheMinimumWithdrawalIsUnavailable() async {
+        // Platform's `min_withdrawal_amount` for the recipient; the Core fee is carried on top (`WithdrawalCoreFee`).
+        let minimumDuffs: UInt64 = 1_000
+        balances.table[.identity] = identityFeeCredits + reserveCredits + (minimumDuffs - 1) * 1_000
+        let vm = await makeVM(pinned: .identity)
+        XCTAssertEqual(vm.route, .identityToCore)
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountDuffs, 0, "not filled in")
+        XCTAssertEqual(vm.state, .maxUnavailable)
+        XCTAssertEqual(vm.amountErrorMessage, "The minimum amount you can send is \(minimumDuffs.formattedDashAmount)")
+        XCTAssertFalse(vm.isContinueEnabled)
+    }
+
     func testTheTopUpMinimumAppliesOnlyToCoreToIdentity() async {
         let core = await makeVM()
         await core.setAmountText(typed(topUpMinimum - 1))
@@ -757,6 +929,85 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(platform.route, .platformToIdentity)
         await platform.setAmountText(typed(topUpMinimum - 1))
         XCTAssertEqual(platform.state, .ready, "Platform to Identity")
+    }
+
+    /// Send reads every route's minimum from the executor's one table (`ExternalSendExecutor.routeMinimum`), in duffs
+    /// rounded up: Platform's minimum output on every payment to a Platform address, an identity top-up's and credit
+    /// transfer's minimum, the withdrawal minimum; a minimum that cannot be read is none to check against, and the
+    /// amount is the fee failure (Try again), typed or Max. Platform to Platform below the minimum output is refused.
+    func testSendAndItsMaxReadEveryRouteMinimumFromTheOneTable() async {
+        let expected: [SendRoute: UInt64] = [
+            .coreToPlatform: 500, .platformToPlatform: 500, .identityToPlatform: 500, .platformToIdentity: 200,
+            .identityToIdentity: 100, .shieldedToCore: 1_000, .identityToCore: 1_000
+        ]
+        for (route, minimum) in expected {
+            XCTAssertEqual(SendAmountViewModel.minimumDuffs(route), minimum, "\(route)")
+            let below = SendMaxPlanResult.planned(SendMaxPlan(duffs: minimum - 1, sweepCredits: nil))
+            XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(below, route: route),
+                           .unavailable(reason: SendAmountViewModel.minimumAmountText(minimum)), "\(route)")
+        }
+        for route in [SendRoute.platformToCore, .coreToShielded, .shieldedToShielded, .shieldedToPlatform,
+                      .shieldedToIdentity, .platformToShielded] {
+            XCTAssertNil(SendAmountViewModel.minimumDuffs(route), "\(route)")
+        }
+
+        let key = Destination(type: .platformAddress, text: "tdash1key", isScriptForm: false)
+        let vm = await makeVM(key, pinned: .platform)
+        XCTAssertEqual(vm.route, .platformToPlatform)
+        await vm.setAmountText(typed(499))
+        XCTAssertEqual(vm.state, .belowMinimum)
+        XCTAssertEqual(vm.amountErrorMessage, "The minimum amount you can send is \(UInt64(500).formattedDashAmount)")
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.setAmountText(typed(500))
+        XCTAssertNotEqual(vm.state, .belowMinimum, "the minimum itself")
+
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        // Identity to Platform keeps the protocol's minimum without the address wallet.
+        XCTAssertEqual(SendAmountViewModel.minimumDuffs(.identityToPlatform), 500)
+        for route in [SendRoute.coreToPlatform, .platformToPlatform] {
+            XCTAssertNil(SendAmountViewModel.minimumDuffs(route), "\(route)")
+            let max = SendMaxPlanResult.planned(SendMaxPlan(duffs: 1_000_000, sweepCredits: nil))
+            XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max, route: route), .unavailable(reason: nil), "\(route)")
+        }
+        await vm.setAmountText(typed(600))
+        XCTAssertEqual(vm.state, .feeFailed, "an unreadable minimum: Try again")
+    }
+
+    /// A Core payment to a Platform address below Platform's minimum address-funds output (`min_output_amount`, as the
+    /// SDK reads it: 500,000 credits) is refused on Send, typed or Max, before any lock is built.
+    func testACoreToPlatformAmountBelowPlatformsMinimumOutputIsBelowMinimumOnSend() async {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        let key = Destination(type: .platformAddress, text: "tdash1key", isScriptForm: false)
+        let vm = await makeVM(key)
+        XCTAssertEqual(vm.route, .coreToPlatform)
+        await vm.setAmountText(typed(499))
+        XCTAssertEqual(vm.state, .belowMinimum)
+        XCTAssertEqual(vm.amountErrorMessage, "The minimum amount you can send is \(UInt64(500).formattedDashAmount)")
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.setAmountText(typed(500))
+        XCTAssertEqual(vm.state, .ready, "the minimum itself")
+        // A Max below the minimum is no Max: unavailable, with the same minimum reason.
+        planner.table[.coreToPlatform] = 499
+        let max = await makeVM(key)
+        await max.tapMax()
+        XCTAssertEqual(max.state, .maxUnavailable, "Max")
+        XCTAssertEqual(max.amountErrorMessage, "The minimum amount you can send is \(UInt64(500).formattedDashAmount)")
+        // A Max whose minimum cannot be read is no Max either: the fee failure, with Try again.
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        planner.table[.coreToPlatform] = 600
+        let unread = await makeVM(key)
+        await unread.tapMax()
+        XCTAssertEqual(unread.state, .feeFailed, "Max, minimum unreadable")
+        XCTAssertFalse(unread.isContinueEnabled)
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+
+        // A minimum that cannot be read lets nothing through: the fee failure, with Try again.
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        await vm.setAmountText(typed(600))
+        XCTAssertEqual(vm.state, .feeFailed)
+        XCTAssertFalse(vm.isContinueEnabled)
     }
 
     func testAnAmountAboveTheBalanceSaysTheBalanceIsNotEnough() async {
@@ -1472,6 +1723,87 @@ final class SendAmountViewModelTests: XCTestCase {
         await core.confirmReportedNotEnough()
         XCTAssertEqual(core.state, .notEnough)
         XCTAssertFalse(core.isContinueEnabled)
+    }
+
+    /// SCR-04 «source not read»: Send follows its source's readability both ways while it is open. A hold that begins
+    /// drops the amount's running work and shows the source not read, with Continue off and the amount kept; its end
+    /// reads the source again and estimates the amount again. Another source's event changes nothing on screen.
+    func testAHoldThatBeginsWhileSendIsOpenShowsTheSourceNotReadAndItsEndReadsItAgain() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertTrue(vm.isContinueEnabled)
+
+        readability.send(SourceReadability(source: .identityShielded, isReadable: false))
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(vm.state, .ready, "another source's hold")
+
+        // The hold begins while the next amount is being estimated: that estimate's answer lands on no screen.
+        estimator.gatedAmounts = [oneDash / 2]
+        let estimating = Task { await vm.setAmountText("0.5") }
+        await waitUntilGated(oneDash / 2)
+        balances.heldSources = [.shielded]
+        readability.send(SourceReadability(source: .shielded, isReadable: false))
+        for _ in 0 ..< 200 where vm.state != .sourceNotRead { await Task.yield() }
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isContinueEnabled)
+        estimator.gatedAmounts = []
+        estimator.release(oneDash / 2)
+        await estimating.value
+        XCTAssertEqual(vm.state, .sourceNotRead, "the estimate the hold overtook changes nothing")
+        XCTAssertEqual(vm.amountText, "0.5")
+
+        balances.heldSources = []
+        let estimates = estimator.calls.count
+        readability.send(SourceReadability(source: .shielded, isReadable: true))
+        for _ in 0 ..< 200 where vm.state != .ready { await Task.yield() }
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertTrue(vm.isContinueEnabled)
+        XCTAssertEqual(vm.amountText, "0.5")
+        XCTAssertGreaterThan(estimator.calls.count, estimates, "the amount is estimated again")
+    }
+
+    /// A Core lock only coins still confirming would fund, at Continue: Send says they are still confirming, in the
+    /// old Send's words, never the fee failure or not enough. A typed amount keeps Continue on (it prepares again)
+    /// until an edit clears the reason (as "not enough": the next Continue asks again); a Max is planned again, and
+    /// the planner's confirming reason shows.
+    func testACoreLockFundedOnlyOnceFinalSaysTheFundsAreStillConfirming() async {
+        let confirming = SendAmountError.fundsStillConfirming(70_000_000, nothingUsableYet: false).errorDescription
+        let cases: [(Destination, SendRoute, Destination.Kind)] = [
+            (destination(.shieldedAddress, text: "shielded-" + coreText), .coreToShielded, .shieldedAddress),
+            (destination(.identityID, text: otherID), .coreToIdentity, .identityID),
+            (Destination(type: .platformAddress, text: "tdash1key", isScriptForm: false), .coreToPlatform,
+             .platformAddress)]
+        for (destination, route, kind) in cases {
+            let recipient = kind == .identityID ? recipient(otherID) : nil
+            let vm = await makeVM(destination, recipient: recipient)
+            XCTAssertEqual(vm.route, route)
+            await vm.setAmountText("1")
+            await vm.confirmReportedStillConfirming(70_000_000, nothingUsableYet: false)
+            XCTAssertEqual(vm.state, .ready, "\(route)")
+            XCTAssertEqual(vm.amountErrorMessage, confirming, "\(route)")
+            XCTAssertTrue(vm.isContinueEnabled, "\(route): Continue prepares again")
+            await vm.setAmountText("0.5")
+            XCTAssertNil(vm.amountErrorMessage, "\(route): an edit clears it")
+        }
+
+        // A Max: planned again, and the coins still confirming are why there is none.
+        for (destination, route) in [(destination(.identityID, text: otherID), SendRoute.coreToIdentity),
+                                     (Destination(type: .platformAddress, text: "tdash1key", isScriptForm: false),
+                                      .coreToPlatform)] {
+            planner.table[route] = 100_000_000
+            let vm = await makeVM(destination, recipient: route == .coreToIdentity ? recipient(otherID) : nil)
+            await vm.tapMax()
+            XCTAssertEqual(vm.state, .ready, "\(route)")
+            planner.table[route] = nil
+            planner.reasons[route] = SendAmountError.fundsStillConfirming(
+                70_000_000, nothingUsableYet: true).errorDescription
+            await vm.confirmReportedStillConfirming(70_000_000, nothingUsableYet: true)
+            XCTAssertEqual(vm.state, .maxUnavailable, "\(route)")
+            XCTAssertEqual(vm.amountErrorMessage, planner.reasons[route], "\(route)")
+            XCTAssertFalse(vm.isContinueEnabled, "\(route)")
+            planner.reasons[route] = nil
+        }
     }
 
     /// Send's funding check finds an earlier Shielded spend still confirming before any Continue: the earlier-payment
@@ -2280,17 +2612,24 @@ final class SendAmountViewModelTests: XCTestCase {
 
     // MARK: - A held source on every route
 
-    /// Shielded held after a transfer, paid to a Core address: not read yet, no fee failure, and read again once the
-    /// hold ends.
-    func testAHeldShieldedOnAnOwnRouteIsNotReadAndIsReadAgainWhenTheHoldEnds() async {
-        balances.heldSources = [.shielded]
-        let readable = PassthroughSubject<SendSource, Never>()
+    /// A Send on Shielded whose balance and readable events come from `states`, as the live coordinator gives them.
+    private func makeHeldSourceVM(_ states: ShieldedSourceStates) -> SendAmountViewModel {
+        balances.states = states
         let vm = SendAmountViewModel(destination: destination(), pinnedSource: .shielded,
                                      balances: balances, feeEstimator: estimator, maxPlanner: planner,
                                      converter: converter, currentIdentity: identity,
                                      initialRestoreSync: restoreSync(startingAt: false),
                                      chainSynced: chainSyncGate.eraseToAnyPublisher(),
-                                     sourceBecameReadable: readable.eraseToAnyPublisher())
+                                     sourceReadability: states.readability)
+        return vm
+    }
+
+    /// Shielded held after a transfer, paid to a Core address: not read yet, no fee failure, and read again once the
+    /// hold ends.
+    func testAHeldShieldedOnAnOwnRouteIsNotReadAndIsReadAgainWhenTheHoldEnds() async {
+        let states = ShieldedSourceStates(shieldedDuffs: 50_000_000)
+        states.startHold(.shielded)
+        let vm = makeHeldSourceVM(states)
         await vm.load()
         await vm.pickSource(.shielded, facts: currentFacts)
         XCTAssertEqual(vm.source, .shielded)
@@ -2302,42 +2641,37 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .sourceNotRead)
         XCTAssertFalse(vm.isContinueEnabled)
 
-        balances.heldSources = []
-        readable.send(.shielded)
+        states.endHold(.shielded)
+        states.deliverEvents()
         let deadline = Date().addingTimeInterval(5)
         while vm.state != .ready, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
         XCTAssertEqual(vm.state, .ready, "read again when the hold ends")
     }
 
-    /// A hold that starts while Send is open: Continue's prepare refuses the held source, Send reads it again and says
-    /// it is not read, and reads it once more when the hold ends.
+    /// A hold that starts while Send is open: Continue's prepare refuses the held source before the unreadable event
+    /// lands, Send reads it again and says it is not read, and reads it once more when the hold ends.
     func testAHoldReportedByPrepareReadsTheSourceAgainAsNotRead() async {
-        balances.table[.shielded] = 50_000_000
-        let readable = PassthroughSubject<SendSource, Never>()
-        let vm = SendAmountViewModel(destination: destination(), pinnedSource: .shielded,
-                                     balances: balances, feeEstimator: estimator, maxPlanner: planner,
-                                     converter: converter, currentIdentity: identity,
-                                     initialRestoreSync: restoreSync(startingAt: false),
-                                     chainSynced: chainSyncGate.eraseToAnyPublisher(),
-                                     sourceBecameReadable: readable.eraseToAnyPublisher())
+        let states = ShieldedSourceStates(shieldedDuffs: 50_000_000)
+        let vm = makeHeldSourceVM(states)
         await vm.load()
         await vm.pickSource(.shielded, facts: currentFacts)
         await vm.setAmountText("0.1")
         XCTAssertEqual(vm.state, .ready)
 
-        balances.heldSources = [.shielded]
+        states.startHold(.shielded)
         let estimates = estimator.calls.count
         await vm.confirmReportedSourceHeld()
         XCTAssertEqual(vm.state, .sourceNotRead)
         XCTAssertFalse(vm.isContinueEnabled)
         XCTAssertEqual(vm.amountText, "0.1", "the amount is kept")
         XCTAssertEqual(estimator.calls.count, estimates, "nothing is estimated from a held source")
+        states.deliverEvents()
         await vm.setAmountText("0.2")
         XCTAssertEqual(estimator.calls.count, estimates, "nor for a new amount while it is held")
         XCTAssertEqual(vm.state, .sourceNotRead)
 
-        balances.heldSources = []
-        readable.send(.shielded)
+        states.endHold(.shielded)
+        states.deliverEvents()
         let deadline = Date().addingTimeInterval(5)
         while vm.state != .ready, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
         XCTAssertEqual(vm.state, .ready, "read again when the hold ends")
@@ -2346,14 +2680,8 @@ final class SendAmountViewModelTests: XCTestCase {
     /// A hold that starts while Send estimates: the failed estimate is not shown as a fee failure; Send says the source
     /// is not read, and estimates again when the hold ends.
     func testAnEstimateThatFailsWhileAHoldStartsSaysTheSourceIsNotRead() async {
-        balances.table[.shielded] = 50_000_000
-        let readable = PassthroughSubject<SendSource, Never>()
-        let vm = SendAmountViewModel(destination: destination(), pinnedSource: .shielded,
-                                     balances: balances, feeEstimator: estimator, maxPlanner: planner,
-                                     converter: converter, currentIdentity: identity,
-                                     initialRestoreSync: restoreSync(startingAt: false),
-                                     chainSynced: chainSyncGate.eraseToAnyPublisher(),
-                                     sourceBecameReadable: readable.eraseToAnyPublisher())
+        let states = ShieldedSourceStates(shieldedDuffs: 50_000_000)
+        let vm = makeHeldSourceVM(states)
         await vm.load()
         await vm.pickSource(.shielded, facts: currentFacts)
         guard let route = vm.route else { return XCTFail("no route") }
@@ -2362,7 +2690,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let started = Date().addingTimeInterval(5)
         while !estimator.isHoldingRoute, Date() < started { try? await Task.sleep(nanoseconds: 1_000_000) }
         XCTAssertTrue(estimator.isHoldingRoute)
-        balances.heldSources = [.shielded]
+        states.startHold(.shielded)
         estimator.results[route] = .unavailable
         estimator.releaseRoute()
         await typing.value
@@ -2370,10 +2698,12 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isFeeFailureDialogPresented)
         XCTAssertNil(vm.amountErrorMessage)
         XCTAssertFalse(vm.isContinueEnabled)
+        states.deliverEvents()
+        XCTAssertEqual(vm.state, .sourceNotRead)
 
-        balances.heldSources = []
         estimator.results = [:]
-        readable.send(.shielded)
+        states.endHold(.shielded)
+        states.deliverEvents()
         let deadline = Date().addingTimeInterval(5)
         while vm.state != .ready, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
         XCTAssertEqual(vm.state, .ready, "estimated again when the hold ends")
@@ -2382,57 +2712,47 @@ final class SendAmountViewModelTests: XCTestCase {
 
     /// A Max on a source found held is not planned until the hold ends.
     func testAMaxOnASourceFoundHeldIsPlannedOnlyWhenTheHoldEnds() async {
-        balances.table[.shielded] = 50_000_000
-        let readable = PassthroughSubject<SendSource, Never>()
-        let vm = SendAmountViewModel(destination: destination(), pinnedSource: .shielded,
-                                     balances: balances, feeEstimator: estimator, maxPlanner: planner,
-                                     converter: converter, currentIdentity: identity,
-                                     initialRestoreSync: restoreSync(startingAt: false),
-                                     chainSynced: chainSyncGate.eraseToAnyPublisher(),
-                                     sourceBecameReadable: readable.eraseToAnyPublisher())
+        let states = ShieldedSourceStates(shieldedDuffs: 50_000_000)
+        let vm = makeHeldSourceVM(states)
         await vm.load()
         await vm.pickSource(.shielded, facts: currentFacts)
         await vm.tapMax()
         let plans = planner.requested.count
         XCTAssertGreaterThan(plans, 0)
 
-        balances.heldSources = [.shielded]
+        states.startHold(.shielded)
         await vm.confirmReportedSourceHeld()
         XCTAssertEqual(planner.requested.count, plans, "no Max planned from a held source")
         XCTAssertEqual(vm.state, .sourceNotRead)
+        states.deliverEvents()
 
-        balances.heldSources = []
-        readable.send(.shielded)
+        states.endHold(.shielded)
+        states.deliverEvents()
         let deadline = Date().addingTimeInterval(5)
         while planner.requested.count == plans, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
         XCTAssertGreaterThan(planner.requested.count, plans, "planned again when the hold ends")
     }
 
-    /// A first Max tapped on a source that turned held after Send read it: nothing is planned while held, and the
-    /// Max, not the amount typed before it, is planned when the hold ends.
+    /// A first Max tapped on a source that turned held after Send read it, before the unreadable event lands:
+    /// nothing is planned while held, and the Max, not the amount typed before it, is planned when the hold ends.
     func testAFirstMaxTappedOnASourceFoundHeldIsPlannedWhenTheHoldEnds() async {
-        balances.table[.shielded] = 50_000_000
-        let readable = PassthroughSubject<SendSource, Never>()
-        let vm = SendAmountViewModel(destination: destination(), pinnedSource: .shielded,
-                                     balances: balances, feeEstimator: estimator, maxPlanner: planner,
-                                     converter: converter, currentIdentity: identity,
-                                     initialRestoreSync: restoreSync(startingAt: false),
-                                     chainSynced: chainSyncGate.eraseToAnyPublisher(),
-                                     sourceBecameReadable: readable.eraseToAnyPublisher())
+        let states = ShieldedSourceStates(shieldedDuffs: 50_000_000)
+        let vm = makeHeldSourceVM(states)
         await vm.load()
         await vm.pickSource(.shielded, facts: currentFacts)
         await vm.setAmountText("0.1")
         XCTAssertEqual(vm.state, .ready)
         XCTAssertTrue(vm.isMaxEnabled)
 
-        balances.heldSources = [.shielded]
+        states.startHold(.shielded)
         let plans = planner.requested.count
         await vm.tapMax()
         XCTAssertEqual(planner.requested.count, plans, "no Max planned from a held source")
         XCTAssertEqual(vm.state, .sourceNotRead)
+        states.deliverEvents()
 
-        balances.heldSources = []
-        readable.send(.shielded)
+        states.endHold(.shielded)
+        states.deliverEvents()
         let deadline = Date().addingTimeInterval(5)
         while vm.state != .ready, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
         XCTAssertEqual(planner.requested.count, plans + 1, "the Max is planned when the hold ends")
@@ -3495,8 +3815,10 @@ final class SendAmountViewModelTests: XCTestCase {
     func testAPickIsJudgedByTheIdentityReadSelectSourceShowedItFrom() async {
         identity.current = nil
         let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
-        XCTAssertEqual(vm.source, .shielded, "Core is judged someone else's identity on Send's own read")
+        XCTAssertEqual(vm.route, .coreToIdentity, "Core pays it as someone else's identity on Send's own read")
         XCTAssertNotEqual(vm.recipientName, "Your identity")
+        await vm.pickSource(.shielded, facts: SendPairFacts(ownIdentityID: nil, ownIdentityHasUsername: false))
+        XCTAssertEqual(vm.source, .shielded)
 
         identity.current = SelectSourceIdentity(id: ownID, username: "alice")
         let select = SelectSourceViewModel(destination: destination(.identityID, text: ownID), selected: vm.source,
@@ -3513,6 +3835,138 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.source, .core)
         XCTAssertEqual(vm.route, .coreToIdentity)
         XCTAssertEqual(vm.recipientName, "Your identity", "the To row reads the same fact as the route")
+    }
+
+    /// Continue could not confirm whose the identity is: Send shows its own line with Try again, Continue stays off.
+    /// Try again reads the Current identity first, so the To row and the next Continue carry the fresh read.
+    func testTryAgainAfterAnUnverifiedIdentityReadsTheCurrentIdentityAgain() async {
+        identity.current = nil
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        XCTAssertNotEqual(vm.recipientName, "Your identity")
+
+        vm.confirmReportedIdentityUnverified()
+        XCTAssertEqual(vm.state, .identityUnverified)
+        XCTAssertEqual(vm.amountErrorMessage, "Can't check this identity right now. Try again.")
+        XCTAssertTrue(vm.isFeeRetryOffered)
+        XCTAssertFalse(vm.isContinueEnabled)
+
+        identity.current = SelectSourceIdentity(id: ownID, username: "alice", walletId: Data([1]))
+        await vm.retryFee()
+        XCTAssertNotEqual(vm.state, .identityUnverified)
+        XCTAssertEqual(vm.recipientName, "Your identity", "the To row carries Try again's read")
+        await vm.setAmountText("0.1")
+        await vm.proceed()
+        XCTAssertEqual(continued.last?.destinationOwner, .spendingWallet(Data([1])), "the next Continue carries it")
+    }
+
+    /// Continue stays off until Try again's identity read lands: a tap meanwhile does nothing, and a read that still
+    /// does not know the identity keeps the line.
+    func testContinueStaysOffUntilTryAgainsIdentityReadLands() async {
+        identity.current = nil
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        await vm.setAmountText("0.1")
+        vm.confirmReportedIdentityUnverified()
+        identity.isUnknown = true
+        identity.hold = true
+        let retry = Task { await vm.retryFee() }
+        for _ in 0 ..< 200 where !identity.isHolding { await Task.yield() }
+        XCTAssertTrue(identity.isHolding)
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.proceed()
+        XCTAssertTrue(continued.isEmpty, "Continue during the read does nothing")
+        identity.release()
+        await retry.value
+        XCTAssertEqual(vm.state, .identityUnverified)
+        XCTAssertEqual(vm.amountErrorMessage, "Can't check this identity right now. Try again.")
+        XCTAssertFalse(vm.isContinueEnabled)
+    }
+
+    /// Try again on any other line (here the fee failure on Identity to Core) reads no identity: Send's read and the
+    /// route stay, even while the identity is not known.
+    func testAFeeFailureTryAgainLeavesTheIdentityReadAlone() async {
+        let vm = await makeVM(pinned: .identity)
+        XCTAssertEqual(vm.route, .identityToCore)
+        vm.confirmReportedFeeFailure()
+        identity.isUnknown = true
+        identity.current = nil
+        await vm.retryFee()
+        XCTAssertEqual(vm.source, .identity)
+        XCTAssertEqual(vm.route, .identityToCore)
+    }
+
+    /// A Current identity still loading is not known: Send names no owner for a Core top-up (Continue refuses it with
+    /// the identity line), never someone else's.
+    func testALoadingIdentityIsNotSomeoneElses() async {
+        identity.current = nil
+        identity.isUnknown = true
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        await vm.setAmountText("0.1")
+        await vm.proceed()
+        XCTAssertEqual(continued.last?.destinationOwner, .unknownToSite)
+    }
+
+    /// A pick from Select source whose read did not know the Current identity keeps Send's known read: the To row
+    /// and Continue's owner stay the holder's own identity.
+    func testAPickWithAnUnknownReadKeepsSendsKnownIdentity() async {
+        identity.current = SelectSourceIdentity(id: ownID, username: "alice", walletId: Data([1]))
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: true))
+        XCTAssertEqual(vm.recipientName, "Your identity")
+        await vm.pickSource(.core, facts: SendPairFacts(read: .unknown))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        XCTAssertEqual(vm.recipientName, "Your identity", "the unknown read did not replace the known one")
+        await vm.setAmountText("0.1")
+        await vm.proceed()
+        XCTAssertEqual(continued.last?.destinationOwner, .spendingWallet(Data([1])))
+    }
+
+    /// A pick whose own read did not know the Current identity leaves the identity line, even though Send keeps its
+    /// older known read: that read is the one the line doubted.
+    func testAPickWithAnUnknownReadKeepsTheIdentityLine() async {
+        identity.current = SelectSourceIdentity(id: ownID, username: "alice", walletId: Data([1]))
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: true))
+        await vm.setAmountText("0.1")
+        vm.confirmReportedIdentityUnverified()
+        await vm.pickSource(.core, facts: SendPairFacts(read: .unknown))
+        XCTAssertEqual(vm.state, .identityUnverified)
+        XCTAssertEqual(vm.amountErrorMessage, "Can't check this identity right now. Try again.")
+        XCTAssertFalse(vm.isContinueEnabled)
+    }
+
+    /// The identity line belongs to Core to Identity: a pick of another route drops it (Continue on, no owner check
+    /// there), and a pick back of Core starts from the read Send has then, not the old line.
+    func testTheIdentityLineBelongsToCoreToIdentityOnly() async {
+        identity.current = nil
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        await vm.setAmountText("0.1")
+        vm.confirmReportedIdentityUnverified()
+        XCTAssertEqual(vm.state, .identityUnverified)
+
+        await vm.pickSource(.shielded, facts: SendPairFacts(read: .unknown))
+        XCTAssertEqual(vm.route, .shieldedToIdentity)
+        XCTAssertNotEqual(vm.state, .identityUnverified)
+        XCTAssertNotEqual(vm.amountErrorMessage, SendAmountViewModel.identityUnverifiedText)
+        XCTAssertTrue(vm.isContinueEnabled, "\(vm.state)")
+
+        await vm.pickSource(.core, facts: SendPairFacts(read: .unknown))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        XCTAssertNotEqual(vm.state, .identityUnverified, "the old line did not come back")
+    }
+
+    /// A source picked while Try again reads the identity brings its own, newer read, which stays.
+    func testAPickWinsOverTryAgainsIdentityRead() async {
+        identity.current = nil
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        vm.confirmReportedIdentityUnverified()
+        identity.hold = true
+        let retry = Task { await vm.retryFee() }
+        for _ in 0 ..< 200 where !identity.isHolding { await Task.yield() }
+        XCTAssertTrue(identity.isHolding)
+        await vm.pickSource(.core, facts: SendPairFacts(identity: SelectSourceIdentity(id: ownID, username: "alice")))
+        identity.release()
+        await retry.value
+        XCTAssertEqual(vm.recipientName, "Your identity", "Try again's older read (no identity) did not land")
     }
 
     /// A load whose identity read is still running when the holder picks a source changes nothing once it answers: the
@@ -3604,7 +4058,7 @@ final class SendAmountViewModelTests: XCTestCase {
 
     /// Select source closes its Toast when an available row is tapped after an unavailable one.
     func testAnAvailableTapAfterAnUnavailableOneClearsTheToast() async {
-        let select = SelectSourceViewModel(destination: destination(.identityID, text: otherID), selected: .shielded,
+        let select = SelectSourceViewModel(destination: scriptPlatformAddress, selected: .shielded,
                                            currentIdentity: identity)
         await select.load()
         select.tap(.core)
@@ -3623,7 +4077,7 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     func testPickingAnUnavailableSourceChangesNothing() async {
-        let vm = await makeVM(destination(.identityID, text: otherID))
+        let vm = await makeVM(scriptPlatformAddress)
         XCTAssertEqual(vm.source, .shielded)
         await vm.pickSource(.core, facts: currentFacts)
         XCTAssertEqual(vm.source, .shielded)
@@ -4040,7 +4494,7 @@ final class SendAmountViewModelTests: XCTestCase {
     func testAnotherIdentityOfTheSameWalletIsTreatedAsSomeoneElses() async {
         let sibling = recipient("SiblingIdentityIDxxxxxxxxxxxxxxxxxxxxxxxxxxx", username: "alice2")
         let vm = await makeVM(destination(.identityID, text: sibling.id), recipient: sibling)
-        XCTAssertEqual(vm.source, .shielded, "Core cannot pay it")
+        XCTAssertEqual(vm.route, .coreToIdentity, "Core pays it as someone else's")
         XCTAssertEqual(vm.recipientName, "alice2")
     }
 
@@ -4077,22 +4531,22 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNil(vm.sourceChangedNotice)
     }
 
-    func testAPinnedCoreCannotPaySomeoneElsesIdentityAndIsReplacedWithTheNotice() async {
-        let vm = await makeVM(destination(.identityID, text: otherID), pinned: .core, recipient: recipient())
+    func testAPinnedCoreCannotPayAScriptFormPlatformAddressAndIsReplacedWithTheNotice() async {
+        let vm = await makeVM(scriptPlatformAddress, pinned: .core)
         XCTAssertEqual(vm.source, .shielded)
-        XCTAssertEqual(vm.route, .shieldedToIdentity)
+        XCTAssertEqual(vm.route, .shieldedToPlatform)
         XCTAssertEqual(vm.sourceChangedNotice,
-                       "Core can't pay someone else's identity, so the source was changed to Shielded.")
+                       "Core can't pay this kind of Platform address, so the source was changed to Shielded.")
     }
 
     func testTheSourceChangedNoticeShowsWithoutARecipientStatement() async {
-        let vm = await makeVM(destination(.identityID, text: otherID), pinned: .core, recipient: recipient())
+        let vm = await makeVM(scriptPlatformAddress, pinned: .core)
         XCTAssertNotNil(vm.sourceChangedNotice)
     }
 
     func testAReplacedPinIsNeverIdentityEvenWhenOnlyItIsFunded() async {
         balances.table = [.core: 0, .shielded: 0, .platform: 0, .identity: identityCredits]
-        let vm = await makeVM(destination(.identityID, text: otherID), pinned: .core, recipient: recipient())
+        let vm = await makeVM(scriptPlatformAddress, pinned: .core)
         XCTAssertEqual(vm.source, .shielded)
         XCTAssertNotNil(vm.sourceChangedNotice)
     }
@@ -4106,7 +4560,7 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     func testChangingTheSourceAfterAReplacementClearsTheNotice() async {
-        let vm = await makeVM(destination(.identityID, text: otherID), pinned: .core, recipient: recipient())
+        let vm = await makeVM(scriptPlatformAddress, pinned: .core)
         XCTAssertNotNil(vm.sourceChangedNotice)
         await vm.pickSource(.identity, facts: currentFacts)
         XCTAssertEqual(vm.source, .identity)
@@ -4137,7 +4591,9 @@ private extension SendMaxPlanResult {
 private extension LiveSendMaxPlanner {
     /// The plan on a fresh read of the route's funding limit, as a source read gives it.
     func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
-        await maxPlan(route: route, limit: await fundingLimit(route: route))
+        await maxPlan(
+            route: route, destination: Destination(type: .coreAddress, text: "yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr"),
+            limit: await fundingLimit(route: route))
     }
 
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {

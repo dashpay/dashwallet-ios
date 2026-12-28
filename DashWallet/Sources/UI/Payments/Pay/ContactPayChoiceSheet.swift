@@ -19,6 +19,8 @@ import DashUIKit
 import SwiftDashSDK
 import SwiftUI
 
+#if DASHPAY
+
 /// SCR-02 Pay choice: Core always, Shielded once the contact can be paid privately, with the reason while it
 /// cannot. Draws `ContactPayChoiceViewModel`; the host closes it and opens the next step.
 struct ContactPayChoiceSheet: View {
@@ -68,14 +70,14 @@ struct ContactPayChoiceSheet: View {
         VStack(spacing: 0) {
             DashUIKit.MenuItem(
                 leadingIcon: DashIcon.Menu.dashLogoSquare.source,
-                title: String(localized: "Core", comment: "Pay contact"),
-                helpText: String(localized: "Regular payment to this contact", comment: "Pay contact"),
+                title: String(localized: "Core", comment: "Send to a contact › Pay choice sheet: option title: pay from the balance on the main Dash chain (Dash Core). Keep it short."),
+                helpText: String(localized: "Regular payment to this contact", comment: "Send to a contact › Pay choice sheet: text under the Core option: a normal, not private, payment to the contact."),
                 action: viewModel.chooseCore)
                 .accessibilityIdentifier("pay_choice_core")
             DashUIKit.MenuItem(
                 leadingIcon: DashIcon.Features.shield.source,
                 isEnabled: viewModel.shielded.isSelectable,
-                title: String(localized: "Shielded", comment: "Pay contact"),
+                title: String(localized: "Shielded", comment: "Send to a contact › Pay choice sheet: option title: pay privately from a Shielded balance. Adjective used as a name; keep it short."),
                 helpText: viewModel.shielded.reason,
                 accessory: checkAgain,
                 action: viewModel.chooseShielded)
@@ -89,7 +91,7 @@ struct ContactPayChoiceSheet: View {
     private var checkAgain: MenuItemAccessory {
         guard viewModel.shielded.offersCheckAgain else { return .none }
         return .button(DashUIKit.DashButton(
-            text: String(localized: "Check again", comment: "Pay contact"),
+            text: String(localized: "Check again", comment: "Send to a contact › Pay choice sheet: button, a verb: read the contact's profile from Dash Platform again."),
             size: .small,
             style: .tintedBlue,
             action: { Task { await viewModel.checkAgain() } }))
@@ -107,7 +109,7 @@ private final class PreviewReader: ContactRecipientReading {
         self.answer = answer
     }
 
-    func read(username: String, contactIdentityId: Data) async -> ContactRecipientAnswer {
+    func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer {
         guard let answer else {
             // Stays «Checking…».
             try? await Task.sleep(for: .seconds(3600))
@@ -149,4 +151,5 @@ private let previewReview = ShieldedTipReview(
     previewSheet(.couldNotBeChecked).environment(\.dynamicTypeSize, .accessibility5)
 }
 
+#endif
 #endif

@@ -364,6 +364,58 @@ final class ExternalSendHostOriginTests: XCTestCase {
         }
     }
 
+    /// Holds the notices `DetachedSendOutcomes` shows, on a screen that can show them now, until the test lets them
+    /// go; restores the real seams after the test.
+    private func holdDetachedNotices(over presenter: UIViewController) -> HeldToasts {
+        let held = HeldToasts()
+        let saved = (DetachedSendOutcomes.canShow, DetachedSendOutcomes.presenter, DetachedSendOutcomes.show,
+                     DetachedSendOutcomes.currentWalletGeneration)
+        DetachedSendOutcomes.resetForTests()
+        DetachedSendOutcomes.canShow = { true }
+        DetachedSendOutcomes.presenter = { presenter }
+        DetachedSendOutcomes.currentWalletGeneration = { SwiftDashSDKWalletRuntime.activeWalletGeneration }
+        DetachedSendOutcomes.show = { [held] notice, _ in
+            held.messages.append(notice.text ?? "")
+            held.gone.append { notice.onGone?() }
+        }
+        addTeardownBlock { @MainActor in
+            DetachedSendOutcomes.resetForTests()
+            (DetachedSendOutcomes.canShow, DetachedSendOutcomes.presenter, DetachedSendOutcomes.show,
+             DetachedSendOutcomes.currentWalletGeneration) = saved
+        }
+        return held
+    }
+
+    /// A held lock left without a Finish result, and a send outcome while the app could not show it (queued for the
+    /// unlocked app): the opener hears it is back once the host is gone, and that the end settled only once the
+    /// notice has left the screen, never before (#1665 review: `onSettled` before the notice).
+    func testAHeldLockNoticeOrAQueuedOutcomeSettlesOnlyOnceTheNoticeIsGone() async {
+        let cases: [(ExternalSendFlow.Finish, mustWait: Bool)] = [
+            (.leftHeldLock(finishing: false), false),
+            (.leftHeldLock(finishing: true), false),
+            (.toast(title: "Send failed", message: "Nothing was sent."), true),
+            (.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), true),
+        ]
+        for (finish, mustWait) in cases {
+            let presented = await presentHost(origin: .presenter)
+            let notices = holdDetachedNotices(over: presented.base)
+            DetachedSendOutcomes.mustWait = { mustWait }
+            presented.flow.onFinish?(finish)
+            await waitUntil { !presented.reports.events.isEmpty && !notices.gone.isEmpty }
+            await mainTurns()
+            XCTAssertEqual(presented.reports.events, [.ended(finish)], "\(finish)")
+            XCTAssertEqual(notices.messages.count, 1, "\(finish)")
+            DetachedSendOutcomes.mustWait = { false }
+            do {
+                let gone = notices.gone
+                notices.gone = []
+                gone.forEach { $0() }
+            }
+            await assertReportedOnceGone(presented, [.ended(finish), .settled], "\(finish)")
+            presented.window.isHidden = true
+        }
+    }
+
     /// A dismissal from below and the host's own dismissal (what a swipe ends in), with no finish: ended as nil and
     /// settled once the host is released, never while it shows.
     func testADismissalWithoutAFinishIsReportedAsNilAtTheHostsRelease() async {

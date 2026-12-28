@@ -3,7 +3,7 @@
 //  DashWalletTests
 //
 //  The coordinator's shielded spends take the source account as an explicit
-//  parameter (ADR-0109): each route given account 0 (the
+//  parameter (ADR-0123): each route given account 0 (the
 //  Shielded balance) spends from account 0. The tests with a nonzero source
 //  account (Identity Shielded) prove the account is threaded through the seam:
 //  a route spends from that account only, its row filters read that account
@@ -99,6 +99,12 @@ private final class FakeShieldedSpendSDK: ShieldedSpendSDK {
     /// The external send's plan-bound spends are not exercised by these tests: each refuses, sending nothing.
     func shieldedPlanSpend(
         account: UInt32, kind: ShieldedSpendKind, amount: ShieldedSpendAmount, coreFeePerByte: UInt32?
+    ) async throws -> ShieldedSpendPlan {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
+    func shieldedPlanWithdrawal(
+        account: UInt32, toCoreAddress: String, amount: ShieldedSpendAmount, coreFeePerByte: UInt32
     ) async throws -> ShieldedSpendPlan {
         throw PlatformWalletError.shieldedPlanChanged("not exercised")
     }

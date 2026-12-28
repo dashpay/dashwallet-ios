@@ -24,7 +24,8 @@ struct CoreShieldedDrainConfirmation: Equatable {
     @MainActor var feeBreakdownText: String {
         let coreFee = estimatedL1FeeDuffs.map { $0.dashAmount.formattedDashAmount } ?? "—"
         let poolFee = InternalTransferSummaryFigures.networkFeeFiat(credits: poolFeeCredits) ?? "—"
-        return String(localized: "Estimated Core fee: \(coreFee)\nShielded pool fee: \(poolFee)", comment: "Drain fee breakdown")
+        return String(localized: "Estimated Core fee: \(coreFee)\nShielded pool fee: \(poolFee)",
+            comment: "Send, Internal transfer › Confirm: two fee lines for a Max move to Shielded. First %@ = Core fee in Dash, second %@ = pool fee in local currency.")
     }
 }
 
@@ -44,7 +45,8 @@ extension CoreShieldedDrainConfirmation {
 enum CoreShieldedDrainDisplay {
     static func dashAmount(estimatedRecipientCredits: UInt64?) -> String {
         guard let credits = estimatedRecipientCredits else {
-            return String(localized: "Max", comment: "Whole wallet intent")
+            return String(localized: "Max",
+                comment: "Send and Internal transfer › Amount: shown instead of the amount when Max is selected, no estimate yet. Max = the whole balance. Short.")
         }
         return credits < 1000 ? "<0.00000001" : "≈ " + (credits / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol
     }
@@ -405,11 +407,14 @@ struct CoreShieldedDrainService {
             switch self {
             case .startNotOffered:
                 return String(
-                    localized: "Moving your whole Transparent balance to Shielded with Max is not available on this network. Enter an amount instead.",
+                    localized: "Moving your whole Core balance to Shielded with Max is not available on this network. Enter an amount instead.",
                     comment: "Core drain: a new Max drain is not offered on this network")
-            case .unavailable: return String(localized: "Wallet unavailable. Try again.", comment: "Core drain")
-            case .contextChanged: return String(localized: "The wallet or network changed. Select Max again.", comment: "Core drain")
-            case .requiresSync: return String(localized: "Wait until the chain is fully synced to make transfers", comment: "Core drain")
+            case .unavailable: return String(localized: "Wallet unavailable. Try again.",
+                comment: "Payments › Internal transfer › Max from Core to Shielded: error when the wallet could not be used for the transfer.")
+            case .contextChanged: return String(localized: "The wallet or network changed. Select Max again.",
+                comment: "Internal transfer › Max from Core to Shielded: error when the user switched wallet or network meanwhile. Max = the whole balance.")
+            case .requiresSync: return String(localized: "Wait until the chain is fully synced to make transfers",
+                comment: "Payments › Internal transfer › Max from Core to Shielded: error when the wallet is still syncing with the blockchain.")
             }
         }
     }

@@ -19,14 +19,14 @@ import DashUIKit
 import SwiftUI
 
 /// SCR-06 Confirm and SCR-08 Sending. Draws the ViewModel's state for a send the flow already prepared; Cancel and the
-/// close button both call `cancel()`, which does nothing while sending, and the sheet's swipe-down is locked until the
-/// outcome.
+/// close button both call `cancel()`. While Send's checks run and while sending, Cancel and the close button are
+/// hidden and the sheet's swipe-down is locked.
 struct ConfirmSheet: View {
     @ObservedObject var viewModel: ConfirmViewModel
 
     var body: some View {
         DashUIKit.BottomSheet.selfSizing(
-            title: String(localized: "Confirm", comment: "External send"),
+            title: String(localized: "Confirm", comment: "Send › Confirm sheet: sheet title, a verb: check and confirm the payment before it is sent."),
             showBackButton: .constant(false),
             isDismissalEnabled: .constant(!viewModel.isDismissLocked),
             showsCloseButton: viewModel.isCancelVisible,
@@ -56,10 +56,16 @@ struct ConfirmSheet: View {
                         .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(Color.dash.primaryText)
                 }
-                // Every duff of the amount approved, not DashUIKit's default five digits.
-                DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
-                                     maximumFractionDigits: 8)
-                    .minimumScaleFactor(0.5) // one line: a long amount shrinks rather than losing its last duffs
+                // A contact payment's plan amount, every credit (MO-1240 AC-1).
+                if let figure = viewModel.exactAmountFigure {
+                    ExactDashAmount(figure: figure, fontSize: 34)
+                        .minimumScaleFactor(0.5) // one line: a long amount shrinks rather than losing its last credits
+                } else {
+                    // Every duff of the amount approved, not DashUIKit's default five digits.
+                    DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
+                                         maximumFractionDigits: 8)
+                        .minimumScaleFactor(0.5) // one line: a long amount shrinks rather than losing its last duffs
+                }
             }
             if let fiat = viewModel.amountFiatText {
                 Text(fiat)
@@ -73,14 +79,14 @@ struct ConfirmSheet: View {
 
     private var card: some View {
         VStack(spacing: 0) {
-            DashUIKit.List1View(label: String(localized: "From", comment: "External send"),
+            DashUIKit.List1View(label: String(localized: "From", comment: "Send › Confirm sheet: label of the row with the balance the payment comes from. Preposition."),
                                 value: viewModel.fromText)
             recipientRow
-            DashUIKit.List1View(label: String(localized: "Network fee", comment: "External send"),
+            DashUIKit.List1View(label: String(localized: "Network fee", comment: "Send › Confirm sheet: label of the row with the fee paid to the network for this payment."),
                                 value: viewModel.feeRowText)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(viewModel.feeAccessibilityValue)
-            DashUIKit.List1View(label: String(localized: "Total", comment: "External send"),
+            DashUIKit.List1View(label: String(localized: "Total", comment: "Send › Confirm sheet: row label of the total, the amount plus the network fee. Noun."),
                                 value: viewModel.totalRowText)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(viewModel.totalAccessibilityValue)
@@ -96,13 +102,17 @@ struct ConfirmSheet: View {
     /// A tap shows the whole recipient, wrapped, and another shortens it again.
     private var recipientRow: some View {
         Button(action: viewModel.toggleRecipient) {
-            DashUIKit.List1View(label: String(localized: "To", comment: "External send"), value: viewModel.toText)
+            DashUIKit.List1View(label: String(localized: "To", comment: "Send › Confirm sheet: label of the row with the recipient. Preposition, where the money goes."), value: viewModel.toText)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "To", comment: "External send"))
+        .accessibilityAddTraits(viewModel.isRecipientExpandable ? .isButton : [])
+        .accessibilityLabel(String(localized: "To", comment: "Send › Confirm sheet: VoiceOver label of the recipient row, which expands to the full address. Preposition, where the money goes."))
         .accessibilityValue(viewModel.toAccessibilityValue)
+        .accessibilityHint(viewModel.isRecipientExpandable
+            ? String(localized: "Shows or shortens the whole recipient", comment: "External send: the To row's hint")
+            : "")
         .accessibilityIdentifier("send_confirm_to")
     }
 
@@ -118,7 +128,7 @@ struct ConfirmSheet: View {
         }
         if viewModel.hasAddressCaution {
             DashUIKit.DashButton(
-                text: String(localized: "I checked the new address", comment: "Pay contact"),
+                text: String(localized: "I checked the new address", comment: "Send › Confirm sheet, private payment to a contact: button that confirms the user checked the contact's changed shielded address."),
                 leadingIcon: viewModel.isCautionAcknowledged ? .system("checkmark") : nil,
                 isEnabled: !viewModel.isCautionAcknowledged,
                 fillsWidth: true,
@@ -147,14 +157,14 @@ struct ConfirmSheet: View {
         if viewModel.isCancelVisible {
             HStack(spacing: 8) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Cancel", comment: "External send"),
+                    text: String(localized: "Cancel", comment: "Send › Confirm sheet: button, a verb: cancel and close the sheet without sending."),
                     fillsWidth: true,
                     size: .large,
                     style: .tintedGray,
                     action: viewModel.cancel)
                     .accessibilityIdentifier("send_confirm_cancel")
                 DashUIKit.DashButton(
-                    text: String(localized: "Confirm", comment: "External send"),
+                    text: String(localized: "Confirm", comment: "Send › Confirm sheet: button, a verb: confirm and send the payment."),
                     isEnabled: viewModel.isConfirmEnabled,
                     fillsWidth: true,
                     size: .large,
@@ -162,27 +172,39 @@ struct ConfirmSheet: View {
                     action: { Task { await viewModel.confirm() } })
                     .accessibilityIdentifier("send_confirm_button")
             }
+        } else if viewModel.isChecking {
+            // Send's checks run before its prompt: no Cancel, nothing else to tap.
+            DashUIKit.DashButton(
+                text: String(localized: "Confirm", comment: "Send › Confirm sheet: button, a verb: confirm and send the payment."),
+                isLoading: true,
+                fillsWidth: true,
+                size: .large,
+                style: .filledBlue)
+                // The busy button shows only a spinner; VoiceOver still names it.
+                .accessibilityLabel(String(localized: "Confirm", comment: "Send › Confirm sheet: VoiceOver label of the confirm button, a verb: confirm and send the payment."))
+                .accessibilityIdentifier("send_confirm_checking")
         } else {
             VStack(spacing: 8) {
                 if viewModel.isWaitingForNetwork {
                     DashUIKit.SystemMessageView(
-                        title: String(localized: "Waiting for the network", comment: "External send"),
+                        title: String(localized: "Waiting for the network", comment: "Send › Confirm sheet: title shown after the payment was sent while the network has not confirmed it yet. Status."),
                         subtitle: String(
                             localized: "Confirming this send can take a few minutes. You can close this screen. Don't send it again.",
-                            comment: "External send"),
+                            comment: "Send › Confirm sheet: message under 'Waiting for the network': confirmation can take a few minutes, the screen can be closed, and the payment must not be sent again."),
                         icon: DashIcon.SystemMessage.timerSmall.source,
                         backgroundColor: Color.dash.blueAlpha5)
                         .padding(.bottom, 8)
                 }
                 DashUIKit.DashButton(
-                    text: String(localized: "Sending…", comment: "External send"),
+                    text: String(localized: "Sending…", comment: "Send › Confirm sheet: label of the disabled confirm button while the payment is being sent. Present participle."),
                     isLoading: true,
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue)
+                    .accessibilityLabel(String(localized: "Sending…", comment: "Send › Confirm sheet: VoiceOver label of the confirm button while the payment is being sent. Present participle."))
                 if viewModel.isWaitingForNetwork {
                     DashUIKit.DashButton(
-                        text: String(localized: "Close", comment: "External send"),
+                        text: String(localized: "Close", comment: "Send › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network."),
                         fillsWidth: true,
                         size: .large,
                         style: .tintedGray,
@@ -203,10 +225,20 @@ struct ConfirmSheet: View {
 /// a form sheet on iPad, a short window), and the sheet's layout cannot tell, since it is measured unconstrained:
 /// the body reads how far it reaches below the sheet's visible area and lowers its bound by that, so the end of its
 /// scroll is the bottom of what the holder sees. A new content height starts again from DashUIKit's cap.
+///
+/// Only an overflow that lasts counts: the sheet first shows at a provisional height (`.medium` before DashUIKit has
+/// measured the body) and grows to the body's height a moment later. Lowering the bound to that provisional height
+/// would keep the sheet there, with the buttons below its edge.
 struct CappedSheetBody<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var contentHeight: CGFloat = 0
     @State private var fittedHeight: CGFloat?
+    @State private var overflowCheck: Task<Void, Never>?
+    @State private var settle = OverflowSettle()
+
+    /// How long an overflow must last before the bound is lowered: longer than the sheet's growth to its measured
+    /// height.
+    static var overflowSettleDelay: Duration { .milliseconds(600) }
 
     var body: some View {
         let height = min(contentHeight, fittedHeight ?? Self.maxHeight)
@@ -219,12 +251,29 @@ struct CappedSheetBody<Content: View>: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: height)
         .background(SheetOverflowReader(onOverflow: { overflow in
-            guard overflow > 0.5 else { return }
-            fittedHeight = max(0, height - overflow)
+            switch settle.report(overflow) {
+            case .start:
+                overflowCheck = Task { @MainActor in
+                    try? await Task.sleep(for: Self.overflowSettleDelay)
+                    guard !Task.isCancelled, let lasting = settle.fire() else { return }
+                    fittedHeight = max(0, min(contentHeight, fittedHeight ?? Self.maxHeight) - lasting)
+                }
+            case .cancel:
+                overflowCheck?.cancel()
+                overflowCheck = nil
+            case .keep:
+                break
+            }
         }, onGrow: {
             // More room (an iPad rotation, a wider Split View): start again from DashUIKit's cap.
             fittedHeight = nil
         }))
+        .onDisappear {
+            // A wait that cannot fire any more ends with it, so the sheet shown again starts a new one.
+            overflowCheck?.cancel()
+            overflowCheck = nil
+            settle.reset()
+        }
     }
 
     /// DashUIKit's cap (95% of the window, measured without the home-indicator inset), less what `BottomSheet` puts
@@ -242,9 +291,46 @@ struct CappedSheetBody<Content: View>: View {
     static var headerHeight: CGFloat { 18 + 74 }
 }
 
+/// The overflow a `CappedSheetBody` waits on before it lowers its bound. A report of an overflow starts one wait, and
+/// later reports while it waits only update the overflow it will apply, so reports that keep coming (every layout)
+/// never postpone it; a report that the body fits ends the wait.
+struct OverflowSettle: Equatable {
+    enum Action: Equatable {
+        /// Start waiting: no wait is running.
+        case start
+        /// A wait is running; it applies the latest overflow.
+        case keep
+        /// The body fits: end the wait.
+        case cancel
+    }
+
+    private(set) var pendingOverflow: CGFloat?
+
+    mutating func report(_ overflow: CGFloat) -> Action {
+        guard overflow > 0.5 else {
+            let wasWaiting = pendingOverflow != nil
+            pendingOverflow = nil
+            return wasWaiting ? .cancel : .keep
+        }
+        defer { pendingOverflow = overflow }
+        return pendingOverflow == nil ? .start : .keep
+    }
+
+    /// Ends a wait that will not fire (the body left the screen).
+    mutating func reset() {
+        pendingOverflow = nil
+    }
+
+    /// The overflow to apply when the wait ends, which also ends it; nil when the body came to fit meanwhile.
+    mutating func fire() -> CGFloat? {
+        defer { pendingOverflow = nil }
+        return pendingOverflow
+    }
+}
+
 /// Reports how far the view it backs reaches below the visible area of the sheet it is shown in: the presented
 /// view's height less its bottom safe-area inset, in the presented view's own coordinates, so the presentation's
-/// slide-in does not count. Reported on every layout of the view or of the sheet.
+/// slide-in does not count. Reported on every layout of the view or of the sheet, zero or less when it fits.
 private struct SheetOverflowReader: UIViewRepresentable {
     let onOverflow: (CGFloat) -> Void
     /// The sheet's visible area grew taller.
@@ -295,7 +381,7 @@ private struct SheetOverflowReader: UIViewRepresentable {
             let visible = sheet.bounds.height - sheet.safeAreaInsets.bottom
             let bottom = convert(bounds, to: sheet).maxY
             let overflow = bottom - visible
-            guard overflow > 0.5 else { return }
+            // Reported when it is gone too, so a pending check for an overflow the sheet's growth ended is dropped.
             DispatchQueue.main.async { [onOverflow] in onOverflow?(overflow) }
         }
 
@@ -330,6 +416,8 @@ private final class PreviewExecutor: ExternalSendExecuting {
         throw ExternalSendError.feeUnavailable
     }
 
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization { .authorized }
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome { .sent }
     func discard(_ prepared: PreparedExternalSend) {}
 }
@@ -343,6 +431,7 @@ private struct PreviewConverter: SendAmountConverting {
     func fiat(forDuffs duffs: UInt64) -> Decimal? { Decimal(duffs) / 100_000_000 * 50 }
     func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
     func fiatText(forDuffs duffs: UInt64) -> String? { "$\(fiat(forDuffs: duffs) ?? 0)" }
+    func fiatText(forCredits credits: UInt64) -> String? { "$\(Decimal(credits) / 100_000_000_000 * 50)" }
 }
 
 private func previewWarning(_ id: Int, _ style: ConfirmViewModel.Warning.Style, _ title: String,
@@ -366,7 +455,8 @@ private func previewSheet(
     route: SendRoute = .coreToCore, destination: Destination? = nil, recipient: IdentityRecipient? = nil,
     amount: UInt64 = 150_000_000, state: ConfirmViewModel.State = .ready, fee: UInt64? = 1_000,
     warnings: [ConfirmViewModel.Warning] = [], expanded: Bool = false, waitingForNetwork: Bool = false,
-    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil
+    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil, cautionAddress: String? = nil,
+    contactPlan: PlannedShieldedSpend? = nil
 ) -> some View {
     let target = destination ?? Destination(type: .coreAddress, text: previewAddress)
     let vm = ConfirmViewModel(
@@ -375,7 +465,7 @@ private func previewSheet(
         recipient: recipient, executor: PreviewExecutor(), balances: PreviewBalances(),
         converter: PreviewConverter())
     vm.setPreview(state: state, feeDuffs: fee, warnings: warnings, waitingForNetwork: waitingForNetwork,
-                  amountRounded: amountRounded, stays: stays)
+                  amountRounded: amountRounded, stays: stays, cautionAddress: cautionAddress, contactPlan: contactPlan)
     if expanded { vm.toggleRecipient() }
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { ConfirmSheet(viewModel: vm) }
@@ -385,6 +475,7 @@ private let identityDestination = Destination(type: .identityID, text: previewId
 
 #Preview("Ready, exact fee") { previewSheet() }
 
+#if DASHPAY
 /// A contact payment (pay-contact-shielded SCR-07).
 private func previewContactDestination(name: String? = "Alice Smith", username: String = "alice") -> Destination {
     let contact = ContactItem(
@@ -398,47 +489,74 @@ private func previewContactDestination(name: String? = "Alice Smith", username: 
 
 private let contactPrivacyLine = previewWarning(0, .info, "This contact won't see who sent the payment")
 
+/// A contact payment's plan in credits that are not whole duffs: Confirm shows every credit (MO-1240 AC-1).
+private func previewContactPlan(
+    credits: UInt64 = 1_000_000_613, feeCredits: UInt64 = 114_140_787
+) -> PlannedShieldedSpend {
+    PlannedShieldedSpend(amountCredits: credits, recipientCredits: credits, feeCredits: feeCredits,
+                         totalDebitedCredits: credits + feeCredits, digest: Data(repeating: 7, count: 32))
+}
+
 #Preview("Contact") {
     previewSheet(route: .identityShieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine])
+                 fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, no display name") {
     previewSheet(route: .identityShieldedToContact,
                  destination: previewContactDestination(name: nil, username: "ross11123"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine])
+                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, display name repeats the username") {
     previewSheet(route: .identityShieldedToContact,
                  destination: previewContactDestination(name: "Ross11123", username: "ross11123"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine])
+                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, long name and username") {
     previewSheet(route: .shieldedToContact,
                  destination: previewContactDestination(name: "Private Contact Test Second",
                                                         username: "privatecontacttest-2"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine])
+                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
 }
 
+private let addressChangedLine = previewWarning(
+    1, .caution, "This contact's address changed since you last paid them. Check with them before you send.")
+
+/// AC-12: the To row shows the whole new address the caution asks to check, collapsed or not.
 #Preview("Contact, address changed") {
     previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine, previewWarning(
-                    1, .caution,
-                    "This contact's address changed since you last paid them. Check with them before you send.")])
+                 fee: 114_141, warnings: [contactPrivacyLine, addressChangedLine], cautionAddress: previewShielded,
+                 contactPlan: previewContactPlan())
+}
+
+#Preview("Contact, address changed, long name, large Dynamic Type") {
+    let contact = previewContactDestination(name: "Private Contact Test Second", username: "privatecontacttest-2")
+    return previewSheet(route: .shieldedToContact, destination: contact, amount: 1_000_000, fee: 114_141,
+                        warnings: [contactPrivacyLine, addressChangedLine], cautionAddress: previewShielded,
+                        contactPlan: previewContactPlan())
         .dynamicTypeSize(.accessibility3)
 }
 
 #Preview("Contact, after Max, rest stays") {
     previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 40_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine], stays: .movable(12_345_000_000))
+                 fee: 114_141, warnings: [contactPrivacyLine], stays: .movable(12_345_000_613),
+                 contactPlan: previewContactPlan(credits: 40_000_000_613))
+}
+
+#Preview("Contact, whole duffs") {
+    previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
+                 fee: 114_141, warnings: [contactPrivacyLine],
+                 contactPlan: previewContactPlan(credits: 1_000_000_000, feeCredits: 114_141_000))
 }
 
 #Preview("Contact, after Max, unmovable rest") {
     previewSheet(route: .identityShieldedToContact, destination: previewContactDestination(), amount: 40_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine], stays: .unmovableRemainder(90_000_000))
+                 fee: 114_141, warnings: [contactPrivacyLine], stays: .unmovableRemainder(90_000_613),
+                 contactPlan: previewContactPlan(credits: 40_000_000_613))
 }
+#endif
 
 /// "~" before fee and total, "about" for VoiceOver, no note under the fee.
 #Preview("Ready, estimated fee") { previewSheet(route: .platformToCore) }
@@ -461,6 +579,12 @@ private let contactPrivacyLine = previewWarning(0, .info, "This contact won't se
     previewSheet(route: .shieldedToPlatform, destination: Destination(type: .platformAddress, text: previewAddress),
                  amount: 6_082, fee: 7_001, amountRounded: true)
 }
+
+/// Send's checks before its prompt: Confirm busy, no Cancel, no close button, no swipe.
+#Preview("Checking") { previewSheet(state: .checking) }
+
+/// The PIN prompt is up: Confirm off, Cancel stays.
+#Preview("Authorizing") { previewSheet(state: .authorizing) }
 
 #Preview("Sending") { previewSheet(state: .sending) }
 

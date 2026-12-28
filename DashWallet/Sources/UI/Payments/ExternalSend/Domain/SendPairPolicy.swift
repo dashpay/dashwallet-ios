@@ -42,11 +42,16 @@ struct SendPairFacts: Equatable {
     let ownIdentityHasUsername: Bool
     /// The wallet the Current identity was read for; nil without one.
     let ownIdentityWalletId: Data?
+    /// Whether the read knew the Current identity (nil `ownIdentityID` is then none). Not known, an Identity ID
+    /// destination is no one's on this read: a Core to Identity send names no owner, and Continue refuses it.
+    let isIdentityKnown: Bool
 
-    init(ownIdentityID: String?, ownIdentityHasUsername: Bool, ownIdentityWalletId: Data? = nil) {
+    init(ownIdentityID: String?, ownIdentityHasUsername: Bool, ownIdentityWalletId: Data? = nil,
+         isIdentityKnown: Bool = true) {
         self.ownIdentityID = ownIdentityID
         self.ownIdentityHasUsername = ownIdentityHasUsername
         self.ownIdentityWalletId = ownIdentityWalletId
+        self.isIdentityKnown = isIdentityKnown
     }
 
     /// The facts of one read of the Current identity.
@@ -54,16 +59,31 @@ struct SendPairFacts: Equatable {
         self.init(ownIdentityID: identity?.id, ownIdentityHasUsername: identity?.username?.isEmpty == false,
                   ownIdentityWalletId: identity?.walletId)
     }
+
+    /// `newer` in place of these facts, unless it does not know the Current identity and these do: a read that knows
+    /// it is never replaced by one that does not.
+    func adopted(_ newer: SendPairFacts) -> SendPairFacts {
+        newer.isIdentityKnown || !isIdentityKnown ? newer : self
+    }
+
+    /// The facts of one read that may not know the Current identity yet.
+    init(read: CurrentIdentityRead) {
+        switch read {
+        case .unknown: self.init(ownIdentityID: nil, ownIdentityHasUsername: false, isIdentityKnown: false)
+        case .known(let identity): self.init(identity: identity)
+        }
+    }
 }
 
 enum UnavailableReason: Equatable, Hashable {
-    case coreToOtherIdentity
     case coreToPlatformAddress
     case platformToScriptFormPlatformAddress
     case identityToOwnIdentity
     case noCurrentIdentity
     case notSupportedYet
     case paymentRequestCoreOnly
+    /// A link that requires its callback or InstantSend: only a Core payment calls the app back or is locked by it.
+    case linkRequirementCoreOnly
     /// A contact is paid privately, from the wallet's or the identity's Shielded account only.
     case onlyShieldedPaysContact
     /// Identity Shielded pays contacts only. Never shown: the source is not listed for another destination.
@@ -71,25 +91,26 @@ enum UnavailableReason: Equatable, Hashable {
 
     var localizedMessage: String {
         switch self {
-        case .coreToOtherIdentity:
-            return String(localized: "Core can't pay someone else's identity", comment: "External send")
         case .coreToPlatformAddress:
-            return String(localized: "Core can't pay a Platform address yet", comment: "External send")
+            return String(localized: "Core can't pay this kind of Platform address", comment: "Send › Select source: reason a Core balance cannot pay this kind of Platform address.")
         case .platformToScriptFormPlatformAddress:
-            return String(localized: "Platform can't pay this kind of Platform address", comment: "External send")
+            return String(localized: "Platform can't pay this kind of Platform address", comment: "Send › Select source: reason a Platform balance cannot pay this kind of Platform address.")
         case .identityToOwnIdentity:
-            return String(localized: "Identity can't top up itself", comment: "External send")
+            return String(localized: "Identity can't top up itself", comment: "Send › Select source: reason an identity balance cannot pay the user's own identity.")
         case .noCurrentIdentity:
-            return String(localized: "There is no identity to pay from", comment: "External send")
+            return String(localized: "There is no identity to pay from", comment: "Send › Select source: reason the Identity source is unavailable, the user has no identity.")
         case .notSupportedYet:
-            return String(localized: "Identity can't pay a Shielded address yet", comment: "External send")
+            return String(localized: "Identity can't pay a Shielded address yet", comment: "Send › Select source: reason an identity balance cannot pay a private Shielded address yet.")
         case .paymentRequestCoreOnly:
-            return String(localized: "A payment request can only be paid from Core", comment: "External send")
+            return String(localized: "A payment request can only be paid from Core", comment: "Send › Select source: reason only the Core balance can pay a payment request.")
+        case .linkRequirementCoreOnly:
+            return String(localized: "This payment link can only be paid from Core",
+                          comment: "Send › Select source sheet: why a balance other than Core is unavailable: the scanned or opened payment link requires something only a Core payment gives (InstantSend, or a reply to the app that opened it).")
         case .onlyShieldedPaysContact:
             return String(localized: "Only a Shielded balance can make a shielded payment to a contact",
-                          comment: "External send")
+                          comment: "Send › Select source: reason a Core, Platform or Identity balance cannot pay a DashPay contact; only a Shielded balance pays a contact privately.")
         case .identityShieldedPaysOnlyContacts:
-            return String(localized: "Identity Shielded can only pay a contact", comment: "External send")
+            return String(localized: "Identity Shielded can only pay a contact", comment: "Send › Select source: reason the Identity Shielded balance cannot pay this destination; it pays only DashPay contacts.")
         }
     }
 }
@@ -129,10 +150,14 @@ enum SendPairPolicy {
         if source == .identity, facts.ownIdentityID == nil || !facts.ownIdentityHasUsername {
             return .unavailable(.noCurrentIdentity)
         }
-        // Only Core → Core calls back the app that opened a link (the pay-ack carries a Core txid), so a link that
-        // requires its callback is paid from Core, as a payment request is.
-        if isPaymentRequest(destination) || destination.isCallbackRequired {
+        // Only Core → Core calls back the app that opened a link (the pay-ack carries a Core txid), and only a Core
+        // payment is InstantSend-locked, so a link that requires its callback or InstantSend is paid from Core, as a
+        // payment request is.
+        if isPaymentRequest(destination) {
             return source == .core ? .route(.coreToCore) : .unavailable(.paymentRequestCoreOnly)
+        }
+        if destination.isCallbackRequired || destination.isInstantSendRequired {
+            return source == .core ? .route(.coreToCore) : .unavailable(.linkRequirementCoreOnly)
         }
         switch source {
         case .core: return decideFromCore(destination, facts)
@@ -165,12 +190,13 @@ enum SendPairPolicy {
         switch destination.type {
         case .coreAddress, .paymentRequest: return .route(.coreToCore)
         case .shieldedAddress: return .route(.coreToShielded)
-        // Until dashpay/platform#5824 the SDK does not record who an asset lock pays, so a payment interrupted after
-        // its lock is broadcast cannot be finished to the right recipient; the holder's own Platform address is
-        // funded from Internal Transfer.
-        case .platformAddress: return .unavailable(.coreToPlatformAddress)
+        // The lock records the addresses it pays (dashpay/platform#5930), so an interrupted payment resumes only to
+        // them. The Core route pays key-form addresses only, as the address decoder reads them.
+        case .platformAddress:
+            return destination.isScriptForm ? .unavailable(.coreToPlatformAddress) : .route(.coreToPlatform)
         case .identityID:
-            return isOwnIdentity(destination, facts) ? .route(.coreToIdentity) : .unavailable(.coreToOtherIdentity)
+            // Someone else's identity is paid through a lock that records it (dashpay/platform#5931).
+            return .route(.coreToIdentity)
         case .dashPayContact: return .unavailable(.onlyShieldedPaysContact)
         }
     }

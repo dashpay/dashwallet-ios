@@ -34,8 +34,11 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
     }
 
     private final class MaxPlanner: SendMaxPlanning {
-        func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
-            .planned(SendMaxPlan(duffs: 40_000_000, sweepCredits: 40_000_000_500))
+        /// Whether a Max plan finds anything; a test turns it off to make the next plan fail.
+        var plans = true
+
+        func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
+            plans ? .planned(SendMaxPlan(duffs: 40_000_000, sweepCredits: 40_000_000_500)) : .unavailable(reason: nil)
         }
         func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
             -> SendFundingCheck {
@@ -49,6 +52,7 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
         func fiat(forDuffs duffs: UInt64) -> Decimal? { Decimal(duffs) / 1_000_000 }
         func duffs(forFiat fiat: Decimal) -> UInt64? { NSDecimalNumber(decimal: fiat * 1_000_000).uint64Value }
         func fiatText(forDuffs duffs: UInt64) -> String? { "\(duffs / 1_000_000)" }
+        func fiatText(forCredits credits: UInt64) -> String? { nil }
     }
 
     private struct Identity: CurrentIdentityReading {
@@ -74,6 +78,7 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
     }
 
     private let contacts = Contacts()
+    private let maxPlanner = MaxPlanner()
     private let contactsChanged = PassthroughSubject<Void, Never>()
     private var logged: [String] = []
 
@@ -87,7 +92,7 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
         let destination = Destination(contact: try XCTUnwrap(ContactTarget(contact: alice())))
         return SendAmountViewModel(
             destination: destination, pinnedSource: nil, balances: Balances(), feeEstimator: Fees(),
-            maxPlanner: MaxPlanner(), converter: Converter(), currentIdentity: Identity(),
+            maxPlanner: maxPlanner, converter: Converter(), currentIdentity: Identity(),
             initialRestoreSync: Just(false).eraseToAnyPublisher(),
             initialRestoreSyncNow: { false }, decimalSeparator: ".", contactSmallestFee: { nil },
             contactPlanChecks: NoPlanChecks(), contacts: contacts,
@@ -222,6 +227,23 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
         await send.load()
         await send.tapMax()
         send.confirmReportedContactRefusal(.notPublished)
+        var carried: [UInt64?] = []
+        send.onPayViaCore = { carried.append($0) }
+        send.payViaCore()
+        XCTAssertEqual(carried, [nil])
+    }
+
+    /// A Max that found no plan on a later read leaves the field empty: the tap carries no amount, never a 0
+    /// (#1665 review).
+    func testATapAfterAMaxThatFoundNoPlanCarriesNoAmount() async throws {
+        let send = try makeSend()
+        await send.load()
+        await send.tapMax()
+        send.confirmReportedContactRefusal(.notPublished)
+        maxPlanner.plans = false
+        await send.retryFee()
+        XCTAssertEqual(send.amountDuffs, 0)
+        XCTAssertTrue(send.isPayViaCoreVisible, "the refusal and its action stay")
         var carried: [UInt64?] = []
         send.onPayViaCore = { carried.append($0) }
         send.payViaCore()
