@@ -1435,7 +1435,9 @@ struct SendConfirmSheet: View {
                 .padding(.top, 20)
 
             if case let .failed(message) = coordinator.phase {
-                Text(Self.failureText(message, sentNothing: coordinator.lastFailureSentNothing))
+                Text(Self.failureText(
+                    message, sentNothing: coordinator.lastFailureSentNothing,
+                    isHeldRefusal: coordinator.lastFailureIsHeldRefusal))
                     .font(.system(size: 13))
                     .foregroundColor(.red)
                     .multilineTextAlignment(.center)
@@ -1826,9 +1828,9 @@ struct SendConfirmSheet: View {
 
     /// After a failure that may have sent, the sheet says so instead of the
     /// failure's own text, also next to a Try again that resumes the
-    /// payment's own lock.
-    nonisolated static func failureText(_ message: String, sentNothing: Bool) -> String {
-        PossibleSendText.failure(message, sentNothing: sentNothing)
+    /// payment's own lock. A refusal whose funds stay held keeps its text.
+    nonisolated static func failureText(_ message: String, sentNothing: Bool, isHeldRefusal: Bool = false) -> String {
+        PossibleSendText.failure(message, sentNothing: sentNothing, isHeldRefusal: isHeldRefusal)
     }
 
     /// A retry either resumes this send's recorded lock or sends afresh. A

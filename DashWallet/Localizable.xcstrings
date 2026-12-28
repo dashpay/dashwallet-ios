@@ -535949,6 +535949,9 @@
         }
       }
     },
+    "The funds stay held for now, and the wallet frees them by itself later. The transfer can still go through until then, so check your history before you send it again." : {
+      "comment" : "Shielded transfer refused; follows the reason"
+    },
     "The gift card provider returned an invalid payment address. Nothing was sent. Please try again or contact support." : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -542371,6 +542374,9 @@
         }
       }
     },
+    "The network could not verify the privacy proof." : {
+      "comment" : "Platform refusal of a Shielded transfer"
+    },
     "The network could not verify the wallet's signature. Please try again." : {
       "comment" : "Platform refusal: invalid signature"
     },
@@ -542508,6 +542514,9 @@
           }
         }
       }
+    },
+    "The network fee was too low." : {
+      "comment" : "Platform refusal of a Shielded transfer"
     },
     "The network has not caught up with your identity's keys yet. Try again in a moment." : {
       "comment" : "DashConnect App Connect v2",
@@ -543052,6 +543061,9 @@
           }
         }
       }
+    },
+    "The network refused this transfer." : {
+      "comment" : "Shielded transfer refused; the reason follows"
     },
     "The network uses a newer protocol than this version of the app. Check for available updates." : {
       "comment" : "Protocol version advisory",
@@ -548971,6 +548983,9 @@
         }
       }
     },
+    "The reason code is %@." : {
+      "comment" : "Shielded transfer refused for a reason the wallet has no words for"
+    },
     "The receive address changed. Enter the amount again." : {
       "comment" : "Receive — toast after an amount request was dropped because the address changed while the amount was typed",
       "localizations" : {
@@ -551183,6 +551198,9 @@
           }
         }
       }
+    },
+    "The shared privacy pool does not hold enough deposits yet." : {
+      "comment" : "Platform refusal of a Shielded transfer: transfers out of the pool need a minimum number of notes in it"
     },
     "The shared privacy pool holds %@ of the %@ notes a private registration needs. That count comes from everyone's shielded activity, so it grows on its own — try again later." : {
       "comment" : "Usernames",
@@ -563995,6 +564013,9 @@
         }
       }
     },
+    "The wallet's data about the shared privacy pool was out of date." : {
+      "comment" : "Platform refusal of a Shielded transfer: it was built on an old state of the pool"
+    },
     "The wallets stored on this device could not be verified. Nothing was deleted. Please try again." : {
       "comment" : "Security — reset wallet",
       "localizations" : {
@@ -567939,6 +567960,9 @@
           }
         }
       }
+    },
+    "These Shielded funds were already spent." : {
+      "comment" : "Platform refusal of a Shielded transfer"
     },
     "This access ends after %d days, or when you disconnect the app." : {
       "extractionState" : "stale",

@@ -820,7 +820,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 let time = DateFormatter.localizedString(from: readyAt, dateStyle: .none, timeStyle: .short)
                 return String(localized: "Your shielded balance is still maturing. It will be ready around \(time).", comment: "DashPay")
             case .shieldedPoolTooSmall(let currentNotes):
-                return String(localized: "The shared privacy pool is still growing (\(Int(currentNotes)) of \(Int(ShieldedIdentityFundingReadiness.minimumPoolNotes)) deposits). Try again once it reaches the minimum.", comment: "DashPay")
+                return ShieldedIdentityFundingReadiness.poolTooSmallMessage(current: currentNotes)
             case .noShieldedFallbackAddress:
                 return String(localized: "No Platform address is available yet for the shielded registration fallback. Try again after the wallet finishes syncing.", comment: "DashPay")
             case .shieldedCreateUnconfirmed:

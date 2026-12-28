@@ -202,7 +202,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         switch outcome {
         case .started:
             return .handedOff
-        case .busy, .walletReloading:
+        case .busy, .walletReloading, .shieldedPoolTooSmall:
             return .refused
         case .notAuthorized, .needsCoinConsolidation:
             return .staysOpen
