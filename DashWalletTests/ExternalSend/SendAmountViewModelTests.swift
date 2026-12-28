@@ -524,11 +524,13 @@ final class SendAmountViewModelTests: XCTestCase {
     func testAContactsUnreadFeeIsNotAFailureWhenAHoldBeginsDuringItsCheck() async throws {
         contactSmallestFee = 1_000
         balances.table = [.core: oneDash, .shielded: oneDash, .platform: oneDash]
-        estimator.results[.shieldedToContact] = .unavailable
         let contact = ContactItem.fixture(
             idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))
         let vm = await makeVM(Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))))
         XCTAssertEqual(vm.source, .shielded)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented, "the load's own estimate is read")
+        // Only the typed amount's estimate fails: a load that failed would end in a fee failure of its own.
+        estimator.results[.shieldedToContact] = .unavailable
         contactPlans.onCheck = { [unowned self] in
             balances.heldSources = [.shielded]
             XCTAssertFalse(vm.isFeeFailureDialogPresented, "no fee failure while feature 1 is asked")
