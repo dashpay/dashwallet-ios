@@ -31,9 +31,10 @@ permissions:
 
 # Pull request runs and develop pushes share a group per ref, so a newer push
 # cancels the run it supersedes: the xcode-27 pool is small, and a burst of
-# merges otherwise queues one full run per commit. The last develop push still
-# runs to the end and seeds the caches. A dispatch gets its own group per
-# commit, so a manual run is never cancelled.
+# merges otherwise queues one full run per commit. Only the newest develop
+# commit keeps a result, and a run seeds the caches only if no newer push
+# arrives first. A dispatch gets its own group per commit, so a manual run is
+# never cancelled.
 concurrency:
   group: unit-tests-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
