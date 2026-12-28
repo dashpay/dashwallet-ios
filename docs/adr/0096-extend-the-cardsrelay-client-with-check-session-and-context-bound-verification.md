@@ -53,6 +53,13 @@ The additions:
 - `verifyLoginCode(_:email:expecting:)`, where `expecting` is the `CardsRelaySessionKey` of the wallet and
   network the code was asked on: when the pinned context differs, it throws `.noSession` without
   contacting CardsRelay and without touching any session.
+- `sendLoginCode(email:expecting:isStillCurrent:)` and `verifyLoginCode(_:email:expecting:isStillCurrent:)`
+  also take `isStillCurrent`, the caller's own switch check: `false` before the request sends nothing, and
+  after the answer `verifyLoginCode` keeps no pair.
+- The coordinator gains `renewIfExpired(for:isValid:)`, which `checkSession()` uses: it loads the wallet's
+  session and renews it through the same renewal as a refused call, with its one retry within 60 s, unless
+  the caller's `isValid` (the credential's expiry read against the wall clock, as the coordinator's own
+  clock is monotonic) says the access credential is still valid.
 
 ## Consequences
 

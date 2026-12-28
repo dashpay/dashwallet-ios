@@ -14,6 +14,7 @@
 //  limitations under the License.
 //
 
+import SwiftDashSDK
 import XCTest
 @testable import dashpay
 
@@ -363,6 +364,50 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         XCTAssertFalse(ShieldedChargedFailureStore.holdsName(ownsUsername: false, pendingContestedLabel: nil))
         XCTAssertTrue(ShieldedChargedFailureStore.holdsName(ownsUsername: true, pendingContestedLabel: nil))
         XCTAssertTrue(ShieldedChargedFailureStore.holdsName(ownsUsername: false, pendingContestedLabel: "alice"))
+    }
+
+    /// A running registration's provisional marker is set before its availability lookup; a
+    /// refusal there pays nothing, so the marker must not end the explanation. A confirmed
+    /// request does.
+    @MainActor
+    func test_store_onlyAConfirmedVoteRequestCountsAsANameInAVote() {
+        let service = DWContestedNameStatusService.shared
+        let voteWallet = Data([0x7a])
+        let identity = Data([1])
+        let key = "DWPendingContestedDPNSEntries.\(Network.testnet.persistenceScope).7a"
+        UserDefaults.standard.removeObject(forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+
+        XCTAssertTrue(service.recordSubmission(
+            label: "alice", network: .testnet, identityId: identity, walletId: voteWallet,
+            promoteOnWin: true, provisional: true))
+        XCTAssertNil(ShieldedChargedFailureStore.confirmedVoteLabel(
+            network: .testnet, identityId: identity, walletId: voteWallet))
+
+        service.recordSubmission(label: "alice", network: .testnet, identityId: identity, walletId: voteWallet)
+        XCTAssertEqual(ShieldedChargedFailureStore.confirmedVoteLabel(
+            network: .testnet, identityId: identity, walletId: voteWallet), "alice")
+        XCTAssertNil(ShieldedChargedFailureStore.confirmedVoteLabel(
+            network: nil, identityId: identity, walletId: voteWallet))
+    }
+
+    /// Clearing by the attempt's wallet and network drops that record only.
+    func test_store_clearByWalletAndNetworkDropsThatRecordOnly() {
+        let store = ShieldedChargedFailureStore(defaults: makeDefaults())
+        let testnet = WalletEnvironment.networkKind(for: .testnet).rawValue
+        let mainnet = WalletEnvironment.networkKind(for: .mainnet).rawValue
+        let record = ShieldedChargedFailureStore.Record.charged(
+            username: "alice", isContested: false, denominationCredits: 3_000_000_000,
+            fallbackAddress: Data([0, 1]), snapshotCredits: 0)
+        store.save(record, networkRawValue: testnet, walletIdHex: "0a")
+        store.save(record, networkRawValue: testnet, walletIdHex: "0b")
+        store.save(record, networkRawValue: mainnet, walletIdHex: "0a")
+
+        store.clear(walletId: Data([0x0a]), network: .testnet)
+
+        XCTAssertNil(store.record(networkRawValue: testnet, walletIdHex: "0a"))
+        XCTAssertNotNil(store.record(networkRawValue: testnet, walletIdHex: "0b"))
+        XCTAssertNotNil(store.record(networkRawValue: mainnet, walletIdHex: "0a"))
     }
 
     /// The row's model and the profile's check read the same fact.

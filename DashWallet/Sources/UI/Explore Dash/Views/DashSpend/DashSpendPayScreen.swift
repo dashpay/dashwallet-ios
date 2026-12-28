@@ -210,7 +210,8 @@ struct DashSpendPayScreen: View {
     private var overlays: some View {
         if justAuthenticated {
             ToastView(
-                text: String(localized: "Logged in to DashSpend account", comment: "DashSpend"),
+                text: String(localized: "Logged in to DashSpend account",
+                    comment: "DashSpend › Buy gift card screen: short message shown after the user signed in. DashSpend is a feature name."),
                 icon: .system("checkmark.circle")
             )
             .frame(height: 20)
@@ -218,7 +219,7 @@ struct DashSpendPayScreen: View {
         }
 
         if showConfirmToast {
-            ToastView(text: String(localized: "Gift card purchase successful", comment: "DashSpend"))
+            ToastView(text: String(localized: "Gift card purchase successful", comment: "DashSpend › Buy gift card screen: short message shown after a gift card was bought."))
                 .frame(height: 20)
                 .padding(.bottom, 30)
         }
@@ -229,7 +230,7 @@ struct DashSpendPayScreen: View {
                 icon: .system("exclamationmark.triangle.fill"),
                 heading: errorTitle,
                 textBlock1: errorMessage,
-                positiveButtonText: String(localized: "OK", comment: ""),
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                 positiveButtonAction: {
                     showErrorDialog = false
                     closeIfSignedOutOfCardsRelay()
@@ -244,9 +245,10 @@ struct DashSpendPayScreen: View {
             LegacyModalDialog(
                 style: .warning,
                 icon: .system("exclamationmark.triangle.fill"),
-                heading: String(localized: "Confirmation pending", comment: "Gift card payment result unknown"),
+                heading: String(localized: "Confirmation pending",
+                    comment: "DashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb."),
                 textBlock1: pendingPurchase.notice,
-                positiveButtonText: String(localized: "OK", comment: ""),
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                 positiveButtonAction: {
                     self.pendingPurchase = nil
                     presentationMode.wrappedValue.dismiss()
@@ -298,7 +300,7 @@ struct DashSpendPayScreen: View {
                 icon: .system("exclamationmark.triangle.fill"),
                 heading: errorTitle,
                 textBlock1: errorMessage,
-                positiveButtonText: String(localized: "Close", comment: ""),
+                positiveButtonText: String(localized: "Close", comment: "DashSpend › buy a gift card: button that closes the error dialog."),
                 positiveButtonAction: {
                     showCustomErrorDialog = false
                     closeIfSignedOutOfCardsRelay()
@@ -387,24 +389,31 @@ struct DashSpendPayScreen: View {
             return
         }
         if let error = error as? DashSpendError {
-            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend")
-            errorMessage = error.errorDescription ?? String(localized: "Error", comment: "")
+            errorTitle = String(localized: "Purchase Failed",
+                comment: "DashSpend › Buy gift card screen: title of the error dialog when buying a gift card failed.")
+            errorMessage = error.errorDescription ?? String(localized: "Error", comment: "Title of an error alert. Noun.")
 
             if case .customError = error {
                 showCustomErrorDialog = true
             } else {
                 showErrorDialog = true
             }
+        } else if SendInFlight.isRefusal(error as NSError) {
+            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend › Buy gift card screen: title of the error dialog when buying a gift card failed.")
+            errorMessage = error.localizedDescription
+            showErrorDialog = true
         } else {
-            errorTitle = !error.localizedDescription.isEmpty ? error.localizedDescription : String(localized: "Error", comment: "")
+            errorTitle = !error.localizedDescription.isEmpty ? error.localizedDescription : String(localized: "Error", comment: "Title of an error alert. Noun.")
             errorMessage = error.localizedDescription
             showErrorDialog = true
         }
     }
 
     private func showSignInError() {
-        errorTitle = String(localized: "Sign in required", comment: "Alert title")
-        errorMessage = String(localized: "You need to sign in to DashSpend to purchase gift cards.", comment: "DashSpend")
+        errorTitle = String(localized: "Sign in required",
+            comment: "DashSpend › Buy gift card screen: title of the dialog when the user must sign in to the gift card provider first.")
+        errorMessage = String(localized: "You need to sign in to DashSpend to purchase gift cards.",
+            comment: "DashSpend › Buy gift card screen: message of the Sign in required dialog. DashSpend is a feature name.")
         showErrorDialog = true
     }
 }
@@ -456,7 +465,7 @@ private struct DashSpendCardsRelayNoticeBody: View {
             }
 
             DashButton(
-                text: String(localized: "Continue", comment: "DashSpend"),
+                text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                 isEnabled: false,
                 action: {}
             )
@@ -485,12 +494,12 @@ private struct CardsRelayPurchaseFailedDialog: View {
         LegacyModalDialog(
             style: .error,
             icon: .system("exclamationmark.triangle.fill"),
-            heading: String(localized: "Purchase Failed", comment: "DashSpend"),
+            heading: String(localized: "Purchase Failed", comment: "DashSpend › Buy gift card screen: title of the error dialog when buying a gift card failed."),
             textBlock1: dialog.text,
             positiveButtonText: String(localized: "Close", comment: ""),
             positiveButtonAction: onClose,
             negativeButtonText: dialog.support.map { _ in
-                String(localized: "Contact Support", comment: "Wallet preparation support")
+                String(localized: "Contact Support", comment: "DashSpend › Buy gift card screen: button, a verb phrase: write a message to the support team.")
             },
             negativeButtonAction: dialog.support.map { draft in { onContactSupport(draft) } }
         )
@@ -509,10 +518,10 @@ private struct CardsRelaySupportAddressDialog: View {
         LegacyModalDialog(
             style: .warning,
             icon: .system("exclamationmark.triangle.fill"),
-            heading: String(localized: "Contact Support", comment: "Wallet preparation support"),
+            heading: String(localized: "Contact Support", comment: "DashSpend › Buy gift card screen: title of the dialog that shows the support email address when no email app can open."),
             textBlock1: String(
                 localized: "Your device can't open an email draft. Write to \(CardsRelaySupportDraft.supportEmail).",
-                comment: "DashSpend: the argument is an email address"),
+                comment: "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the support email address."),
             positiveButtonText: String(localized: "Copy address", comment: "DashSpend: copies the support email"),
             positiveButtonAction: onCopy,
             negativeButtonText: String(localized: "Close", comment: ""),
@@ -550,9 +559,10 @@ private struct DashSpendPurchaseSheet: View {
     private var title: String {
         switch sheet {
         case .confirm, .waitingForProvider:
-            return String(localized: "Confirm", comment: "DashSpend")
+            return String(localized: "Confirm", comment: "DashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb.")
         case .priceUpdated:
-            return String(localized: "Price updated", comment: "DashSpend")
+            return String(localized: "Price updated",
+                comment: "DashSpend › Price updated dialog: sheet title, the gift card provider now asks a higher price than the user confirmed.")
         case nil:
             return ""
         }
@@ -687,7 +697,7 @@ private struct DashSpendPurchaseSheet: View {
     LegacyModalDialog(
         style: .warning,
         icon: .system("exclamationmark.triangle.fill"),
-        heading: String(localized: "Confirmation pending", comment: "Gift card payment result unknown"),
+        heading: String(localized: "Confirmation pending", comment: "DashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb."),
         textBlock1: WalletSendService.unknownBroadcastOutcomeNotice,
         positiveButtonText: String(localized: "OK", comment: ""),
         positiveButtonAction: {}

@@ -170,7 +170,8 @@ final class CardsRelayGuideSweepTests: XCTestCase {
     private let wallet = Data(repeating: 0xA1, count: 32)
     private let email = "reader@example.invalid"
     private let loginCode = "654321"
-    private let neverLoggedAddress = "yFakeRequestAddress0000000000000000"
+    /// A testnet address (public test fixture of the payment tests): the order checks it before sending.
+    private let neverLoggedAddress = "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr"
     private let neverLoggedAttempt = "attempt-HIDDEN-7342"
     private let orderId = "0b8f4a52-0000-4000-8000-000000000001"
     private let paidTxId = String(repeating: "ab", count: 32)

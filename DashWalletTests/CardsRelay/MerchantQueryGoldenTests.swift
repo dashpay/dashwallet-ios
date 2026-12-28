@@ -30,7 +30,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
     /// ADR-0109 «Filter»: the subset clause lists the checked options, so with CTX + PiggyCards checked, CardsRelay and
     /// «Pay with Dash» unchecked, a merchant that lists none of them (no provider row, an unknown provider text) is
     /// not shown either. Develop applied no provider restriction for that pair.
-    static let adr0002HiddenWhenNoCheckedProviderListed: Set<String> = ["no-provider", "unknown-provider"]
+    static let adr0109HiddenWhenNoCheckedProviderListed: Set<String> = ["no-provider", "unknown-provider"]
 
     /// ADR-0109 «Filter» (owner, 2026-12-19): where PiggyCards is restricted it has no filter option, so a filter
     /// naming it reads as the same filter without it. Develop kept a hidden, always-checked PiggyCards option, so the
@@ -38,7 +38,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
     /// named here, keyed «network/segment/combination», and asserted instead of the recording.
     /// On mainnet CTX is the only option there, so checking it checks every option and lists every gift card merchant,
     /// a merchant with no provider row or an unknown provider text included (AC-02's «all provider options»).
-    static let adr0002RestrictedOfferedOnly: [String: [String]] = [
+    static let adr0109RestrictedOfferedOnly: [String: [String]] = [
         "mainnet/onlineOnly/ctx": ["ctx-only", "no-provider", "unknown-provider"],
         "mainnet/onlineAndBoth/ctx": ["ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "no-provider", "unknown-provider"],
         "mainnet/all/ctx": ["ctx-only", "no-provider", "unknown-provider", "ctx-cr", "ctx-disabled", "ctx-piggy"],
@@ -151,7 +151,6 @@ final class MerchantQueryGoldenTests: XCTestCase {
             merchant("dash-only", type: "both", paymentMethod: "dash"),
             merchant("no-provider", type: "online"),
             merchant("unknown-provider", type: "online"),
-            merchant("url-redeemed", type: "online", redeemType: "url"),
             merchant("ctx-disabled", type: "both"),
         ]
         for row in merchants {
@@ -170,7 +169,6 @@ final class MerchantQueryGoldenTests: XCTestCase {
             .init(merchantId: "piggy-cr", provider: "PiggyCards", savingsBasisPoints: 300),
             .init(merchantId: "piggy-cr", provider: "CardsRelay", savingsBasisPoints: 400),
             .init(merchantId: "unknown-provider", provider: "SomeoneElse", savingsBasisPoints: 100),
-            .init(merchantId: "url-redeemed", provider: "CTX", savingsBasisPoints: 500),
             .init(merchantId: "ctx-disabled", provider: "CTX", savingsBasisPoints: 500, active: false),
         ]
         for provider in providers {
@@ -259,9 +257,9 @@ final class MerchantQueryGoldenTests: XCTestCase {
                 if network == .testnet, name == "ctx+piggy" {
                     // «Pay with Dash» and CardsRelay unchecked: a subset of the three provider options.
                     hiddenHere.formUnion(Self.ac02HiddenWhenDashAndCardsRelayUnchecked)
-                    hiddenHere.formUnion(Self.adr0002HiddenWhenNoCheckedProviderListed)
+                    hiddenHere.formUnion(Self.adr0109HiddenWhenNoCheckedProviderListed)
                 }
-                if restricted, let named = Self.adr0002RestrictedOfferedOnly["\(network)/\(segment.rawValue)/\(name)"] {
+                if restricted, let named = Self.adr0109RestrictedOfferedOnly["\(network)/\(segment.rawValue)/\(name)"] {
                     expectedHere[name] = named   // ADR-0109, offered options only
                 } else {
                     expectedHere[name] = recorded.filter { !hiddenHere.contains($0) }

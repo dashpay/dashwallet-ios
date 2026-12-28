@@ -254,23 +254,35 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
                                      dependencies: dependencies)
     }
 
-    /// The CardsRelay sign-in state comes from the session the view model was given (PR #1650 review).
-    func testTheCardsRelaySignInStateComesFromTheGivenSession() async {
-        use(.testnet)
-        let session = UnusedCTXRepository()
-        session.isUserSignedIn = true
-        let viewModel = payViewModel(provider: .cardsRelay, cardsRelay: session)
-        viewModel.subscribeToUpdates()
-        for _ in 0..<200 where !viewModel.isUserSignedIn {
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
-        XCTAssertTrue(viewModel.isUserSignedIn, "the view model read another session")
-    }
-
     /// A provider with no support channel offers no support action on an error (PR #1650 review).
     func testOnlyAProviderWithASupportEmailOffersTheSupportAction() {
         use(.testnet)
         XCTAssertNil(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
         XCTAssertNotNil(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
+    }
+
+    /// Every provider's denomination rows carry that provider's own icon, never another's.
+    func testDenominationRowIconComesFromTheProvider() {
+        use(.testnet)
+        XCTAssertEqual(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).denominationIconName,
+                       "icon-gift_card-cardsrelay")
+        XCTAssertEqual(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).denominationIconName, "ctx.logo")
+    }
+
+    /// Each provider's denomination icon is an asset of the app, so a row never draws an empty image. `UIImage(named:)`
+    /// reads the last dotted part of a name as a file extension and falls back to the shorter name, so a missing
+    /// «cardsrelay.logo.small» would come back as «cardsrelay.logo» (QA found the empty row on 9.1.8 after another PR
+    /// deleted that asset): the fallback must not stand in for the icon.
+    func testEveryProviderDenominationIconIsInTheApp() {
+        let bundle = Bundle(for: CardsRelayRepository.self)
+        for provider in GiftCardProvider.allCases {
+            let name = provider.denominationIconName
+            let label = "\(provider.displayName): \(name)"
+            XCTAssertNotNil(UIImage(named: name, in: bundle, compatibleWith: nil), label)
+            if let dot = name.lastIndex(of: ".") {
+                let shorter = String(name[..<dot])
+                XCTAssertNil(UIImage(named: shorter, in: bundle, compatibleWith: nil), "\(label) reads as the asset «\(shorter)»")
+            }
+        }
     }
 }

@@ -46,7 +46,7 @@ final class SendingToView: UIView {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         titleLabel.textColor = .dw_secondaryText()
         titleLabel.font = .dw_font(forTextStyle: .footnote)
-        titleLabel.text = String(localized: "Sending to:", comment: "Buy Dash")
+        titleLabel.text = String(localized: "Sending to:", comment: "Coinbase › Buy Dash: label before where the bought Dash is sent.")
         stackView.addArrangedSubview(titleLabel)
 
         let destinationStackView = UIStackView()
@@ -62,7 +62,8 @@ final class SendingToView: UIView {
         destinationLabel.translatesAutoresizingMaskIntoConstraints = false
         destinationLabel.textColor = .dw_label()
         destinationLabel.font = .dw_font(forTextStyle: .footnote)
-        destinationLabel.text = String(localized: "Dash Wallet on this device", comment: "Buy Dash")
+        destinationLabel.text = String(localized: "Dash Wallet on this device",
+            comment: "Coinbase › Buy Dash: the destination shown after 'Sending to:', this Dash Wallet app on the user's phone.")
         destinationStackView.addArrangedSubview(destinationLabel)
 
         let hairline = HairlineView(frame: .zero)

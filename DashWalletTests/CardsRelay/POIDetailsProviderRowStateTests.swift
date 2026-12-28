@@ -88,7 +88,7 @@ final class POIDetailsProviderRowStateTests: XCTestCase {
     private func makeViewModel(_ entries: [Entry],
                                ctxMerchantEnabled: ((String) async throws -> Bool)? = nil) async -> POIDetailsViewModel {
         let merchantData = ExplorePointOfUse.Merchant(
-            merchantId: "merchant-t10", paymentMethod: .giftCard, type: .online, deeplink: "https://example.com/gift",
+            merchantId: "merchant-row-state", paymentMethod: .giftCard, type: .online, deeplink: "https://example.com/gift",
             savingsBasisPoints: 0, denominationsType: "range", denominations: [], redeemType: "online",
             giftCardProviders: entries.map {
                 .init(providerId: $0.id, savingsPercentage: $0.percent, denominationsType: $0.type, sourceId: nil,

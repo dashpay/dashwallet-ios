@@ -219,6 +219,18 @@ final class CardsRelayMerchantDecodingTests: XCTestCase {
         XCTAssertEqual(CardsRelayAmount(text: "500.50").decimal, Decimal(string: "500.5"))
     }
 
+    /// `Decimal` rounds a longer text: past 30 bytes after the sign the amount has no decimal (review T3).
+    func testAmountLongerThanThirtyBytesHasNoDecimal() {
+        let thirty = "1." + String(repeating: "1", count: 28)
+        XCTAssertEqual(thirty.utf8.count, 30)
+        XCTAssertEqual(CardsRelayAmount(text: thirty).decimal, Decimal(string: thirty))
+        XCTAssertEqual(CardsRelayAmount(text: "-" + thirty).decimal, Decimal(string: "-" + thirty))
+        for text in [thirty + "1", "-" + thirty + "1", String(repeating: "9", count: 31),
+                     "1." + String(repeating: "0", count: 60) + "1"] {
+            XCTAssertNil(CardsRelayAmount(text: text).decimal, text)
+        }
+    }
+
     // MARK: - Order request
 
     func testOrderRequestConstruction() {

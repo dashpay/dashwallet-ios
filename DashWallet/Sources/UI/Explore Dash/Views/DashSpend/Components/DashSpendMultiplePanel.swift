@@ -39,11 +39,13 @@ struct DashSpendCartLimits {
     /// «One card per order» when the cap is reached; without a cap, the stock message for a row at its stock; else nil.
     var warning: String? {
         if totalCap != nil {
-            return capReached ? String(localized: "One card per order", comment: "DashSpend") : nil
+            return capReached ? String(localized: "One card per order",
+                comment: "DashSpend › Buy gift card screen: note under the list when the merchant sells only one card per order and that card is chosen.") : nil
         }
         for (denomination, count) in quantities where count > 0 {
             if let limit = inventoryLimits[denomination], count >= limit {
-                return String(localized: "Merchant has only \(limit) cards available", comment: "DashSpend")
+                return String(localized: "Merchant has only \(limit) cards available",
+                    comment: "DashSpend › Buy gift card screen: warning when the user picks more cards than the store has. %lld = the number of cards left.")
             }
         }
         return nil
@@ -52,6 +54,7 @@ struct DashSpendCartLimits {
 
 struct DashSpendMultiplePanel: View {
     let denominations: [Decimal]
+    let iconName: String
     @Binding var quantities: [Decimal: Int]
     let actionEnabled: Bool
     let inProgress: Bool
@@ -90,6 +93,7 @@ struct DashSpendMultiplePanel: View {
                 ScrollView {
                     DenominationCard(
                         denominations: denominations,
+                        iconName: iconName,
                         // A VoiceOver action may still reach a disabled stepper; it changes nothing then.
                         quantities: isListLocked ? .constant(quantities) : $quantities,
                         totalCap: totalCap,
@@ -142,7 +146,7 @@ struct DashSpendMultiplePanel: View {
                 }
 
                 DashButton(
-                    text: String(localized: "Continue", comment: "DashSpend"),
+                    text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                     isEnabled: actionEnabled,
                     isLoading: inProgress,
                     action: onContinue
@@ -156,6 +160,7 @@ struct DashSpendMultiplePanel: View {
 
 private struct DenominationCard: View {
     let denominations: [Decimal]
+    let iconName: String
     @Binding var quantities: [Decimal: Int]
     let totalCap: Int?
     let inventoryLimits: [Decimal: Int]
@@ -166,6 +171,7 @@ private struct DenominationCard: View {
             ForEach(denominations, id: \.self) { denomination in
                 DashSpendDenominationRow(
                     denomination: denomination,
+                    iconName: iconName,
                     count: Binding(
                         get: { quantities[denomination] ?? 0 },
                         set: { newValue in
@@ -185,7 +191,8 @@ private struct DenominationCard: View {
                 HStack {
                     Spacer()
                     DashButton(
-                        text: String(localized: "Reset", comment: "DashSpend"),
+                        text: String(localized: "Reset",
+                            comment: "DashSpend › Buy gift card screen: small button, a verb: clear the chosen quantities of gift cards. Keep it short."),
                         size: .extraSmall,
                         action: onReset
                     )
@@ -257,6 +264,7 @@ private struct DashSpendMultiplePanelPreview: View {
 
             DashSpendMultiplePanel(
                 denominations: denominations,
+                iconName: GiftCardProvider.cardsRelay.denominationIconName,
                 quantities: $quantities,
                 actionEnabled: !quantities.isEmpty,
                 inProgress: false,

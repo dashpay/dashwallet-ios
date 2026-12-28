@@ -477,7 +477,6 @@ final class PaymentsLandingIdentityOptionTests: XCTestCase {
             onViewTransaction: { _ in },
             onScanQR: {},
             embeddedTransferViewModel: .makeForPreview(),
-            embeddedSendViewModel: .makeForPreview(),
             showsHeader: false)
         let host = UIHostingController(rootView: screen)
         // The payments sheet's content area on an iPhone 17 and on the

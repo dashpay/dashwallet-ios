@@ -116,9 +116,9 @@ upload set's keys (§5).
    `RESULT: DONE` nor an `error:` line (killed, crashed, its terminal or machine stopped), extends this hold to every change of the service's English source: until the service
    confirms that upload settled, nobody pushes, from that commit or another, restores the backup or edits the source in
    the service's editor (§5, "After an upload that may or may not have reached the service").
-   **Before the first push**, look in the service's documentation and editor at how it treats a changed `.strings` comment:
-   the push sends the Catalog's of every plain text in use, the backup's `en.lproj/Localizable.strings` holds the service's. If a changed comment
-   could cost a text its translations, do not push. **After it**, check that a sample of unchanged keys in several locales
+   A changed `.strings` comment costs no text its translations: on 2026-12-23 a one-key test resource on the service,
+   uploaded as the push uploads, kept its translation, its review state and its string hash when only the comment
+   changed, and showed the new comment as the string's Developer Notes (§11). **After the first push**, check that a sample of unchanged keys in several locales
    kept their translations and review state, `%d ATM(s) in %@`, `%d merchant(s) in %@` and `%ld used` among them.
    The Catalog must be the one at `HEAD`: an uncommitted edit of it survives that switch, and `push` stops on it.
    Never push from anywhere else. From a branch whose own pull is not in `develop` the push updates the English, and
@@ -566,3 +566,33 @@ RESULT: DONE
 routine against a fake `tx` (`scripts/localization/fixtures/translation_sync/fake_tx/`) for downloads and a fake REST
 API on 127.0.0.1 (`scripts/localization/fixtures/translation_sync/fake_rest.py`) for uploads, named by a
 `~/.transifexrc` in a temporary `HOME`; no test reaches the service.
+
+## 11. Comments for Translators
+
+A Translator sees each text without its screen; the comment is all they have. It is written in code, as
+`String(localized: "…", comment: "…")` in Swift and the second argument of `NSLocalizedString` in Objective-C. A
+Debug build copies it into the Catalog, and the push sends it with the text, where the service shows it as the
+string's Developer Notes. A comment of a `.stringsdict` text (a counted phrase) stays in the Catalog: the push sends
+none. Write it in English, in this order, leaving out what does not apply:
+
+`<where>: <what it is>. <the meaning of an ambiguous word>. <what fills each placeholder>. <a length limit>.`
+
+- **Where**: the screen, sheet or menu, as a user would name it (`Settings › Local Currency search`).
+- **What it is**: a button, a screen title, a row, a status, an alert's message. A one- or two-word text says
+  whether it is a verb, a noun or an adjective there.
+- **Meaning**: the sense a Translator could miss (`Change`: a verb, change these terms, not money given back).
+- **Placeholders**: every placeholder as the key writes it (`%@`, `%lld`, `%1$@`) and what fills it: a money amount
+  with its currency sign, a number, a name, the text the user typed.
+- **Length**: only where the space is tight (`keep it short: a tab bar label`).
+
+A key used in several places gets the comment of each place, and Xcode joins them with a line break; where the
+meaning is the same, write the same comment. A text that means something else in another place is a key of its own
+(one key per meaning, as #1561 split them).
+
+`python3 scripts/ci/check_translator_comments.py --check --base origin/develop` runs on every pull request (against its
+base branch) and every push (against the commit before it). It fails on a text in use whose comment is missing, has
+fewer than five words, or leaves out a format code of the key (an unnumbered one, `%@`, as often as the key has
+it), read as the pull reads format codes, unless the base's Catalog has the same finding: a comment written before
+the check stays accepted until it is rewritten, and each comment line of a key is checked. A Catalog the check
+cannot read at the base stops it. Without `--check` it lists every finding. A place that gives no comment adds no
+line to the Catalog: a new place of a key that already has a comment is left to the review.
