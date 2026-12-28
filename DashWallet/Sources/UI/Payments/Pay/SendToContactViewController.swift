@@ -85,9 +85,8 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
             let shown = payChoice.contact
             self?.dismiss(animated: true) { self?.pushAmountStep(for: shown) }
         }
-        payChoice.onShielded = { [weak self, unowned payChoice] in
-            let shown = payChoice.contact
-            self?.dismiss(animated: true) { self?.openShieldedPayment(to: shown) }
+        payChoice.onShielded = { [weak self] checked in
+            self?.dismiss(animated: true) { self?.openShieldedPayment(to: checked) }
         }
         ContactPayChoiceSheetHost.present(payChoice, over: self, onClose: { [weak self] in
             self?.dismiss(animated: true)

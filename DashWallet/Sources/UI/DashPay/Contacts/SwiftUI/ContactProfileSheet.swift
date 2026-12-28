@@ -805,11 +805,10 @@ struct ContactProfileSheet: View {
             let opens = payViewModel.chooseCore()
             from.dismiss(animated: true) { if opens { showingPaySheet = true } }
         }
-        // Shielded pays the contact as the sheet checked and showed it, as Send to username's pay choice does.
-        choice.onShielded = { [unowned choice] in
-            let shown = choice.contact
+        // Shielded pays the contact the pay choice checked, not the profile's own copy, which follows the list sooner.
+        choice.onShielded = { checked in
             guard let host = payViewModel.chooseShielded() else { return from.dismiss(animated: true) }
-            from.dismiss(animated: true) { openSend(to: shown, from: from, host: host) }
+            from.dismiss(animated: true) { openSend(to: checked, from: from, host: host) }
         }
         let host = ContactPayChoiceSheetHost.present(choice, over: from, onClose: { from.dismiss(animated: true) })
         host.onDisappear = {

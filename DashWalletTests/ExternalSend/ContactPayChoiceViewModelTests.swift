@@ -197,7 +197,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         let vm = makeViewModel(contact())
         var picked: [String] = []
         vm.onCore = { picked.append("core") }
-        vm.onShielded = { picked.append("shielded") }
+        vm.onShielded = { _ in picked.append("shielded") }
         let opening = Task { await vm.open() }
         for _ in 0 ..< 200 where !reader.isHeld { await Task.yield() }
         XCTAssertEqual(vm.shielded, .checking)
@@ -226,7 +226,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         let vm = makeViewModel(contact())
         var picked: [String] = []
         vm.onCore = { picked.append("core") }
-        vm.onShielded = { picked.append("shielded") }
+        vm.onShielded = { _ in picked.append("shielded") }
         await vm.open()
         vm.chooseShielded()
         vm.chooseShielded()
@@ -340,7 +340,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         reader.answer = .payable(review)
         let vm = makeViewModel(contact(username: "alice"))
         var picked: [String] = []
-        vm.onShielded = { picked.append("shielded") }
+        vm.onShielded = { _ in picked.append("shielded") }
         await vm.open()
         XCTAssertEqual(vm.shielded, .payable)
 
@@ -365,6 +365,24 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         reader.release()
         for _ in 0 ..< 200 where vm.shielded != .payable { await Task.yield() }
         XCTAssertEqual(reader.usernames, ["alice", "alicia"])
+    }
+
+    /// Shielded hands its host the contact the row was checked for: after a username change, the one re-read.
+    func testShieldedHandsOverTheContactItsRowChecked() async {
+        reader.answer = .payable(review)
+        let vm = makeViewModel(contact(username: "alice"))
+        var paid: [String?] = []
+        vm.onShielded = { paid.append($0.username) }
+        await vm.open()
+
+        listed.held = [contact(username: "alicia")]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        for _ in 0 ..< 200 where vm.shielded != .payable { await Task.yield() }
+        vm.chooseShielded()
+
+        XCTAssertEqual(reader.usernames, ["alice", "alicia"])
+        XCTAssertEqual(paid, ["alicia"])
     }
 
     /// After a choice the sheet is closing: a changed username reads nothing more.
@@ -401,7 +419,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         let vm = makeViewModel(contact())
         var events: [String] = []
         vm.onCore = { events.append("core") }
-        vm.onShielded = { events.append("shielded") }
+        vm.onShielded = { _ in events.append("shielded") }
         vm.onClose = { events.append("close") }
         await vm.open()
         vm.close()

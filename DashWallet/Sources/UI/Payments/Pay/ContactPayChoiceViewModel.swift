@@ -60,9 +60,10 @@ final class ContactPayChoiceViewModel: ObservableObject {
     @Published private(set) var contact: ContactItem
     @Published private(set) var shielded: ShieldedState
 
-    /// The host's next step for each way: Core's existing payment, or Send for a shielded payment.
+    /// The host's next step for each way: Core's existing payment, or Send for a shielded payment. Shielded is handed
+    /// the contact its row was checked for, the one a shielded payment pays.
     var onCore: (() -> Void)?
-    var onShielded: (() -> Void)?
+    var onShielded: ((ContactItem) -> Void)?
     var onClose: (() -> Void)?
 
     private let reader: ContactRecipientReading
@@ -154,7 +155,7 @@ final class ContactPayChoiceViewModel: ObservableObject {
     func chooseShielded() {
         guard !hasChosen, shielded.isSelectable else { return }
         hasChosen = true
-        onShielded?()
+        onShielded?(contact)
     }
 
     private func read() async {
