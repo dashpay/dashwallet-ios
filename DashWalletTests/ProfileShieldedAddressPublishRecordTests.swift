@@ -119,12 +119,14 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
 
     // MARK: - Clear
 
-    func testClearWalletRemovesBothBasesOfThatWalletOnEveryNetworkOnly() {
+    func testClearWalletRemovesEveryBaseOfThatWalletOnEveryNetworkOnly() {
         let walletA = Data([0xAB, 0x01]), walletB = Data([0xAB, 0x02])
         for wallet in [walletA, walletB] {
             for network in ["1", "2"] {
                 publishRecord.recordMark(scope(wallet: wallet, network: network))
                 publishRecord.setLastKnownState(.published, scope: scope(wallet: wallet, network: network))
+                publishRecord.setCreditsMessage(scope(wallet: wallet, network: network),
+                                                since: publishRecord.ticket(scope(wallet: wallet, network: network)))
             }
         }
         defaults.set("kept", forKey: "unrelated.ab01")
@@ -134,8 +136,10 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
         for network in ["1", "2"] {
             XCTAssertFalse(publishRecord.isMarked(scope(wallet: walletA, network: network)))
             XCTAssertNil(publishRecord.lastKnownState(scope(wallet: walletA, network: network)))
+            XCTAssertFalse(publishRecord.hasCreditsMessage(scope(wallet: walletA, network: network)))
             XCTAssertTrue(publishRecord.isMarked(scope(wallet: walletB, network: network)))
             XCTAssertEqual(publishRecord.lastKnownState(scope(wallet: walletB, network: network)), .published)
+            XCTAssertTrue(publishRecord.hasCreditsMessage(scope(wallet: walletB, network: network)))
         }
         XCTAssertEqual(defaults.string(forKey: "unrelated.ab01"), "kept")
     }
@@ -155,6 +159,8 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
     func testClearAllRemovesEveryRecordKeyAndNothingElse() {
         publishRecord.recordMark(scope())
         publishRecord.setLastKnownState(.notPublished, scope: scope(wallet: Data([0x01]), network: "2"))
+        publishRecord.setCreditsMessage(scope(wallet: Data([0x02])), since: publishRecord.ticket(scope(wallet: Data([0x02]))))
+        XCTAssertEqual(recordKeys().count, 3)
         defaults.set(true, forKey: "profileShieldedAddressPublishMarkOther")
         defaults.set("kept", forKey: "unrelated")
 
@@ -172,6 +178,7 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
         ProfileShieldedAddressPublishRecord(defaults: defaults).clearAll()
         publishRecord.recordMark(scope(), since: ticket)
         publishRecord.setLastKnownState(.published, scope: scope(), since: ticket)
+        publishRecord.setCreditsMessage(scope(), since: ticket)
         XCTAssertTrue(recordKeys().isEmpty, "a wipe after the operation started: nothing is written back")
     }
 
@@ -180,6 +187,7 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
         ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: "AB01")
         publishRecord.recordMark(scope(), since: ticket)
         publishRecord.setLastKnownState(.published, scope: scope(), since: ticket)
+        publishRecord.setCreditsMessage(scope(), since: ticket)
         XCTAssertTrue(recordKeys().isEmpty, "the wallet was deleted after the operation started")
     }
 
@@ -188,8 +196,10 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
         publishRecord.clear(walletIdHex: "01")
         publishRecord.recordMark(scope(), since: ticket)
         publishRecord.setLastKnownState(.published, scope: scope(), since: ticket)
+        publishRecord.setCreditsMessage(scope(), since: ticket)
         XCTAssertTrue(publishRecord.isMarked(scope()))
         XCTAssertEqual(publishRecord.lastKnownState(scope()), .published)
+        XCTAssertTrue(publishRecord.hasCreditsMessage(scope()))
     }
 
     func testATicketTakenAfterTheClearWrites() {
@@ -239,6 +249,7 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
         defaults.dictionaryRepresentation().keys.filter {
             $0.hasPrefix("profileShieldedAddressPublishMark.v1.")
                 || $0.hasPrefix("profileShieldedAddressLastKnownState.v1.")
+                || $0.hasPrefix("profileShieldedAddressCreditsMessage.v1.")
         }
     }
 }

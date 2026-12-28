@@ -44,6 +44,7 @@ final class ProfileShieldedRecordWipeTests: XCTestCase {
             for network in networks {
                 record.recordMark(scope(wallet, network))
                 record.setLastKnownState(.published, scope: scope(wallet, network))
+                record.setCreditsMessage(scope(wallet, network), since: record.ticket(scope(wallet, network)))
             }
         }
         seeded += wallets
@@ -53,6 +54,7 @@ final class ProfileShieldedRecordWipeTests: XCTestCase {
         for network in networks {
             XCTAssertFalse(record.isMarked(scope(wallet, network)), "network \(network)", file: file, line: line)
             XCTAssertNil(record.lastKnownState(scope(wallet, network)), "network \(network)", file: file, line: line)
+            XCTAssertFalse(record.hasCreditsMessage(scope(wallet, network)), "network \(network)", file: file, line: line)
         }
     }
 
@@ -61,6 +63,7 @@ final class ProfileShieldedRecordWipeTests: XCTestCase {
             XCTAssertTrue(record.isMarked(scope(wallet, network)), "network \(network)", file: file, line: line)
             XCTAssertEqual(record.lastKnownState(scope(wallet, network)), .published, "network \(network)",
                            file: file, line: line)
+            XCTAssertTrue(record.hasCreditsMessage(scope(wallet, network)), "network \(network)", file: file, line: line)
         }
     }
 

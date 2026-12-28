@@ -1,4 +1,5 @@
 @testable import dashpay
+import UIKit
 import XCTest
 
 /// Edit Profile's Save takes the one profile write slot before the credit gate; while a profile change holds it
@@ -174,6 +175,24 @@ final class EditProfileSaveGateTests: XCTestCase {
         XCTAssertEqual(EditProfileSaveGate.text(for: .identityNotReady),
                        "Your identity is not ready yet. Save again in a moment.")
         XCTAssertEqual(EditProfileSaveGate.text(for: .writeInFlight), EditProfileSaveGate.refusalText)
+    }
+
+    func testWhileASaveWaitsTheEditorTakesNoTouchAndNoTyping() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let editor = UIViewController()
+        let field = UITextField(frame: CGRect(x: 0, y: 100, width: 300, height: 44))
+        editor.view.addSubview(field)
+        window.rootViewController = editor
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        XCTAssertTrue(field.becomeFirstResponder())
+
+        EditProfileSaveGate.takesNoInput(true, editor.view)
+        XCTAssertFalse(field.isFirstResponder, "typing during the wait would change nothing the save sends")
+        XCTAssertFalse(editor.view.isUserInteractionEnabled)
+
+        EditProfileSaveGate.takesNoInput(false, editor.view)
+        XCTAssertTrue(editor.view.isUserInteractionEnabled, "a refused save leaves the editor usable with its input")
     }
 
     // MARK: - What counts as being written

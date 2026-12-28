@@ -174,7 +174,7 @@ enum EditProfileSaveGate {
             actions: Actions(
                 waiting: { [weak controller] waiting in
                     if waiting { controller?.showActivityIndicator() } else { controller?.hideActivityIndicator() }
-                    controller?.view.isUserInteractionEnabled = !waiting
+                    if let view = controller?.view { takesNoInput(waiting, view) }
                     if waiting {
                         UIAccessibility.post(notification: .announcement,
                                              argument: ProfileShieldedAddressDisplay.Texts.updatingProfile)
@@ -186,6 +186,14 @@ enum EditProfileSaveGate {
                 creditGate: { [weak controller] in await controller?.confirmAgainstIdentityCredits() ?? .stop },
                 savePending: { coordinator.beginSavePending() },
                 savePendingEnded: { coordinator.endSavePending() }))
+    }
+
+    /// While a save waits, its editor takes no input: no touch, and no typing into a field that had the keyboard,
+    /// since the save sends the values taken at the tap.
+    @MainActor
+    static func takesNoInput(_ waiting: Bool, _ view: UIView) {
+        if waiting { view.endEditing(true) }
+        view.isUserInteractionEnabled = !waiting
     }
 
     /// Hands a proceeding save to the profile update, which ends its pending mark; with no update to hand it to,
