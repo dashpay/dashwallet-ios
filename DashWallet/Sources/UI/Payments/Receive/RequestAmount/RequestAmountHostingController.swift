@@ -67,7 +67,7 @@ final class RequestAmountHostingController: UIViewController {
     /// The content's natural height, as `BottomSheet(fillsHeight: false)`
     /// publishes it. Seeded before presentation and updated on every layout —
     /// the QR arriving, the username row appearing, Dynamic Type changing.
-    fileprivate var measuredHeight: CGFloat = 0
+    private var sheetDetent: SelfSizingSheetDetent?
 
     /// Handle for the exchange-rate subscription, released in `deinit`.
     private var exchangerObserver: CurrencyExchangerObserver?
@@ -86,18 +86,9 @@ final class RequestAmountHostingController: UIViewController {
 
     // MARK: - Presentation
 
-    /// Presents the sheet and keeps it sized to its content.
-    ///
-    /// The measuring lives here because it is the awkward part: SwiftUI's
-    /// `.presentationDetents` — and so `BottomSheet.selfSizing` — does not
-    /// bridge to a `UIHostingController` shown with `present()`; UIKit falls
-    /// back to `.large`. What does cross the bridge is the height
-    /// `BottomSheet(fillsHeight: false)` publishes for that modifier to read, so
-    /// the same measurement drives a custom UIKit detent here: seeded from
-    /// `sizeThatFits` before anything renders, then corrected by every
-    /// `BottomSheetHeightPreferenceKey` update. A one-shot `sizeThatFits` is not
-    /// enough — the amount's `scaleToFitWidth` reports its height from `State`,
-    /// which is still zero on that first pass.
+    /// Presents the sheet and keeps it sized to its content (`SelfSizingSheetDetent`): seeded from `sizeThatFits`
+    /// before anything renders, then corrected by every published height. A one-shot `sizeThatFits` is not enough —
+    /// the amount's `scaleToFitWidth` reports its height from `State`, which is still zero on that first pass.
     @discardableResult
     static func present(
         from presenter: UIViewController,
@@ -107,32 +98,11 @@ final class RequestAmountHostingController: UIViewController {
     ) -> RequestAmountHostingController {
         let controller = RequestAmountHostingController(model: model, addressCaption: addressCaption)
         controller.delegate = delegate
-        controller.modalPresentationStyle = .pageSheet
-
-        if let sheet = controller.sheetPresentationController {
-            // `BottomSheet` draws its own grabber.
-            sheet.prefersGrabberVisible = false
-            if #unavailable(iOS 26.0) {
-                sheet.preferredCornerRadius = 24
-            }
-            let width = presenter.view.bounds.width
-            controller.measuredHeight = controller.sheetHostingController
-                .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
-                .height
-
-            // The resolver reads the controller rather than a captured number,
-            // so `invalidateDetents()` re-runs it against the latest
-            // measurement instead of the one taken before the first render.
-            sheet.detents = [.custom { [weak controller] context in
-                guard let controller, controller.measuredHeight > 0 else {
-                    return context.maximumDetentValue
-                }
-                // `fillsHeight: false` measures without the home-indicator
-                // inset, so the strip has to be added back here.
-                let bottomInset = controller.view.window?.safeAreaInsets.bottom ?? 0
-                return min(controller.measuredHeight + bottomInset, context.maximumDetentValue)
-            }]
-        }
+        let width = presenter.view.bounds.width
+        controller.sheetDetent = SelfSizingSheetDetent(
+            controller: controller,
+            initialHeight: controller.sheetHostingController
+                .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
 
         presenter.present(controller, animated: true)
         return controller
@@ -194,13 +164,7 @@ final class RequestAmountHostingController: UIViewController {
         ) {
             screen
         }
-        // SwiftUI hands preference updates to a `@Sendable` closure, so the hop
-        // back to the main actor is explicit rather than implied by UIKit.
-        .onPreferenceChange(DashUIKit.BottomSheetHeightPreferenceKey.self) { height in
-            Task { @MainActor [weak self] in
-                self?.contentHeightDidChange(height)
-            }
-        }
+        .reportsSheetHeight { [weak self] in self?.sheetDetent }
         return UIHostingController(rootView: AnyView(sheet))
     }()
 
@@ -208,18 +172,6 @@ final class RequestAmountHostingController: UIViewController {
     /// it is still watching. Left alone by presenters that have no session.
     func setWatchingForReceipt(_ watching: Bool) {
         state.isWatchingForReceipt = watching
-    }
-
-    /// Re-resolves the detent against the height that just came out of layout.
-    /// Sub-point changes are ignored: the resolver rounds to the same detent
-    /// anyway, and re-entering `animateChanges` on every measurement pass makes
-    /// the sheet twitch.
-    private func contentHeightDidChange(_ height: CGFloat) {
-        guard height > 0, abs(height - measuredHeight) > 0.5 else { return }
-        measuredHeight = height
-
-        guard let sheet = sheetPresentationController else { return }
-        sheet.animateChanges { sheet.invalidateDetents() }
     }
 
     private func setupContent() {

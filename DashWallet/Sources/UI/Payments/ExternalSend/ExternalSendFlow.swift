@@ -51,6 +51,11 @@ final class ExternalSendFlow: ObservableObject {
         /// once the host had left): the holder is told where to finish the lock, or, while Finish runs, that it is in
         /// progress, its result following once.
         case leftHeldLock(finishing: Bool)
+        /// The payer's «Pay via Core» on a contact payment: nothing was sent or held, and the entry that opened Send
+        /// opens its own Core payment to `contact` with `duffs` (nil after Max, so Core works out its own maximum, or
+        /// when Send's field was empty).
+        /// Raised only by `payViaCore(duffs:)`; the app never switches a payment to Core on its own.
+        case payViaCore(ContactTarget, duffs: UInt64?)
 
         /// What the holder is told of a held lock left without a Finish result.
         @MainActor
@@ -65,7 +70,7 @@ final class ExternalSendFlow: ObservableObject {
         var isSendOutcome: Bool {
             switch self {
             case .toast, .success, .failedAfterLeaving, .leftHeldLock: true
-            case .closed, .backToMenu: false
+            case .closed, .backToMenu, .payViaCore: false
             }
         }
 
@@ -78,6 +83,7 @@ final class ExternalSendFlow: ObservableObject {
             case .success: "sent"
             case .failedAfterLeaving: "notSent"
             case .leftHeldLock: "leftHeldLock"
+            case .payViaCore: "payViaCore"
             }
         }
     }
@@ -116,6 +122,9 @@ final class ExternalSendFlow: ObservableObject {
     private let initialRestoreSyncNow: () -> Bool
     private let lockResumer: HeldAssetLockResuming
     private let proverWarmUp: ShieldedProverWarmUp
+    private let contactPlanChecks: ContactSourcePlanChecking
+    private let contactSmallestFee: @MainActor () -> UInt64?
+    private let sourceReadability: AnyPublisher<SourceReadability, Never>?
     private let router = SendOutcomeRouter()
     private var pinned: SendSource?
     /// A scan or link is being opened, from `open(_:)` until it reached a screen the holder can act on or the flow
@@ -173,7 +182,10 @@ final class ExternalSendFlow: ObservableObject {
         initialRestoreSync: AnyPublisher<Bool, Never> = WalletSendService.coreSpendBlockedByInitialRestoreSync,
         initialRestoreSyncNow: @escaping () -> Bool = { WalletSendService.isCoreSpendBlockedByInitialRestoreSync },
         lockResumer: HeldAssetLockResuming? = nil,
-        proverWarmUp: ShieldedProverWarmUp? = nil
+        proverWarmUp: ShieldedProverWarmUp? = nil,
+        contactPlanChecks: ContactSourcePlanChecking = LiveContactSourcePlanChecks(),
+        contactSmallestFee: @escaping @MainActor () -> UInt64? = { IdentityShieldedTransferPlanner.liveSmallestFee() },
+        sourceReadability: AnyPublisher<SourceReadability, Never>? = nil
     ) {
         self.network = network
         self.identityLookup = identityLookup
@@ -189,6 +201,9 @@ final class ExternalSendFlow: ObservableObject {
         self.initialRestoreSyncNow = initialRestoreSyncNow
         self.lockResumer = lockResumer ?? LiveHeldAssetLockResumer()
         self.proverWarmUp = proverWarmUp ?? .shared
+        self.contactPlanChecks = contactPlanChecks
+        self.contactSmallestFee = contactSmallestFee
+        self.sourceReadability = sourceReadability
     }
 
     // MARK: - Entry points
@@ -264,6 +279,11 @@ final class ExternalSendFlow: ObservableObject {
             DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
             return
         }
+        // A contact's Send was opened from the contact, with no Address step: Back leaves the flow (SCR-04).
+        if case .dashPayContact = destination?.type {
+            finish(.backToMenu)
+            return
+        }
         abandonPreparation()
         // A Confirm still shown reports nothing back once the flow left Send.
         if let confirm = confirmViewModel { abandon(confirm) }
@@ -296,11 +316,18 @@ final class ExternalSendFlow: ObservableObject {
         step = .send
     }
 
-    /// Back to Send for another attempt. A payment request that cannot be built again (`failedRequestNeedsRefetch`) is
-    /// fetched again first; one a refusal gave back goes to Send as it is.
+    /// Back to Send for another attempt; a contact payment reads its source again. A payment request that cannot be
+    /// built again (`failedRequestNeedsRefetch`) is fetched again first; one a refusal gave back goes to Send as it is.
     func retryFromSendFailed() {
         guard !isEnded else { return }
         confirmViewModel = nil
+        if case .dashPayContact = destination?.type {
+            // A contact payment is reviewed again on the balance as it is now: a Max is worked out again from the next
+            // plan, never kept as a number (SCR-04 «returned», AC-06).
+            step = .send
+            if let sendViewModel { Task { await sendViewModel.confirmReportedPlanChanged() } }
+            return
+        }
         guard let destination, destination.verifiedRequest != nil, let url = destination.paymentRequestURL,
               failedRequestNeedsRefetch else {
             step = .send
@@ -324,6 +351,13 @@ final class ExternalSendFlow: ObservableObject {
             DWLogger.log("External send: left the held-lock sheet while Finish runs")
         }
         finish(.closed)
+    }
+
+    /// The payer's «Pay via Core»: ends a contact payment, dropping what was prepared, so the entry can open its Core
+    /// payment. A payment that is not to a contact has no Core payment to carry to and ends nothing.
+    func payViaCore(duffs: UInt64?) {
+        guard case .dashPayContact(let contact) = destination?.type else { return }
+        finish(.payViaCore(contact, duffs: duffs))
     }
 
     func closeFromSendFailed() {
@@ -473,10 +507,13 @@ final class ExternalSendFlow: ObservableObject {
         let send = SendAmountViewModel(
             destination: destination, pinnedSource: pinnedSource ?? pinned, recipient: recipient, balances: balances,
             feeEstimator: feeEstimator, maxPlanner: maxPlanner, converter: converter, currentIdentity: currentIdentity,
-            initialRestoreSync: initialRestoreSync, initialRestoreSyncNow: initialRestoreSyncNow)
+            initialRestoreSync: initialRestoreSync, initialRestoreSyncNow: initialRestoreSyncNow,
+            contactSmallestFee: contactSmallestFee, contactPlanChecks: contactPlanChecks,
+            sourceReadability: sourceReadability)
         send.onContinue = { [weak self] request in await self?.openConfirm(request) }
         // A Send this one replaces (a Retry's request fetched again) stops its reads and plans.
         sendViewModel?.close()
+        send.onPayViaCore = { [weak self] in self?.payViaCore(duffs: $0) }
         sendViewModel = send
         step = .send
     }
@@ -498,21 +535,12 @@ final class ExternalSendFlow: ObservableObject {
             request: request, recipient: recipient, executor: recorder, balances: balances, converter: converter)
         confirm.onBackToSend = { [weak self] reason in
             guard let self, !isEnded else { return }
-            // Only preparation sends Confirm back; a running send reports an outcome instead, so a detached flow has
-            // nothing to go back to.
-            if isDetached { return DWLogger.log("External send: a detached flow ignored a return to Send") }
+            // A detached flow has no Send to go back to, and its host holds it until it finishes: a return from a
+            // running send ends it, with what the return means, as every other outcome of a detached flow ends it.
+            if isDetached { return endDetached(returningToSend: reason, request: request) }
             confirmViewModel = nil
             step = .send
-            switch reason {
-            case .balanceNotEnough: Task { await sendViewModel.confirmReportedNotEnough() }
-            case .amountRefused(let refusal): Task { await sendViewModel.confirmReportedAmountRefused(refusal) }
-            case let .fundsStillConfirming(confirming, nothingUsableYet):
-                Task { await sendViewModel.confirmReportedStillConfirming(confirming, nothingUsableYet: nothingUsableYet) }
-            case .feeFailed: sendViewModel.confirmReportedFeeFailure()
-            case .initialRestoreSync: sendViewModel.confirmReportedRestoreSync()
-            case .identityUnverified: sendViewModel.confirmReportedIdentityUnverified()
-            case .cancelled: break
-            }
+            Self.report(reason, to: sendViewModel)
         }
         confirm.onOutcome = { [weak self, weak confirm] outcome in
             self?.route(outcome, request: request, sentDetails: confirm?.sentDetails(at: Date()))
@@ -530,6 +558,37 @@ final class ExternalSendFlow: ObservableObject {
         guard confirm.state == .ready else { return }
         confirmViewModel = confirm
         step = .confirm
+    }
+
+    /// A return to Send that reaches a detached flow ends it: a check the payer did not give on Confirm's Send (or a
+    /// cancel) sent nothing by their own choice and closes it with nothing to show (AC-11); anything else returned
+    /// with nothing sent is a send that failed after the host left.
+    private func endDetached(returningToSend reason: ConfirmViewModel.BackToSend, request: SendAmountRequest) {
+        DWLogger.log("External send: a detached flow's return to Send (\(reason)) ends it")
+        switch reason {
+        case .cancelled:
+            finish(.closed)
+        case .planChanged, .sourceHeld, .balanceNotEnough, .feeFailed, .initialRestoreSync, .amountRefused,
+             .contactRefused, .fundsStillConfirming, .identityUnverified:
+            route(.notSent(.failed), request: request, sentDetails: nil)
+        }
+    }
+
+    /// Tells Send why Confirm closed back onto it.
+    private static func report(_ reason: ConfirmViewModel.BackToSend, to sendViewModel: SendAmountViewModel) {
+        switch reason {
+        case .balanceNotEnough: Task { await sendViewModel.confirmReportedNotEnough() }
+        case .amountRefused(let refusal): Task { await sendViewModel.confirmReportedAmountRefused(refusal) }
+        case let .fundsStillConfirming(confirming, nothingUsableYet):
+            Task { await sendViewModel.confirmReportedStillConfirming(confirming, nothingUsableYet: nothingUsableYet) }
+        case .feeFailed: sendViewModel.confirmReportedFeeFailure()
+        case .initialRestoreSync: sendViewModel.confirmReportedRestoreSync()
+        case .identityUnverified: sendViewModel.confirmReportedIdentityUnverified()
+        case .contactRefused(let refusal): sendViewModel.confirmReportedContactRefusal(refusal)
+        case .planChanged: Task { await sendViewModel.confirmReportedPlanChanged() }
+        case .sourceHeld: Task { await sendViewModel.confirmReportedSourceHeld() }
+        case .cancelled: break
+        }
     }
 
     private func abandonPreparation() {

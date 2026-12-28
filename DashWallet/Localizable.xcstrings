@@ -15674,6 +15674,9 @@
         }
       }
     },
+    "%@, cannot be moved" : {
+      "comment" : "Send › Confirm sheet, private payment to a contact: value of the Stays on row after Max. %@ = a Dash amount that stays and cannot be moved."
+    },
     "%@, so the source was changed to %@." : {
       "comment" : "Send › Enter amount: notice that the source was changed. First %@ = the reason the earlier source could not pay, second %@ = the name of the new source: Core, Shielded, Platform or Identity.",
       "localizations" : {
@@ -46210,6 +46213,12 @@
         }
       }
     },
+    "A private payment to a contact must be more than its transfer fee of %@ DASH." : {
+      "comment" : "Send › Enter amount of a private payment to a contact: error after Continue, the amount is not more than this payment's transfer fee. %@ = that fee, a number of Dash."
+    },
+    "A private payment to a contact must be more than its transfer fee, which is at least %@ DASH." : {
+      "comment" : "Send › Enter amount of a private payment to a contact: error, the amount is not more than the smallest transfer fee. %@ = that fee, a number of Dash."
+    },
     "A profile change is being written. Save again when it has finished." : {
       "comment" : "DashPay › Edit profile: message when Save is refused because another change to the profile is still being written to Dash Platform."
     },
@@ -68770,6 +68779,9 @@
         }
       }
     },
+    "An earlier payment from this wallet is still being sent. Check History before paying again." : {
+      "comment" : "Send › Send failed sheet: message, nothing was sent now; an earlier payment from this wallet is still being sent and may take money."
+    },
     "An earlier payment is still being processed. Try again in a moment." : {
       "comment" : "Send › Send failed sheet: message when an earlier payment blocks this one."
     },
@@ -71148,6 +71160,9 @@
     },
     "Another payment is in progress" : {
       "comment" : "Send › scan or link: title of the notice shown when a scan or link is opened while another payment is being sent."
+    },
+    "Another payment is still being sent." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because another private payment of the wallet is still being sent."
     },
     "Another transfer is in progress. Nothing was sent." : {
       "comment" : "Identity Shielded transfer: refused while another transfer or confirm runs"
@@ -112130,7 +112145,7 @@
       }
     },
     "Check again" : {
-      "comment" : "DashPay › My profile › Shielded address on profile: button, a verb: read the profile from Dash Platform again."
+      "comment" : "DashPay › My profile › Shielded address on profile: button, a verb: read the profile from Dash Platform again.\nSend to a contact › Pay choice sheet: button, a verb: read the contact's profile from Dash Platform again."
     },
     "Check date & time settings" : {
       "comment" : "Home: warning dialog title when the device clock differs from network time; asks the user to check the iOS date and time settings.",
@@ -114030,7 +114045,7 @@
       }
     },
     "Checked" : {
-      "comment" : "Sync Info › Shielded Sync Info › Current Pass: label of the progress bar of notes checked for this wallet. A past participle.",
+      "comment" : "Pay contact: the changed-address caution was acknowledged\nSync Info › Shielded Sync Info › Current Pass: label of the progress bar of notes checked for this wallet. A past participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -115454,7 +115469,7 @@
       }
     },
     "Checking…" : {
-      "comment" : "Request details: status text next to a spinner while the app checks something (the proof link or the vote).\nSend › Address step: label of the Continue button while the entered address is being checked. Present participle.",
+      "comment" : "Request details: status text next to a spinner while the app checks something (the proof link or the vote).\nSend to a contact › Pay choice sheet: text under the Shielded option while the app reads the contact's profile. Present participle.\nSend › Address step: label of the Continue button while the entered address is being checked. Present participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -133399,6 +133414,9 @@
         }
       }
     },
+    "Contact" : {
+      "comment" : "Send › Enter amount: caption of the destination, one of the user's DashPay contacts, paid by username. Noun."
+    },
     "Contact %@ Support" : {
       "comment" : "DashSpend: button that opens the gift card provider's support. %@ = the provider's name (e.g. CTX, PiggyCards).",
       "localizations" : {
@@ -142234,7 +142252,7 @@
       }
     },
     "Core" : {
-      "comment" : "Balance breakdown: name of the balance on the main Dash chain (Dash Core), shown next to the Platform and shielded balances. Keep it short.\nDashPay › Identity top-up sheet: option for the source of the top-up: the wallet's balance on the main Dash chain (Dash Core). Keep it short.\nMenu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.\nSend and balance screens: option of the switch between the two Dash chains: Core = the main Dash payment chain (as opposed to Platform). Keep it short.\nSend › Select source and Enter amount: name of the balance on the main Dash chain (Dash Core). Keep it short.",
+      "comment" : "Balance breakdown: name of the balance on the main Dash chain (Dash Core), shown next to the Platform and shielded balances. Keep it short.\nDashPay › Identity top-up sheet: option for the source of the top-up: the wallet's balance on the main Dash chain (Dash Core). Keep it short.\nMenu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.\nSend and balance screens: option of the switch between the two Dash chains: Core = the main Dash payment chain (as opposed to Platform). Keep it short.\nSend to a contact › Pay choice sheet: option title: pay from the balance on the main Dash chain (Dash Core). Keep it short.\nSend › Select source and Enter amount: name of the balance on the main Dash chain (Dash Core). Keep it short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -142973,6 +142991,9 @@
           }
         }
       }
+    },
+    "Core payments made directly to an address aren't shown here." : {
+      "comment" : "DashPay › Contact profile: note under 'Activity'. A regular (Core, non-shielded) payment sent straight to an address instead of through this contact is not listed here; private (shielded) payments to the contact are listed."
     },
     "Core SPV cannot restart because the wallet runtime is not running" : {
       "comment" : "Core sync (SPV) error: blockchain sync cannot be restarted because the wallet itself is not running.",
@@ -144288,6 +144309,9 @@
           }
         }
       }
+    },
+    "Could not be checked" : {
+      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option, the contact's profile could not be read; the Check again button below tries again.\nSend › Enter amount of a private payment to a contact: error under the amount, the contact's profile could not be read, or the payment could not be planned; Continue tries again."
     },
     "Could not check — retry" : {
       "comment" : "Request details › Link row: button shown when checking for the proof link failed; tapping it checks again.",
@@ -247650,6 +247674,9 @@
         }
       }
     },
+    "I checked the new address" : {
+      "comment" : "Send › Confirm sheet, private payment to a contact: button that confirms the user checked the contact's changed shielded address."
+    },
     "I got it" : {
       "comment" : "Coinbase › authorization limit info screen: button that closes the screen, meaning I understand.\nPayments › Internal transfer › Transfer times sheet: button that closes the sheet, meaning I understand.",
       "localizations" : {
@@ -252923,10 +252950,13 @@
       }
     },
     "Identity Shielded" : {
-      "comment" : "More: the shielded account of the user's identity\nThe identity's own shielded balance"
+      "comment" : "DashPay › Contact profile › Activity: title of the row that stands for the payments made from the identity's own shielded balance while they are not known yet. The name of that balance.\nMore: the shielded account of the user's identity\nSend › Select source and Enter amount: name of the shielded balance of the user's identity. Keep it short.\nThe identity's own shielded balance"
     },
     "Identity Shielded → Shielded" : {
       "comment" : "Own funds between shielded balances"
+    },
+    "Identity Shielded can only pay a contact" : {
+      "comment" : "Send › Select source: reason the Identity Shielded balance cannot pay this destination; it pays only DashPay contacts."
     },
     "Identity Shielded is not ready yet" : {
       "comment" : "DashPay › My profile › Shielded address on profile: status when the identity's own shielded balance (Identity Shielded, a product name) is not set up yet, so there is no address to publish."
@@ -359464,6 +359494,12 @@
         }
       }
     },
+    "Nothing was sent now" : {
+      "comment" : "Send › Send failed sheet: title, this attempt sent nothing; an earlier attempt of the same payment may still reach the recipient."
+    },
+    "Nothing was sent now. An earlier payment to this contact may still arrive. Check History before paying again." : {
+      "comment" : "Send › Enter amount of a private payment to a contact: error under the amount, nothing was sent now; an earlier payment to the same contact may still reach them."
+    },
     "Nothing was sent: an earlier transfer from this balance is still confirming. Try again once it settles." : {
       "comment" : "A shielded spend refused before sending: an earlier transfer from the same balance has no outcome yet"
     },
@@ -363429,6 +363465,9 @@
           }
         }
       }
+    },
+    "Only a Shielded balance can make a shielded payment to a contact" : {
+      "comment" : "Send › Select source: reason a Core, Platform or Identity balance cannot pay a DashPay contact; only a Shielded balance pays a contact privately."
     },
     "Only DashConnect URI version 1 is supported." : {
       "comment" : "DashConnect QR code error",
@@ -374279,6 +374318,18 @@
         }
       }
     },
+    "Pay %@ (contact)" : {
+      "comment" : "Send to a contact › Pay choice sheet: title of the sheet, a verb: pay the contact (a person). %@ = the contact's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pay %@"
+          }
+        }
+      }
+    },
     "Pay and get paid instantly with easy to use payment flows" : {
       "comment" : "Onboarding: description under the page title 'Pay with Ease'.",
       "localizations" : {
@@ -376382,6 +376433,9 @@
           }
         }
       }
+    },
+    "Pay via Core" : {
+      "comment" : "Send › paying a contact: button under the refusal that the contact has not published a shielded address; opens a regular Core payment to the same contact with the amount entered. A verb phrase; Core is the wallet's regular, non-shielded balance."
     },
     "Pay with" : {
       "comment" : "Coinbase › Buy Dash: label above the selected payment method.",
@@ -380859,6 +380913,7 @@
     },
     "Payments made directly to an address aren't retained here." : {
       "comment" : "DashPay › Contact profile: note under 'Activity'; only payments sent through the contact appear in this list.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -406953,6 +407008,9 @@
         }
       }
     },
+    "Private payment. The contact won't see who sent it." : {
+      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option: the payment is private, and the contact will not see who paid."
+    },
     "Private payments" : {
       "comment" : "DashPay › Contacts › DashPay intro: title of a feature in the list.",
       "localizations" : {
@@ -407215,6 +407273,9 @@
           }
         }
       }
+    },
+    "Private payments to contacts aren't available on this network. Trying again won't help." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the connected network does not support private payments to contacts yet."
     },
     "Processing time" : {
       "comment" : "Internal transfer › Platform to Core: title of the info card about how long the withdrawal takes.\nInternal transfer › identity to Core withdrawal: title of the info card about how long the withdrawal takes.",
@@ -432522,6 +432583,9 @@
           }
         }
       }
+    },
+    "Regular payment to this contact" : {
+      "comment" : "Send to a contact › Pay choice sheet: text under the Core option: a normal, not private, payment to the contact."
     },
     "Rejected – %@" : {
       "comment" : "Home and More › DashPay row: row title after a username request failed or the name went to someone else in the vote. %@ = the requested username.",
@@ -481778,7 +481842,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "DashPay › Identity profile › Top up: name of the private Shielded balance the top-up can be paid from. Adjective used as a name.\nHome › Shielded activity › Internal Transfer details: From or To value, names the private Shielded balance, not Identity Shielded. Adjective used as a name; keep it short.\nHome › Shielded activity: Type value of a row and its details; names the private Shielded balance the funds belong to. Used as a name; keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds moved from. Keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.\nHome › balance info sheet: title, the name of the Shielded balance (a private balance whose amounts are encrypted). Keep it short.\nName of the private Shielded balance in balance lists and messages (e.g. Home balance breakdown).\nReceive: option of the network switch for the private Shielded balance. Adjective. Keep it short.\nSend › Select source and Enter amount: name of the private Shielded balance. Adjective used as a name; keep it short.\nSettings › Advanced mode info sheet: title of the feature about the private Shielded balance. Adjective used as a name.",
+      "comment" : "DashPay › Contact profile › Activity: caption on a payment row saying the payment to this contact was a private (shielded) payment. Adjective.\nDashPay › Identity profile › Top up: name of the private Shielded balance the top-up can be paid from. Adjective used as a name.\nHome › Shielded activity › Internal Transfer details: From or To value, names the private Shielded balance, not Identity Shielded. Adjective used as a name; keep it short.\nHome › Shielded activity: Type value of a row and its details; names the private Shielded balance the funds belong to. Used as a name; keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds moved from. Keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.\nHome › balance info sheet: title, the name of the Shielded balance (a private balance whose amounts are encrypted). Keep it short.\nName of the private Shielded balance in balance lists and messages (e.g. Home balance breakdown).\nReceive: option of the network switch for the private Shielded balance. Adjective. Keep it short.\nSend to a contact › Pay choice sheet: option title: pay privately from a Shielded balance. Adjective used as a name; keep it short.\nSend › Select source and Enter amount: name of the private Shielded balance. Adjective used as a name; keep it short.\nSettings › Advanced mode info sheet: title of the feature about the private Shielded balance. Adjective used as a name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -488222,6 +488286,9 @@
     },
     "Show the card number to the cashier" : {
       "comment" : "DashSpend › Gift card details: text shown in place of a barcode when the cashier needs the card number."
+    },
+    "Shows or shortens the whole recipient" : {
+      "comment" : "External send: the To row's hint"
     },
     "Sign in required" : {
       "comment" : "DashSpend › Buy gift card screen: title of the dialog when the user must sign in to the gift card provider first.",
@@ -501175,7 +501242,7 @@
       }
     },
     "Stays on %@" : {
-      "comment" : "Identity Shielded review: the amount left on the source; %@ is the source balance name, Shielded or Identity Shielded"
+      "comment" : "Shielded transfer or contact payment review: the amount left on the source; %@ is the source balance name, Shielded or Identity Shielded"
     },
     "Step %ld" : {
       "extractionState" : "stale",
@@ -515646,7 +515713,7 @@
       }
     },
     "Syncing" : {
-      "comment" : "A shielded balance held after a transfer\nIdentity Shielded balance not read yet in this session, or held after a transfer\nStatus while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle.",
+      "comment" : "A shielded balance held after a transfer\nExternal send: Identity Shielded not read yet, or held\nExternal send: Shielded is held after a transfer\nIdentity Shielded balance not read yet in this session, or held after a transfer\nStatus while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -516961,7 +517028,7 @@
       }
     },
     "Syncing…" : {
-      "comment" : "DashPay › Create username: shown in place of the minimum balance in local currency while the exchange rates are not loaded yet.\nSync Info › a sync status screen: status label next to a spinner while a sync is running.",
+      "comment" : "DashPay › Contact profile › Activity: status beside «Identity Shielded» on the row that stands for the payments made from the identity's shielded balance; they are not known yet while the wallet's active identity is still being read.\nDashPay › Create username: shown in place of the minimum balance in local currency while the exchange rates are not loaded yet.\nSync Info › a sync status screen: status label next to a spinner while a sync is running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -564675,6 +564742,9 @@
         }
       }
     },
+    "The wallet, network or identity changed. Start the payment again from the contact." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the wallet, network or identity changed after the payment was reviewed."
+    },
     "The wallet, the identity or the profile changed meanwhile. Nothing was sent." : {
       "comment" : "DashPay › Edit profile: error when the wallet, the identity or the profile changed after Save was confirmed, so the profile was not saved."
     },
@@ -573767,10 +573837,10 @@
       }
     },
     "This balance is not larger than the transfer fee and cannot be moved" : {
-      "comment" : "Internal transfer, Identity Shielded: the balance cannot leave the account"
+      "comment" : "Shielded transfer or contact payment: the balance cannot leave the account"
     },
     "This balance is split into amounts smaller than their transfer fee, so it cannot be moved." : {
-      "comment" : "Internal transfer, Identity Shielded: each note of the balance costs more than it holds"
+      "comment" : "Shielded transfer or contact payment: each note of the balance costs more than it holds"
     },
     "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
       "comment" : "SDK identity profile sheet — explains the identity credit balance",
@@ -574934,6 +575004,18 @@
         }
       }
     },
+    "This contact can't be paid now. Nothing was sent." : {
+      "comment" : "Send › Enter amount of a private payment to a contact: error under the amount, the user is no longer an established contact of the paying identity."
+    },
+    "This contact can't be paid now. Trying again won't help." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the user is no longer an established contact."
+    },
+    "This contact can't be paid privately now. Trying again won't help." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact cannot receive a private payment now."
+    },
+    "This contact has not published a shielded address" : {
+      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately.\nSend › Enter amount of a private payment to a contact: error, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately."
+    },
     "This contact is not in your contacts any more." : {
       "comment" : "Send to contact: the contact was removed, or another wallet was opened, while the amount step was open",
       "localizations" : {
@@ -575196,6 +575278,12 @@
           }
         }
       }
+    },
+    "This contact won't see who sent the payment" : {
+      "comment" : "Send › Confirm sheet, private payment to a contact: note that the payment is private, the recipient does not learn the sender."
+    },
+    "This contact's address changed since you last paid them. Check with them before you send." : {
+      "comment" : "Send › Confirm sheet, private payment to a contact: caution, the contact's shielded address changed since the last payment to them."
     },
     "This contact's payment channel isn't ready yet. It's still being set up in the background — please try again in a few minutes." : {
       "comment" : "Send to a DashPay contact: error when the payment link with this contact is still being set up in the background.",
@@ -575722,6 +575810,21 @@
           }
         }
       }
+    },
+    "This contact's shielded address has changed." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's shielded address changed since Confirm."
+    },
+    "This contact's username is not known yet" : {
+      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option while the contact's DashPay username has not loaded, so a private payment cannot be offered."
+    },
+    "This contact's username no longer exists. Trying again won't help." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username no longer exists."
+    },
+    "This contact's username now belongs to someone else" : {
+      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option, the contact's username was moved to another DashPay user.\nSend › Enter amount of a private payment to a contact: error under the amount, the contact's username was moved to another DashPay user."
+    },
+    "This contact's username now belongs to someone else. Trying again won't help." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username was moved to another DashPay user."
     },
     "This DashConnect QR is for %@, but this wallet currently supports %@ only." : {
       "comment" : "DashConnect: error after scanning a QR code for another Dash network. First %@ = the code's network (e.g. Mainnet), second %@ = this wallet's network.",
@@ -586376,6 +586479,9 @@
           }
         }
       }
+    },
+    "This payment was not sent. An earlier payment from this wallet may still arrive." : {
+      "comment" : "Send › Send failed sheet: message, this payment was not sent; an earlier payment from this wallet, from any of its balances, may still reach its recipient."
     },
     "This payment was not started. Try again once the other one finishes." : {
       "comment" : "Send › scan or link: message under 'Another payment is in progress': the new payment was not started."
@@ -632099,7 +632205,7 @@
       }
     },
     "Unknown" : {
-      "comment" : "Identity Shielded balance could not be read; never shown as zero\nShown when a value is not known (a status, a date, a network name, an error type). Adjective.",
+      "comment" : "External send: Identity Shielded could not be read\nIdentity Shielded balance could not be read; never shown as zero\nShown when a value is not known (a status, a date, a network name, an error type). Adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -697098,10 +697204,10 @@
       }
     },
     "You need %@ DASH more to cover this amount" : {
-      "comment" : "Payments › Internal transfer › Enter amount: error when a Shielded ↔ Identity Shielded transfer's amount is more than the balance, which is empty, so no fee is known yet. %@ = the missing amount, a number of Dash."
+      "comment" : "Payments › Internal transfer › Enter amount, and Send › Enter amount of a private payment to a contact: error when the amount is more than the Shielded or Identity Shielded balance, which is empty, so no fee is known yet. %@ = the missing amount, a number of Dash."
     },
     "You need %@ DASH more to cover this amount and the transfer fee" : {
-      "comment" : "Payments › Internal transfer › Enter amount: error when a Shielded ↔ Identity Shielded transfer's amount plus its fee is more than the balance. %@ = the missing amount, a number of Dash."
+      "comment" : "Payments › Internal transfer › Enter amount, and Send › Enter amount of a private payment to a contact: error when the amount plus its fee is more than the Shielded or Identity Shielded balance. %@ = the missing amount, a number of Dash."
     },
     "You need a DashPay identity before you can move credits out of it." : {
       "comment" : "Identity transfer source without a registered identity",
@@ -705785,7 +705891,7 @@
       }
     },
     "Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer" : {
-      "comment" : "Payments › Internal transfer › Enter amount: error when a Shielded ↔ Identity Shielded transfer's amount is more than one transfer can carry, because the balance is split into notes (separate private coins). %@ = the largest amount one transfer can send, a number of Dash."
+      "comment" : "Payments › Internal transfer › Enter amount, and Send › Enter amount of a private payment to a contact: error when the amount is more than one transfer can carry, because the balance is split into notes (separate private coins). %@ = the largest amount one transfer can send, a number of Dash."
     },
     "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount." : {
       "comment" : "Combine coins sheet: message after merging; the fee of merging left too little for the amount the user entered.",

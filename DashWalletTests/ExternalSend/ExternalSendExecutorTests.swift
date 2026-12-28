@@ -373,10 +373,18 @@ final class ExternalSendExecutorTests: XCTestCase {
     private final class FakeBalances: ExternalSendBalanceReading {
         var spendable: UInt64? = 10_000_000
         private(set) var reads: [SendSource] = []
+        /// Sources held after a transfer.
+        var heldSources: Set<SendSource> = []
 
         func spendableBalance(of source: SendSource) async -> UInt64? {
             reads.append(source)
             return spendable
+        }
+
+        /// The hold read before a Shielded plan; not one of the balance checks `reads` counts.
+        func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
+            if heldSources.contains(source) { return .held }
+            return spendable.map { .known($0) } ?? .unknown
         }
     }
 
@@ -469,9 +477,12 @@ final class ExternalSendExecutorTests: XCTestCase {
         var didAuthenticate = false
         var results: [AuthenticationService.AuthOutcome] = []
         private(set) var spendAmounts: [UInt64?] = []
+        /// Runs while the PIN is asked, as anything that happens while the payer types it.
+        var whileAsked: (() -> Void)?
 
         func authenticate(usingBiometrics: Bool, spendAmount: UInt64?) async -> AuthenticationService.AuthOutcome {
             spendAmounts.append(spendAmount)
+            whileAsked?()
             return results.isEmpty ? .authenticated(usedBiometrics: false) : results.removeFirst()
         }
     }
@@ -3611,6 +3622,36 @@ final class ExternalSendExecutorTests: XCTestCase {
             route: .shieldedToCore, destination: linkDestination(), amount: Self.linkAmount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
         XCTAssertEqual(shieldedPlans.coreAddresses.last, Self.coreAddress)
+    }
+
+    /// Nothing is planned from a Shielded source held after a transfer, on every Shielded route, whatever Send read
+    /// before.
+    func testAHeldShieldedSourceIsRefusedBeforeAnyPlan() async {
+        balances.heldSources = [.shielded]
+        for route in shieldedCoordinatorRoutes {
+            await assertPrepareThrows(route, .sourceHeld)
+        }
+        XCTAssertTrue(shieldedPlans.calls.isEmpty, "nothing planned")
+    }
+
+    /// A plan that fails while a hold starts answers held on every Shielded route, whatever it failed with: not
+    /// «Balance not enough», which marks the amount refused, nor the fee failure.
+    func testAShieldedPlanThatFailsWhileAHoldStartsAnswersHeld() async {
+        let errors: [Error] = [Self.fold, PlatformWalletError.shieldedSpendTooManyNotes("x", payment: Self.planRefused),
+                               PlatformWalletError.invalidParameter("x")]
+        for error in errors {
+            for route in shieldedCoordinatorRoutes {
+                balances.heldSources = []
+                shieldedPlans.error = error
+                shieldedPlans.suspension = { [balances] in balances.heldSources = [.shielded] }
+                await assertPrepareThrows(route, .sourceHeld)
+            }
+        }
+        // With no hold, the same failure is the balance that is not enough.
+        balances.heldSources = []
+        shieldedPlans.suspension = nil
+        shieldedPlans.error = Self.fold
+        await assertPrepareThrows(.shieldedToShielded, .balanceNotEnough)
     }
 
     /// Every plan failure is not sent; the wallet does not allow running these again.

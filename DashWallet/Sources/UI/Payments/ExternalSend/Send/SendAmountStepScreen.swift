@@ -70,9 +70,12 @@ struct SendAmountScreen: View {
                 id: "to",
                 icon: viewModel.destinationIcon,
                 title: viewModel.recipientName ?? viewModel.destinationLabel ?? viewModel.destinationTypeText,
-                trailingView: AnyView(Text(viewModel.shortAddress)
-                    .dashFont(.subhead)
-                    .foregroundStyle(Color.dash.primaryText)),
+                subtitle: viewModel.toCardSubtitle,
+                trailingView: viewModel.toCardTrailingText.map { text in
+                    AnyView(Text(text)
+                        .dashFont(.subhead)
+                        .foregroundStyle(Color.dash.primaryText))
+                },
                 showsBalance: false),
             // No swap here: the card draws its static arrow, hidden from VoiceOver.
             onSwap: nil)
@@ -118,6 +121,18 @@ struct SendAmountScreen: View {
                 action: { Task { await viewModel.retryFee() } })
                 .fixedSize()
                 .accessibilityIdentifier("send_fee_retry")
+                .padding(.top, 8)
+        }
+        if viewModel.isPayViaCoreVisible {
+            DashUIKit.DashButton(
+                text: String(
+                    localized: "Pay via Core",
+                    comment: "Send › paying a contact: button under the refusal that the contact has not published a shielded address; opens a regular Core payment to the same contact with the amount entered. A verb phrase; Core is the wallet's regular, non-shielded balance."),
+                size: .small,
+                style: .tintedBlue,
+                action: { viewModel.payViaCore() })
+                .fixedSize()
+                .accessibilityIdentifier("send_pay_via_core")
                 .padding(.top, 8)
         }
     }
@@ -235,6 +250,7 @@ private struct PreviewConverter: SendAmountConverting {
     func fiat(forDuffs duffs: UInt64) -> Decimal? { Decimal(duffs) / 100_000_000 * 50 }
     func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
     func fiatText(forDuffs duffs: UInt64) -> String? { "$\(fiat(forDuffs: duffs) ?? 0)" }
+    func fiatText(forCredits credits: UInt64) -> String? { "$\(Decimal(credits) / 100_000_000_000 * 50)" }
 }
 
 /// The screen without `load()`, which would overwrite the fixed preview state.
@@ -253,23 +269,115 @@ private func previewScreen(
     text: String = "", duffs: UInt64 = 0, fee: UInt64? = 1_000, isMax: Bool = false,
     estimating: Bool = false, failed: Bool = false, recipient: IdentityRecipient? = nil,
     changedNotice: String? = nil, restoreSyncRunning: Bool = false, ownIdentityID: String? = nil,
-    closesFeeDialog: Bool = false, withdrawalRefusal: PlatformWithdrawalAmountCheck? = nil, maxNotice: String? = nil
+    closesFeeDialog: Bool = false, withdrawalRefusal: PlatformWithdrawalAmountCheck? = nil, maxNotice: String? = nil,
+    contactRefusal: ContactPrepareRefusal? = nil, contactChannelBroken: Bool = false
 ) -> some View {
     let vm = SendAmountViewModel(destination: destination, pinnedSource: nil, recipient: recipient,
                                  balances: PreviewBalances(),
                                  feeEstimator: PreviewEstimator(), maxPlanner: PreviewPlanner(),
                                  converter: PreviewConverter(), currentIdentity: PreviewIdentity(),
                                  initialRestoreSync: Just(false).eraseToAnyPublisher(),
-                                 chainSynced: Just(true).eraseToAnyPublisher())
+                                 chainSynced: Just(true).eraseToAnyPublisher(),
+                                 contacts: PreviewContacts(channelBroken: contactChannelBroken),
+                                 contactsChanged: Empty().eraseToAnyPublisher(), log: { _ in })
     vm.setPreview(source: source, balanceDuffs: balance, unit: unit, amountText: text, amountDuffs: duffs,
                   fee: fee, isMax: isMax, isEstimating: estimating, estimateFailed: failed,
                   sourceChangedNotice: changedNotice, initialRestoreSyncRunning: restoreSyncRunning,
                   ownIdentityID: ownIdentityID, withdrawalRefusal: withdrawalRefusal, maxNotice: maxNotice)
     if closesFeeDialog { vm.dismissFeeFailureDialog() }
+    if let contactRefusal { vm.confirmReportedContactRefusal(contactRefusal) }
     return PreviewHost(viewModel: vm)
 }
 
 #Preview("Amount empty") { previewScreen() }
+
+#if DASHPAY
+/// A contact payment (pay-contact-shielded SCR-04): the contact's name and @username on the To card.
+private func previewContact(name: String? = "Alice Smith", username: String = "alice") -> Destination {
+    guard let target = ContactTarget(contact: previewContactItem(name: name, username: username)) else {
+        return Destination(type: .coreAddress, text: "")
+    }
+    return Destination(contact: target)
+}
+
+private func previewContactItem(name: String? = "Alice Smith", username: String = "alice",
+                                channelBroken: Bool = false) -> ContactItem {
+    ContactItem(
+        contactIdentityId: Data(repeating: 0xC1, count: 32), relationship: .established, username: username,
+        profileDisplayName: name, alias: nil, note: nil, isHidden: false, paymentChannelBroken: channelBroken,
+        avatarURL: nil, publicMessage: nil, createdAt: Date(timeIntervalSince1970: 1_780_000_000),
+        incomingCreatedAt: nil, outgoingCreatedAt: nil)
+}
+
+/// The preview contacts hold every contact's id as an established contact.
+private struct PreviewContacts: EstablishedContactChecking {
+    let channelBroken: Bool
+
+    func contact(contactIdentityId: Data) -> ContactItem? {
+        previewContactItem(channelBroken: channelBroken)
+    }
+}
+
+#Preview("Contact, Identity Shielded") {
+    previewScreen(previewContact(), source: .identityShielded, balance: 5_230_000, text: "0.01", duffs: 1_000_000)
+}
+
+#Preview("Contact, no display name") {
+    previewScreen(previewContact(name: nil, username: "ross11123"), source: .identityShielded, balance: 5_230_000,
+                  text: "0.01", duffs: 1_000_000)
+}
+
+#Preview("Contact, display name repeats the username") {
+    previewScreen(previewContact(name: "Ross11123", username: "ross11123"), source: .identityShielded,
+                  balance: 5_230_000, text: "0.01", duffs: 1_000_000)
+}
+
+#Preview("Contact, long name and username") {
+    previewScreen(previewContact(name: "Private Contact Test Second", username: "privatecontacttest-2"),
+                  source: .shielded,
+                  balance: 100_000_000, text: "0.01", duffs: 1_000_000)
+}
+
+#Preview("Contact, refused, can continue") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000, contactRefusal: .notPublished)
+}
+
+#Preview("Refused — Pay via Core") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000, contactRefusal: .notPublished)
+}
+
+#Preview("Refused — Core broken") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000, contactRefusal: .notPublished,
+                  contactChannelBroken: true)
+}
+
+#Preview("Refused — Could not be checked") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000,
+                  contactRefusal: .couldNotBeChecked)
+}
+
+#Preview("Pay via Core — largest text size") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000, contactRefusal: .notPublished)
+        .environment(\.dynamicTypeSize, .accessibility5)
+}
+
+#Preview("Contact, refused, cannot continue") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000,
+                  contactRefusal: .earlierPaymentMayArrive)
+}
+
+#Preview("Contact, below the plan's fee") {
+    previewScreen(previewContact(), source: .shielded, text: "0.001", duffs: 100_000,
+                  contactRefusal: .belowPlanFee(feeCredits: 114_140_001))
+}
+
+#Preview("Contact, source not read") { previewScreen(previewContact(), source: .identityShielded, balance: nil) }
+
+#Preview("Contact, long name") {
+    previewScreen(previewContact(name: "Alexandria Montgomery-Wellington", username: "alexandria-montgomery"),
+                  source: .shielded, balance: 300_000_000)
+}
+#endif
 
 #Preview("Ready") { previewScreen(text: "1.5", duffs: 150_000_000) }
 

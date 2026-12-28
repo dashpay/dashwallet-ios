@@ -91,6 +91,7 @@ private final class FakeShieldedSpendSDK: ShieldedSpendSDK {
     }
 
     /// Not exercised here; the plan-bound transfer is covered by `ShieldedTransferCoordinatorPlanTests`.
+    func shieldedTip(_ review: ContactPaymentReview) async throws {}
     func shieldedTransfer(account: UInt32, recipientRaw43: Data, plan: IdentityShieldedSpendPlan) async throws {
         spends.append(.transfer(account: account))
     }

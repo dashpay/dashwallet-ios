@@ -69,10 +69,22 @@ final class SendAmountViewModelTests: XCTestCase {
 
         var isHolding: Bool { !held.isEmpty }
 
+        /// Sources held after a transfer: no balance to spend, and not a failure.
+        var heldSources: Set<SendSource> = []
+        /// When set, Shielded and Identity Shielded are read from these states as the live reader reads them, and
+        /// `table` and `heldSources` answer only the other sources.
+        var states: ShieldedSourceStates?
+
         func spendableBalance(of source: SendSource) async -> UInt64? {
+            await sourceBalance(of: source).known
+        }
+
+        func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
             reads += 1
             if source == holdSource { await withCheckedContinuation { held.append($0) } }
-            return table[source]
+            if let read = states?.read(source) { return read }
+            if heldSources.contains(source) { return .held }
+            return table[source].map { .known($0) } ?? .unknown
         }
 
         func release() {
@@ -303,6 +315,10 @@ final class SendAmountViewModelTests: XCTestCase {
         func fiatText(forDuffs duffs: UInt64) -> String? {
             fiat(forDuffs: duffs).map { "$\($0)" }
         }
+
+        func fiatText(forCredits credits: UInt64) -> String? {
+            rate.map { "$\(Decimal(credits) / 100_000_000_000 * $0)" }
+        }
     }
 
     private let balances = FakeBalances()
@@ -421,12 +437,37 @@ final class SendAmountViewModelTests: XCTestCase {
                                      converter: converter, currentIdentity: identity,
                                      initialRestoreSync: restoreSync(startingAt: restoreSyncBlocks),
                                      chainSynced: chainSyncGate.eraseToAnyPublisher(),
-                                     decimalSeparator: decimalSeparator)
+                                     decimalSeparator: decimalSeparator,
+                                     contactSmallestFee: { [unowned self] in contactSmallestFee },
+                                     contactPlanChecks: contactPlans,
+                                     sourceReadability: readability.eraseToAnyPublisher())
         vm.typingDebounce = .zero
         vm.onContinue = { [unowned self] request in continued.append(request) }
         if load { await vm.load() }
         return vm
     }
+
+    /// The smallest transfer fee a contact's Send reads, in credits; nil when it cannot be read.
+    private var contactSmallestFee: UInt64?
+
+    /// Feature 1's planner for a contact's paying account, for every view model `makeVM` makes.
+    private let contactPlans = NoContactPlanRefusals()
+
+    /// Feature 1's planner for a contact's paying account that refuses nothing and reads nothing; `onCheck` runs while
+    /// it is asked about an amount.
+    @MainActor
+    private final class NoContactPlanRefusals: ContactSourcePlanChecking {
+        var onCheck: (() -> Void)?
+        func outcome(route: SendRoute, amount: IdentityShieldedSpendAmount) async -> IdentityShieldedPlanOutcome? {
+            onCheck?()
+            return nil
+        }
+        func spendableCredits(route: SendRoute) async -> UInt64? { nil }
+        func maxRefusal(route: SendRoute) async -> ContactPrepareRefusal? { nil }
+    }
+
+    /// A shielded source turning readable or not, for every view model `makeVM` makes; `send` moves it.
+    private let readability = PassthroughSubject<SourceReadability, Never>()
 
     /// Whether the chain is synced, for every view model `makeVM` makes; `send` moves it.
     private let chainSyncGate = CurrentValueSubject<Bool, Never>(true)
@@ -452,6 +493,55 @@ final class SendAmountViewModelTests: XCTestCase {
         }
         XCTAssertTrue(estimator.isWaiting(amount), "the estimate never started for \(amount)")
     }
+
+    #if DASHPAY
+    /// AC-07: Send refuses a contact payment that is not more than its transfer fee, also when a pick overtook the load
+    /// that chose the starting source: the fee is read with the source.
+    func testAContactPaymentBelowItsFeeIsRefusedAfterAPickOvertookTheLoad() async throws {
+        let fee: UInt64 = 1_000_000_000
+        contactSmallestFee = fee
+        balances.table = [.core: oneDash, .shielded: oneDash, .platform: oneDash, .identityShielded: oneDash]
+        let contact = ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))
+        let vm = await makeVM(Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))), load: false)
+        identity.hold = true
+        let loading = Task { await vm.load() }
+        for _ in 0 ..< 200 where !identity.isHolding { await Task.yield() }
+        XCTAssertTrue(identity.isHolding)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        identity.release()
+        await loading.value
+        XCTAssertEqual(vm.source, .shielded)
+
+        await vm.setAmountText("0.001")
+
+        XCTAssertEqual(vm.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: fee))
+        XCTAssertFalse(vm.isContinueEnabled)
+    }
+
+    /// A contact's fee that could not be read is the operation's last word: a hold that begins while feature 1 is asked
+    /// shows the source not read, with no fee failure from the estimate before it.
+    func testAContactsUnreadFeeIsNotAFailureWhenAHoldBeginsDuringItsCheck() async throws {
+        contactSmallestFee = 1_000
+        balances.table = [.core: oneDash, .shielded: oneDash, .platform: oneDash]
+        let contact = ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))
+        let vm = await makeVM(Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))))
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented, "the load's own estimate is read")
+        // Only the typed amount's estimate fails: a load that failed would end in a fee failure of its own.
+        estimator.results[.shieldedToContact] = .unavailable
+        contactPlans.onCheck = { [unowned self] in
+            balances.heldSources = [.shielded]
+            XCTAssertFalse(vm.isFeeFailureDialogPresented, "no fee failure while feature 1 is asked")
+        }
+
+        await vm.setAmountText("0.01")
+
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+    }
+    #endif
 
     // MARK: - AC-04 / AC-01: what the screen names
 
@@ -1635,6 +1725,44 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertFalse(core.isContinueEnabled)
     }
 
+    /// SCR-04 «source not read»: Send follows its source's readability both ways while it is open. A hold that begins
+    /// drops the amount's running work and shows the source not read, with Continue off and the amount kept; its end
+    /// reads the source again and estimates the amount again. Another source's event changes nothing on screen.
+    func testAHoldThatBeginsWhileSendIsOpenShowsTheSourceNotReadAndItsEndReadsItAgain() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertTrue(vm.isContinueEnabled)
+
+        readability.send(SourceReadability(source: .identityShielded, isReadable: false))
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(vm.state, .ready, "another source's hold")
+
+        // The hold begins while the next amount is being estimated: that estimate's answer lands on no screen.
+        estimator.gatedAmounts = [oneDash / 2]
+        let estimating = Task { await vm.setAmountText("0.5") }
+        await waitUntilGated(oneDash / 2)
+        balances.heldSources = [.shielded]
+        readability.send(SourceReadability(source: .shielded, isReadable: false))
+        for _ in 0 ..< 200 where vm.state != .sourceNotRead { await Task.yield() }
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isContinueEnabled)
+        estimator.gatedAmounts = []
+        estimator.release(oneDash / 2)
+        await estimating.value
+        XCTAssertEqual(vm.state, .sourceNotRead, "the estimate the hold overtook changes nothing")
+        XCTAssertEqual(vm.amountText, "0.5")
+
+        balances.heldSources = []
+        let estimates = estimator.calls.count
+        readability.send(SourceReadability(source: .shielded, isReadable: true))
+        for _ in 0 ..< 200 where vm.state != .ready { await Task.yield() }
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertTrue(vm.isContinueEnabled)
+        XCTAssertEqual(vm.amountText, "0.5")
+        XCTAssertGreaterThan(estimator.calls.count, estimates, "the amount is estimated again")
+    }
+
     /// A Core lock only coins still confirming would fund, at Continue: Send says they are still confirming, in the
     /// old Send's words, never the fee failure or not enough. A typed amount keeps Continue on (it prepares again)
     /// until an edit clears the reason (as "not enough": the next Continue asks again); a Max is planned again, and
@@ -2480,6 +2608,164 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.tapMax()
         XCTAssertEqual(vm.state, .feeFailed, "Max")
         XCTAssertFalse(vm.isContinueEnabled)
+    }
+
+    // MARK: - A held source on every route
+
+    /// A Send on Shielded whose balance and readable events come from `states`, as the live coordinator gives them.
+    private func makeHeldSourceVM(_ states: ShieldedSourceStates) -> SendAmountViewModel {
+        balances.states = states
+        let vm = SendAmountViewModel(destination: destination(), pinnedSource: .shielded,
+                                     balances: balances, feeEstimator: estimator, maxPlanner: planner,
+                                     converter: converter, currentIdentity: identity,
+                                     initialRestoreSync: restoreSync(startingAt: false),
+                                     chainSynced: chainSyncGate.eraseToAnyPublisher(),
+                                     sourceReadability: states.readability)
+        return vm
+    }
+
+    /// Shielded held after a transfer, paid to a Core address: not read yet, no fee failure, and read again once the
+    /// hold ends.
+    func testAHeldShieldedOnAnOwnRouteIsNotReadAndIsReadAgainWhenTheHoldEnds() async {
+        let states = ShieldedSourceStates(shieldedDuffs: 50_000_000)
+        states.startHold(.shielded)
+        let vm = makeHeldSourceVM(states)
+        await vm.load()
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+        XCTAssertNil(vm.amountErrorMessage)
+        XCTAssertFalse(vm.isMaxEnabled)
+        await vm.setAmountText("0.1")
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isContinueEnabled)
+
+        states.endHold(.shielded)
+        states.deliverEvents()
+        let deadline = Date().addingTimeInterval(5)
+        while vm.state != .ready, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(vm.state, .ready, "read again when the hold ends")
+    }
+
+    /// A hold that starts while Send is open: Continue's prepare refuses the held source before the unreadable event
+    /// lands, Send reads it again and says it is not read, and reads it once more when the hold ends.
+    func testAHoldReportedByPrepareReadsTheSourceAgainAsNotRead() async {
+        let states = ShieldedSourceStates(shieldedDuffs: 50_000_000)
+        let vm = makeHeldSourceVM(states)
+        await vm.load()
+        await vm.pickSource(.shielded, facts: currentFacts)
+        await vm.setAmountText("0.1")
+        XCTAssertEqual(vm.state, .ready)
+
+        states.startHold(.shielded)
+        let estimates = estimator.calls.count
+        await vm.confirmReportedSourceHeld()
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isContinueEnabled)
+        XCTAssertEqual(vm.amountText, "0.1", "the amount is kept")
+        XCTAssertEqual(estimator.calls.count, estimates, "nothing is estimated from a held source")
+        states.deliverEvents()
+        await vm.setAmountText("0.2")
+        XCTAssertEqual(estimator.calls.count, estimates, "nor for a new amount while it is held")
+        XCTAssertEqual(vm.state, .sourceNotRead)
+
+        states.endHold(.shielded)
+        states.deliverEvents()
+        let deadline = Date().addingTimeInterval(5)
+        while vm.state != .ready, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(vm.state, .ready, "read again when the hold ends")
+    }
+
+    /// A hold that starts while Send estimates: the failed estimate is not shown as a fee failure; Send says the source
+    /// is not read, and estimates again when the hold ends.
+    func testAnEstimateThatFailsWhileAHoldStartsSaysTheSourceIsNotRead() async {
+        let states = ShieldedSourceStates(shieldedDuffs: 50_000_000)
+        let vm = makeHeldSourceVM(states)
+        await vm.load()
+        await vm.pickSource(.shielded, facts: currentFacts)
+        guard let route = vm.route else { return XCTFail("no route") }
+        estimator.holdRoute = route
+        let typing = Task { await vm.setAmountText("0.1") }
+        let started = Date().addingTimeInterval(5)
+        while !estimator.isHoldingRoute, Date() < started { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertTrue(estimator.isHoldingRoute)
+        states.startHold(.shielded)
+        estimator.results[route] = .unavailable
+        estimator.releaseRoute()
+        await typing.value
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+        XCTAssertNil(vm.amountErrorMessage)
+        XCTAssertFalse(vm.isContinueEnabled)
+        states.deliverEvents()
+        XCTAssertEqual(vm.state, .sourceNotRead)
+
+        estimator.results = [:]
+        states.endHold(.shielded)
+        states.deliverEvents()
+        let deadline = Date().addingTimeInterval(5)
+        while vm.state != .ready, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(vm.state, .ready, "estimated again when the hold ends")
+        XCTAssertEqual(vm.amountText, "0.1", "the amount is kept")
+    }
+
+    /// A Max on a source found held is not planned until the hold ends.
+    func testAMaxOnASourceFoundHeldIsPlannedOnlyWhenTheHoldEnds() async {
+        let states = ShieldedSourceStates(shieldedDuffs: 50_000_000)
+        let vm = makeHeldSourceVM(states)
+        await vm.load()
+        await vm.pickSource(.shielded, facts: currentFacts)
+        await vm.tapMax()
+        let plans = planner.requested.count
+        XCTAssertGreaterThan(plans, 0)
+
+        states.startHold(.shielded)
+        await vm.confirmReportedSourceHeld()
+        XCTAssertEqual(planner.requested.count, plans, "no Max planned from a held source")
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        states.deliverEvents()
+
+        states.endHold(.shielded)
+        states.deliverEvents()
+        let deadline = Date().addingTimeInterval(5)
+        while planner.requested.count == plans, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertGreaterThan(planner.requested.count, plans, "planned again when the hold ends")
+    }
+
+    /// A first Max tapped on a source that turned held after Send read it, before the unreadable event lands:
+    /// nothing is planned while held, and the Max, not the amount typed before it, is planned when the hold ends.
+    func testAFirstMaxTappedOnASourceFoundHeldIsPlannedWhenTheHoldEnds() async {
+        let states = ShieldedSourceStates(shieldedDuffs: 50_000_000)
+        let vm = makeHeldSourceVM(states)
+        await vm.load()
+        await vm.pickSource(.shielded, facts: currentFacts)
+        await vm.setAmountText("0.1")
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertTrue(vm.isMaxEnabled)
+
+        states.startHold(.shielded)
+        let plans = planner.requested.count
+        await vm.tapMax()
+        XCTAssertEqual(planner.requested.count, plans, "no Max planned from a held source")
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        states.deliverEvents()
+
+        states.endHold(.shielded)
+        states.deliverEvents()
+        let deadline = Date().addingTimeInterval(5)
+        while vm.state != .ready, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(planner.requested.count, plans + 1, "the Max is planned when the hold ends")
+        XCTAssertEqual(vm.amountDuffs, 299_000_000, "the Max's amount, not the one typed before it")
+        XCTAssertEqual(vm.state, .ready)
+    }
+
+    /// A Shielded balance that could not be read for another reason keeps its fee failure on an own route.
+    func testAnUnreadShieldedOnAnOwnRouteKeepsItsFeeFailure() async {
+        balances.table[.shielded] = nil
+        let vm = await makeVM(pinned: .shielded)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.state, .feeFailed)
     }
 
     // MARK: - O16: nothing changes the amount while Continue prepares

@@ -104,4 +104,46 @@ extension TransactionListDataItem: Identifiable {
             return nil
         }
     }
+
+    var historyOrderKey: HistoryOrderKey {
+        HistoryOrderKey(date: date, chainOrderKey: chainOrderKey, id: id)
+    }
+}
+
+extension Array where Element == TransactionListDataItem {
+    /// History's order (`HistoryOrderKey`), used by the full rebuild and, through `insertInHistoryOrder` and
+    /// `replaceInHistoryOrder`, by every in-place update of a day group.
+    mutating func sortInHistoryOrder() {
+        sort { HistoryOrderKey.precedes($0.historyOrderKey, $1.historyOrderKey) }
+    }
+
+    /// History's in-place update of a day group: `item` takes its place in History's order.
+    mutating func insertInHistoryOrder(_ item: TransactionListDataItem) {
+        append(item)
+        sortInHistoryOrder()
+    }
+
+    /// History's in-place update of the row at `index` in its day group: the changed `item` takes its place in
+    /// History's order.
+    mutating func replaceInHistoryOrder(at index: Int, with item: TransactionListDataItem) {
+        self[index] = item
+        sortInHistoryOrder()
+    }
+}
+
+/// One row's place in History's order, also used by a contact's profile for the same rows: newest date first, so the
+/// «Date unknown» band's `.distantPast` goes last; equal dates by on-chain position, newest (highest) first, then by
+/// id, so rows of one timestamp keep one order across rebuilds.
+struct HistoryOrderKey {
+    let date: Date
+    let chainOrderKey: UInt64?
+    let id: String
+
+    static func precedes(_ lhs: HistoryOrderKey, _ rhs: HistoryOrderKey) -> Bool {
+        guard lhs.date == rhs.date else { return lhs.date > rhs.date }
+        let lhsKey = lhs.chainOrderKey ?? 0
+        let rhsKey = rhs.chainOrderKey ?? 0
+        guard lhsKey == rhsKey else { return lhsKey > rhsKey }
+        return lhs.id > rhs.id
+    }
 }

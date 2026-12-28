@@ -43,6 +43,19 @@ struct IdentityShieldedSpendPlan: Equatable, Sendable {
     }
 }
 
+extension IdentityShieldedSpendPlan {
+    /// The plan of a contact payment's tip: the SDK's own plan when it has one, so the tip sends exactly it.
+    init(plannedContactSpend plan: PlannedShieldedSpend) {
+        if let sdkPlan = plan.sdkPlan {
+            self.init(sdkPlan)
+        } else {
+            self.init(
+                amount: plan.recipientCredits, fee: plan.feeCredits, totalInput: plan.totalDebitedCredits,
+                totalDebited: plan.totalDebitedCredits, noteCount: 0, digest: plan.digest)
+        }
+    }
+}
+
 /// Credits as duffs (1 duff is 1000 credits), for the form's keypad and its refusal texts; the review shows a plan's
 /// exact credits (`PlatformCreditsFormatter`). What a transfer still needs is never shown as less than it is, so it
 /// rounds up; what it can carry is never shown as more, so it rounds down.
@@ -65,6 +78,33 @@ enum IdentityShieldedStays: Equatable {
     case movable(UInt64)
     /// Not larger than the smallest transfer fee: cannot leave the account.
     case unmovableRemainder(UInt64)
+    /// What stays, when whether it can move could not be judged (notes not read, a pending spend holds some, no fee
+    /// estimate; for a contact payment also when feature 1 gave no judgement of a sweep, judged one that spent
+    /// another input than the payment's plan, or said nothing stays, while the credits read are above the plan's
+    /// input): named as an amount, with no claim either way (pay-contact-shielded AC-06).
+    case notJudged(UInt64)
+}
+
+extension IdentityShieldedStays {
+    /// The review's «Stays on <source>» row; nil when nothing stays. Shared by the Identity Shielded review and a
+    /// contact payment's Confirm (pay-contact-shielded AC-06).
+    func row(sourceName: String) -> IdentityShieldedReviewViewModel.StaysRow? {
+        let title = String.localizedStringWithFormat(
+            String(
+                localized: "Stays on %@",
+                comment: "Shielded transfer or contact payment review: the amount left on the source; %@ is the source balance name, Shielded or Identity Shielded"),
+            sourceName)
+        switch self {
+        case .none:
+            return nil
+        case .movable(let credits), .notJudged(let credits):
+            return .init(title: title, amountText: PlatformCreditsFormatter.dashString(credits), note: nil)
+        case .unmovableRemainder(let credits):
+            return .init(
+                title: title, amountText: PlatformCreditsFormatter.dashString(credits),
+                note: String(localized: "cannot be moved", comment: "Identity Shielded review: an unmovable remainder"))
+        }
+    }
 }
 
 /// Why a balance cannot leave its account.
@@ -91,6 +131,47 @@ enum IdentityShieldedPlanOutcome: Equatable {
     case refusedAboveOneTransfer(max: UInt64)
     case refusedUnmovableRemainder(IdentityShieldedUnmovable)
     case failed
+}
+
+extension IdentityShieldedPlanOutcome {
+    /// The refusal a transfer from this plan shows on the amount screen (feature 1 SCR-04); nil when it fits or the
+    /// plan failed. Internal Transfer and a contact payment from Identity Shielded show the same texts.
+    var refusalMessage: String? {
+        switch self {
+        case .refusedMissing(let credits):
+            return String.localizedStringWithFormat(
+                String(
+                    localized: "You need %@ DASH more to cover this amount and the transfer fee",
+                    comment: "Payments › Internal transfer › Enter amount, and Send › Enter amount of a private payment to a contact: error when the amount plus its fee is more than the Shielded or Identity Shielded balance. %@ = the missing amount, a number of Dash."),
+                IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
+        case .refusedEmptySource(let credits):
+            return String.localizedStringWithFormat(
+                String(
+                    localized: "You need %@ DASH more to cover this amount",
+                    comment: "Payments › Internal transfer › Enter amount, and Send › Enter amount of a private payment to a contact: error when the amount is more than the Shielded or Identity Shielded balance, which is empty, so no fee is known yet. %@ = the missing amount, a number of Dash."),
+                IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
+        case .refusedAboveOneTransfer(let max):
+            return String.localizedStringWithFormat(
+                String(
+                    localized: """
+                    Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer
+                    """,
+                    comment: "Payments › Internal transfer › Enter amount, and Send › Enter amount of a private payment to a contact: error when the amount is more than one transfer can carry, because the balance is split into notes (separate private coins). %@ = the largest amount one transfer can send, a number of Dash."),
+                IdentityShieldedCreditsDisplay.duffsRoundedDown(max).formattedDashAmountWithoutCurrencySymbol)
+        case .refusedUnmovableRemainder(.notLargerThanFee):
+            return String(
+                localized: "This balance is not larger than the transfer fee and cannot be moved",
+                comment: "Shielded transfer or contact payment: the balance cannot leave the account")
+        case .refusedUnmovableRemainder(.splitBelowFee):
+            return String(
+                localized: """
+                This balance is split into amounts smaller than their transfer fee, so it cannot be moved.
+                """,
+                comment: "Shielded transfer or contact payment: each note of the balance costs more than it holds")
+        case .fits, .failed:
+            return nil
+        }
+    }
 }
 
 /// Turns the SDK's spend plan into the refusal, the Max amount and what stays. The SDK call is

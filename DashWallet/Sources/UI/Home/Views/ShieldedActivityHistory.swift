@@ -76,7 +76,7 @@ struct ShieldedActivityItem: Identifiable {
     let status: Status
     /// Principal in duffs (the store keeps credits; 1000 credits = 1 duff).
     let amountDuffs: UInt64
-    /// Exact fee in duffs, when the entry recorded one.
+    /// The recorded fee in duffs, rounded up (`feeDuffs(fromCredits:)`), when the entry recorded one.
     let feeDuffs: UInt64?
     // No block height: the SDK's height is the scan batch's at-or-before bound for every row, recorded or rebuilt, not the
     // block the payment is in, and is for ordering only.
@@ -102,13 +102,25 @@ struct ShieldedActivityItem: Identifiable {
     let createdIdentityIdHex: String?
     /// Decoded destination, when the entry's counterparty names one:
     /// the Base58Check Core address for a withdrawal, the bech32m
-    /// Platform address for an unshield. Nil for other kinds and for
-    /// undecodable counterparties.
+    /// Platform address for an unshield, the bech32m shielded address
+    /// for a Sent row (the wallet's own or not; an own transfer's row
+    /// holds it too but shows it nowhere). Nil for other kinds and for
+    /// undecodable counterparties. A row named for a contact holds it too:
+    /// the row shows only the name, its details show the address paid.
     let destinationAddress: String?
     /// True when the destination is NOT one of the active wallet's own
     /// addresses — the operation is money leaving the wallet, not an
     /// internal move. Set at fetch time (the ownership lookup needs the
-    /// store). Withdrawals and unshields can both be internal or external.
+    /// store), and always false for an own transfer. Per kind: a withdrawal
+    /// is external unless it paid a Core address of the active wallet (an
+    /// undecodable one is external); an unshield is external when its
+    /// decoded Platform address is not the wallet's (an undecodable one is
+    /// not); a Sent row is external only when its recipient decoded and is
+    /// not own — own when its entry also has a Received row, it paid the
+    /// wallet's default shielded address, or it paid an address a contact
+    /// publishes that an account of the wallet, the paying one included,
+    /// answers it owns (an address no contact publishes is asked only for
+    /// the pairing, Shielded ↔ an identity account).
     let isExternalDestination: Bool
     /// True for the temporary Shielded → Transparent row shown after the
     /// shielded spend is recorded but before its matching Core receipt is
@@ -118,6 +130,16 @@ struct ShieldedActivityItem: Identifiable {
     /// Set when the pairing folded this Sent row into a transfer between the user's own Shielded and Identity
     /// Shielded accounts; the row and its details then draw from it.
     let ownTransfer: ShieldedOwnTransferPresentation?
+    /// The contact a Sent row paid: the contact a contact payment of this scope recorded at the row's recipient at
+    /// the hand-over to the SDK, else the one established contact of the active identity whose published shielded
+    /// address is the row's recipient (`ShieldedHistoryContactNames`). A named row keeps its `destinationAddress`. Nil
+    /// for every other kind, for an own transfer, for an unrecorded address two contacts publish, and for the
+    /// wallet's own address: the read's one own value, which also keeps a decoded
+    /// recipient from `isExternalDestination` (an account of the wallet that cannot answer does not make it own).
+    let contactName: String?
+    /// The identity of the contact `contactName` names: what a contact's profile lists the row by
+    /// (pay-contact-from-profile ADR-0001). Nil exactly when `contactName` is.
+    let contactIdentityId: Data?
 
     var id: String {
         Self.id(entryId: entryId, accountIndex: accountIndex)
@@ -126,6 +148,12 @@ struct ShieldedActivityItem: Identifiable {
     /// Credits to duffs (the store keeps credits; 1000 credits = 1 duff).
     static func duffs(fromCredits credits: UInt64) -> UInt64 {
         credits / 1000
+    }
+
+    /// A fee's credits in duffs, rounded up: never below what was charged, so a fee below a duff still shows. Confirm
+    /// and the Identity Shielded review show the plan's exact credits; History draws whole duffs.
+    static func feeDuffs(fromCredits credits: UInt64) -> UInt64 {
+        IdentityShieldedCreditsDisplay.duffsRoundedUp(credits)
     }
 
     /// The id a row projects to, for callers that need it without building
@@ -143,23 +171,29 @@ struct ShieldedActivityItem: Identifiable {
         destinationAddress: String? = nil,
         isExternalDestination: Bool = false,
         isAwaitingTransparentReceipt: Bool = false,
-        ownTransfer: ShieldedOwnTransferPresentation? = nil
+        ownTransfer: ShieldedOwnTransferPresentation? = nil,
+        contact: ShieldedContactAttribution? = nil
     ) {
         self.ownTransfer = ownTransfer
-        self.destinationAddress = destinationAddress
         // An own transfer never leaves the wallet, whatever the counterparty decoded to.
         self.isExternalDestination = isExternalDestination && ownTransfer == nil
         let storedStatus = Status(rawValue: row.status) ?? .unknown
         let awaitingReceipt = isAwaitingTransparentReceipt && (storedStatus == .pending || storedStatus == .confirmed)
         self.isAwaitingTransparentReceipt = awaitingReceipt
         let effectiveKind = kindOverride ?? Kind(rawValue: row.kindTag) ?? .shieldedSpend
+        let named = effectiveKind == .sent && ownTransfer == nil ? contact : nil
+        self.contactName = named?.name
+        contactIdentityId = named?.contactIdentityId
+        // A row named for a contact keeps its address: the name may come from an address a contact only publishes,
+        // so its details show where the payment went (SCR-10).
+        self.destinationAddress = destinationAddress
         entryId = row.entryId
         accountIndex = row.accountIndex
         kind = effectiveKind
         direction = Direction(rawValue: row.direction) ?? .selfTransfer
         status = awaitingReceipt ? .pending : storedStatus
         amountDuffs = ownTransfer?.amountDuffs ?? Self.duffs(fromCredits: amountCreditsOverride ?? row.amount)
-        feeDuffs = row.hasFee ? Self.duffs(fromCredits: row.fee) : nil
+        feeDuffs = row.hasFee ? Self.feeDuffs(fromCredits: row.fee) : nil
         hasKnownDate = row.createdAtMs > 0
         date = hasKnownDate
             ? Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0)
@@ -187,6 +221,10 @@ struct ShieldedActivityItem: Identifiable {
             return String(localized: "Received",
                 comment: "Home › Shielded activity: title of a row for funds that came into the private Shielded balance. Adjective, past tense: money that was received.")
         case .sent:
+            if let contactName {
+                return String(localized: "Sent to \(contactName)",
+                              comment: "Home › transaction list and details: title of a DashPay payment the user sent to a contact. %@ = the contact's name.")
+            }
             return String(localized: "Sent", comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.")
         case .unshield, .withdrawal:
             return isExternalDestination
@@ -205,11 +243,15 @@ struct ShieldedActivityItem: Identifiable {
     }
 
     /// Route/context pill under the time — mirrors the Core internal-
-    /// transfer rows' "Transparent → Shielded" wording. The memo wins
-    /// when present (it's the sender's message, strictly more useful).
+    /// transfer rows' "Transparent → Shielded" wording. An own transfer's
+    /// text wins; then the memo when present (it's the sender's message,
+    /// strictly more useful); without one, a row named for a contact has
+    /// no pill.
     var detailsText: String? {
         if let ownTransfer { return ownTransfer.detailsText }
         if let memoText { return memoText }
+        // A row named for a contact has no pill: its title names who was paid (SCR-09).
+        if contactName != nil { return nil }
         switch kind {
         case .shield, .shieldFromAssetLock:
             return String(localized: "Platform → Shielded", comment: "Transfer of own funds from the Platform balance into the private shielded balance")
@@ -238,7 +280,7 @@ struct ShieldedActivityItem: Identifiable {
                     localized: "Identity → Shielded",
                     comment: "Transfer of the wallet's identity credits into its private shielded balance")
             default:
-                // A Sent row whose recipient couldn't be decoded.
+                // A Sent row whose recipient didn't decode or is the wallet's own address.
                 return String(localized: "Shielded",
                     comment: "Home › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.")
             }
@@ -303,7 +345,9 @@ struct ShieldedActivityItem: Identifiable {
     /// doc); an external unshield/withdrawal names the destination
     /// address (or an honest "External address" when the counterparty
     /// script couldn't be decoded); a Sent entry names its decoded
-    /// recipient and stays route-less when the counterparty didn't decode.
+    /// recipient (a row named for a contact too) and stays route-less when
+    /// the counterparty didn't decode or it is an own transfer (its details
+    /// name both sides).
     var internalMoveRoute: (source: String, destination: String)? {
         let platform = String(localized: "Your Platform balance", comment: "Shielded activity: source/destination of an internal move")
         let shielded = String(localized: "Your Shielded balance", comment: "Shielded activity: source/destination of an internal move")
@@ -318,11 +362,12 @@ struct ShieldedActivityItem: Identifiable {
             }
             return kind == .unshield ? (shielded, platform) : (shielded, transparent)
         case .sent:
-            // Only when the recipient address decoded — a bare Sent row
-            // (no counterparty recovered) keeps the sheet route-less
-            // rather than claiming a destination we don't know.
-            guard let destinationAddress else { return nil }
-            return (shielded, destinationAddress)
+            // Only when the row holds the recipient address — a bare Sent
+            // row (no counterparty recovered) keeps the sheet route-less
+            // rather than claiming a destination we don't know, and an
+            // own transfer has no `sentSourceText`.
+            guard let destinationAddress, let source = sentSourceText else { return nil }
+            return (source, destinationAddress)
         case .identityTopUp:
             let identity = String(
                 localized: "Your identity",
@@ -339,6 +384,16 @@ struct ShieldedActivityItem: Identifiable {
             return (identity, destinationAddress)
         case .received, .identityCreate, .shieldedSpend: return nil
         }
+    }
+
+    /// The balance a Sent row paid from, for its details' «From» (SCR-10): Shielded (account 0) or Identity Shielded
+    /// (an identity's account), named as Send names the source. Nil for every other row and for an own transfer,
+    /// whose details name both sides.
+    var sentSourceText: String? {
+        guard kind == .sent, ownTransfer == nil else { return nil }
+        let source: SendSource =
+            accountIndex == ShieldedOwnTransferPairing.shieldedAccount ? .shielded : .identityShielded
+        return source.title
     }
 
     /// Signed duffs for the row amount label. Internal moves and
@@ -448,6 +503,8 @@ struct ShieldedActivityDetailsView: View {
             Text(item.title)
                 .font(.headline)
                 .foregroundColor(.dash.primaryText)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
                 .padding(.top, 12)
 
             DashAmount(amount: item.signedDashAmount, font: .title2, showDirection: item.showsDirectionSign)
@@ -505,6 +562,9 @@ struct ShieldedActivityDetailsView: View {
         // prove origin, so it never labels anything a shield —
         // an old own-shield resurfaces as plain "Received").
         // Saying From/To here is therefore a guarantee, not a guess.
+        if item.internalMoveRoute == nil, let source = item.sentSourceText {
+            infoRow(String(localized: "From", comment: "Home › Shielded activity › details: row label, a preposition: the balance the funds moved from."), source)
+        }
         if let route = item.internalMoveRoute {
             infoRow(String(localized: "From", comment: "Home › Shielded activity › details: row label, a preposition: the balance the funds moved from."), route.source)
             if item.isExternalDestination, let address = item.destinationAddress {
@@ -515,7 +575,8 @@ struct ShieldedActivityDetailsView: View {
             }
             // Internal unshields still name the exact receiving
             // address (the counterparty the SDK recorded), not
-            // just "your Platform balance".
+            // just "your Platform balance"; so does a Sent row to
+            // the wallet's own address.
             if !item.isExternalDestination, let address = item.destinationAddress {
                 copyableRow(String(localized: "Address",
                     comment: "Home › Shielded activity › operation details: title of the row with the receiving Dash address, which can be copied. A noun."), address)
@@ -657,7 +718,7 @@ struct ShieldedOwnTransferPresentation: Equatable {
             let feeValue: DetailValue
             switch fee {
             case let .known(credits):
-                feeValue = .dashAmount(duffs: ShieldedActivityItem.duffs(fromCredits: credits))
+                feeValue = .dashAmount(duffs: ShieldedActivityItem.feeDuffs(fromCredits: credits))
             case .notKnown:
                 feeValue = .text(String(localized: "Not known", comment: "A value that could not be recovered"))
             }
@@ -707,7 +768,7 @@ struct ShieldedPairedRow: Equatable {
 
 /// Folds the two legs of a transfer between the user's own Shielded and Identity Shielded accounts into one row.
 enum ShieldedOwnTransferPairing {
-    private static let shieldedAccount: UInt32 = 0
+    static let shieldedAccount: UInt32 = 0
 
     /// One question for the ownership check: does `account` own `address`?
     struct OwnershipQuestion: Hashable {
@@ -731,7 +792,7 @@ enum ShieldedOwnTransferPairing {
 
     /// The identity accounts an own transfer may have gone to or come from: every identity account with rows in
     /// this read, the wallet's identities' and the active identity's, whichever identity is main now.
-    private static func identityAccounts(
+    static func identityAccounts(
         _ rows: [ShieldedPairingRow], active: UInt32?, wallet: [UInt32]
     ) -> [UInt32] {
         var accounts = Set(rows.map(\.accountIndex).filter { $0 != shieldedAccount })
@@ -865,6 +926,96 @@ enum ShieldedOwnTransferPairing {
     }
 }
 
+// MARK: - Contact names
+
+/// The contact a shielded Sent row's address paid: whom History names on the row, by identity, so two contacts with
+/// the same name are never one (pay-contact-from-profile ADR-0001).
+struct ShieldedContactAttribution: Equatable {
+    let contactIdentityId: Data
+    let name: String
+}
+
+/// Two reads of the same row compare equal while nothing shown of it changed, so an unchanged pass republishes nothing.
+extension ShieldedActivityItem: Equatable {}
+
+/// Which contact a shielded payment paid, worked out each time History is read (AC-18 of pay-contact-shielded):
+/// the established contacts of the active identity by the shielded address their profile publishes, as the contact
+/// list last remembered it, and first by whom a contact payment of this wallet paid, as recorded at its hand-over to
+/// the SDK, whatever its outcome (`ContactPaymentRecipientStore`). An address two contacts publish names neither
+/// unless a payment recorded whom it paid, and the read names no one for an address any account of the wallet, the
+/// paying one included, answers it owns (`ownershipQuestions`).
+enum ShieldedHistoryContactNames {
+    private static let addressLength = 43
+
+    /// What the names read from one established contact: its name and its shielded address.
+    struct ContactFacts: Equatable {
+        let name: String
+        let shieldedAddress: Data?
+    }
+
+    #if DASHPAY
+    /// What the names read from the contact list, by contact: a contact-list change that leaves it equal changes no
+    /// name, so History need not be read again for it.
+    static func facts(_ contacts: [ContactItem]) -> [Data: ContactFacts] {
+        Dictionary(
+            contacts.filter { $0.relationship == .established }.map {
+                ($0.contactIdentityId, ContactFacts(name: $0.displayTitle, shieldedAddress: $0.shieldedAddress))
+            },
+            uniquingKeysWith: { first, _ in first })
+    }
+
+    static func byAddress(_ contacts: [ContactItem]) -> [Data: ShieldedContactAttribution] {
+        var attributions: [Data: ShieldedContactAttribution] = [:]
+        var shared: Set<Data> = []
+        for contact in contacts where contact.relationship == .established {
+            guard let address = contact.shieldedAddress, address.count == addressLength else { continue }
+            if attributions[address] != nil { shared.insert(address) }
+            attributions[address] = ShieldedContactAttribution(
+                contactIdentityId: contact.contactIdentityId, name: contact.displayTitle)
+        }
+        for address in shared { attributions[address] = nil }
+        return attributions
+    }
+
+    /// The names by address, where each address a contact payment of this scope was recorded at
+    /// (`ContactPaymentRecipientStore`) names the contact it paid, as the contact list names that contact now, or by
+    /// the name it was paid under once it is no longer listed. The record knows whom the payment paid, so it names
+    /// the address even when the remembered profile has no address yet, or two contacts publish it.
+    static func byAddress(
+        _ contacts: [ContactItem], paid: [Data: ContactPaymentRecipient]
+    ) -> [Data: ShieldedContactAttribution] {
+        var attributions = byAddress(contacts)
+        guard !paid.isEmpty else { return attributions }
+        let listed = Dictionary(
+            contacts.filter { $0.relationship == .established }.map { ($0.contactIdentityId, $0.displayTitle) },
+            uniquingKeysWith: { first, _ in first })
+        for (address, recipient) in paid where address.count == addressLength {
+            attributions[address] = ShieldedContactAttribution(
+                contactIdentityId: recipient.contactIdentityId,
+                name: listed[recipient.contactIdentityId] ?? recipient.name)
+        }
+        return attributions
+    }
+    #endif
+
+    /// Whether a named Sent row's recipient is the wallet's own: each address in `namedAddresses` a Sent row paid,
+    /// asked of every account of the wallet (Shielded and each identity account, the paying one included). A
+    /// payment from one identity's Identity Shielded to another's is never paired, so its Received row may not be
+    /// read yet while only this check knows the address is the wallet's own (AC-17).
+    static func ownershipQuestions(
+        rows: [ShieldedPairingRow], namedAddresses: Set<Data>, activeIdentityAccount: UInt32?,
+        walletIdentityAccounts: [UInt32]
+    ) -> [ShieldedOwnTransferPairing.OwnershipQuestion] {
+        let named = rows.filter { $0.kind == .sent && namedAddresses.contains($0.counterparty) }
+        guard !named.isEmpty else { return [] }
+        let accounts = [ShieldedOwnTransferPairing.shieldedAccount] + ShieldedOwnTransferPairing.identityAccounts(
+            rows, active: activeIdentityAccount, wallet: walletIdentityAccounts)
+        return named.flatMap { row in
+            accounts.map { ShieldedOwnTransferPairing.OwnershipQuestion(account: $0, address: row.counterparty) }
+        }
+    }
+}
+
 // MARK: - Previews
 
 private extension ShieldedActivityItem {
@@ -888,6 +1039,30 @@ private extension ShieldedActivityItem {
         createdIdentityIdHex = nil
         destinationAddress = nil
         isExternalDestination = false
+        isAwaitingTransparentReceipt = false
+        contactName = nil
+        contactIdentityId = nil
+    }
+
+    /// Fixed mock Sent row for previews: a payment to `contactName` (nil: an unnamed address) from `account`.
+    init(previewSentTo contactName: String?, account: UInt32 = 0, status: Status = .confirmed) {
+        entryId = Data([0xAB, 0xCE])
+        accountIndex = account
+        kind = .sent
+        direction = .outgoing
+        self.status = status
+        ownTransfer = nil
+        self.contactName = contactName
+        contactIdentityId = contactName == nil ? nil : Data(repeating: 0xC1, count: 32)
+        amountDuffs = 25_000_000
+        feeDuffs = 114_140
+        date = Date(timeIntervalSince1970: 1_780_000_000)
+        hasKnownDate = true
+        minNotePosition = nil
+        memoText = nil
+        createdIdentityIdHex = nil
+        destinationAddress = "dash1z7qpq9shieldedrecipientaddressforpreviews0000000000000000000000"
+        isExternalDestination = true
         isAwaitingTransparentReceipt = false
     }
 }
@@ -929,6 +1104,34 @@ private func ownTransferRowPreview(
     ShieldedActivityDetailsView(
         item: ShieldedActivityItem(
             previewOwnTransfer: OwnTransferPreviewData.pending, status: .pending))
+}
+#Preview("Row - sent to a contact") {
+    ShieldedActivityHistoryRow(
+        item: ShieldedActivityItem(previewSentTo: "Alexandria Montgomery-Wellington"),
+        icon: AnyView(Image(systemName: "shield.fill")), onSelect: {})
+        .padding()
+}
+#Preview("Row - sent to a contact, pending") {
+    ShieldedActivityHistoryRow(
+        item: ShieldedActivityItem(previewSentTo: "Alice", status: .pending),
+        icon: AnyView(Image(systemName: "shield.fill")), onSelect: {})
+        .padding()
+}
+#Preview("Row - sent to a contact, failed") {
+    ShieldedActivityHistoryRow(
+        item: ShieldedActivityItem(previewSentTo: "Alice", status: .failed),
+        icon: AnyView(Image(systemName: "shield.fill")), onSelect: {})
+        .padding()
+}
+#Preview("Details - sent to a contact from Identity Shielded") {
+    ShieldedActivityDetailsView(item: ShieldedActivityItem(previewSentTo: "Alice", account: 0x4000_0000))
+}
+#Preview("Details - sent to a contact with a long name") {
+    ShieldedActivityDetailsView(
+        item: ShieldedActivityItem(previewSentTo: "Alexandria Montgomery-Wellington of the Northern Shores"))
+}
+#Preview("Details - sent to an unnamed address") {
+    ShieldedActivityDetailsView(item: ShieldedActivityItem(previewSentTo: nil))
 }
 #Preview("Details - fee not known") {
     ShieldedActivityDetailsView(item: ShieldedActivityItem(previewOwnTransfer: OwnTransferPreviewData.feeNotKnown))
