@@ -101,8 +101,12 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
     private var holdCreditsRead = false
     private var heldRead: CheckedContinuation<Void, Never>?
 
+    /// Runs at the start of a credits read, before it waits.
+    private var onCreditsRead: (() -> Void)?
+
     private func readCredits() async -> UInt64? {
         creditsReads += 1
+        onCreditsRead?()
         if holdCreditsRead { await withCheckedContinuation { heldRead = $0 } }
         guard !creditsReadFails else { return nil }
         if let creditsOnPlatform { credits = creditsOnPlatform }
@@ -772,15 +776,17 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
 
     func testTheCreditsDeadlineCountsFromTheReadsStartNotFromTheTimersStart() async {
         _ = ready()
+        let sleepsBefore = clock.sleeps.count
         holdCreditsRead = true
+        // The read takes 20 s before the timer task gets to run.
+        onCreditsRead = { [unowned self] in self.clock.now += 20 }
         await tick()
-        // The timer task gets to run only after 20 s of the limit passed.
-        clock.now += 20
-        await settle()
-        XCTAssertFalse(lines.contains("AUTO-PUBLISH creditsCheck read timedOut"))
-        await pass(ProfileShieldedAddressReader.timeLimit - 20)
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsCheck read timedOut"),
-                      "the time limit restarted when the timer task ran")
+        onCreditsRead = nil
+        XCTAssertNotNil(heldRead, "the read before the write did not start")
+        XCTAssertTrue(clock.sleeps.dropFirst(sleepsBefore).contains(ProfileShieldedAddressReader.timeLimit - 20),
+                      "the timer slept the whole limit instead of what remained")
+        XCTAssertFalse(clock.sleeps.dropFirst(sleepsBefore).contains(ProfileShieldedAddressReader.timeLimit),
+                       "the time limit restarted when the timer task ran")
         holdCreditsRead = false
         heldRead?.resume()
         heldRead = nil
