@@ -469,7 +469,7 @@ private struct UIKitNavigationBar: View {
 // MARK: - Localized bar element labels
 
 extension DashUIKit.NavigationBarElement {
-    /// `nil` keeps DashUIKit's label; no screen here uses those elements yet.
+    /// `nil` keeps DashUIKit's own label.
     var localizedAccessibilityLabel: String? {
         switch self {
         case .back:
