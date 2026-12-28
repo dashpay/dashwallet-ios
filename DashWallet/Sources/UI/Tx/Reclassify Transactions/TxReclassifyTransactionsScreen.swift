@@ -265,9 +265,9 @@ struct TxReclassifyWhereToChangeScreen: View {
                             // Laid out at the full sheet width, as the screen itself is,
                             // then scaled down to fit, so nothing truncates.
                             let scale = width / (geometry.size.width + 40)
-                            // With too little room (a small phone at an accessibility
-                            // text size, where the texts above take the height) the
-                            // preview is left out rather than given a negative frame.
+                            // The sheet scrolls when the room is short, so the preview
+                            // always has height; this only guards a zero-width layout
+                            // pass against a negative frame.
                             if width >= 1, height >= 1, scale > 0 {
                                 TxDetailScreen(viewModel: preview, chrome: .none, onClose: {}, contactReturn: nil, openURL: { _ in })
                                     // Starts scrolled to the end, where the Tax Category row
