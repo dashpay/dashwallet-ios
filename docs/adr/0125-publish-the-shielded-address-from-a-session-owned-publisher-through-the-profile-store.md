@@ -108,7 +108,10 @@ and that every write after an `await` checks against a wipe ticket.
   no Platform height to order by.
 - **Edit Profile.** Its Save waits up to 30 s for an automatic write in flight and is refused
   after that with the editor's input kept; a save of the holder's that passed the gate holds off
-  the automatic write until it ends. A save never carries the shielded address: the first save
+  the automatic write until it ends. An attempt counts as in flight from the store's fresh profile
+  read on, not during the credits read before it: a save that passes its gate while the credits
+  are read goes on at once, and the attempt, which checks for another write again when that read
+  answers, is given back with nothing signed and decided again when the save ends. A save never carries the shielded address: the first save
   writes only the holder's fields, and the automatic write adds the address after it.
 - **The credits message.** A refusal for credits sets the scope's credits message in the record.
   It is an inline banner in the content of Home and My Profile, not a modal: it presents nothing

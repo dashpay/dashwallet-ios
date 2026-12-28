@@ -318,8 +318,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     struct AutoPublishDependencies {
         let reader: ProfileShieldedAddressStateReading
         let record: ProfileShieldedAddressPublishRecord
-        /// The profile coordinator: its writes and pending saves are another write, and its first save asks the
-        /// auto-publisher whether it carries the address.
+        /// The profile coordinator: its writes and pending saves are another write; a save never carries the address.
         let profileCoordinator: DWProfileUpdateCoordinator
         let hasRegisteredUsername: @MainActor (IdentityShieldedScope) -> Bool
         /// The identity's credits as the app last saw them, and a read of them from Platform that answers the credits

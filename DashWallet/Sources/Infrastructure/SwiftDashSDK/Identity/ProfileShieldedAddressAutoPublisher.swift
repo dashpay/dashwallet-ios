@@ -167,7 +167,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         }
     }
 
-    /// An attempt runs: from the fresh read before its write until its outcome. An Edit Profile save waits for it.
+    /// An attempt runs: from the store's fresh profile read before its write until its outcome, not during the credits
+    /// read before that. An Edit Profile save waits for it.
     @Published private(set) var isPublishing = false
 
     private struct AttemptKey: Hashable {
@@ -274,8 +275,6 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             run { await self.readBack(scope) }
         case .publish:
             guard let scope = inputs.scope else { return }
-            // Publishing from this decision on: an Edit Profile save's gate meets it before the task starts.
-            isPublishing = true
             // The epoch is read with the scope, before the task starts.
             let epoch = store.scopeEpoch
             run { await self.publish(scope, epoch: epoch) }
@@ -413,7 +412,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             isReadBackPending: key.map(readBackPending.contains) ?? false)
     }
 
-    /// The one reader of the waits. A `.scopeChanged` wait armed in another scope epoch is void: the store's scope
+    /// The one reader of the waits. A `.scopeChanged` wait, or a failed credits read before a write, armed in another
+    /// scope epoch is void: the store's scope
     /// changed since, so the scope it holds now is tried at once. The other waits are facts of the identity on the
     /// network and stand.
     private func isRetryNotDue(_ key: AttemptKey) -> Bool {
@@ -458,24 +458,37 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         let ticket = record.ticket(scope)
         // The credits Platform answers right before every write are a refusal's baseline, so a balance the app saw
         // earlier never hides a top-up. No answer, no write this time: the attempt and any grant are given back, and
-        // the decision is taken again when the short wait ends (Roman, 2026-12-28).
+        // the decision is taken again when the short wait ends (Roman, 2026-12-28), or at once once the store's scope
+        // changed, as for a write stopped for the host's scope: a read skipped while the host had not caught up.
         guard let creditsBefore = await readCreditsWithinLimit(scope) else {
-            isPublishing = false
             if let usedGrant {
                 creditsGrants[key] = usedGrant
             } else {
                 usedAttempts.remove(key)
             }
             readEnded(key, .readFailed)
+            hostWaitEpoch[key] = epoch
             log("waiting reason=retryNotDue creditsReadFailed")
             return
         }
         // A grant still holds after that read only while its wallet and the record were not cleared.
         if let usedGrant, !record.isCurrent(usedGrant.ticket, walletId: usedGrant.walletId) {
-            isPublishing = false
             log("creditsRose ignored reason=cleared")
             return
         }
+        // A save that passed its gate while the credits were read goes first: the attempt, or its grant, is given back
+        // with nothing signed, and the save's end decides again. With no await between this check, the flag and the
+        // write, a save either is pending here or meets `isPublishing` at its gate and waits.
+        if sources.isOtherWriteInFlight() {
+            if let usedGrant {
+                creditsGrants[key] = usedGrant
+            } else {
+                usedAttempts.remove(key)
+            }
+            log("waiting reason=anotherWrite")
+            return
+        }
+        isPublishing = true
         let outcome = await store.executeAutomatic(scope: scope, admit: { [unowned self] in self.admissionStop(scope) })
         isPublishing = false
         if Self.signed(outcome) {

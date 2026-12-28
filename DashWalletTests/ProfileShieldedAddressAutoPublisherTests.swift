@@ -219,15 +219,83 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertFalse(autoPublisher.isPublishing)
     }
 
-    func testTheAttemptCountsAsPublishingFromTheTickThatDecidesIt() async {
+    func testTheAttemptCountsAsPublishingFromTheStoresReadOnNotDuringTheCreditsRead() async {
         _ = ready()
+        holdCreditsRead = true
         store.hold = true
-        autoPublisher.tick()
-        XCTAssertTrue(autoPublisher.isPublishing, "a save's gate could pass before the attempt's task started")
+        await tick()
+        XCTAssertFalse(autoPublisher.isPublishing, "a save was held for a credits read that signs nothing")
+        holdCreditsRead = false
+        heldRead?.resume()
+        heldRead = nil
         await settle()
+        XCTAssertTrue(autoPublisher.isPublishing, "a save's gate could pass while the store reads and writes")
         store.release()
         await settle()
         XCTAssertFalse(autoPublisher.isPublishing)
+    }
+
+    /// Fable's failure matrix for the Save gate and the credits read (ledger #81): a save that passed its gate while
+    /// the credits were read goes first, and nothing is signed by the attempt.
+    func testASaveThatPassedItsGateDuringTheCreditsReadGoesFirst() async {
+        let active = ready()
+        holdCreditsRead = true
+        await tick()
+        otherWrite = true
+        holdCreditsRead = false
+        heldRead?.resume()
+        heldRead = nil
+        await settle()
+        XCTAssertTrue(store.executions.isEmpty, "the attempt wrote under a pending save")
+        XCTAssertFalse(autoPublisher.isPublishing)
+        XCTAssertEqual(lines.last, "AUTO-PUBLISH waiting reason=anotherWrite")
+        // The save's end ticks: a new attempt reads the credits again and writes, with no 60 s wait.
+        otherWrite = false
+        await tick()
+        XCTAssertEqual(creditsReads, 2)
+        XCTAssertEqual(store.executions, [active])
+    }
+
+    func testASaveThatBeganAndEndedDuringTheCreditsReadLetsTheAttemptGoOn() async {
+        let active = ready()
+        holdCreditsRead = true
+        await tick()
+        otherWrite = true
+        otherWrite = false
+        holdCreditsRead = false
+        heldRead?.resume()
+        heldRead = nil
+        await settle()
+        XCTAssertEqual(store.executions, [active])
+    }
+
+    func testAGrantedAttemptThatYieldsToASaveKeepsItsGrantAndIsCountedOnce() async {
+        let active = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits]
+        store.fallback = .refusedCredits
+        await tick()
+        holdCreditsRead = true
+        credits = 150
+        await tick()
+        otherWrite = true
+        holdCreditsRead = false
+        heldRead?.resume()
+        heldRead = nil
+        await settle()
+        XCTAssertEqual(store.executions, [active], "the granted attempt wrote under a pending save")
+        otherWrite = false
+        await tick()
+        XCTAssertEqual(store.executions, [active, active], "the grant was lost when the attempt yielded")
+        // Two more rises spend the cap: the yielded attempt was not counted.
+        for _ in 0..<2 {
+            credits = (credits ?? 0) + 10
+            await tick()
+        }
+        XCTAssertEqual(store.executions.count, 4)
+        credits = (credits ?? 0) + 10
+        await tick()
+        XCTAssertEqual(store.executions.count, 4)
     }
 
     func testNothingIsAskedOnDevnetWithoutAScopeOrWithTheMark() async {
@@ -737,10 +805,23 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions, [active], "the attempt was not given back after the failed read")
     }
 
+    func testAFailedCreditsReadBeforeTheWriteIsTriedAtOnceAfterTheStoresScopeChanged() async {
+        let active = ready()
+        creditsReadFails = true
+        await tick()
+        XCTAssertTrue(store.executions.isEmpty)
+        creditsReadFails = false
+        store.scope = nil
+        store.scope = active
+        await tick()
+        XCTAssertEqual(store.executions, [active], "a read skipped before the host caught up waited the full 60 s")
+    }
+
     func testACreditsReadBeforeTheWriteThatDoesNotAnswerInTimeWritesNothing() async {
         let active = ready()
         holdCreditsRead = true
         await tick()
+        XCTAssertFalse(autoPublisher.isPublishing)
         await pass(ProfileShieldedAddressReader.timeLimit)
         XCTAssertTrue(store.executions.isEmpty, "a write after a read that did not answer in time")
         holdCreditsRead = false
