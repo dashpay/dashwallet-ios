@@ -1,6 +1,6 @@
 # 0124 — Read the contact requests that came through key exchanges before every classical one
 
-- **Status:** Proposed
+- **Status:** Superseded by ADR-0126
 - **Date:** 2026-12-28
 - **Deciders:** llbartekll (ADR author)
 

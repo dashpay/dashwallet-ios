@@ -8313,6 +8313,9 @@
         }
       }
     },
+    "%@ already has your contact request. Nothing was sent and nothing was paid." : {
+      "comment" : "DashPay › Add contact: message when the user sends a private contact request to someone who has one from them. %@ = the other person's username."
+    },
     "%@ at %@" : {
       "comment" : "Date and time shown together, e.g. a voting deadline: 'Dec 26, 2026 at 3:40 PM'. First %@ = the date, second %@ = the time of day.",
       "localizations" : {
@@ -43036,6 +43039,15 @@
         }
       }
     },
+    "A contact request to %@ is private and paid from your Shielded balance. Nothing was sent yet." : {
+      "comment" : "DashPay › Create username: text of the alert when the contact request to the inviter costs a fee. %@ = the inviter's username. Shielded = the wallet's private balance."
+    },
+    "A contact request to %@ may already be on its way. The app keeps checking and shows the result in your contacts." : {
+      "comment" : "DashPay › Add contact › user preview sheet: explanation while an earlier request is not confirmed. %@ = the other user's username."
+    },
+    "A contact request to this person is private and paid from your Shielded balance. Nothing was sent." : {
+      "comment" : "DashPay › Contacts: error when the app would have to pay for a contact request the user did not agree to. Shielded = the wallet's private balance."
+    },
     "A credit balance on Dash Platform used for instant payments between Platform addresses and for features like usernames." : {
       "comment" : "Home › Balance info sheet: summary of the Platform balance. Credit = Dash Platform's unit of balance, not a loan.",
       "localizations" : {
@@ -55248,6 +55260,9 @@
         }
       }
     },
+    "Add Keys" : {
+      "comment" : "DashPay › Add contact › user preview sheet: button, a verb: add the keys the user's identity (account) needs for private contact requests."
+    },
     "Add masternode" : {
       "comment" : "Tools › Masternodes › Add masternode: screen title; the screen finds a masternode to track.\nTools › Masternodes: VoiceOver label of the plus button that opens the screen to track a masternode.",
       "localizations" : {
@@ -65332,6 +65347,9 @@
           }
         }
       }
+    },
+    "Already sent" : {
+      "comment" : "DashPay › Add contact: title of a message; the other person already has the user's contact request."
     },
     "Already spent — not verified" : {
       "comment" : "A restored asset lock the network reports spent, without a verifiable proof",
@@ -112112,6 +112130,9 @@
         }
       }
     },
+    "Check Again" : {
+      "comment" : "DashPay › Add contact › user preview sheet: button, a verb: ask again whether a contact request can be sent, after the message above said it cannot."
+    },
     "Check date & time settings" : {
       "comment" : "Home: warning dialog title when the device clock differs from network time; asks the user to check the iOS date and time settings.",
       "localizations" : {
@@ -134956,6 +134977,9 @@
           }
         }
       }
+    },
+    "Contact request not sent" : {
+      "comment" : "DashPay › Add contact: title of the error when a contact request was not sent. The message says why."
     },
     "Contact Request Pending" : {
       "comment" : "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet.",
@@ -194701,6 +194725,9 @@
           }
         }
       }
+    },
+    "Earlier request not confirmed" : {
+      "comment" : "DashPay › Add contact: title of a message; an earlier contact request to the same person still waits for the network."
     },
     "Earliest app hash" : {
       "comment" : "Node status: row: app hash of the oldest block kept, a fingerprint of the Platform state after it.",
@@ -372392,6 +372419,9 @@
         }
       }
     },
+    "Paid from your Shielded balance." : {
+      "comment" : "DashPay › Add contact › user preview sheet: note under the network fee of a private contact request. Shielded = the wallet's private balance."
+    },
     "Password" : {
       "comment" : "DashSpend › sign in to the gift card provider: placeholder of the field for the one-time code sent by email.",
       "localizations" : {
@@ -404873,7 +404903,7 @@
       }
     },
     "Private contact request" : {
-      "comment" : "Shielded activity: title of a row for the fee of a private DashPay contact request, or of the answer to one. A noun."
+      "comment" : "DashPay › Create username: title of the alert when the contact request to the person who sent the invitation is a private one, which costs a fee.\nShielded activity: title of a row for the fee of a private DashPay contact request, or of the answer to one. A noun."
     },
     "Private contact requests (so who you connect with stays private), Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are all coming soon." : {
       "comment" : "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance.",
@@ -439665,6 +439695,9 @@
         }
       }
     },
+    "Request not confirmed" : {
+      "comment" : "DashPay › Add contact: title of a message; the app does not know whether the contact request reached the network."
+    },
     "Request status" : {
       "comment" : "Masternodes › node details: button, a verb phrase: ask the evonode for its status.",
       "localizations" : {
@@ -451135,6 +451168,9 @@
           }
         }
       }
+    },
+    "Review request" : {
+      "comment" : "DashPay › Create username: button, a verb: see what the private contact request to the inviter costs before it is sent."
     },
     "Review the posting below to verify the ownership of this username" : {
       "comment" : "Username voting › Request details: text under the title. Posting = the public post the requester linked as proof of the name.",
@@ -474092,6 +474128,9 @@
         }
       }
     },
+    "Sending your private request to %@…" : {
+      "comment" : "DashPay › Add contact: progress message while a private contact request is sent and paid for. %@ = the other user's username."
+    },
     "Sending." : {
       "comment" : "2 out of 4 in the Sending Animation",
       "localizations" : {
@@ -475143,6 +475182,9 @@
           }
         }
       }
+    },
+    "Sending… This takes a minute or two" : {
+      "comment" : "DashPay › Contacts, Add contact: second line of a row while the app sends the user's private contact request or answer to this person. Keep it short."
     },
     "Sends all eligible Core funds" : {
       "comment" : "Send confirm sheet: Core drain",
@@ -564814,6 +564856,9 @@
         }
       }
     },
+    "The way to send this contact request has changed. Nothing was sent." : {
+      "comment" : "DashPay › Add contact: error when the kind of the contact request, or its cost, is no longer the one the user just agreed to."
+    },
     "The withdrawal did not go through. The amount is still in your Identity. Please try again." : {
       "comment" : "Identity withdrawal — proved never to execute"
     },
@@ -574806,6 +574851,9 @@
           }
         }
       }
+    },
+    "This contact request is private: nothing on the blockchain links the two of you. It is paid from your Shielded balance and takes a minute or two to send." : {
+      "comment" : "DashPay › Add contact › user preview sheet: explanation of a private contact request before the user sends it. Shielded = the wallet's private balance."
     },
     "This contact's payment channel isn't ready yet. It's still being set up in the background — please try again in a few minutes." : {
       "comment" : "Send to a DashPay contact: error when the payment link with this contact is still being set up in the background.",
@@ -586259,6 +586307,9 @@
     "This person cannot receive private contact requests yet." : {
       "comment" : "DashPay › Contacts: error when the other person's DashPay identity (account) has no key a private contact request can be written to."
     },
+    "This person has already sent you a contact request. Nothing was sent. Accept their request instead." : {
+      "comment" : "DashPay › Add contact: error when the user sends a contact request to someone whose own request to the user waits for an answer."
+    },
     "This PIN will be required to unlock your app every time when you use it." : {
       "comment" : "Set PIN screen: description under the PIN keypad.",
       "localizations" : {
@@ -589160,6 +589211,9 @@
           }
         }
       }
+    },
+    "This takes a minute or two. You can close this screen." : {
+      "comment" : "DashPay › Add contact: second line of the progress message while a private contact request is sent; it goes on without the screen."
     },
     "This token needs approval before it can be swapped." : {
       "comment" : "Dash DEX: error message when the coin needs its owner's approval on its network before a swap. Token = a coin.",
@@ -621440,7 +621494,7 @@
       }
     },
     "Try Again" : {
-      "comment" : "Wallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
+      "comment" : "DashPay › Add contact: button, a verb: start over with a contact request that was not sent.\nWallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -663930,7 +663984,7 @@
       }
     },
     "Waiting for the network" : {
-      "comment" : "Send › Confirm sheet: title shown after the payment was sent while the network has not confirmed it yet. Status."
+      "comment" : "DashPay › Add contact: title of a message; a contact request is paid for and the network has not confirmed it yet.\nSend › Confirm sheet: title shown after the payment was sent while the network has not confirmed it yet. Status."
     },
     "Waiting for the provider" : {
       "comment" : "Home › transaction details: status of a Dash DEX swap waiting for the swap provider to act. Provider = the company that does the swap.",
@@ -705926,6 +705980,15 @@
         }
       }
     },
+    "Your contact request to %@ is being sent. This takes a minute or two." : {
+      "comment" : "DashPay › Add contact › user preview sheet: explanation while the app sends and pays for the user's request. %@ = the other user's username."
+    },
+    "Your contact request to %@ is paid for, but the network has not confirmed it yet. Do not send it again. It will show in your contacts." : {
+      "comment" : "DashPay › Add contact: message when a private contact request was paid for and is not confirmed yet. %@ = the other person's username."
+    },
+    "Your contact request to %@ may have been sent. Do not send it again. The app keeps checking and shows the result in your contacts." : {
+      "comment" : "DashPay › Add contact: message when the app does not know whether a contact request reached the network. %@ = the other person's username."
+    },
     "Your contact requests could not be read, so nothing was sent. Please try again." : {
       "comment" : "DashPay › Contacts: error when the app could not load the user's contact requests from the network, which it does before it sends or accepts one."
     },
@@ -709757,6 +709820,9 @@
         }
       }
     },
+    "Your earlier contact request to %@ is still waiting for the network. Nothing new was sent." : {
+      "comment" : "DashPay › Add contact: message when the user sends a contact request while an earlier one to the same person is not confirmed. %@ = the other person's username."
+    },
     "Your earlier payment is kept. Do not pay again." : {
       "comment" : "New identity: its keys were refused after it was paid for"
     },
@@ -712925,6 +712991,12 @@
           }
         }
       }
+    },
+    "Your identity needs new keys before you can send %@ a private contact request. Adding them is a one time event." : {
+      "comment" : "DashPay › Add contact › user preview sheet: explanation when the user's identity (account) lacks the keys of private requests. %@ = the other user's username."
+    },
+    "Your identity needs the DashPay keys before you can send %@ a contact request. Adding them is a one time event." : {
+      "comment" : "DashPay › Add contact › user preview sheet: explanation when the user's identity (account) first needs keys. %@ = the other user's username."
     },
     "Your identity's balance is too low for this connection. Top up, then ask the app for a new code." : {
       "comment" : "DashConnect approve sheet: Platform refused the approval for the identity's balance",
@@ -722612,6 +722684,9 @@
           }
         }
       }
+    },
+    "Your Shielded balance is too low to pay for this request. Nothing was sent. Move some Dash to Shielded, then try again." : {
+      "comment" : "DashPay › Add contact: a private contact request cannot be sent, because the private Shielded balance does not cover its fee. Shielded = the wallet's private balance."
     },
     "Your shielded funds are resting. They will be ready around %@ — creating your username before then links it to where the funds came from." : {
       "comment" : "Join DashPay › Make your username private: message while shielded funds rest (wait until usable). %@ = a time of day (e.g. 3:45 PM).",

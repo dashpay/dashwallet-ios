@@ -41,7 +41,7 @@ final class IdentityKeyUpgraderTests: XCTestCase {
     private func ensureKeys(
         lacksKeys: Bool = true, prepared: Result<[Pubkey], Error>, added: @escaping ([Pubkey]) -> Void = { _ in }
     ) async throws -> Bool {
-        try await DWIdentityKeyUpgrader.ensureDashPayKeys(
+        try await DWIdentityKeyUpgrader.ensureKeys(
             lacksKeys: {
                 self.steps.append("ask")
                 return lacksKeys
@@ -85,20 +85,47 @@ final class IdentityKeyUpgraderTests: XCTestCase {
             "raw", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
         do {
             try await SwiftDashSDKContactsService.runContactAction(
+                agreed: .classical,
                 authorize: { self.steps.append("authorize") },
+                currentStep: { .classical },
                 ensureOwnKeys: {
                     do {
-                        return try await self.ensureKeys(prepared: .failure(refused))
+                        _ = try await self.ensureKeys(prepared: .failure(refused))
                     } catch {
                         throw SwiftDashSDKContactsService.ServiceError.sdk(error)
                     }
                 },
-                checkRequest: { self.steps.append("check") },
-                send: { _ in self.steps.append("send") })
+                sendClassical: { self.steps.append("send") },
+                sendThroughKeyExchange: { self.steps.append("pay") })
             XCTFail("The action ran past refused keys")
         } catch {
             XCTAssertEqual(error.localizedDescription, PlatformRefusal.userMessage(for: refused))
         }
         XCTAssertEqual(steps, ["authorize", "ask", "prepare"])
+    }
+
+    /// The SDK numbers new keys after the ones the identity has, so an upgrade
+    /// that asked before the one ahead of it ended would reuse its key ids.
+    func testAnUpgradeWaitsForTheOneBeforeIt() async throws {
+        let first = Task {
+            try await DWIdentityKeyUpgrader.ensureKeys(
+                lacksKeys: { self.steps.append("ask 1"); return true },
+                prepareKeys: { self.keys },
+                addKeys: { _ in
+                    try await Task.sleep(for: .milliseconds(100))
+                    self.steps.append("added 1")
+                    throw PlatformWalletError.walletOperation("raw")
+                })
+        }
+        while steps.isEmpty { await Task.yield() }
+        let second = try await DWIdentityKeyUpgrader.ensureKeys(
+            lacksKeys: { self.steps.append("ask 2"); return true },
+            prepareKeys: { self.keys },
+            addKeys: { _ in self.steps.append("added 2") })
+
+        XCTAssertTrue(second, "One that failed does not stop the next")
+        XCTAssertEqual(steps, ["ask 1", "added 1", "ask 2", "added 2"])
+        let failed = await first.result
+        XCTAssertThrowsError(try failed.get())
     }
 }

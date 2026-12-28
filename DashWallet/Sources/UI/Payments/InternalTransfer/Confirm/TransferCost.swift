@@ -133,6 +133,12 @@ struct TransferCost: Equatable {
         marked(CurrencyExchanger.shared.fiatAmountString(for: Decimal(credits) / creditsPerDash), precision)
     }
 
+    /// A fee in DASH with its value in the local currency: "~ 0.001 DASH (≈ $0.03)".
+    @MainActor static func dashAndFiatText(duffs: UInt64, _ precision: Precision) -> String {
+        let fiat = CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)
+        return marked("\(duffs.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(fiat))", precision)
+    }
+
     static func marked(_ amount: String, _ precision: Precision) -> String {
         switch precision {
         case .exact:

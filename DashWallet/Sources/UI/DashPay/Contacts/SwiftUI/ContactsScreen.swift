@@ -25,6 +25,10 @@ final class ContactsViewModel: ObservableObject {
     @Published var contacts: [ContactItem] = []
     @Published var incomingRequests: [ContactItem] = []
     @Published var outgoingRequests: [ContactItem] = []
+    /// Requests that are on their way, or may be, and have no stored row yet.
+    @Published var unsettledRequests: [ContactItem] = []
+    /// How a request ended after its own screen was closed.
+    @Published private(set) var missedNotice: ContactActionNotice?
 
     /// Contact ids with an in-flight accept/ignore so their buttons
     /// disable instead of double-submitting.
@@ -86,7 +90,7 @@ final class ContactsViewModel: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             let results = (try? await service.searchUsernames(prefix: trimmed, limit: 12)) ?? []
             guard !Task.isCancelled else { return }
-            let known = Set((contacts + incomingRequests + outgoingRequests).map(\.contactIdentityId))
+            let known = Set((contacts + incomingRequests + outgoingRequests + unsettledRequests).map(\.contactIdentityId))
             let ownId = DWCurrentUserIdentityInfo.shared.identityId
             networkSearchResults = results.filter {
                 !known.contains($0.identityId) && $0.identityId != ownId
@@ -105,6 +109,8 @@ final class ContactsViewModel: ObservableObject {
         service.$contacts.assign(to: &$contacts)
         service.$incomingRequests.assign(to: &$incomingRequests)
         service.$outgoingRequests.assign(to: &$outgoingRequests)
+        service.$unsettledRequests.assign(to: &$unsettledRequests)
+        service.$missedNotice.assign(to: &$missedNotice)
         // Another screen can add the pair (Send to a username does) while this
         // tab stays on screen under its sheet.
         service.$platformConfirmedDashPayIdentities
@@ -117,7 +123,11 @@ final class ContactsViewModel: ObservableObject {
     }
 
     var isEmpty: Bool {
-        contacts.isEmpty && incomingRequests.isEmpty && outgoingRequests.isEmpty
+        contacts.isEmpty && incomingRequests.isEmpty && outgoingRequests.isEmpty && unsettledRequests.isEmpty
+    }
+
+    func dropMissedNotice() {
+        service.dropMissedNotice()
     }
 
     func refresh() {
@@ -162,10 +172,7 @@ final class ContactsViewModel: ObservableObject {
     /// The IdentityUpdate fee's limit for the confirm sheet, with its
     /// equivalent in the user's local currency: "Up to 0.002 DASH (≈ THB 2.10)".
     var enableDashPayFeeText: String {
-        let duffs = SwiftDashSDKContactsService.enableDashPayFeeLimitCredits
-            / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-        let fiat = CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)
-        return TransferCost.marked("\(duffs.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(fiat))", .limit)
+        SwiftDashSDKContactsService.identityKeysFeeText
     }
 
     /// True right after a successful enable — drives the one-off success
@@ -342,6 +349,17 @@ struct ContactsScreen: View {
                 Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
             } message: {
                 Text(viewModel.errorMessage ?? "")
+            }
+            // The Add Contact screen shows it itself while it is open.
+            .alert(
+                viewModel.missedNotice?.title ?? "",
+                isPresented: Binding(
+                    get: { viewModel.missedNotice != nil && !showingAddContact },
+                    set: { if !$0 { viewModel.dropMissedNotice() } })
+            ) {
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
+            } message: {
+                Text(viewModel.missedNotice?.message ?? "")
             }
             .onAppear { viewModel.refresh() }
             .task { await viewModel.keepRequestsCurrent() }
@@ -524,7 +542,7 @@ struct ContactsScreen: View {
                     ForEach(entries(filteredOutgoing, section: .outgoing)) { entry in
                         let item = entry.item
                         cardRow {
-                            ContactRow(item: item, showPendingBadge: true)
+                            ContactRow(item: item, showPendingBadge: item.hold == nil)
                         }
                         .onTapGesture { selectedContact = item }
                         .onAppear { viewModel.resolveUsernameIfNeeded(item) }
@@ -690,7 +708,9 @@ struct ContactsScreen: View {
     private var filteredContacts: [ContactItem] { viewModel.contacts.filter { !$0.isHidden && matches($0) } }
     private var filteredHidden: [ContactItem] { viewModel.contacts.filter { $0.isHidden && matches($0) } }
     private var filteredIncoming: [ContactItem] { viewModel.incomingRequests.filter(matches) }
-    private var filteredOutgoing: [ContactItem] { viewModel.outgoingRequests.filter(matches) }
+    private var filteredOutgoing: [ContactItem] {
+        (viewModel.unsettledRequests + viewModel.outgoingRequests).filter(matches)
+    }
 
     private func entries(
         _ items: [ContactItem],

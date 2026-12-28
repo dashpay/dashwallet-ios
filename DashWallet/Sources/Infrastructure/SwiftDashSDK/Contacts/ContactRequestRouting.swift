@@ -82,12 +82,39 @@ enum ContactActionOutcome: Equatable {
     /// request through a key exchange pays, so an error of it that carries no
     /// class counts as "may have been sent".
     static func of(_ error: Error, sentOn step: ContactRequestStep?) -> ContactActionOutcome {
-        guard case let .sdk(underlying)? = error as? SwiftDashSDKContactsService.ServiceError else {
-            // The service raises its own errors only before it calls the SDK.
-            if error is SwiftDashSDKContactsService.ServiceError { return .refused(error.localizedDescription) }
+        guard let serviceError = error as? SwiftDashSDKContactsService.ServiceError else {
             return ofUnderlying(error, sentOn: step)
         }
-        return ofUnderlying(underlying, sentOn: step)
+        // The service raises its own errors only before it calls the SDK.
+        switch serviceError {
+        case .sdk(let underlying):
+            return ofUnderlying(underlying, sentOn: step)
+        case .noWallet, .authCancelled, .authFailed, .requestsNotRead, .requestWayChanged:
+            return .notSent(error.localizedDescription)
+        case .noModelContainer, .noIdentity, .requestNotFound, .needsNewerApp, .needsAgreement, .contactAskedFirst:
+            return .refused(error.localizedDescription)
+        }
+    }
+
+    /// Whether the contact has the request, or may have it.
+    var mayHaveReachedContact: Bool {
+        switch self {
+        case .sent, .alreadySent, .paidNotReadBack, .mayHaveBeenSent, .pending: return true
+        case .refused, .notSent: return false
+        }
+    }
+
+    /// The outcome without its text, for the log.
+    var logName: String {
+        switch self {
+        case .sent: return "sent"
+        case .alreadySent: return "alreadySent"
+        case .paidNotReadBack: return "paidNotReadBack"
+        case .mayHaveBeenSent: return "mayHaveBeenSent"
+        case .pending: return "pending"
+        case .refused: return "refused"
+        case .notSent: return "notSent"
+        }
     }
 
     private static func ofUnderlying(_ error: Error, sentOn step: ContactRequestStep?) -> ContactActionOutcome {

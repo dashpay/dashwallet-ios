@@ -288,6 +288,12 @@ struct CreateUsernameView: View {
     /// at this point — the alert reports the failed request and its OK
     /// finishes the flow (the request is re-sendable from Contacts).
     @State private var inviterContactErrorMessage: String? = nil
+    /// How the request to the inviter ended when it did not simply go out.
+    @State private var inviterContactNotice: ContactActionNotice? = nil
+    /// The inviter, whose contact request the user has to agree to pay for.
+    @State private var inviterToReview: DashPayUserLink? = nil
+    @State private var showInviterReviewQuestion = false
+    @State private var showInviterReview = false
     /// Normalized invitation URI when claiming (invitation mode); nil
     /// for the regular self-funded registration.
     var invitationURI: String? = nil
@@ -729,6 +735,37 @@ struct CreateUsernameView: View {
             }
         } message: {
             Text(inviterContactErrorMessage ?? "")
+        }
+        .alert(
+            inviterContactNotice?.title ?? "",
+            isPresented: Binding(
+                get: { inviterContactNotice != nil },
+                set: { if !$0 { inviterContactNotice = nil; finish() } }
+            )
+        ) {
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) {
+                inviterContactNotice = nil
+                finish()
+            }
+        } message: {
+            Text(inviterContactNotice?.message ?? "")
+        }
+        .alert(
+            String(localized: "Private contact request",
+                comment: "DashPay › Create username: title of the alert when the contact request to the person who sent the invitation is a private one, which costs a fee."),
+            isPresented: $showInviterReviewQuestion
+        ) {
+            Button(String(localized: "Review request",
+                comment: "DashPay › Create username: button, a verb: see what the private contact request to the inviter costs before it is sent.")) {
+                showInviterReview = true
+            }
+            Button(String(localized: "Not now", comment: ""), role: .cancel) { finish() }
+        } message: {
+            Text(String(localized: "A contact request to \(inviterToReview?.username ?? "") is private and paid from your Shielded balance. Nothing was sent yet.",
+                comment: "DashPay › Create username: text of the alert when the contact request to the inviter costs a fee. %@ = the inviter's username. Shielded = the wallet's private balance."))
+        }
+        .sheet(isPresented: $showInviterReview, onDismiss: finish) {
+            AddContactScreen(scannedLink: inviterToReview)
         }
         .alert(
             registrationRefusalTitle ?? String(localized: "Registration failed",
@@ -1235,8 +1272,15 @@ struct CreateUsernameView: View {
             inProgress = true
             defer { inProgress = false }
             do {
-                try await DWInvitationService.shared.sendContactRequestToInviter(username: inviter)
-                finish()
+                switch try await DWInvitationService.shared.sendContactRequestToInviter(username: inviter) {
+                case let .ended(outcome, inviterId):
+                    inviterContactNotice = ContactActionNotice(
+                        outcome: outcome, contactId: inviterId, name: inviter.withoutDashSuffix)
+                    if inviterContactNotice == nil { finish() }
+                case .needsAgreement(let link):
+                    inviterToReview = link
+                    showInviterReviewQuestion = true
+                }
             } catch {
                 inviterContactErrorMessage = error.localizedDescription
             }

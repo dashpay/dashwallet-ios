@@ -289,7 +289,7 @@ struct ContactProfileSheet: View {
             HStack(spacing: 6) {
                 Image(systemName: "hourglass")
                     .font(.system(size: 12))
-                Text(String(localized: "Contact Request Pending",
+                Text(contact.hold?.caption ?? String(localized: "Contact Request Pending",
                     comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet."))
                     .font(.system(size: 13, weight: .medium))
             }

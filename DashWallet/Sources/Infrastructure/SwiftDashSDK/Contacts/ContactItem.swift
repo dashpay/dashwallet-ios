@@ -49,6 +49,8 @@ enum ContactRequestKind: Equatable, Sendable {
 
 /// Why no new request to a contact, and no answer to one, can go out now.
 enum ContactHold: Equatable, Sendable {
+    /// This process is sending it, which takes a minute or two.
+    case sending
     /// One was sent and nothing settled whether the network took it.
     case mayHaveBeenSent
     /// A private one is being paid for, or is paid for and not read back yet.
@@ -57,6 +59,10 @@ enum ContactHold: Equatable, Sendable {
     /// The state as a contact row's second line.
     var caption: String {
         switch self {
+        case .sending:
+            return String(
+                localized: "Sending… This takes a minute or two",
+                comment: "DashPay › Contacts, Add contact: second line of a row while the app sends the user's private contact request or answer to this person. Keep it short.")
         case .mayHaveBeenSent:
             return String(
                 localized: "Checking whether it was sent",
