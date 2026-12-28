@@ -13,13 +13,14 @@ on:
   push:
     branches:
       - develop
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 # Pull request runs share a group per branch, so a new push cancels the old run.
-# A develop push gets its own group per commit, so each develop commit keeps its
-# own result.
+# A develop push or a dispatch gets its own group per commit, so each develop
+# commit keeps its own result.
 concurrency:
   group: static-checks-${{ github.ref }}${{ github.event_name != 'pull_request' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

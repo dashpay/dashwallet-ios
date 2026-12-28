@@ -234,6 +234,23 @@ def check_superseded_runs(unit_tests):
     return problems
 
 
+STATIC_CHECKS = ".github/workflows/static-checks.yml"
+
+
+def check_static_checks_per_commit(static_checks):
+    concurrency, problems = static_checks.get("concurrency", {}), []
+    expected = ("static-checks-${{ github.ref }}"
+                "${{ github.event_name != 'pull_request' && format('-{0}', github.sha) || '' }}")
+    if concurrency.get("group") != expected:
+        problems.append("the group is not the ref, plus the commit for non-pull-request runs: {}".format(
+            concurrency.get("group")))
+    if concurrency.get("cancel-in-progress") != "${{ github.event_name == 'pull_request' }}":
+        problems.append("cancel-in-progress is not limited to pull requests")
+    if "develop" not in ((triggers(static_checks).get("push") or {}).get("branches") or []):
+        problems.append("no push trigger on develop")
+    return problems
+
+
 def check_pre_merge_item(template):
     items = [line for line in template.splitlines() if line.startswith("- [ ]")
              and all(part in line for part in ("release-dashpay-testflight.yml", "appstore-schema-release.yml",
@@ -416,6 +433,18 @@ class StaticChecks(unittest.TestCase):
         self.assertEqual(check_superseded_runs(unit), [])
         for broken in (shared_dispatch, per_commit_pushes, cancels_develop):
             self.assertNotEqual(check_superseded_runs(broken), [], "the check missed a broken copy")
+
+    def test_every_develop_commit_keeps_its_own_static_checks_run(self):
+        static = load(STATIC_CHECKS)
+        shared = copy.deepcopy(static)
+        shared["concurrency"]["group"] = "static-checks-${{ github.ref }}"
+        cancels = copy.deepcopy(static)
+        cancels["concurrency"]["cancel-in-progress"] = True
+        no_push = copy.deepcopy(static)
+        no_push[True]["push"] = None
+        self.assertEqual(check_static_checks_per_commit(static), [])
+        for broken in (shared, cancels, no_push):
+            self.assertNotEqual(check_static_checks_per_commit(broken), [], "the check missed a broken copy")
 
     def test_pr_template_has_one_pre_merge_release_run_item(self):
         template = read(PR_TEMPLATE)
