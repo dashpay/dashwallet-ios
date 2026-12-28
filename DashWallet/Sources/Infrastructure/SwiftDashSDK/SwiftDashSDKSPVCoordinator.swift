@@ -1374,25 +1374,34 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         var errorDescription: String? {
             switch self {
             case .dataDirectory(let error):
-                return String(localized: "Failed to create SPV data directory: \(error.localizedDescription)", comment: "Core sync (SPV) error")
+                return String(localized: "Failed to create SPV data directory: \(error.localizedDescription)",
+                    comment: "Core sync (SPV) error, shown when blockchain sync cannot start: the folder for the sync data could not be created. %@ = the system's error text.")
             case .spvClient(let error):
-                return String(localized: "Failed to start SPV client: \(error.localizedDescription)", comment: "Core sync (SPV) error")
+                return String(localized: "Failed to start SPV client: \(error.localizedDescription)",
+                    comment: "Core sync (SPV) error: the light blockchain sync client (SPV) failed to start. %@ = the system's error text.")
             case .stopSpv(let error):
-                return String(localized: "Failed to stop SPV client: \(error.localizedDescription)", comment: "Core sync (SPV) error")
+                return String(localized: "Failed to stop SPV client: \(error.localizedDescription)",
+                    comment: "Core sync (SPV) error: the sync client (SPV, the light blockchain sync) failed to stop. %@ = the system's error text.")
             case .walletImport(let error):
-                return String(localized: "Failed to import wallet: \(error.localizedDescription)", comment: "Core sync (SPV) error")
+                return String(localized: "Failed to import wallet: \(error.localizedDescription)",
+                    comment: "Core sync (SPV) error, shown when blockchain sync cannot start: the wallet could not be loaded into the sync client. %@ = the system's error text.")
             case .walletIdMismatch:
-                return String(localized: "Imported wallet ID mismatch", comment: "Core sync (SPV) error")
+                return String(localized: "Imported wallet ID mismatch", comment: "Core sync (SPV) error: the wallet loaded into the sync client has a different ID than expected.")
             case .runtimeNotRunning:
-                return String(localized: "Core SPV cannot restart because the wallet runtime is not running", comment: "Core sync (SPV) error")
+                return String(localized: "Core SPV cannot restart because the wallet runtime is not running",
+                    comment: "Core sync (SPV) error: blockchain sync cannot be restarted because the wallet itself is not running.")
             case .devnetNotConfigured:
-                return String(localized: "Devnet is not configured. Set the Quorum URL and Devnet Name in Settings → Devnet Settings.", comment: "Core sync (SPV) error")
+                return String(localized: "Devnet is not configured. Set the Quorum URL and Devnet Name in Settings → Devnet Settings.",
+                    comment: "Core sync error: the developer network (devnet) is not set up. Quorum URL, Devnet Name = field names; Settings → Devnet Settings = menu.")
             case .devnetPeerDiscoveryFailed(let quorumURL):
-                return String(localized: "No devnet peers could be discovered from \(quorumURL)/masternodes. Check the Quorum URL and that the devnet is reachable.", comment: "Core sync (SPV) error: the devnet Quorum URL")
+                return String(localized: "No devnet peers could be discovered from \(quorumURL)/masternodes. Check the Quorum URL and that the devnet is reachable.",
+                    comment: "Core sync error: no devnet peers were found. %@ = the devnet Quorum URL the user entered (a web address). Quorum URL is a field name.")
             case .superseded:
-                return String(localized: "The network changed while Core SPV was starting.", comment: "Core sync (SPV) error")
+                return String(localized: "The network changed while Core SPV was starting.",
+                    comment: "Core sync (SPV) error: the selected network was changed while blockchain sync (SPV) was starting.")
             case .networkSwitchPending:
-                return String(localized: "Core SPV was not restarted because a network switch is in progress.", comment: "Core sync (SPV) error")
+                return String(localized: "Core SPV was not restarted because a network switch is in progress.",
+                    comment: "Core sync (SPV) error: blockchain sync (SPV) was not restarted because the app is switching to another network.")
             }
         }
     }
@@ -1400,7 +1409,8 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     private struct HostUnsupportedNetwork: LocalizedError {
         let network: Network
         var errorDescription: String? {
-            String(localized: "Platform SDK does not support \(WalletEnvironment.displayName(of: network))", comment: "Wallet setup error")
+            String(localized: "Platform SDK does not support \(WalletEnvironment.displayName(of: network))",
+                comment: "Wallet setup error when the wallet cannot start: the Platform SDK cannot work on this network. %@ = network name (e.g. Mainnet).")
         }
     }
 }

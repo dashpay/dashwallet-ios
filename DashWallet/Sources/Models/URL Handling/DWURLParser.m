@@ -222,7 +222,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// dropped and the link keeps its own label. `BIP70URI` reads `req-sender` and `req-label` as
 /// `sender` and `label`, so neither is passed on: the URI carries one sender and one label, the
 /// ones decided here. A scanned link (`namingSender` NO) keeps `req-sender`, so the payment parser
-/// refuses a callback that no scan can send.
+/// refuses a callback that no scan can send. An opened link whose required callback names its
+/// `sender` keeps it required, as that one app: the new Send then pays it only from Core, the one
+/// route that calls the app back.
 + (nullable NSURL *)paymentURLWithParams:(NSDictionary<NSString *, NSString *> *)params
                             namingSender:(BOOL)namingSender {
     NSMutableDictionary<NSString *, NSString *> *mutableParams = [params mutableCopy];
@@ -234,6 +236,7 @@ NS_ASSUME_NONNULL_BEGIN
         return nil;
     }
     NSString *ownLabel = mutableParams[@"label"] ?: mutableParams[@"req-label"];
+    BOOL requiresSender = mutableParams[@"req-sender"] != nil;
     [mutableParams removeObjectsForKeys:@[ @"sender", @"label", @"req-label" ]];
     if (namingSender) {
         [mutableParams removeObjectForKey:@"req-sender"];
@@ -241,8 +244,12 @@ NS_ASSUME_NONNULL_BEGIN
 
     if (sender) {
         mutableParams[@"sender"] = sender;
+        if (namingSender && requiresSender) {
+            mutableParams[@"req-sender"] = sender;
+        }
         mutableParams[@"label"] = [NSString stringWithFormat:
-                                                NSLocalizedString(@"Application %@ is requesting a payment to", nil),
+                                                NSLocalizedString(@"Application %@ is requesting a payment to",
+                                                                  @"Send › payment request from another app: label above the recipient address. %@ = the name of the app that sent the request."),
                                                 sender];
     }
     else if (ownLabel) {

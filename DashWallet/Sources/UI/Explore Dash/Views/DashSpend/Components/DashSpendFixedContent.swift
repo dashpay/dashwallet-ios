@@ -37,8 +37,7 @@ struct DashSpendFixedContent: View {
 
     private var actionEnabled: Bool {
         !quantities.isEmpty &&
-        viewModel.error == nil &&
-        !viewModel.isLoading &&
+        viewModel.canPay &&
         !viewModel.isProcessingPayment
     }
 
@@ -64,13 +63,15 @@ struct DashSpendFixedContent: View {
 
             DashSpendMultiplePanel(
                 denominations: denominations,
+                iconName: viewModel.denominationIconName,
                 quantities: $quantities,
                 actionEnabled: actionEnabled,
                 inProgress: viewModel.isProcessingPayment,
                 error: viewModel.error,
-                showCost: !quantities.isEmpty && viewModel.error == nil,
+                showCost: viewModel.showsCostLine(cart: quantities),
                 costMessage: viewModel.costMessage,
                 inventoryLimits: viewModel.denominationInventory.reduce(into: [:]) { $0[Decimal($1.key)] = $1.value },
+                totalCap: viewModel.cartTotalCap,
                 onContinue: onAction,
                 onReset: { quantities.removeAll() }
             )
@@ -121,7 +122,7 @@ private class FixedPreviewViewModel: DashSpendPayViewModel {
             latitude: nil, longitude: nil, website: nil, phone: nil,
             logoLocation: nil, coverImage: nil, source: "ctx"
         )
-        super.init(merchant: merchant, provider: .ctx)
+        super.init(merchant: merchant, provider: .ctx, dependencies: .preview())
         merchantTitle = "Domino's"
         denominations = [5, 25, 50]
     }

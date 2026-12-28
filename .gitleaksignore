@@ -18,5 +18,5 @@ f383b7a8aac5bf7aeb29c4a2a7f7cec54832e2de:DashWallet/Sources/Models/Uphold/DWUpho
 DashWalletTests/CoreShieldedDrainStoreTests.swift:generic-api-key:136
 DashWalletTests/CoreShieldedDrainStoreTests.swift:generic-api-key:165
 
-# QRScannerTests: a WIF-shaped test constant, scanned back as is. Not a real key.
+# Test fixture in QRScannerTests (develop, #1089): a WIF-shaped string the scanner test must return unchanged, not a real key.
 DashWalletTests/QRScannerTests.swift:generic-api-key:40

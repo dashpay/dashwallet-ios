@@ -41,15 +41,17 @@ final class RefundAddressViewModel: ObservableObject {
     @Published private(set) var isOnline: Bool
 
     var addressLabel: String {
-        String(localized: "Refund address", comment: "Dash DEX / dex_refund_address_field_label")
+        String(localized: "Refund address", comment: "Dash DEX › Buy Dash › Refund address: label of the field for the address that gets the coins back if the swap fails.")
     }
 
     var subtitle: String {
-        return String(localized: "If the swap fails, your \(coin.code) will be returned to this address. Make sure it's a \(coin.code) address from a wallet you control.\n\nYour swap cannot be processed without a refund address.", comment: "Dash DEX / dex_refund_address_description")
+        return String(localized: "If the swap fails, your \(coin.code) will be returned to this address. Make sure it's a \(coin.code) address from a wallet you control.\n\nYour swap cannot be processed without a refund address.",
+            comment: "Dash DEX › Buy Dash › Refund address: description under the title. First %@ = the coin's ticker (e.g. BTC), second %@ = the same ticker.")
     }
 
     var placeholderText: String {
-        String(localized: "Enter refund address", comment: "Dash DEX")
+        String(localized: "Enter refund address",
+            comment: "Dash DEX › Buy Dash › Refund address: placeholder of the field for the address that gets the coins back if the swap fails.")
     }
 
     var isContinueEnabled: Bool {
@@ -62,7 +64,8 @@ final class RefundAddressViewModel: ObservableObject {
 
     var addressValidationErrorMessage: String? {
         guard showAddressError else { return nil }
-        return String(localized: "That refund address isn't a valid \(coin.code) address.", comment: "Dash DEX / dex_error_invalid_refund_address")
+        return String(localized: "That refund address isn't a valid \(coin.code) address.",
+            comment: "Dash DEX › Buy Dash › Refund address: error under the address field. %@ = the coin's ticker (e.g. BTC).")
     }
 
     init(
@@ -147,7 +150,8 @@ final class RefundAddressViewModel: ObservableObject {
         guard let destination = SwiftDashSDKReceiveAddressReader.receiveAddress(),
               !destination.isEmpty else {
             logger.error("Swap: buy order not created for \(coin.code, privacy: .public): no receive address")
-            orderError = String(localized: "Unable to determine your Dash receive address.", comment: "Dash DEX")
+            orderError = String(localized: "Unable to determine your Dash receive address.",
+                comment: "Dash DEX › Buy Dash › Refund address: error when the wallet's address to receive the Dash could not be read.")
             return nil
         }
 
@@ -178,7 +182,8 @@ final class RefundAddressViewModel: ObservableObject {
             logger.error(
                 "Swap: buy order failed for \(coin.code, privacy: .public): \(error) — code: \(SwapKitErrorCopy.logCode(of: raw), privacy: .public)")
             orderError = raw.isEmpty
-                ? String(localized: "We couldn't save this swap order. Please try again.", comment: "Dash DEX")
+                ? String(localized: "We couldn't save this swap order. Please try again.",
+                    comment: "Dash DEX › Buy Dash › Refund address: error when the swap order could not be created. Order = a swap request.")
                 : raw
             return nil
         }

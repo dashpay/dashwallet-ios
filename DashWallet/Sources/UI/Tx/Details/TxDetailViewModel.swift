@@ -16,6 +16,7 @@
 //
 
 import Combine
+import CoreData
 import DashUIKit
 import UIKit
 
@@ -116,6 +117,7 @@ final class TxDetailViewModel: ObservableObject {
 
     private let recoveryInputs: AnyPublisher<TxDetailModel.RecoveryInput, Never>
     private var recoveryObservation: AnyCancellable?
+    private var accountingObservation: AnyCancellable?
     private var started = false
     /// Single-flight guard shared by the retry and the removal.
     private var isBusy = false
@@ -154,6 +156,26 @@ final class TxDetailViewModel: ObservableObject {
         // A swap order shown before its Dash transaction exists changes status
         // while the screen is up.
         model.observeSwapOrderPlaceholder { [weak self] in self?.rebuild() }
+
+        // A transaction opened before the selected wallet's accounting arrived
+        // has no amount or direction yet: the rows are rebuilt once it lands.
+        if model.transaction.sdkNetAmount == nil {
+            let txid = model.transaction.txHashData
+            accountingObservation = NotificationCenter.default.publisher(for: .NSManagedObjectContextDidSave)
+                .filter { TransactionObserver.saveTouchesAccounting($0) }
+                .map { _ in txid }
+                .prepend(txid) // The save may have preceded presentation of this snapshot.
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] id in
+                    guard let self,
+                          let refreshed = SwiftDashSDKWalletSource.fetch(txid: id),
+                          self.model.applyAccounting(refreshed) else { return }
+                    self.accountingObservation = nil
+                    self.loadFiatAmount()
+                    self.rebuild()
+                    self.model.resolveExplorerFee { [weak self] in self?.rebuild() }
+                }
+        }
     }
 
     /// Reads the transaction's metadata on a background thread and rebuilds

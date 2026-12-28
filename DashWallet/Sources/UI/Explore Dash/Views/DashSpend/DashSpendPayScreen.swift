@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import Combine
 import SwiftUI
 import DashUIKit
 import SDWebImageSwiftUI
@@ -36,6 +37,9 @@ struct DashSpendPayScreen: View {
     @State private var errorMessage = ""
     @State private var errorTitle = ""
     @State private var quantities: [Decimal: Int] = [:]
+    /// From the purchase sheet's appearance until it has left the screen, its closing animation included.
+    @State private var isPurchaseSheetOnScreen = false
+    @State private var outcomeSpeech = CardsRelayOutcomeSpeech()
     let onPurchaseSuccess: ((Data) -> Void)?
 
     init(
@@ -88,7 +92,17 @@ struct DashSpendPayScreen: View {
                     }
                 })
 
-                if viewModel.isFixedDenomination {
+                if let notice = viewModel.cardsRelayNotice {
+                    // CardsRelay without a usable offer: only the message, no list and no keyboard.
+                    DashSpendCardsRelayNoticeBody(
+                        merchantIconUrl: viewModel.merchantIconUrl,
+                        merchantTitle: viewModel.merchantTitle,
+                        isMixing: viewModel.isMixing,
+                        dashBalance: viewModel.isMixing ? viewModel.coinJoinBalance : viewModel.walletBalance,
+                        currencySymbol: viewModel.currencySymbol,
+                        notice: notice
+                    )
+                } else if viewModel.isFixedDenomination {
                     // Fixed amounts are bought only as a cart.
                     DashSpendFixedContent(
                         viewModel: viewModel,
@@ -120,14 +134,48 @@ struct DashSpendPayScreen: View {
         .onDisappear {
             viewModel.unsubscribeFromAll()
         }
+        // VoiceOver hears a CardsRelay outcome when it replaces the loading message or the form, without exploring
+        // the screen again; one that arrives under a sheet or a dialog is said when that closes. Said only while the
+        // app is active and the PIN screen does not cover it; otherwise it is not repeated later, it stays readable.
+        .onChange(of: viewModel.cardsRelayAnnouncement) { announcement in
+            guard let announcement else { return }
+            announceIfHeard(outcomeSpeech.arrived(announcement, notice: viewModel.cardsRelayNotice,
+                                                  isCovered: isFormCovered))
+        }
+        .onChange(of: isFormCovered) { isCovered in
+            if !isCovered { announceIfHeard(outcomeSpeech.uncovered(notice: viewModel.cardsRelayNotice)) }
+        }
         .onChange(of: viewModel.isUserSignedIn) { isSignedIn in
             if !isSignedIn {
                 presentationMode.wrappedValue.dismiss()
             }
         }
-        .sheet(isPresented: isPurchaseSheetPresented, onDismiss: { viewModel.purchaseSheetDidDismiss() }) {
+        .onChange(of: viewModel.cardsRelayLoadChanges) { _ in pruneCartToOffer() }
+        .sheet(isPresented: isPurchaseSheetPresented, onDismiss: {
+            viewModel.purchaseSheetDidDismiss()
+            viewModel.confirmSheetDidClose()
+            isPurchaseSheetOnScreen = false
+        }) {
             DashSpendPurchaseSheet(viewModel: viewModel, onConfirm: purchaseGiftCard)
+                .onAppear { isPurchaseSheetOnScreen = true }
         }
+    }
+
+    /// Whether the purchase sheet or a dialog of this screen covers the form.
+    private var isFormCovered: Bool {
+        viewModel.purchaseSheet != nil || isPurchaseSheetOnScreen || showErrorDialog || showCustomErrorDialog
+            || pendingPurchase != nil
+    }
+
+    private func announceIfHeard(_ message: String?) {
+        guard let message, UIApplication.shared.applicationState == .active,
+              !WalletLifecycleOverlayPresenter.shared.lockScreenVisible else { return }
+        Self.announce(message)
+    }
+
+    /// Replaces the cart with the one the view model keeps for the latest CardsRelay offer.
+    private func pruneCartToOffer() {
+        quantities = viewModel.applyPrunedCart(quantities)
     }
 
     /// The sheet follows the view model's state. A swipe down reaches the view model as a
@@ -144,7 +192,8 @@ struct DashSpendPayScreen: View {
     private var overlays: some View {
         if justAuthenticated {
             ToastView(
-                text: String(localized: "Logged in to DashSpend account", comment: "DashSpend"),
+                text: String(localized: "Logged in to DashSpend account",
+                    comment: "DashSpend › Buy gift card screen: short message shown after the user signed in. DashSpend is a feature name."),
                 icon: .system("checkmark.circle")
             )
             .frame(height: 20)
@@ -152,7 +201,7 @@ struct DashSpendPayScreen: View {
         }
 
         if showConfirmToast {
-            ToastView(text: String(localized: "Gift card purchase successful", comment: "DashSpend"))
+            ToastView(text: String(localized: "Gift card purchase successful", comment: "DashSpend › Buy gift card screen: short message shown after a gift card was bought."))
                 .frame(height: 20)
                 .padding(.bottom, 30)
         }
@@ -163,7 +212,7 @@ struct DashSpendPayScreen: View {
                 icon: .system("exclamationmark.triangle.fill"),
                 heading: errorTitle,
                 textBlock1: errorMessage,
-                positiveButtonText: String(localized: "OK", comment: ""),
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                 positiveButtonAction: { showErrorDialog = false }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -175,9 +224,10 @@ struct DashSpendPayScreen: View {
             LegacyModalDialog(
                 style: .warning,
                 icon: .system("exclamationmark.triangle.fill"),
-                heading: String(localized: "Confirmation pending", comment: "Gift card payment result unknown"),
+                heading: String(localized: "Confirmation pending",
+                    comment: "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet."),
                 textBlock1: pendingPurchase.notice,
-                positiveButtonText: String(localized: "OK", comment: ""),
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                 positiveButtonAction: {
                     self.pendingPurchase = nil
                     presentationMode.wrappedValue.dismiss()
@@ -195,7 +245,7 @@ struct DashSpendPayScreen: View {
                 icon: .system("exclamationmark.triangle.fill"),
                 heading: errorTitle,
                 textBlock1: errorMessage,
-                positiveButtonText: String(localized: "Close", comment: ""),
+                positiveButtonText: String(localized: "Close", comment: "DashSpend › buy a gift card: button that closes the error dialog."),
                 positiveButtonAction: { showCustomErrorDialog = false },
                 negativeButtonText: viewModel.contactSupportButtonText,
                 negativeButtonAction: {
@@ -258,8 +308,9 @@ struct DashSpendPayScreen: View {
     private func showPurchaseError(_ error: Error) {
         DashSpendPayViewModel.logPurchaseFailure(error)
         if let error = error as? DashSpendError {
-            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend")
-            errorMessage = error.errorDescription ?? String(localized: "Error", comment: "")
+            errorTitle = String(localized: "Purchase Failed",
+                comment: "DashSpend › Buy gift card screen: title of the error dialog when buying a gift card failed.")
+            errorMessage = error.errorDescription ?? String(localized: "Error", comment: "Title of an error alert. Noun.")
 
             if case .customError = error {
                 showCustomErrorDialog = true
@@ -267,20 +318,88 @@ struct DashSpendPayScreen: View {
                 showErrorDialog = true
             }
         } else if SendInFlight.isRefusal(error as NSError) {
-            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend")
+            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend › Buy gift card screen: title of the error dialog when buying a gift card failed.")
             errorMessage = error.localizedDescription
             showErrorDialog = true
         } else {
-            errorTitle = !error.localizedDescription.isEmpty ? error.localizedDescription : String(localized: "Error", comment: "")
+            errorTitle = !error.localizedDescription.isEmpty ? error.localizedDescription : String(localized: "Error", comment: "Title of an error alert. Noun.")
             errorMessage = error.localizedDescription
             showErrorDialog = true
         }
     }
 
     private func showSignInError() {
-        errorTitle = String(localized: "Sign in required", comment: "Alert title")
-        errorMessage = String(localized: "You need to sign in to DashSpend to purchase gift cards.", comment: "DashSpend")
+        errorTitle = String(localized: "Sign in required",
+            comment: "DashSpend › Buy gift card screen: title of the dialog when the user must sign in to the gift card provider first.")
+        errorMessage = String(localized: "You need to sign in to DashSpend to purchase gift cards.",
+            comment: "DashSpend › Buy gift card screen: message of the Sign in required dialog. DashSpend is a feature name.")
         showErrorDialog = true
+    }
+}
+
+/// The CardsRelay body while no list can be shown: the intro, the amount at $0, the message and a disabled Continue.
+/// The loading line is grey in the middle; a refusal is a red caption above Continue.
+private struct DashSpendCardsRelayNoticeBody: View {
+    let merchantIconUrl: String
+    let merchantTitle: String
+    let isMixing: Bool
+    let dashBalance: UInt64
+    let currencySymbol: String
+    let notice: CardsRelayNotice
+
+    private var isLoading: Bool { notice == .loading }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 20) {
+                DashSpendPayIntro(
+                    merchantIconUrl: merchantIconUrl,
+                    merchantTitle: merchantTitle,
+                    isMixing: isMixing,
+                    dashBalance: dashBalance
+                )
+                DashSpendAmountView(currencySymbol: currencySymbol, amount: "0")
+                    .frame(height: 85)
+            }
+            .padding(.top, 10)
+            .padding(.horizontal, 20)
+
+            if isLoading {
+                Text(notice.message)
+                    .font(.subhead)
+                    .foregroundColor(.dash.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 20)
+            } else {
+                Spacer(minLength: 0)
+                Text(notice.message)
+                    .font(.caption)
+                    .foregroundColor(.dash.red)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
+            }
+
+            DashButton(
+                text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
+                isEnabled: false,
+                action: {}
+            )
+            .padding(.horizontal, 40)
+            .padding(.bottom, 20)
+        }
+    }
+}
+
+extension DashSpendPayScreen {
+    /// Posts `message` to VoiceOver at high priority, so the speech of a focus change does not cut it off.
+    static func announce(_ message: String) {
+        var text = AttributedString(message)
+        text.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(text).post()
     }
 }
 
@@ -310,9 +429,10 @@ private struct DashSpendPurchaseSheet: View {
     private var title: String {
         switch sheet {
         case .confirm, .waitingForProvider:
-            return String(localized: "Confirm", comment: "DashSpend")
+            return String(localized: "Confirm", comment: "DashSpend › buy a gift card: title of the sheet where the user confirms the gift card purchase.")
         case .priceUpdated:
-            return String(localized: "Price updated", comment: "DashSpend")
+            return String(localized: "Price updated",
+                comment: "DashSpend › Price updated dialog: sheet title, the gift card provider now asks a higher price than the user confirmed.")
         case nil:
             return ""
         }
@@ -367,9 +487,11 @@ private struct DashSpendPurchaseSheet: View {
                 merchantIconUrl: viewModel.merchantIconUrl,
                 originalPrice: snapshot.price,
                 discount: snapshot.discount,
+                youPay: snapshot.approval.fiatAmount,
                 dashAmount: snapshot.approval.amount,
                 quantities: snapshot.quantities.isEmpty ? nil : snapshot.quantities,
                 isWaiting: isWaiting,
+                readsAsPremium: viewModel.readsAsPremium(snapshot.discount),
                 maxHeight: contentHeightLimit,
                 onConfirm: { onConfirm(snapshot) },
                 onCancel: { viewModel.dismissPurchaseSheet() }
@@ -395,12 +517,216 @@ private struct DashSpendPurchaseSheet: View {
     DashSpendPayScreen(previewViewModel: DashSpendPayFixedPreviewViewModel())
 }
 
+#Preview("CardsRelay loading") {
+    DashSpendCardsRelayNoticePreview(notice: .loading)
+}
+
+#Preview("CardsRelay unavailable") {
+    DashSpendCardsRelayNoticePreview(notice: .unavailable)
+}
+
+#Preview("CardsRelay sold out") {
+    DashSpendCardsRelayNoticePreview(notice: .soldOut)
+}
+
+#Preview("CardsRelay could not load") {
+    DashSpendCardsRelayNoticePreview(notice: .couldNotLoad)
+}
+
+/// A notice body with fixed values, for the previews.
+private struct DashSpendCardsRelayNoticePreview: View {
+    let notice: CardsRelayNotice
+
+    var body: some View {
+        DashSpendCardsRelayNoticeBody(
+            merchantIconUrl: "",
+            merchantTitle: "Mock Number",
+            isMixing: false,
+            dashBalance: 100_000_000,
+            currencySymbol: "$",
+            notice: notice
+        )
+        .background(Color.dash.primaryBackground)
+    }
+}
+
+#Preview("CardsRelay re-read with a choice") {
+    DashSpendFixedContentPreview(quantities: [25: 1], card: .previewCard(soldOut: nil))
+}
+
+#Preview("CardsRelay choice gone") {
+    DashSpendFixedContentPreview(quantities: [:], card: .previewCard(soldOut: 25))
+}
+
+#Preview("CardsRelay premium") {
+    DashSpendFixedContentPreview(quantities: [10: 1], card: .previewCard(soldOut: nil, savingsBasisPoints: -150))
+}
+
+#Preview("CardsRelay insufficient funds") {
+    DashSpendFixedContentPreview(quantities: [25: 1], card: .previewCard(soldOut: nil),
+                                 walletRefusal: DashSpendError.insufficientFunds)
+}
+
+#Preview("CardsRelay range") {
+    DashSpendRangeContentPreview()
+}
+
+private extension CardsRelayMerchant {
+    /// A fixed card of $10, $25, $50 and $100 with 5 cards of each in stock, except `soldOut` (a face value), which
+    /// has none; every card saves `savingsBasisPoints` (negative: a premium).
+    static func previewCard(soldOut: Int?, savingsBasisPoints: Int = 500) -> CardsRelayMerchant {
+        let denominations = [10, 25, 50, 100].map { value in
+            CardsRelayFixedDenomination(amount: CardsRelayAmount(text: "\(value)"),
+                                        stock: value == soldOut ? 0 : 5,
+                                        savingsBasisPoints: value == soldOut ? nil : savingsBasisPoints)
+        }
+        return CardsRelayMerchant(id: "preview-card", isEnabled: true, redeemType: .number,
+                                  lowestSavingsBasisPoints: savingsBasisPoints, denominations: .fixed(denominations))
+    }
+
+    /// A range card of $5 to $200: 5% up to $52.50, 4% above.
+    static let previewRangeCard = CardsRelayMerchant(
+        id: "preview-range", isEnabled: true, redeemType: .number, lowestSavingsBasisPoints: 400,
+        denominations: .range(min: CardsRelayAmount(text: "5"), max: CardsRelayAmount(text: "200"),
+                              bands: [CardsRelaySavingsBand(min: CardsRelayAmount(text: "5"),
+                                                            max: CardsRelayAmount(text: "52.50"), basisPoints: 500),
+                                      CardsRelaySavingsBand(min: CardsRelayAmount(text: "52.50"),
+                                                            max: CardsRelayAmount(text: "200"), basisPoints: 400)]))
+}
+
+/// Answers every CardsRelay read with `card`; no network.
+private struct DashSpendPreviewCatalogue: CardsRelayCatalogueReading {
+    let card: CardsRelayMerchant
+
+    func merchant(id: String) async throws -> CardsRelayMerchant { card }
+}
+
+/// Thrown by every preview stand-in call a preview never makes, so none pretends to succeed.
+private struct DashSpendPreviewUnavailable: Error {}
+
+/// A signed-in session whose orders all fail; no Keychain, no network.
+@MainActor
+private final class DashSpendPreviewSession: CTXGiftCardOrdering {
+    var isUserSignedIn: Bool { true }
+    var isUserSignedInPublisher: AnyPublisher<Bool, Never> { Just(true).eraseToAnyPublisher() }
+
+    func getMerchant(merchantId: String) async throws -> MerchantResponse { throw DashSpendPreviewUnavailable() }
+
+    func purchaseGiftCard(merchantId: String, fiatAmount: String, fiatCurrency: String,
+                          cryptoCurrency: String) async throws -> GiftCardResponse {
+        throw DashSpendPreviewUnavailable()
+    }
+}
+
+#if PIGGYCARDS_ENABLED
+extension DashSpendPreviewSession: PiggyCardsGiftCardOrdering {
+    func getGiftCards(country: String, sourceId: String, merchantId: String) async throws -> [PiggyCardsGiftcard] {
+        throw DashSpendPreviewUnavailable()
+    }
+
+    func orderGiftCards(merchantId: String, lineItems: [PiggyCardsRepository.OrderLineItem],
+                        fiatCurrency: String, cryptoCurrency: String) async throws -> GiftCardInfo {
+        throw DashSpendPreviewUnavailable()
+    }
+}
+#endif
+
+/// Pays nothing: every payment fails.
+private struct DashSpendPreviewPayments: GiftCardPaying {
+    func payWithDashUrl(url paymentUrlString: String, awaitAcceptance: Bool,
+                        validate: @escaping (Confirmation) async throws -> Void) async throws -> Data {
+        throw DashSpendPreviewUnavailable()
+    }
+
+    func payGiftCardOrder(address: String, amount: UInt64) async throws -> Data { throw DashSpendPreviewUnavailable() }
+}
+
+/// Records nothing.
+private struct DashSpendPreviewPurchases: GiftCardPurchaseRecording {
+    func record(_ purchase: GiftCardPurchaseRecord) {}
+}
+
+extension DashSpendPayViewModel.Dependencies {
+    /// What every preview view model runs on: stand-ins that touch no singleton, Keychain, wallet or network. The
+    /// catalogue answers with `card`, or fails when there is none.
+    @MainActor
+    static func preview(card: CardsRelayMerchant? = nil) -> DashSpendPayViewModel.Dependencies {
+        let session = DashSpendPreviewSession()
+        let catalogue: any CardsRelayCatalogueReading = card.map { DashSpendPreviewCatalogue(card: $0) }
+            ?? DashSpendPreviewNoCatalogue()
+        #if PIGGYCARDS_ENABLED
+        return DashSpendPayViewModel.Dependencies(ctx: session, piggyCards: session, cardsRelay: session,
+                                                  cardsRelayCatalogue: catalogue,
+                                                  payments: DashSpendPreviewPayments(),
+                                                  purchases: DashSpendPreviewPurchases())
+        #else
+        return DashSpendPayViewModel.Dependencies(ctx: session, cardsRelay: session, cardsRelayCatalogue: catalogue,
+                                                  payments: DashSpendPreviewPayments(),
+                                                  purchases: DashSpendPreviewPurchases())
+        #endif
+    }
+}
+
+/// The catalogue of a preview with no CardsRelay card: every read fails.
+private struct DashSpendPreviewNoCatalogue: CardsRelayCatalogueReading {
+    func merchant(id: String) async throws -> CardsRelayMerchant { throw DashSpendPreviewUnavailable() }
+}
+
+/// The fixed-card content of the CardsRelay card `card`, loaded the way the screen loads it. «Re-read with a choice»:
+/// $10, $25, $50 and $100 in stock, the cart holds one $25 card, so the cost line and Continue are on and the panel
+/// says «One card per order». «Choice gone»: the $25 card is sold out and the cart is empty, so the $25 «+» is off.
+/// Fixed values, no network.
+private struct DashSpendFixedContentPreview: View {
+    @State var quantities: [Decimal: Int]
+    @StateObject private var viewModel: DashSpendPayFixedPreviewViewModel
+
+    init(quantities: [Decimal: Int], card: CardsRelayMerchant, walletRefusal: Error? = nil) {
+        _quantities = State(initialValue: quantities)
+        _viewModel = StateObject(wrappedValue: DashSpendPayFixedPreviewViewModel(provider: .cardsRelay, card: card,
+                                                                                walletRefusal: walletRefusal))
+    }
+
+    var body: some View {
+        DashSpendFixedContent(viewModel: viewModel, quantities: $quantities, onAction: {})
+            .background(Color.dash.primaryBackground)
+            // The screen sets the amount from the cart as it is edited; here the cart is given, so it is set once
+            // the offer has loaded.
+            .onChange(of: viewModel.cardsRelayLoadChanges) { _ in
+                let total = quantities.reduce(Decimal(0)) { $0 + $1.key * Decimal($1.value) }
+                viewModel.updateTotalAmount(total, quantities: quantities)
+            }
+    }
+}
+
+/// The range content of a CardsRelay range card ($5 to $200), loaded the way the screen loads it, with $52.75 typed:
+/// the cost line at 4% and Continue on. Fixed values, no network.
+private struct DashSpendRangeContentPreview: View {
+    @State private var quantities: [Decimal: Int] = [:]
+    @StateObject private var viewModel = DashSpendPayFixedPreviewViewModel(provider: .cardsRelay,
+                                                                           card: .previewRangeCard)
+
+    var body: some View {
+        DashSpendFlexibleContent(viewModel: viewModel, quantities: $quantities, onAction: { _ in })
+            .background(Color.dash.primaryBackground)
+            .onChange(of: viewModel.cardsRelayLoadChanges) { _ in viewModel.input = "52.75" }
+    }
+}
+
 private class DashSpendPayFixedPreviewViewModel: DashSpendPayViewModel {
     override var isMixing: Bool { false }
     override func subscribeToUpdates() {}
     override func unsubscribeFromAll() {}
 
-    init() {
+    /// What the wallet checks refuse in this preview; nil for none.
+    private let walletRefusal: Error?
+
+    /// Sets `walletRefusal` instead of checking the wallet and the network, so the preview shows a fixed outcome.
+    override func checkAmountForErrors() { error = walletRefusal }
+
+    /// With `card`, the CardsRelay offer loads from a catalogue that answers with it.
+    init(provider: GiftCardProvider = .ctx, card: CardsRelayMerchant? = nil, walletRefusal: Error? = nil) {
+        self.walletRefusal = walletRefusal
+        let providerId = provider == .cardsRelay ? "cardsrelay" : "ctx"
         let merchant = ExplorePointOfUse(
             id: 2,
             name: "Domino's",
@@ -416,8 +742,8 @@ private class DashSpendPayFixedPreviewViewModel: DashSpendPayViewModel {
                     redeemType: "online",
                     giftCardProviders: [
                         ExplorePointOfUse.Merchant.GiftCardProviderInfo(
-                            providerId: "ctx", savingsPercentage: 500,
-                            denominationsType: "fixed", sourceId: nil
+                            providerId: providerId, savingsPercentage: 500,
+                            denominationsType: "fixed", sourceId: card?.id
                         )
                     ]
                 )
@@ -435,12 +761,17 @@ private class DashSpendPayFixedPreviewViewModel: DashSpendPayViewModel {
             phone: nil,
             logoLocation: nil,
             coverImage: nil,
-            source: "ctx"
+            source: providerId
         )
-        super.init(merchant: merchant, provider: .ctx)
+        super.init(merchant: merchant, provider: provider, dependencies: .preview(card: card))
         merchantTitle = "Domino's"
         isFixedDenomination = true
-        denominations = [5, 25, 50, 100]
+        if card == nil {
+            denominations = [5, 25, 50, 100]
+        } else {
+            // The read the screen starts when the Confirm sheet closes; it loads the offer from the catalogue above.
+            confirmSheetDidClose()
+        }
     }
 }
 
@@ -486,7 +817,7 @@ private class DashSpendPayPreviewViewModel: DashSpendPayViewModel {
             coverImage: nil,
             source: "ctx"
         )
-        super.init(merchant: merchant, provider: .ctx)
+        super.init(merchant: merchant, provider: .ctx, dependencies: .preview())
         merchantTitle = "Amazon"
         minimumAmount = 5
         maximumAmount = 100

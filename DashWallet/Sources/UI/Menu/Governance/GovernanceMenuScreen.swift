@@ -39,7 +39,7 @@ struct GovernanceMenuScreen: View {
                 }
             })
 
-            TopIntro(title: String(localized: "Governance", comment: "Governance"))
+            TopIntro(title: String(localized: "Governance", comment: "Governance: screen title; the screen holds the masternode tools of the Dash network's governance."))
                 .padding(.leading, 20)
                 .padding(.trailing, 60)
                 .padding(.top, 10)
