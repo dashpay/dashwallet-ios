@@ -251,6 +251,12 @@ final class PlatformRefusalTests: XCTestCase {
         XCTAssertFalse(PlatformRefusal.isUnconfirmedOutcome(coded))
         XCTAssertFalse(PlatformRefusal.textMayNameRefusal(coded))
 
+        XCTAssertTrue(PlatformRefusal.isUnconfirmedOutcome(
+            PlatformWalletError.privateContactRequestPending("x", payment: .maybeSent)))
+        XCTAssertFalse(
+            PlatformRefusal.isUnconfirmedOutcome(PlatformWalletError.privateContactRequestPending("x", payment: notSent)),
+            "It names an earlier request that holds the contact")
+
         XCTAssertFalse(PlatformRefusal.isUnconfirmedOutcome(PlatformWalletError.unknown("x")))
         XCTAssertTrue(PlatformRefusal.textMayNameRefusal(PlatformWalletError.unknown("x")))
     }
@@ -298,6 +304,41 @@ final class PlatformRefusalTests: XCTestCase {
             XCTAssertNotNil(message, "\(code)")
             XCTAssertFalse(message?.contains("raw text") ?? true, "\(code)")
         }
+    }
+
+    func testShouldWordEveryRefusalOfAPrivateContactRequest() throws {
+        let refusals: [PlatformWalletError] = [
+            .keyExchangeNoShieldedFunds("raw text", payment: notSent),
+            .keyExchangeShieldedBalanceNotKnown("raw text", payment: notSent),
+            .keyExchangeSigningKeyMissing("raw text", payment: notSent),
+            .keyExchangeRecipientUnavailable("raw text", payment: notSent),
+            .keyExchangePending("raw text", payment: notSent),
+            .keyExchangeAlreadyEstablished("raw text", payment: notSent),
+            .keyExchangeReadNotSettled("raw text", payment: notSent),
+            .keyExchangeSigningTurnedOff("raw text", payment: notSent),
+            .privateContactPaymentsNotRestored("raw text", payment: notSent),
+            .privateContactRecoveryUnsupported("raw text", payment: notSent),
+            .sdkPinnedBelowProtocolVersion("raw text", payment: notSent),
+        ]
+        var messages: Set<String> = []
+        for error in refusals {
+            let message = try XCTUnwrap(PlatformRefusal.userMessage(for: error), "\(error)")
+            XCTAssertFalse(message.contains("raw text"), message)
+            XCTAssertTrue(message.hasSuffix("Nothing was sent."), message)
+            messages.insert(message)
+        }
+        XCTAssertEqual(messages.count, refusals.count)
+
+        let retryable = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+        XCTAssertNotEqual(
+            PlatformRefusal.userMessage(for: PlatformWalletError.keyExchangeReadNotSettled("raw", payment: retryable)),
+            PlatformRefusal.userMessage(for: PlatformWalletError.keyExchangeReadNotSettled("raw", payment: notSent)))
+    }
+
+    func testShouldWordAHeldShieldedBalanceAsEveryPaymentScreenDoes() {
+        XCTAssertEqual(
+            PlatformRefusal.userMessage(for: PlatformWalletError.shieldedBalanceHeld("raw", payment: notSent)),
+            NotSentReason.earlierPaymentPending.localizedMessage)
     }
 
     func testShouldLeaveTheCallersWordingForAnErrorItDoesNotWord() {

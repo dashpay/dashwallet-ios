@@ -103,11 +103,11 @@ final class ShieldedIdentityActivityTests: XCTestCase {
         XCTAssertEqual(title(), String(localized: "Internal Transfer", comment: ""), "an own row wins over the record")
     }
 
-    func testOnlyAnUnknownKindIsAShieldedSpend() {
+    func testAKindTheAppDoesNotKnowIsNoShieldedSpend() {
         let unknown = PersistentShieldedActivity(
             walletId: Data(), accountIndex: 0, entryId: Data(repeating: 3, count: 32), kindTag: 42, direction: 1,
             status: 1, amount: 1_000, fee: 0, hasFee: false, blockHeight: 0, hasBlockHeight: false, createdAtMs: 0,
             identityId: Data(), counterparty: Data(), memo: Data(), noteCmxs: Data(), spentNullifiers: Data())
-        XCTAssertEqual(ShieldedActivityItem(row: unknown).kind, .shieldedSpend)
+        XCTAssertEqual(ShieldedActivityItem(row: unknown).kind, .unknown)
     }
 }

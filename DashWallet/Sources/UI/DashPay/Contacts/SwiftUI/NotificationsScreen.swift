@@ -84,6 +84,7 @@ struct NotificationsScreen: View {
             viewedKeysAtEntry = options.viewedNotificationEventKeys.map(Set.init)
             viewModel.refresh()
         }
+        .task { await viewModel.keepRequestsCurrent() }
         .onDisappear {
             markViewed()
         }
@@ -284,7 +285,7 @@ struct NotificationsScreen: View {
                             .font(.system(size: 11, weight: .medium))
                     }
                     .foregroundColor(.dashGolden)
-                } else {
+                } else if event.item.hold == nil {
                     AcceptPillButton { viewModel.accept(event.item) }
                     IgnoreCircleButton { viewModel.ignore(event.item) }
                 }
@@ -357,9 +358,19 @@ struct NotificationsScreen: View {
                     .scaledSystemFont(size: 14, relativeTo: .subheadline)
                     .foregroundColor(.dash.primaryText)
                     .lineLimit(2)
-                Text(Self.timestampFormatter.string(from: event.date))
-                    .font(.system(size: 11))
-                    .foregroundColor(.dash.secondaryText)
+                HStack(spacing: 6) {
+                    Text(Self.timestampFormatter.string(from: event.date))
+                        .font(.system(size: 11))
+                        .foregroundColor(.dash.secondaryText)
+                    if event.kind == .incomingRequest, event.item.requestKind == .keyExchange {
+                        PrivateRequestBadge()
+                    }
+                }
+                if event.kind == .incomingRequest, let hold = event.item.hold {
+                    Text(hold.caption)
+                        .font(.system(size: 11))
+                        .foregroundColor(.dash.secondaryText)
+                }
             }
             Spacer()
             accessory()

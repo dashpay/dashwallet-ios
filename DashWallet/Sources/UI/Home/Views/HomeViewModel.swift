@@ -2582,6 +2582,13 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     amountCreditsOverride: reconstructedAmountCredits,
                     destinationAddress: address,
                     isExternalDestination: address != nil && !isOwnDestination))
+            case ShieldedActivityItem.Kind.privateContactRequest.rawValue:
+                // The counterparty is the identity the request went to. The row's amount is the network's fee.
+                items.append(ShieldedActivityItem(
+                    row: row,
+                    amountCreditsOverride: reconstructedAmountCredits,
+                    destinationAddress: row.counterparty.count == 32 ? ScriptAddressCodec.base58Encode(row.counterparty) : nil,
+                    isExternalDestination: true))
             default:
                 items.append(ShieldedActivityItem(
                     row: row,

@@ -218,6 +218,10 @@ enum PlatformRefusal: Equatable {
     /// transition was sent and nothing settled whether Platform took it.
     static func isUnconfirmedOutcome(_ error: Error) -> Bool {
         switch error {
+        case PlatformWalletError.privateContactRequestPending(_, let payment):
+            // Paid for and not read back yet. Classed as not sent, it names an
+            // earlier request that holds the contact.
+            payment?.delivery == .maybeSent
         case SDKError.stateTransitionResultUnconfirmed,
              PlatformWalletError.transactionBroadcastUnconfirmed,
              PlatformWalletError.shieldedSpendUnconfirmed,
@@ -265,7 +269,10 @@ extension PlatformRefusal {
             return withDelivery(String(
                 localized: "The network does not accept the keys or key limits this change would give your identity.",
                 comment: "Identity update: the network refuses an added key or its limits"), payment?.delivery)
+        case PlatformWalletError.shieldedBalanceHeld:
+            return NotSentReason.earlierPaymentPending.localizedMessage
         default:
+            if let sentence = privateContactSentence(for: error) { return withDelivery(sentence, payment?.delivery) }
             return of(error).flatMap(sentence(for:)).map { withDelivery($0, payment?.delivery) }
         }
     }
@@ -334,6 +341,64 @@ extension PlatformRefusal {
             return String(
                 localized: "The network has paused this operation for now. Please try again later.",
                 comment: "Platform refusal: an emergency switch is on")
+        default:
+            return nil
+        }
+    }
+
+    /// The sentence for a private contact request the SDK refused before it paid
+    /// for one; `nil` for any other error.
+    private static func privateContactSentence(for error: Error) -> String? {
+        switch error {
+        case PlatformWalletError.keyExchangeNoShieldedFunds:
+            return String(
+                localized: "A private contact request is paid from your Shielded balance, which has no funds to spend.",
+                comment: "DashPay › Contacts: error when a private contact request cannot be paid for. Shielded = the wallet's private balance.")
+        case PlatformWalletError.keyExchangeShieldedBalanceNotKnown:
+            return String(
+                localized: "A private contact request is paid from your Shielded balance, which has not loaded yet. Try again in a moment.",
+                comment: "DashPay › Contacts: error when a private contact request cannot be paid for yet. Shielded = the wallet's private balance.")
+        case PlatformWalletError.keyExchangeSigningKeyMissing:
+            return String(
+                localized: "Your identity does not have the keys for private contact requests yet.",
+                comment: "DashPay › Contacts: error when the user's DashPay identity (account) lacks the keys a private contact request needs.")
+        case PlatformWalletError.keyExchangeRecipientUnavailable:
+            return String(
+                localized: "This person cannot receive private contact requests yet.",
+                comment: "DashPay › Contacts: error when the other person's DashPay identity (account) has no key a private contact request can be written to.")
+        case PlatformWalletError.keyExchangePending:
+            return String(
+                localized: "Your earlier private contact request to this person is not confirmed yet.",
+                comment: "DashPay › Contacts: error when an earlier private contact request to the same person is paid for and still waits for confirmation.")
+        case PlatformWalletError.keyExchangeAlreadyEstablished:
+            return String(
+                localized: "You already have a private connection with this person.",
+                comment: "DashPay › Contacts: error when the user asks for a new private connection with a person they already have one with.")
+        case PlatformWalletError.keyExchangeReadNotSettled:
+            let isRetryable = (error as? PlatformWalletError)?.isRetryable ?? false
+            return isRetryable
+                ? String(
+                    localized: "The private contact requests with this person could not be checked. Please try again.",
+                    comment: "DashPay › Contacts: error when the network's data that decides a private contact request was not complete, and trying again can help.")
+                : String(
+                    localized: "The private contact requests with this person could not be checked.",
+                    comment: "DashPay › Contacts: error when the network's data that decides a private contact request was not complete, and trying again at once does not help.")
+        case PlatformWalletError.keyExchangeSigningTurnedOff:
+            return String(
+                localized: "The network no longer accepts private contact requests.",
+                comment: "DashPay › Contacts: error when the network has switched off the keys that private contact requests are signed with.")
+        case PlatformWalletError.privateContactPaymentsNotRestored:
+            return String(
+                localized: "The wallet is still restoring your private payments. Please try again later.",
+                comment: "DashPay › Contacts: error when a contact request has to wait until the wallet restored its private payments.")
+        case PlatformWalletError.privateContactRecoveryUnsupported:
+            return String(
+                localized: "This app cannot keep private contact requests safe on this device, so they are turned off.",
+                comment: "DashPay › Contacts: error when the app's storage lacks what private contact requests need.")
+        case PlatformWalletError.sdkPinnedBelowProtocolVersion:
+            return String(
+                localized: "This version of the app does not support private contact requests on this network.",
+                comment: "DashPay › Contacts: error when the app works with an older version of the network's rules than private contact requests need.")
         default:
             return nil
         }

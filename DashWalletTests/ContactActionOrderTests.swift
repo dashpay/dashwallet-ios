@@ -89,7 +89,11 @@ final class ContactActionOrderTests: XCTestCase {
 
     /// The check as the contacts service runs it before a request goes out.
     private func check(read: Error? = nil, route: Result<ContactRequestRoute, Error>) async throws {
-        try await SwiftDashSDKContactsService.checkClassicalRequest(
+        try SwiftDashSDKContactsService.requireClassical(try await step(read: read, route: route))
+    }
+
+    private func step(read: Error? = nil, route: Result<ContactRequestRoute, Error>) async throws -> ContactRequestStep {
+        try await SwiftDashSDKContactsService.contactRequestStep(
             readKeyExchangeRequests: {
                 self.steps.append("read")
                 if let read { throw read }
@@ -122,6 +126,20 @@ final class ContactActionOrderTests: XCTestCase {
         }
     }
 
+    func testTheCheckNamesTheStepTheRouteAsksFor() async throws {
+        let expected: [(ContactRequestRoute, ContactRequestStep)] = [
+            (.classical, .classical), (.classicalKeysMissing, .enableDashPay),
+            (.keyExchange, .keyExchange), (.keyExchangeKeysMissing, .addKeyExchangeKeys),
+        ]
+        for (route, step) in expected {
+            let named = try await self.step(route: .success(route))
+            XCTAssertEqual(named, step, "\(route)")
+        }
+        let below = try await step(
+            read: PlatformWalletError.protocolVersionNotActive("15"), route: .success(.keyExchange))
+        XCTAssertEqual(below, .classical)
+    }
+
     func testRequestsThatCouldNotBeReadStopTheRequestInWords() async {
         let unread = await refusal(read: PlatformWalletError.walletOperation("raw SDK text"), route: .success(.classical))
         XCTAssertEqual(steps, ["read"])
@@ -144,7 +162,7 @@ final class ContactActionOrderTests: XCTestCase {
     func testTheContactRefusalsOfTheSDKHaveSentences() {
         let refusals: [PlatformWalletError] = [
             .privateContactStoreNotRead("raw SDK text"), .keyExchangeRequestsUsedUp("raw SDK text"),
-            .contactInfoNotFullyReadable("raw SDK text"),
+            .contactInfoNotFullyReadable("raw SDK text"), .privateContactRequestNeedsPrivateReply("raw SDK text"),
         ]
         let texts = refusals.map { SwiftDashSDKContactsService.ServiceError.sdk($0).localizedDescription }
         XCTAssertFalse(texts.contains { $0.contains("raw SDK text") }, "\(texts)")

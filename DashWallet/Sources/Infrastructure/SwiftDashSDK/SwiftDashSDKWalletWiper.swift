@@ -585,7 +585,10 @@ final class SwiftDashSDKWalletWiper: NSObject {
             try deleteCompletedMigrationSnapshots()
             switch self {
             case .manager(let manager, _):
+                // Read first: the deletion removes the rows that name them.
+                let identityIds = try manager.persistence?.identityIdsForWallet(walletId: walletId) ?? []
                 try manager.deleteWallet(walletId: walletId)
+                removeContactNameHints(ownerIds: identityIds)
             case .offline(let handler):
                 let identityIds = try handler.identityIdsForWallet(walletId: walletId)
                 // Keychain before SwiftData, for the same retry-safety reason
@@ -596,15 +599,19 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 }
                 try KeychainManager.shared.deleteAllIdentityPrivateKeys(forWalletId: walletId)
                 try handler.deleteWalletData(walletId: walletId)
+                removeContactNameHints(ownerIds: identityIds)
                 guard !preservingSharedSecrets else { return }
                 if try handler.walletRowCountAcrossNetworks(walletId: walletId) == 0 {
-                    let storage = WalletStorage()
-                    // The mnemonic last, so it stays available for a retry.
-                    try KeychainKeyExchangeWrappingKeyStorage().deleteWrappingKey(walletId: walletId)
-                    try storage.deleteMetadata(for: walletId)
-                    try storage.deleteMnemonic(for: walletId)
+                    try SwiftDashSDKWalletWiper.deleteSharedSecrets(of: walletId)
                 }
             }
+        }
+
+        /// The names the app kept for the contacts of the wallet's identities.
+        private func removeContactNameHints(ownerIds: [Data]) {
+#if DASHPAY
+            ContactNameHints.remove(ownerIds: ownerIds, from: .standard)
+#endif
         }
 
         /// Tears down a manager this backend owns. No-op for a borrowed live
@@ -1092,6 +1099,17 @@ final class SwiftDashSDKWalletWiper: NSObject {
         }
     }
 
+    /// What the Keychain holds once per wallet, for the deletion that has no
+    /// SDK manager to do it: the key that wraps the wallet's key exchange
+    /// secrets, its metadata and its mnemonic. The mnemonic goes last, so it
+    /// stays available for a retry.
+    static func deleteSharedSecrets(of walletId: Data) throws {
+        let storage = WalletStorage()
+        try KeychainKeyExchangeWrappingKeyStorage().deleteWrappingKey(walletId: walletId)
+        try storage.deleteMetadata(for: walletId)
+        try storage.deleteMnemonic(for: walletId)
+    }
+
     /// The full wipe's reset of the app stores kept in UserDefaults. These
     /// stores use UserDefaults + locks and are safe on the wipe queue. The
     /// retired CrowdNode keys go here too, so a wipe doesn't depend on the
@@ -1106,6 +1124,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
         ExternalAssetLockRecords.shared.resetForWipe()
         DashConnectStores.removeAllWallets(in: .standard)
         SPVChainResyncMarker.resetForWipe()
+#if DASHPAY
+        ContactNameHints.removeAll(from: .standard)
+#endif
     }
 
     /// Full per-wallet SwiftDashSDK deletion of a single wallet: the Rust
