@@ -202,6 +202,19 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
         XCTAssertTrue(publishRecord.hasCreditsMessage(scope()))
     }
 
+    func testAReadingThatStartedEarlierNeverReplacesTheStateALaterOneRecorded() {
+        let earlier = publishRecord.ticket(scope())
+        let later = ProfileShieldedAddressPublishRecord(defaults: defaults).ticket(scope())
+        publishRecord.setLastKnownState(.published, scope: scope(), since: later)
+        publishRecord.setLastKnownState(.notPublished, scope: scope(), since: earlier)
+        XCTAssertEqual(publishRecord.lastKnownState(scope()), .published, "an older reading overwrote a newer one")
+
+        // In start order, each reading replaces the one before.
+        let next = publishRecord.ticket(scope())
+        publishRecord.setLastKnownState(.notPublished, scope: scope(), since: next)
+        XCTAssertEqual(publishRecord.lastKnownState(scope()), .notPublished)
+    }
+
     func testATicketTakenAfterTheClearWrites() {
         publishRecord.clearAll()
         publishRecord.clear(walletIdHex: "ab01")
@@ -224,9 +237,9 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
 
     func testEachChangeOfTheLastKnownStateAndEachClearIsAnnounced() {
         let name = ProfileShieldedAddressPublishRecord.didChangeNotification
-        let ticket = publishRecord.ticket(scope())
         for change in [{ self.publishRecord.setLastKnownState(.published, scope: self.scope()) },
-                       { self.publishRecord.setLastKnownState(.notPublished, scope: self.scope(), since: ticket) },
+                       { self.publishRecord.setLastKnownState(.notPublished, scope: self.scope(),
+                                                             since: self.publishRecord.ticket(self.scope())) },
                        { self.publishRecord.clear(walletIdHex: "ab01") },
                        { self.publishRecord.clearAll() }] {
             let announced = expectation(forNotification: name, object: defaults)

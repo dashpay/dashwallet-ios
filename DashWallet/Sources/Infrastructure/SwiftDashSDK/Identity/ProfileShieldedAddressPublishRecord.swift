@@ -63,7 +63,7 @@ final class ProfileShieldedAddressPublishRecord {
     /// Sets the credits message of `scope` unless the record or the scope's wallet was cleared after `ticket`.
     func setCreditsMessage(_ scope: IdentityShieldedScope, since ticket: Ticket) {
         let written: Bool = Self.lock.withLock {
-            guard currentTicket(walletIdHex: scope.walletId.hexEncodedString()) == ticket,
+            guard isCurrent(ticket, walletIdHex: scope.walletId.hexEncodedString()),
                   let key = Self.key(Self.creditsMessageBase, scope) else { return false }
             defaults.set(true, forKey: key)
             return true
@@ -96,30 +96,40 @@ final class ProfileShieldedAddressPublishRecord {
     static let didChangeNotification = Notification.Name("ProfileShieldedAddressPublishRecordDidChange")
 
     /// The clears a write must not cross: taken when the operation behind the write starts (before its first
-    /// `await`), it makes the write a no-op once the whole record or the scope's wallet was cleared since.
-    struct Ticket: Equatable {
+    /// `await`), it makes the write a no-op once the whole record or the scope's wallet was cleared since. Its
+    /// `order` places the operation's start among all others, so a reading that started earlier never replaces
+    /// the last known state a later one recorded.
+    struct Ticket {
         fileprivate let all: Int
         fileprivate let wallet: Int
+        fileprivate let order: UInt64
     }
 
     func ticket(_ scope: IdentityShieldedScope) -> Ticket {
-        Self.lock.withLock { currentTicket(walletIdHex: scope.walletId.hexEncodedString()) }
+        Self.lock.withLock {
+            Self.orders &+= 1
+            return currentTicket(walletIdHex: scope.walletId.hexEncodedString(), order: Self.orders)
+        }
     }
 
     /// Sets the mark unless the record or the scope's wallet was cleared after `ticket` was taken.
     func recordMark(_ scope: IdentityShieldedScope, since ticket: Ticket) {
         Self.lock.withLock {
-            guard currentTicket(walletIdHex: scope.walletId.hexEncodedString()) == ticket else { return }
+            guard isCurrent(ticket, walletIdHex: scope.walletId.hexEncodedString()) else { return }
             recordMark(scope)
         }
     }
 
-    /// Replaces the last known state unless the record or the scope's wallet was cleared after `ticket` was taken.
+    /// Replaces the last known state unless the record or the scope's wallet was cleared after `ticket` was taken,
+    /// or a reading that started after it already recorded the state.
     func setLastKnownState(_ state: ProfileShieldedAddressPublishState, scope: IdentityShieldedScope,
                            since ticket: Ticket) {
         let written: Bool = Self.lock.withLock {
-            guard currentTicket(walletIdHex: scope.walletId.hexEncodedString()) == ticket,
+            guard isCurrent(ticket, walletIdHex: scope.walletId.hexEncodedString()),
                   let key = Self.key(Self.stateBase, scope) else { return false }
+            let recorded = ObjectIdentifier(defaults)
+            guard ticket.order >= Self.stateOrders[recorded]?[key] ?? 0 else { return false }
+            Self.stateOrders[recorded, default: [:]][key] = ticket.order
             defaults.set(state.rawValue, forKey: key)
             return true
         }
@@ -172,11 +182,20 @@ final class ProfileShieldedAddressPublishRecord {
 
     private static let lock = NSLock()
     private static var clears: [ObjectIdentifier: Clears] = [:]
+    /// The start order of every ticket taken in this run, and per state key the order of the reading that recorded it.
+    private static var orders: UInt64 = 0
+    private static var stateOrders: [ObjectIdentifier: [String: UInt64]] = [:]
 
     /// Call with the lock held.
-    private func currentTicket(walletIdHex: String) -> Ticket {
+    private func currentTicket(walletIdHex: String, order: UInt64) -> Ticket {
         let seen = Self.clears[ObjectIdentifier(defaults)] ?? Clears()
-        return Ticket(all: seen.all, wallet: seen.wallets[walletIdHex.lowercased()] ?? 0)
+        return Ticket(all: seen.all, wallet: seen.wallets[walletIdHex.lowercased()] ?? 0, order: order)
+    }
+
+    /// Call with the lock held: no clear since `ticket` was taken.
+    private func isCurrent(_ ticket: Ticket, walletIdHex: String) -> Bool {
+        let now = currentTicket(walletIdHex: walletIdHex, order: ticket.order)
+        return now.all == ticket.all && now.wallet == ticket.wallet
     }
 
     private func announceChange() {

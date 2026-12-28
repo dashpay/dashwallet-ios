@@ -636517,7 +636517,7 @@
       }
     },
     "Updating the profile…" : {
-      "comment" : "DashPay › My profile › Shielded address on profile: status while a change saved in Edit Profile is still being written to the profile, before this section reads it again."
+      "comment" : "DashPay › My profile › Shielded address on profile: status while a profile change (one saved in Edit Profile, or the shielded address the app adds by itself) is still being written, before this section reads the profile again. Also spoken by VoiceOver in DashPay › Edit profile while Save waits for that change."
     },
     "Upgrade" : {
       "comment" : "Home and More › DashPay row: button, a verb: start upgrading the wallet to DashPay (register a username). Keep it short: a small button.",
