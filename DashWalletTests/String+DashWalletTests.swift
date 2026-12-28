@@ -54,10 +54,9 @@ final class String_DashWallet: XCTestCase {
             let isCurrencySymbolAtTheEnd = (currencySymbolRange.location + currencySymbolRange.length) == format.count
 
             if !isCurrencySymbolAtTheBeginning && !isCurrencySymbolAtTheEnd {
-                // skip check for Persian formats "fa", "fa_IR"
-
+                // A format that opens with a left-to-right mark (Persian "fa", "fa_IR"; "en_SA" since iOS 27)
+                // takes the shortcut in `extractCurrencySymbol`, whatever the locale.
                 if format.hasPrefix(nullAndLeftToRight) {
-                    XCTAssert(item == "fa" || item == "fa_IR");
                     continue;
                 }
             }
