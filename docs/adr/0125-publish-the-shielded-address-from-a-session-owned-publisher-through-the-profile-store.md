@@ -15,11 +15,6 @@ Edit Profile at the same time, and a wallet can be wiped and the same seed impor
 read or a write is still running. The proved profile read is ADR-0117's; the session's Identity
 Shielded scope is ADR-0104's.
 
-The decision has to say who starts the write, where the facts that must outlive one screen live,
-how often a write is tried and retried, how a late read or write is kept from writing over a newer
-state, how Edit Profile and the automatic write share the profile, and how a refusal for credits
-is told to the holder.
-
 ## Decision drivers
 
 - No unasked spending: at most one automatic signed write per identity and network for a run of
@@ -107,10 +102,6 @@ and that every write after an `await` checks against a wipe ticket.
   write of this device between them can leave an older state until the next reading.
 - The ticket counters live in memory for the run of the app; they guard against a wipe in the same
   run, which is the only time a late result can exist.
-
-**Neutral**
-- Internal Transfer reads the last known state to decide the Simple-mode Identity Shielded source;
-  the record posts a change notification that the screen redraws on.
 
 ## Links
 

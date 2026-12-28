@@ -284,21 +284,6 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 2, "the attempt was given back: the same scope is tried after 60 s")
     }
 
-    func testAHostStopOfAWriteTheScopeChangedDuringWaitsForNothingWhenItComesBack() async {
-        let first = ready()
-        store.hold = true
-        store.outcomes = [.notSent(.scopeChanged), .published]
-        await tick()
-        // Another identity becomes the session's while the write runs, and the first comes back before 60 s pass.
-        _ = ready(scope(identity: 6))
-        store.hold = false
-        store.release()
-        await settle()
-        _ = ready(first)
-        await tick()
-        XCTAssertEqual(store.executions.filter { $0 == first }.count, 2, "the scope that comes back is tried at once")
-    }
-
     /// A `.scopeChanged` wait armed for `first`, then `change`; how many attempts the next tick adds.
     private func attemptsAfterAHostStop(then change: (IdentityShieldedScope) -> Void) async -> Int {
         let first = ready()
@@ -325,12 +310,17 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(added, 1, "the scope the store holds now is tried at once")
     }
 
-    func testAHostStopWaitEndsWhenTheScopeGoesAwayAndComesBack() async {
-        let added = await attemptsAfterAHostStop { first in
-            store.scope = scope(identity: 6)
-            store.scope = first
-        }
-        XCTAssertEqual(added, 1)
+    func testAHostStopEndsNoWaitWhenTheScopeWentAwayAndCameBackDuringTheWrite() async {
+        let first = ready()
+        store.hold = true
+        store.outcomes = [.notSent(.scopeChanged)]
+        await tick()
+        store.scope = scope(identity: 6)
+        store.scope = first
+        store.hold = false
+        store.release()
+        await tick()
+        XCTAssertEqual(store.executions, [first, first], "the scope changed since the attempt started: tried at once")
     }
 
     func testAFailedReadWaitStandsWhenTheScopeGoesAwayAndComesBack() async {
