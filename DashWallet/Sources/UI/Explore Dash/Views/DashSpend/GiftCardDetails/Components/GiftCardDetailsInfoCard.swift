@@ -30,11 +30,15 @@ struct GiftCardDetailsInfoCard: View {
     var onRetryLoading: (() -> Void)? = nil
     /// The card is bought and not there yet: says so in the barcode's place, and leaves out what speaks of a number.
     var isOnItsWay: Bool = false
+    /// The order state of a CardsRelay purchase; its message and refund rows replace the provider's own states.
+    var cardsRelay: CardsRelayCardState?
     var copiesCodeOnRedeem = false
     let onRedeemLink: (String) -> Void
     let onCopy: (String) -> Void
 
     private var isClaimLink: Bool { card?.isClaimLink ?? false }
+    @Environment(\.displayScale)
+    private var displayScale
 
     private func isSquareBarcode(_ image: UIImage) -> Bool {
         image.size.width == image.size.height
@@ -42,8 +46,12 @@ struct GiftCardDetailsInfoCard: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            barcodeSection
-            detailsRowsSection
+            if let received = cardsRelay?.cards.first {
+                cardsRelayCardSection(CardsRelayCardContent(received))
+            } else {
+                barcodeSection
+                detailsRowsSection
+            }
         }
         .background(Color.dash.secondaryBackground)
         .cornerRadius(20)
@@ -51,7 +59,16 @@ struct GiftCardDetailsInfoCard: View {
 
     @ViewBuilder
     private var barcodeSection: some View {
-        if isClaimLink {
+        if let message = cardsRelay?.message {
+            messageBlock(message)
+        } else if cardsRelay != nil {
+            // The stored read is not looked at yet: the place is kept and nothing is said.
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(UIColor.systemGray6))
+                .frame(height: 72)
+                .padding(.horizontal, 6)
+                .padding(.top, 6)
+        } else if isClaimLink {
             EmptyView()
         } else if let barcodeImage = card?.barcodeImage {
             Image(uiImage: barcodeImage)
@@ -117,6 +134,137 @@ struct GiftCardDetailsInfoCard: View {
         }
     }
 
+    // MARK: - A received CardsRelay card
+
+    /// With a redeem link the link comes first; otherwise the barcode leads, as for the other providers.
+    private func cardsRelayCardSection(_ content: CardsRelayCardContent) -> some View {
+        VStack(spacing: 2) {
+            if content.link == nil {
+                cardsRelayBarcode(content)
+            }
+
+            textValueRow(title: String(localized: "Original Price", comment: "DashSpend › Gift card details: row title, the gift card's value before the discount."), value: formattedPrice)
+
+            cardsRelayLink(content)
+
+            if let challenge = content.challenge {
+                cardValueRow(title: String(localized: "Challenge", comment: "DashSpend › Gift card details: row title, a noun: the challenge code the gift card web page asks for."), value: challenge,
+                             onCopy: { onCopy(challenge) })
+            }
+
+            if content.link != nil {
+                cardsRelayBarcode(content)
+            }
+
+            if let number = content.number {
+                cardValueRow(title: String(localized: "Card number", comment: "DashSpend › Gift card details: row title, the gift card's number."), value: number,
+                             onCopy: { onCopy(number) })
+            }
+
+            if let pin = content.pin {
+                cardValueRow(title: String(localized: "Card PIN", comment: "DashSpend › Gift card details: row title, the gift card's PIN code."), value: pin,
+                             onCopy: { onCopy(pin) })
+            }
+
+            if content.showsCashierInstructions {
+                cashierInstructionsRow(text: content.cashierInstruction)
+            }
+        }
+        .padding(.horizontal, 14)
+    }
+
+    @ViewBuilder
+    private func cardsRelayBarcode(_ content: CardsRelayCardContent) -> some View {
+        switch content.barcode {
+        case let .picture(image, isWide):
+            // White behind it in dark mode too, and no smoothing, so that a till can read it.
+            let width = CardsRelayBarcodeRenderer.displayWidth(
+                modules: image.size.width, maxWidth: isWide ? min(290, UIScreen.main.bounds.width - 84) : 180,
+                displayScale: displayScale)
+            Image(uiImage: image)
+                .interpolation(.none)
+                .resizable()
+                .frame(width: width, height: isWide ? 100 : width)
+                .padding(8)
+                .background(Color.white)
+                .cornerRadius(8)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .accessibilityLabel(Text(String(localized: "Gift card barcode", comment: "DashSpend › Gift card details: VoiceOver label of the picture of the gift card's barcode.")))
+        case .text(let value):
+            cardValueRow(title: String(localized: "Barcode", comment: "DashSpend › Gift card details: row title, a noun: the text value of a gift card barcode that could not be drawn as a picture."), value: value,
+                         onCopy: { onCopy(value) })
+        case nil:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func cardsRelayLink(_ content: CardsRelayCardContent) -> some View {
+        switch content.link {
+        case .open(let url):
+            // The title and its action on one line: a value row would put the action under an empty value.
+            HStack {
+                Text(String(localized: "Redeem page", comment: "DashSpend › Gift card details: row title, a noun: the web page where the gift card is claimed."))
+                    .font(.subheadMedium)
+                    .foregroundColor(.dash.tertiaryText)
+
+                Spacer()
+
+                Button(action: { onRedeemLink(url.absoluteString) }) {
+                    Text(String(localized: "See card details", comment: "DashSpend › Gift card details: button, a verb phrase: open the redeem web page that shows the gift card's details."))
+                        .font(.footnote)
+                        .fontWeight(.medium)
+                        .foregroundColor(.dash.blue)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.vertical, 12)
+        case .text(let text):
+            cardValueRow(title: String(localized: "Redeem link", comment: "DashSpend › Gift card details: row title, a noun: the web address where the gift card is claimed, shown as text because it cannot be opened."), value: text,
+                         onCopy: { onCopy(text) })
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func messageBlock(_ message: CardsRelayCardState.Message) -> some View {
+        VStack(spacing: 4) {
+            Text(message.title)
+                .font(.subheadMedium)
+                .foregroundColor(.dash.primaryText)
+
+            ForEach(message.lines, id: \.self) { line in
+                Text(line)
+                    .font(.footnote)
+                    .foregroundColor(.dash.tertiaryText)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 20)
+        .frame(maxWidth: .infinity, minHeight: 72)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(UIColor.systemGray6)))
+        .padding(.horizontal, 6)
+        .padding(.top, 6)
+        // One element for VoiceOver: the state is read as a whole.
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var refundRows: some View {
+        if let amount = cardsRelay?.shownRefundAmount {
+            textValueRow(title: String(localized: "Refunded amount", comment: "DashSpend › Gift card details: row title, a noun: the amount of Dash returned to the wallet for a refunded order."), value: "\(amount) DASH")
+        }
+
+        if let txId = cardsRelay?.shownRefundTxId {
+            cardValueRow(title: String(localized: "Refund transaction ID", comment: "DashSpend › Gift card details: row title, a noun: the identifier of the Dash transaction that returned the payment."), value: txId,
+                         isCutInMiddle: true, onCopy: { onCopy(txId) })
+        }
+    }
+
     @ViewBuilder
     private var detailsRowsSection: some View {
         if isClaimLink {
@@ -178,18 +326,24 @@ struct GiftCardDetailsInfoCard: View {
                     )
                 }
 
+                refundRows
+
                 if !isOnItsWay {
-                    multilineValueRow(
-                        title: String(localized: "Cashier instructions", comment: "DashSpend › Gift card details: row title, what to tell the cashier."),
-                        value: String(
-                            localized: "Tell the cashier that you'd like to pay with a gift card and share the card number and pin.",
-                            comment: "DashSpend › Gift card details: in-store instruction for paying with the gift card. Pin = the card's PIN code."
-                        )
-                    )
+                    cashierInstructionsRow()
                 }
             }
             .padding(.horizontal, 14)
         }
+    }
+
+    private func cashierInstructionsRow(text: String? = nil) -> some View {
+        multilineValueRow(
+            title: String(localized: "Cashier instructions", comment: "DashSpend › Gift card details: row title, what to tell the cashier."),
+            value: text ?? String(
+                localized: "Tell the cashier that you'd like to pay with a gift card and share the card number and pin.",
+                comment: "DashSpend › Gift card details: in-store instruction for paying with the gift card. Pin = the card's PIN code."
+            )
+        )
     }
 
     private func textValueRow(title: String, value: String) -> some View {
@@ -208,7 +362,8 @@ struct GiftCardDetailsInfoCard: View {
         .padding(.vertical, 12)
     }
 
-    private func cardValueRow(title: String, value: String, onCopy: @escaping () -> Void) -> some View {
+    private func cardValueRow(title: String, value: String, isCutInMiddle: Bool = false,
+                              onCopy: @escaping () -> Void) -> some View {
         HStack(alignment: .center) {
             Text(title)
                 .font(.subheadMedium)
@@ -220,14 +375,22 @@ struct GiftCardDetailsInfoCard: View {
                 Text(value)
                     .font(.subheadline)
                     .foregroundColor(.dash.primaryText)
+                    // A transaction id is far longer than the row, and copy takes the whole of it. Any other value
+                    // may be read out to a cashier.
+                    .lineLimit(isCutInMiddle ? 1 : nil)
+                    .truncationMode(isCutInMiddle ? .middle : .tail)
+                    .fixedSize(horizontal: false, vertical: cardsRelay != nil && !isCutInMiddle)
+                    .multilineTextAlignment(cardsRelay == nil ? .leading : .trailing)
 
                 Button(action: onCopy) {
                     Icon(name: .custom("icon_copy_outline", maxHeight: 14))
                         .tint(.dash.primaryText)
                 }
+                .accessibilityLabel(Text(String(localized: "Copy \(title)", comment: "DashSpend › Gift card details: VoiceOver label of the copy button next to a row, a verb. %@ = the row's title, such as Card number.")))
             }
         }
-        .frame(height: 42, alignment: .center)
+        // A CardsRelay row grows with its value; the other providers' rows keep their height.
+        .frame(minHeight: 42, maxHeight: cardsRelay == nil ? 42 : nil, alignment: .center)
     }
 
     private func multilineValueRow(title: String, value: String) -> some View {
@@ -339,6 +502,47 @@ struct GiftCardDetailsInfoCard: View {
         onCopy: { _ in }
     )
     .padding()
+    .background(Color.dash.primaryBackground)
+}
+
+#Preview("CardsRelay order states") {
+    let states: [CardsRelayCardState] = [
+        .init(order: .waiting), .init(order: .waiting, isTakingLonger: true), .init(order: .underpaid),
+        .init(order: .expired), .init(order: .cancelled), .init(order: .refundPending),
+        .init(order: .refunded, refundAmount: "0.51234567", refundTxId: String(repeating: "ab12", count: 16)),
+        .init(order: .refunded), .init(order: .rejected), .init(order: .waiting, notice: .signInRequired),
+        .init(order: .waiting, notice: .otherAccount),
+    ]
+    ScrollView {
+        ForEach(states.indices, id: \.self) { index in
+            GiftCardDetailsInfoCard(
+                formattedPrice: "$25.00", card: nil, isLoadingCardDetails: false, hasBeenPollingForLongTime: false,
+                loadingError: nil, isOnItsWay: true, cardsRelay: states[index], onRedeemLink: { _ in },
+                onCopy: { _ in })
+        }
+        .padding()
+    }
+    .background(Color.dash.primaryBackground)
+}
+
+#Preview("CardsRelay cards") {
+    func card(barcode: String? = "1111222233334444", format: String? = "code128", number: String? = "1111-2222",
+              url: String? = nil) -> CardsRelayCardState {
+        CardsRelayCardState(cards: [CardsRelayStoredCard(
+            redeemType: nil, number: number, pin: number == nil ? nil : "0000", barcodeValue: barcode,
+            barcodeFormat: format, redeemUrl: url, redeemUrlChallenge: url == nil ? nil : "AB12")])
+    }
+    let states = [card(), card(format: "qr"), card(format: "aztec"), card(barcode: nil),
+                  card(barcode: nil, number: nil, url: "https://mock.example/card"),
+                  card(barcode: nil, url: "http://mock.example/card")]
+    return ScrollView {
+        ForEach(states.indices, id: \.self) { index in
+            GiftCardDetailsInfoCard(
+                formattedPrice: "$25.00", card: nil, isLoadingCardDetails: false, hasBeenPollingForLongTime: false,
+                loadingError: nil, cardsRelay: states[index], onRedeemLink: { _ in }, onCopy: { _ in })
+        }
+        .padding()
+    }
     .background(Color.dash.primaryBackground)
 }
 
