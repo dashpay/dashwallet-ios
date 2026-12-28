@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		61CA559204E6AAAC7AC5E374 /* SetPinViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1478DF69237649F246F8071A /* SetPinViewModelTests.swift */; };
+		5E1D0C0A11B2C3D4E5F60718 /* ImportedWalletBackupStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1D0C0B11B2C3D4E5F60718 /* ImportedWalletBackupStateTests.swift */; };
 		731D8FAD8E979EA9648F9B28 /* SetupFlowModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6DCA16BEE4C8BE4470C010C /* SetupFlowModelTests.swift */; };
 		FC1B139413E750A9AF1AF434 /* RecoveryPhraseBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C435DFC38C593C47233D911 /* RecoveryPhraseBackupTests.swift */; };
 		7BEEE829C66286C1640FE677 /* SetupFlowModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E3CBE65116C7ACDAB73E17 /* SetupFlowModel.swift */; };
@@ -2256,6 +2257,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 
 /* Begin PBXFileReference section */
 		1478DF69237649F246F8071A /* SetPinViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetPinViewModelTests.swift; sourceTree = "<group>"; };
+		5E1D0C0B11B2C3D4E5F60718 /* ImportedWalletBackupStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportedWalletBackupStateTests.swift; sourceTree = "<group>"; };
 		A6DCA16BEE4C8BE4470C010C /* SetupFlowModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupFlowModelTests.swift; sourceTree = "<group>"; };
 		3C435DFC38C593C47233D911 /* RecoveryPhraseBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryPhraseBackupTests.swift; sourceTree = "<group>"; };
 		D2E3CBE65116C7ACDAB73E17 /* SetupFlowModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupFlowModel.swift; sourceTree = "<group>"; };
@@ -7413,6 +7415,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 			isa = PBXGroup;
 			children = (
 				1478DF69237649F246F8071A /* SetPinViewModelTests.swift */,
+				5E1D0C0B11B2C3D4E5F60718 /* ImportedWalletBackupStateTests.swift */,
 				A6DCA16BEE4C8BE4470C010C /* SetupFlowModelTests.swift */,
 				3C435DFC38C593C47233D911 /* RecoveryPhraseBackupTests.swift */,
 				5CA4D5E1A0000000000000C2 /* CardsRelayTests */,
@@ -10610,6 +10613,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 			buildActionMask = 2147483647;
 			files = (
 				61CA559204E6AAAC7AC5E374 /* SetPinViewModelTests.swift in Sources */,
+				5E1D0C0A11B2C3D4E5F60718 /* ImportedWalletBackupStateTests.swift in Sources */,
 				731D8FAD8E979EA9648F9B28 /* SetupFlowModelTests.swift in Sources */,
 				FC1B139413E750A9AF1AF434 /* RecoveryPhraseBackupTests.swift in Sources */,
 				AE4A372E7EC798A350694542 /* ShieldedWithdrawalHistoryTests.swift in Sources */,

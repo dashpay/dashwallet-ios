@@ -73,13 +73,16 @@ final class SwiftDashSDKWalletCreator: NSObject {
         completion: @escaping (Error?) -> Void
     ) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let error = performCreate(
+            let outcome = performCreate(
                 mnemonic: mnemonic,
                 pin: pin,
                 network: network,
                 isImported: false,
                 label: "Created wallet")
-            DispatchQueue.main.async { completion(error) }
+            DispatchQueue.main.async {
+                clearBackupFlags(ofWalletsWithIdHex: outcome.backedUpWalletIdHexes)
+                completion(outcome.error)
+            }
         }
     }
 
@@ -110,13 +113,16 @@ final class SwiftDashSDKWalletCreator: NSObject {
         completion: @escaping (Error?) -> Void
     ) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let error = performCreate(
+            let outcome = performCreate(
                 mnemonic: mnemonic,
                 pin: pin,
                 network: network,
                 isImported: true,
                 label: "Imported wallet")
-            DispatchQueue.main.async { completion(error) }
+            DispatchQueue.main.async {
+                clearBackupFlags(ofWalletsWithIdHex: outcome.backedUpWalletIdHexes)
+                completion(outcome.error)
+            }
         }
     }
 
@@ -132,14 +138,13 @@ final class SwiftDashSDKWalletCreator: NSObject {
     /// `isImported` and `label` values they pass for logging.
     ///
     /// - Returns: nil on success, otherwise the error that stopped creation.
-    @discardableResult
     private static func performCreate(
         mnemonic: String,
         pin: String,
         network: BridgeNetwork,
         isImported: Bool,
         label: String
-    ) -> Error? {
+    ) -> (error: Error?, backedUpWalletIdHexes: [String]) {
         let appNetwork: Network
         switch network {
         case .mainnet: appNetwork = .mainnet
@@ -149,15 +154,15 @@ final class SwiftDashSDKWalletCreator: NSObject {
 
         guard !mnemonic.isEmpty else {
             logger.error("\(label, privacy: .public): empty mnemonic — refusing")
-            return CreateError.emptyMnemonic
+            return (CreateError.emptyMnemonic, [])
         }
         guard !pin.isEmpty else {
             logger.error("\(label, privacy: .public): empty PIN — refusing")
-            return CreateError.emptyPin
+            return (CreateError.emptyPin, [])
         }
         guard Mnemonic.validate(mnemonic) else {
             logger.error("\(label, privacy: .public): mnemonic failed BIP39 validation — refusing")
-            return CreateError.invalidMnemonic
+            return (CreateError.invalidMnemonic, [])
         }
 
         do {
@@ -171,10 +176,10 @@ final class SwiftDashSDKWalletCreator: NSObject {
 
             // Refresh the app-owned runtime now that wallet material is ready.
             SwiftDashSDKWalletRuntime.handleWalletMaterialChanged()
-            return nil
+            return (nil, backedUpWalletIdHexes(isImported: isImported, mnemonic: mnemonic, network: appNetwork))
         } catch {
             logger.error("\(label, privacy: .public) threw: \(error)")
-            return error
+            return (error, [])
         }
     }
 
@@ -209,6 +214,37 @@ final class SwiftDashSDKWalletCreator: NSObject {
             throw CreateError.hostCreateDidNotReturn
         }
         return try result.get()
+    }
+
+    /// Lowercase hex ids of the wallets a create or import on `network` makes
+    /// from this phrase, one per provisioned network.
+    static func provisionedWalletIdHexes(mnemonic: String, network: Network) throws -> [String] {
+        let ids = try SwiftDashSDKStoredWalletNetworkResolver.walletIds(for: mnemonic)
+        return try SwiftDashSDKHost.provisionedNetworks(startingFrom: network).compactMap { provisioned in
+            ids[provisioned]?.map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    /// An imported phrase is already backed up: every wallet the import made
+    /// from it says so, not only the one on the active network, or the other
+    /// network's wallet asks for a backup of the phrase just entered. A new
+    /// wallet has none. Derived off the main thread, applied on it, in the hop
+    /// that reports the result.
+    static func backedUpWalletIdHexes(isImported: Bool, mnemonic: String, network: Network) -> [String] {
+        guard isImported else { return [] }
+        do {
+            return try provisionedWalletIdHexes(mnemonic: mnemonic, network: network)
+        } catch {
+            DWLogger.log("💾 WALLET-IMPORT :: backup state of the imported wallets not recorded (\(type(of: error)))")
+            return []
+        }
+    }
+
+    @MainActor
+    static func clearBackupFlags(ofWalletsWithIdHex hexes: [String]) {
+        for hex in hexes {
+            DWGlobalOptions.sharedInstance().setWalletNeedsBackup(false, forWalletIdHex: hex)
+        }
     }
 
     private enum CreateError: LocalizedError {

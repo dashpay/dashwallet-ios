@@ -304,3 +304,44 @@ private struct SetupScreen<Content: View>: View {
         }
     }
 }
+
+/// Covers the setup screens while a wallet restore runs: a spinner and a
+/// progress text, or only black once the restore has failed and an alert
+/// speaks for it. Modal for VoiceOver, so nothing under it can be reached.
+struct RestoreCoverView: View {
+    let isBusy: Bool
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if isBusy {
+                VStack(spacing: 16) {
+                    SwiftUI.ProgressView()
+                        .scaleEffect(1.5)
+                        .tint(.white)
+                    Text("Restoring your wallet…",
+                         comment: "Wallet setup screen: progress text shown under a spinner while the wallet is restored from the recovery phrase.")
+                        .font(.body)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 24)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+#Preview("Restoring") {
+    RestoreCoverView(isBusy: true)
+}
+
+#Preview("Failed") {
+    RestoreCoverView(isBusy: false)
+}
+
+#Preview("Restoring, large text") {
+    RestoreCoverView(isBusy: true)
+        .environment(\.dynamicTypeSize, .accessibility3)
+}

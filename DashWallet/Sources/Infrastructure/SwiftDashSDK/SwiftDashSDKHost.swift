@@ -945,6 +945,25 @@ final class SwiftDashSDKHost {
         case alreadyExists(walletId: Data)
     }
 
+    /// The networks a create or import starting on `currentNetwork` makes a
+    /// wallet for, the running network first.
+    nonisolated static func provisionedNetworks(startingFrom currentNetwork: Network) throws -> [Network] {
+        // Mainnet and testnet mirror each other (unchanged). Devnet
+        // provisions ONLY itself: a devnet wallet must never cause a
+        // mainnet/testnet wallet row to be created, and mainnet/testnet
+        // creation must never start mirroring to devnet.
+        switch currentNetwork {
+        case .mainnet:
+            return [.mainnet, .testnet]
+        case .testnet:
+            return [.testnet, .mainnet]
+        case .devnet:
+            return [.devnet]
+        default:
+            throw HostError.unsupportedNetwork(currentNetwork)
+        }
+    }
+
     /// Networks that still need a persisted representation for a logical
     /// wallet, ordered so the running network is created first. Keeping this
     /// decision pure makes the cross-network add behavior regression-testable
@@ -954,21 +973,7 @@ final class SwiftDashSDKHost {
         persistedWalletIds: Set<Data>,
         currentNetwork: Network
     ) throws -> [Network] {
-        // Mainnet and testnet mirror each other (unchanged). Devnet
-        // provisions ONLY itself: a devnet wallet must never cause a
-        // mainnet/testnet wallet row to be created, and mainnet/testnet
-        // creation must never start mirroring to devnet.
-        let candidates: [Network]
-        switch currentNetwork {
-        case .mainnet:
-            candidates = [.mainnet, .testnet]
-        case .testnet:
-            candidates = [.testnet, .mainnet]
-        case .devnet:
-            candidates = [.devnet]
-        default:
-            throw HostError.unsupportedNetwork(currentNetwork)
-        }
+        let candidates = try provisionedNetworks(startingFrom: currentNetwork)
 
         let walletIds = try SwiftDashSDKStoredWalletNetworkResolver.walletIds(for: mnemonic)
         return candidates.filter { network in

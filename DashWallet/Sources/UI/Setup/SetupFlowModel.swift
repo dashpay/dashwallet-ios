@@ -72,6 +72,10 @@ final class SetupFlowModel {
         pendingRecovery = nil
     }
 
+    /// Whether entering the phrase restores the wallet right away: only with a
+    /// PIN already set, since otherwise Set PIN comes first.
+    var restoresWhenPhraseIsEntered: Bool { !environment.needsPin() }
+
     /// The phrase was entered. With a PIN already set (setup was left after
     /// Set PIN), there is no Set PIN step to wait for: the wallet is restored
     /// now. Throws if the restore fails; `retryRecovery()` tries again.

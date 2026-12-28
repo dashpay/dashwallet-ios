@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import SwiftUI
 import UIKit
 
 @objc(DWSetupViewControllerDelegate)
@@ -32,6 +33,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
     private let flow = SetupFlowModel()
     private var launchingWasDeferred = false
     private var isRestoring = false
+    private var restoreCover: UIHostingController<RestoreCoverView>?
 
     @objc
     static func controller() -> SetupViewController {
@@ -104,9 +106,9 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
     }
 
     /// Shows `step`, or completes setup when there is none left.
-    private func show(_ step: SetupFlowModel.Step?) {
+    private func show(_ step: SetupFlowModel.Step?, animated: Bool = true) {
         if let step {
-            navigationController?.setViewControllers([self, controller(for: step)], animated: true)
+            navigationController?.setViewControllers([self, controller(for: step)], animated: animated)
         } else {
             completeSetup()
         }
@@ -121,11 +123,16 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
     /// Runs a setup step that may restore the wallet, with touches blocked
     /// until it ends, and shows the step after it. A failed restore offers to
     /// try again; giving up leaves Set PIN, where the PIN is already saved.
-    private func restore(_ step: @escaping @MainActor () async throws -> SetupFlowModel.Step?) {
+    ///
+    /// `covering` is false for a step that restores nothing (the phrase was
+    /// entered and Set PIN comes next), which needs no cover.
+    private func restore(covering: Bool = true,
+                         _ step: @escaping @MainActor () async throws -> SetupFlowModel.Step?) {
         guard !isRestoring else { return }
         isRestoring = true
         let interactionView = navigationController?.view ?? view
         interactionView?.isUserInteractionEnabled = false
+        if covering { showRestoreOverlay(on: interactionView) }
 
         Task { @MainActor [weak self] in
             let result: Result<SetupFlowModel.Step?, Error>
@@ -140,11 +147,64 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
 
             switch result {
             case .success(let next):
-                self.show(next)
+                if covering {
+                    // The next screen replaces the phrase screen under the
+                    // cover, without a transition that could show it, and the
+                    // cover goes once the screen is in place. With no next
+                    // step the cover leaves with the setup it covers:
+                    // `setupViewControllerDidFinish` replaces the root.
+                    self.show(next, animated: false)
+                    if next != nil {
+                        self.hideRestoreOverlay()
+                        UIAccessibility.post(notification: .screenChanged,
+                                             argument: self.navigationController?.topViewController?.view)
+                    }
+                } else {
+                    self.show(next)
+                }
             case .failure:
+                // The cover stays up behind the alert: the recovery phrase is
+                // on the screen under it, and Try Again needs it covered.
+                self.showRestoreOverlay(on: interactionView)
+                self.restoreCover?.rootView = RestoreCoverView(isBusy: false)
                 self.showRestoreFailure()
             }
         }
+    }
+
+    /// An opaque cover over the setup screens while a restore runs, so a long
+    /// restore does not look frozen and the recovery phrase typed on the
+    /// screen under it can be neither read nor edited. It stays behind the
+    /// failure alert, without the spinner.
+    private func showRestoreOverlay(on host: UIView?) {
+        host?.endEditing(true)
+        if let cover = restoreCover {
+            cover.rootView = RestoreCoverView(isBusy: true)
+            UIAccessibility.post(notification: .screenChanged, argument: cover.view)
+            return
+        }
+        guard let host else { return }
+        let cover = UIHostingController(rootView: RestoreCoverView(isBusy: true))
+        cover.view.backgroundColor = .black
+        cover.view.frame = host.bounds
+        cover.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.view.accessibilityViewIsModal = true
+        // Child of the controller whose view holds it, so appearance and trait
+        // changes reach it from the right parent.
+        let parent = navigationController ?? self
+        parent.addChild(cover)
+        host.addSubview(cover.view)
+        cover.didMove(toParent: parent)
+        restoreCover = cover
+        UIAccessibility.post(notification: .screenChanged, argument: cover.view)
+    }
+
+    private func hideRestoreOverlay() {
+        guard let cover = restoreCover else { return }
+        cover.willMove(toParent: nil)
+        cover.view.removeFromSuperview()
+        cover.removeFromParent()
+        restoreCover = nil
     }
 
     /// The alert keeps the cause, which can name SDK internals, off screen.
@@ -166,6 +226,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
     /// Set PIN replaced the recovery phrase screen, so giving up there returns
     /// to the start of setup; with a PIN already set, the phrase screen stays.
     private func cancelRestore() {
+        hideRestoreOverlay()
         flow.cancelRecovery()
         if navigationController?.topViewController is SetPinViewController {
             navigationController?.popViewController(animated: true)
@@ -205,7 +266,7 @@ extension SetupViewController: BackupInfoViewControllerDelegate {
 extension SetupViewController: DWRecoverViewControllerDelegate {
     func recoverViewControllerDidRecoverWallet(_ controller: DWRecoverViewController,
                                                recover recoverCommand: DWRecoverWalletCommand) {
-        restore { [flow] in
+        restore(covering: flow.restoresWhenPhraseIsEntered) { [flow] in
             try await flow.didEnterRecoveryPhrase {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     recoverCommand.execute { error in
