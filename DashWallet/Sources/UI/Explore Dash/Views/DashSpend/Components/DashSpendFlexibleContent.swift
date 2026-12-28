@@ -142,7 +142,7 @@ struct DashSpendFlexibleContent: View {
                 inProgress: viewModel.isProcessingPayment,
                 input: $viewModel.input,
                 showLimits: viewModel.showLimits,
-                error: viewModel.error,
+                error: viewModel.formError,
                 minimumLimitMessage: viewModel.minimumLimitMessage,
                 maximumLimitMessage: viewModel.maximumLimitMessage,
                 amount: viewModel.amount,

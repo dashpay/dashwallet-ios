@@ -145,6 +145,10 @@ final class CardsRelayErrorTests: XCTestCase {
 
     func testOrderRefused() { assertError(403, Fixtures.errorOrderRefused, .orderRefused, .refusal) }
 
+    func testUnpaidOrdersBlock() {
+        assertError(403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused, .refusal)
+    }
+
     func testIdempotencyConflict() {
         assertError(409, Fixtures.errorIdempotencyConflict, .idempotencyConflict, .refusal)
     }
@@ -156,6 +160,39 @@ final class CardsRelayErrorTests: XCTestCase {
     func testPayloadTooLarge() { assertError(413, Fixtures.errorPayloadTooLarge, .payloadTooLarge, .refusal) }
 
     func testRegionNotAllowed() { assertError(403, Fixtures.errorRegionNotAllowed, .regionNotAllowed, .refusal) }
+
+    // MARK: - The wire code of an error
+
+    /// Every code the client knows is given back by the error it was read into.
+    func testWireCodeIsTheCodeTheErrorWasReadFrom() {
+        let codes = [
+            "AUTH_INVALID", "SERVICE_UNAVAILABLE", "RATE_LIMITED", "CODE_INVALID", "CODE_EXPIRED", "TOO_MANY_ATTEMPTS",
+            "MERCHANT_NOT_FOUND", "ORDER_NOT_FOUND", "NOT_FOUND", "VALIDATION_ERROR", "AMOUNT_BELOW_LIMIT",
+            "AMOUNT_ABOVE_LIMIT", "DENOMINATION_NOT_OFFERED", "OUT_OF_STOCK", "QUANTITY_ABOVE_LIMIT",
+            "MIXED_CART_NOT_SUPPORTED", "DAILY_LIMIT_REACHED", "CRYPTO_UNAVAILABLE", "MERCHANT_DISABLED",
+            "ORDER_REFUSED", "UNPAID_ORDERS_BLOCK", "IDEMPOTENCY_CONFLICT", "CLIENT_UNKNOWN", "METHOD_NOT_ALLOWED",
+            "PAYLOAD_TOO_LARGE", "REGION_NOT_ALLOWED", "BRAND_NEW_REFUSAL",
+        ]
+        for code in codes {
+            guard case .error(let error) = decode(422, "{\"code\": \"\(code)\"}") else {
+                XCTFail("\(code) does not read as an error")
+                continue
+            }
+            XCTAssertEqual(error.wireCode, code)
+            XCTAssertEqual(CardsRelayError.orderMayExist(after: error).wireCode, code)
+        }
+    }
+
+    func testAnUnrecognisedCodeWithFreeTextIsUnreadable() {
+        let error = CardsRelayError.unrecognised(code: "Dear user,\nyour email", httpStatus: 422, inputs: [])
+        XCTAssertEqual(error.wireCode, CardsRelayLog.unreadable)
+    }
+
+    func testAnErrorNoAnswerProducedHasNoWireCode() {
+        let local: [CardsRelayError] = [.noSession, .renewalAbandoned, .connectionFailed, .sessionStoreFailed,
+                                        .notAvailableOnNetwork, .unexpectedResponse(httpStatus: 502)]
+        for error in local { XCTAssertNil(error.wireCode, "\(error)") }
+    }
 
     // MARK: - REQUEST_IN_PROGRESS is a decode result of its own
 

@@ -22,8 +22,8 @@ import UIKit
 /// Removes CardsRelay sessions that belong to a removed wallet and retries the removals that failed.
 /// Built on the same client and store as the repository, so the client's in-memory state drops the session too.
 final class CardsRelaySessionCleanup {
-    /// Posted on the main thread after every change this cleanup makes to the stored sessions, so a published
-    /// signed-in state is read again from the store.
+    /// Posted on the main thread after every change this cleanup makes to the stored sessions, and after a call to
+    /// CardsRelay found a session ended, so a published signed-in state is read again from the store.
     static let sessionsDidChange = Notification.Name("CardsRelaySessionCleanupSessionsDidChange")
 
     private let api: CardsRelayAPI
@@ -50,12 +50,16 @@ final class CardsRelaySessionCleanup {
     }
 
     @MainActor
-    private func didChangeSessions() {
-        NotificationCenter.default.post(name: Self.sessionsDidChange, object: nil)
+    private func didChangeSessions() { Self.postSessionsDidChange() }
+
+    @MainActor
+    static func postSessionsDidChange() {
+        NotificationCenter.default.post(name: sessionsDidChange, object: nil)
     }
 }
 
-/// The launch entry point `AppDelegate.m` calls. The sweep runs on its own task, off the launch path, and only once
+/// The launch entry point `AppDelegate.m` calls: sweeps the stored sessions and starts the reconciler of saved orders.
+/// The sweep runs on its own task, off the launch path, and only once
 /// the device's protected data can be read: launched while the device is locked (in the background, before the first
 /// unlock after a reboot included), UserDefaults may read as empty and the Keychain is locked, so it waits (ADR-0098).
 @objc(DWCardsRelayLaunch)
@@ -66,6 +70,8 @@ final class DWCardsRelayLaunch: NSObject {
             Task { @MainActor in
                 await DashSpendRepositoryFactory.shared.cardsRelaySessionCleanup.sweepAtLaunch()
             }
+            DashSpendRepositoryFactory.shared.cardsRelayOrderReconciler
+                .start(on: DashSpendRepositoryFactory.cardsRelayOrderTriggers)
         }
     }
 
