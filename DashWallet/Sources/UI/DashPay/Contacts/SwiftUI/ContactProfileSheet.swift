@@ -27,15 +27,18 @@ struct ContactProfileSheet: View {
     /// The open Pay sheet sent a payment, so the history reloads when it closes.
     @State private var paidFromPaySheet = false
     @StateObject private var payViewModel: ContactProfilePayViewModel
-    /// The profile's own controller, which the pay choice and the Send flow are presented from (ADR-0002).
+    /// The profile's own controller, which the pay choice and the Send flow are presented from (pay-contact-from-profile
+    /// ADR-0002).
     @State private var presenter = PresentingController()
     /// Set once the profile has asked to close: a contacts change during the
     /// Pay sheet's exit and that sheet's onDismiss can both ask.
     @State private var isClosing = false
 
     // Owner-private contact meta, editable for established contacts.
-    // Seeded from the immutable snapshot in onAppear; saved through
-    // the service (SDK EstablishedContact setters + flushPersist).
+    // Seeded once, from the contact the profile opened with (init): the
+    // profile appears again under a screen Pay covered it with, and an edit
+    // not saved yet stays. Saved through the service (SDK
+    // EstablishedContact setters + flushPersist).
     @State private var aliasText = ""
     @State private var noteText = ""
     @State private var isHidden = false
@@ -76,6 +79,9 @@ struct ContactProfileSheet: View {
     init(contact: ContactItem, contactPayments: ShieldedContactPayments,
          fixedPayments: [SwiftDashSDKContactsService.ContactPayment]?) {
         _contact = State(initialValue: contact)
+        _aliasText = State(initialValue: contact.alias ?? "")
+        _noteText = State(initialValue: contact.note ?? "")
+        _isHidden = State(initialValue: contact.isHidden)
         _payViewModel = StateObject(wrappedValue: ContactProfilePayViewModel(
             contact: contact, contactPayments: contactPayments))
         self.fixedPayments = fixedPayments
@@ -151,9 +157,6 @@ struct ContactProfileSheet: View {
                                 onSent: { paidFromPaySheet = true })
             }
             .onAppear {
-                aliasText = contact.alias ?? ""
-                noteText = contact.note ?? ""
-                isHidden = contact.isHidden
                 if let fixedPayments {
                     payments = fixedPayments
                 } else if contact.relationship == .established {
