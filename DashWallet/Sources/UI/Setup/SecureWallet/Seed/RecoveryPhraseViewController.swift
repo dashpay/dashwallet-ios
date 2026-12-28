@@ -70,7 +70,7 @@ final class RecoveryPhraseViewController: SetupScreenViewController {
         switch viewModel.mode {
         case .backup:
             guard viewModel.canContinue else { return }
-            let controller = DWVerifySeedPhraseViewController(seedPhrase: viewModel.seedPhrase)
+            let controller = VerifyRecoveryPhraseViewController(seedPhrase: viewModel.seedPhrase)
             controller.delegate = delegate
             navigationController?.pushViewController(controller, animated: true)
         case .preview:
