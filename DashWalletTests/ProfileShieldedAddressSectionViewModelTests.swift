@@ -665,4 +665,76 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         writer.release()
         await settle()
     }
+
+    // MARK: - The publish record changed by another reading
+
+    private let recordSuite = "ShieldedAddressSectionViewModelTests.\(UUID().uuidString)"
+    private lazy var recordDefaults = UserDefaults(suiteName: recordSuite) ?? UserDefaults()
+    private lazy var record = ProfileShieldedAddressPublishRecord(defaults: recordDefaults)
+
+    override func tearDown() {
+        recordDefaults.removePersistentDomain(forName: recordSuite)
+        super.tearDown()
+    }
+
+    /// A section over the device's publish record, as `live()` builds it.
+    private func recordFollowingViewModel() -> ProfileShieldedAddressSectionViewModel {
+        ProfileShieldedAddressSectionViewModel(
+            store: store, reader: sectionReader, readiness: readiness.eraseToAnyPublisher(), clock: clock,
+            editProfileSaves: saves.eraseToAnyPublisher(),
+            recordFacts: { [record] scope in .init(state: record.lastKnownState(scope), isMarked: record.isMarked(scope)) },
+            recordChanges: NotificationCenter.default
+                .publisher(for: ProfileShieldedAddressPublishRecord.didChangeNotification)
+                .map { _ in () }
+                .eraseToAnyPublisher())
+    }
+
+    /// Answers the section's read as the reader does: it records what it found first.
+    private func answerRecording(_ address: ShieldedAddressReading.Address) async {
+        switch address {
+        case .own:
+            record.recordMark(scope())
+            record.setLastKnownState(.published, scope: scope())
+        case .other:
+            record.recordMark(scope())
+            record.setLastKnownState(.notPublished, scope: scope())
+        case .none:
+            record.setLastKnownState(.notPublished, scope: scope())
+        }
+        sectionReader.answer(reading(address))
+        await settle()
+    }
+
+    func testAnotherReadingThatFindsTheAddressAfterTheSectionsReadIsFollowed() async {
+        store.setScope(scope())
+        let sut = recordFollowingViewModel()
+        sut.onAppear()
+        await settle()
+        await answerRecording(.none)
+        XCTAssertEqual(sut.display.status, "Not published yet")
+        XCTAssertEqual(sectionReader.reads.count, 1, "the section's own record write made it read again")
+        // The automatic publish's read back finds the address and records it.
+        record.recordMark(scope())
+        record.setLastKnownState(.published, scope: scope())
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, 2, "the section kept a status the record no longer holds")
+        await answerRecording(.own)
+        XCTAssertEqual(sut.display.kind, .published)
+        XCTAssertEqual(sectionReader.reads.count, 2, "the section's own record write made it read again")
+    }
+
+    func testARecordChangeThatLeavesTheScopesFactsAsTheyWereReadsNothing() async {
+        store.setScope(scope())
+        let sut = recordFollowingViewModel()
+        sut.onAppear()
+        await settle()
+        await answerRecording(.none)
+        // A credits message, another identity's reading, the same reading again.
+        record.setCreditsMessage(scope(), since: record.ticket(scope()))
+        record.setLastKnownState(.published, scope: scope(identity: 6))
+        record.setLastKnownState(.notPublished, scope: scope())
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, 1, "a record change that left the scope's facts read again")
+        XCTAssertEqual(sut.display.kind, .notPublished)
+    }
 }

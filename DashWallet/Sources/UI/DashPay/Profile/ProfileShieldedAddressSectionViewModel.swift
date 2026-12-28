@@ -114,20 +114,34 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     /// credits); the sheet reads the credits again on each.
     @Published private(set) var confirmedChanges = 0
 
+    /// What the device's publish record holds for a scope: its last known state and its auto-publish mark.
+    struct RecordFacts: Equatable {
+        let state: ProfileShieldedAddressPublishState?
+        let isMarked: Bool
+    }
+
     private let store: ProfileShieldedAddressStore
     private let reader: ProfileShieldedAddressStateReading
     private let clock: ProfileShieldedAddressClock
     /// Whether the app will still add the scope's address by itself.
     private let publishesByItself: (IdentityShieldedScope) -> Bool
+    /// The publish record's facts for a scope; nil when the section is not given the record.
+    private let recordFacts: (IdentityShieldedScope) -> RecordFacts?
 
     /// The scope this opening reads and decides for; nil while the active identity's scope is not resolved.
     private var scope: IdentityShieldedScope?
     private var read: ProfileShieldedAddressReadResult? {
         didSet {
-            // A read the section did not take from the profile (none yet, a wait's limit) is current for no count.
+            // A read the section did not take from the profile (none yet, a wait's limit) is current for no count
+            // and no record.
             readStamp = nil
+            readFacts = nil
         }
     }
+    /// The record's facts for the scope right after the shown read recorded its own: facts that differ later were
+    /// written by another reading (the automatic publish's), so the section reads again. Its own read's write is in
+    /// them, so that write never reads again.
+    private var readFacts: RecordFacts?
     /// The store's change count the shown read is current for; nil for a read not taken from the profile. Another
     /// count means the store's write changed since: the section reads again.
     private var readStamp: UInt64?
@@ -152,9 +166,12 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     init(store: ProfileShieldedAddressStore, reader: ProfileShieldedAddressStateReading,
          readiness: AnyPublisher<Void, Never>, clock: ProfileShieldedAddressClock? = nil,
          editProfileSaves: AnyPublisher<[Identifier], Never> = Just([]).eraseToAnyPublisher(),
-         publishesByItself: @escaping (IdentityShieldedScope) -> Bool = { _ in true }) {
+         publishesByItself: @escaping (IdentityShieldedScope) -> Bool = { _ in true },
+         recordFacts: @escaping (IdentityShieldedScope) -> RecordFacts? = { _ in nil },
+         recordChanges: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()) {
         self.store = store
         self.publishesByItself = publishesByItself
+        self.recordFacts = recordFacts
         self.reader = reader
         self.clock = clock ?? SystemProfileShieldedAddressClock()
         display = ProfileShieldedAddressDisplay.make(read: nil, network: nil)
@@ -173,23 +190,32 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             .dropFirst()
             .sink { [weak self] _ in Task { @MainActor in self?.scopeChanged() } }
             .store(in: &subscriptions)
+        // Posted possibly off the main thread (a wipe clears on its own queue).
+        recordChanges
+            .sink { [weak self] _ in Task { @MainActor in self?.recordChanged() } }
+            .store(in: &subscriptions)
         // Taken at once, not on a later hop, so an opening right after `init` sees a save already running.
         editProfileSaves
             .sink { [weak self] saves in MainActor.assumeIsolated { self?.savesChanged(saves) } }
             .store(in: &subscriptions)
     }
 
-    /// The section over the session's store, a reader of its own and Identity Shielded's state ticks.
+    /// The section over the session's store, a reader of its own, Identity Shielded's state ticks and the device's
+    /// publish record.
     static func live() -> ProfileShieldedAddressSectionViewModel {
         let coordinator = PlatformAddressSyncCoordinator.shared
+        let record = ProfileShieldedAddressPublishRecord(defaults: .standard)
         return ProfileShieldedAddressSectionViewModel(
             store: coordinator.profileShieldedAddress,
             reader: PlatformAddressSyncCoordinator.liveProfileShieldedAddressReader(),
             readiness: coordinator.identityShielded.$state.map { _ in () }.eraseToAnyPublisher(),
             editProfileSaves: DWProfileUpdateCoordinator.shared.$editProfileSaves.eraseToAnyPublisher(),
-            publishesByItself: { [record = ProfileShieldedAddressPublishRecord(defaults: .standard)] scope in
-                publishesByItself(scope, isMarked: record.isMarked(scope))
-            })
+            publishesByItself: { scope in publishesByItself(scope, isMarked: record.isMarked(scope)) },
+            recordFacts: { scope in RecordFacts(state: record.lastKnownState(scope), isMarked: record.isMarked(scope)) },
+            recordChanges: NotificationCenter.default
+                .publisher(for: ProfileShieldedAddressPublishRecord.didChangeNotification)
+                .map { _ in () }
+                .eraseToAnyPublisher())
     }
 
     /// Whether the app will still add `scope`'s address by itself: a network it publishes on, and no mark.
@@ -404,8 +430,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         guard readGeneration == generation, phase == .reading else { return }
         phase = .idle
         read = result
-        // Current for the count at its start.
+        // Current for the count at its start, and for the record as the read left it.
         readStamp = stamp
+        readFacts = scope.flatMap(recordFacts)
         refresh()
         readAgainIfStale()
     }
@@ -426,11 +453,20 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         readAgainIfStale()
     }
 
+    /// The publish record changed: the shown status follows the mark at once, and a change of the scope's facts
+    /// since the shown read reads again.
+    private func recordChanged() {
+        refresh()
+        readAgainIfStale()
+    }
+
     /// The shown read predates a change of the store's write (an automatic write started or ended, a session
-    /// ended): it is not the current state, so the scope is read again — unless a read or a wait runs.
+    /// ended), or another reading changed the record's facts for the scope since (the automatic publish's read back
+    /// found the address): it is not the current state, so the scope is read again — unless a read or a wait runs.
     private func readAgainIfStale() {
-        guard openedAt != nil, phase == .idle,
-              let readStamp, readStamp != store.changeCount else { return }
+        guard openedAt != nil, phase == .idle, let readStamp else { return }
+        let recordMoved = readFacts.map { facts in scope.flatMap(recordFacts) != facts } ?? false
+        guard readStamp != store.changeCount || recordMoved else { return }
         requestRead(.stale)
     }
 
