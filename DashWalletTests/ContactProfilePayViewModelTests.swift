@@ -40,9 +40,42 @@ final class ContactProfilePayViewModelTests: XCTestCase {
 
     private let contacts = Contacts()
 
+    /// The profile reads the profile asks for, by contact.
+    @MainActor
+    private final class Profiles: ContactProfileRefreshing {
+        private(set) var reads: [Data] = []
+        var onRead: (() -> Void)?
+
+        func refresh(contactIdentityId: Data) async {
+            reads.append(contactIdentityId)
+            onRead?()
+        }
+    }
+
+    private let profiles = Profiles()
+
+    // MARK: - The contact's profile (MO-1237 AC-3)
+
+    /// The profile's opening reads the contact's profile fresh once, through the one refresher; a second appearance
+    /// of the same profile reads nothing. Its Pay opens the pay choice, which reads it again on its own opening
+    /// (`ContactPayChoiceViewModelTests.testEachOpeningReadsTheContactsProfileOnce`).
+    func testTheProfilesOpeningReadsTheContactsProfileOnce() async {
+        let vm = makeViewModel()
+        let read = expectation(description: "the profile is read")
+        profiles.onRead = { read.fulfill() }
+        vm.profileOpened()
+        await fulfillment(of: [read], timeout: 2)
+        profiles.onRead = nil
+        vm.profileOpened()
+        let turned = expectation(description: "the main queue turned")
+        DispatchQueue.main.async { turned.fulfill() }
+        await fulfillment(of: [turned], timeout: 2)
+        XCTAssertEqual(profiles.reads, [alice.contactIdentityId])
+    }
+
     private func makeViewModel() -> ContactProfilePayViewModel {
         contacts.held = [alice]
-        return ContactProfilePayViewModel(contact: alice, contacts: contacts,
+        return ContactProfilePayViewModel(contact: alice, profiles: profiles, contacts: contacts,
                                           log: { [weak self] in self?.logged.append($0) })
     }
 

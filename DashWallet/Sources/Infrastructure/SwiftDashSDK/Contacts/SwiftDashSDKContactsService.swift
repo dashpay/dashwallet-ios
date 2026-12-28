@@ -209,7 +209,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             let newestMillis = rows.map(\.createdAtMillis).max() ?? 0
             let incomingMillis = rows.filter { !$0.isOutgoing }.map(\.createdAtMillis).max()
             let outgoingMillis = rows.filter { $0.isOutgoing }.map(\.createdAtMillis).max()
-            let item = ContactItem(
+            let cached = ContactItem(
                 contactIdentityId: contactId,
                 relationship: relationship,
                 username: usernameHint(for: contactId),
@@ -230,6 +230,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 createdAt: Date(timeIntervalSince1970: TimeInterval(newestMillis) / 1000),
                 incomingCreatedAt: incomingMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) },
                 outgoingCreatedAt: outgoingMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) })
+            // A profile read fresh when a screen opened the contact shows over an older cached one (MO-1237 AC-3).
+            let item = ContactProfileRefresher.shared.shown(
+                cached, ownerIdentityId: ownerId, cachedCheckedAtMs: profile?.checkedAtMs)
 
             switch relationship {
             case .established: established.append(item)

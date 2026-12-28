@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import Combine
 import Foundation
 import SwiftDashSDK
 
@@ -55,7 +56,8 @@ final class ContactPayChoiceViewModel: ObservableObject {
         }
     }
 
-    let contact: ContactItem
+    /// The contact as the contact list shows it now: its fresh profile replaces the cached one when it lands.
+    @Published private(set) var contact: ContactItem
     @Published private(set) var shielded: ShieldedState
 
     /// The host's next step for each way: Core's existing payment, or Send for a shielded payment.
@@ -64,6 +66,9 @@ final class ContactPayChoiceViewModel: ObservableObject {
     var onClose: (() -> Void)?
 
     private let reader: ContactRecipientReading
+    private let profiles: ContactProfileRefreshing
+    private let contacts: EstablishedContactChecking
+    private var contactsCancellable: AnyCancellable?
     private var didOpen = false
 
     /// The sheet's title: the contact list's display name, or the username when it holds none (OD-28).
@@ -78,17 +83,37 @@ final class ContactPayChoiceViewModel: ObservableObject {
             contact.displayTitle)
     }
 
-    init(contact: ContactItem, reader: ContactRecipientReading) {
+    init(contact: ContactItem, reader: ContactRecipientReading, profiles: ContactProfileRefreshing,
+         contacts: EstablishedContactChecking = LiveEstablishedContacts(),
+         notificationCenter: NotificationCenter = .default) {
         self.contact = contact
         self.reader = reader
+        self.profiles = profiles
+        self.contacts = contacts
         shielded = Self.hasUsername(contact) ? .checking : .usernameNotKnown
+        // The title follows the contact list, so a fresh profile read on opening shows in place (MO-1237 AC-3).
+        contactsCancellable = notificationCenter
+            .publisher(for: SwiftDashSDKContactsService.contactsDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.followContactList() }
+            }
     }
 
-    /// The opening's one read; a second appearance of the same sheet reads nothing.
+    /// The opening's reads: the contact's profile, and whether it can be paid privately. A second appearance of the
+    /// same sheet reads nothing.
     func open() async {
         guard !didOpen else { return }
         didOpen = true
+        let contactIdentityId = contact.contactIdentityId
+        Task { [profiles] in await profiles.refresh(contactIdentityId: contactIdentityId) }
         await read()
+    }
+
+    /// A contact no longer listed keeps the values the sheet shows; its choices refuse it further on.
+    private func followContactList() {
+        guard let listed = contacts.contact(contactIdentityId: contact.contactIdentityId) else { return }
+        contact = listed
     }
 
     /// One more read, offered only after a read that could not be checked.

@@ -70,21 +70,25 @@ struct ContactProfileSheet: View {
     private var service: SwiftDashSDKContactsService { .shared }
     /// The Core payments a preview shows instead of the service's; nil in the app.
     private let fixedPayments: [SwiftDashSDKContactsService.ContactPayment]?
+    private let profiles: ContactProfileRefreshing
 
     init(contact: ContactItem) {
-        self.init(contact: contact, contactPayments: .shared, fixedPayments: nil)
+        self.init(contact: contact, profiles: ContactProfileRefresher.shared, contactPayments: .shared,
+                  fixedPayments: nil)
     }
 
-    /// `contactPayments` and `fixedPayments` are the previews' seams: a store they fill and Core rows they fix.
-    init(contact: ContactItem, contactPayments: ShieldedContactPayments,
+    /// `profiles`, `contactPayments` and `fixedPayments` are the previews' seams: no profile read, a store they fill
+    /// and Core rows they fix.
+    init(contact: ContactItem, profiles: ContactProfileRefreshing, contactPayments: ShieldedContactPayments,
          fixedPayments: [SwiftDashSDKContactsService.ContactPayment]?) {
         _contact = State(initialValue: contact)
         _aliasText = State(initialValue: contact.alias ?? "")
         _noteText = State(initialValue: contact.note ?? "")
         _isHidden = State(initialValue: contact.isHidden)
         _payViewModel = StateObject(wrappedValue: ContactProfilePayViewModel(
-            contact: contact, contactPayments: contactPayments))
+            contact: contact, profiles: profiles, contactPayments: contactPayments))
         self.fixedPayments = fixedPayments
+        self.profiles = profiles
     }
 
     var body: some View {
@@ -157,6 +161,7 @@ struct ContactProfileSheet: View {
                                 onSent: { paidFromPaySheet = true })
             }
             .onAppear {
+                payViewModel.profileOpened()
                 if let fixedPayments {
                     payments = fixedPayments
                 } else if contact.relationship == .established {
@@ -794,7 +799,8 @@ struct ContactProfileSheet: View {
     /// Shielded the Send flow over the profile; closing it, or swiping it away, leaves the profile.
     private func openPayChoice() {
         guard let from = presenter.controller, payViewModel.tapPay() else { return }
-        let choice = ContactPayChoiceViewModel(contact: contact, reader: ContactRecipientReader())
+        let choice = ContactPayChoiceViewModel(
+            contact: contact, reader: ContactRecipientReader(), profiles: profiles)
         choice.onCore = {
             let opens = payViewModel.chooseCore()
             from.dismiss(animated: true) { if opens { showingPaySheet = true } }
@@ -1000,7 +1006,14 @@ private func previewProfile(_ contact: ContactItem, shielded: [ShieldedActivityI
                             identity: ShieldedContactPayments.PassIdentity = .noIdentity) -> ContactProfileSheet {
     let store = ShieldedContactPayments()
     store.replace(with: shielded, identity: identity, generation: store.generation)
-    return ContactProfileSheet(contact: contact, contactPayments: store, fixedPayments: core)
+    return ContactProfileSheet(contact: contact, profiles: PreviewProfiles(), contactPayments: store,
+                               fixedPayments: core)
+}
+
+/// The previews read no profile.
+@MainActor
+private struct PreviewProfiles: ContactProfileRefreshing {
+    func refresh(contactIdentityId: Data) async {}
 }
 
 private func previewCorePayment(_ txid: String, _ direction: DashPayPaymentDirection,

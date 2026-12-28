@@ -51,7 +51,32 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         }
     }
 
+    /// The profile reads the pay choice asks for, by contact.
+    @MainActor
+    private final class Profiles: ContactProfileRefreshing {
+        private(set) var reads: [Data] = []
+        var onRead: (() -> Void)?
+
+        func refresh(contactIdentityId: Data) async {
+            reads.append(contactIdentityId)
+            onRead?()
+        }
+    }
+
+    /// The contact list the sheet follows.
+    @MainActor
+    private final class Listed: EstablishedContactChecking {
+        var held: [ContactItem] = []
+
+        func contact(contactIdentityId: Data) -> ContactItem? {
+            held.first { $0.contactIdentityId == contactIdentityId }
+        }
+    }
+
     private let reader = Reader()
+    private let profiles = Profiles()
+    private let listed = Listed()
+    private let notifications = NotificationCenter()
     private let review = ShieldedTipReview(
         recipient: ShieldedTipRecipient(identityId: Data(repeating: 0xC1, count: 32),
                                         address: Data(repeating: 0xD4, count: 43)),
@@ -62,10 +87,15 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
                             createdAt: Date(timeIntervalSince1970: 1))
     }
 
+    private func makeViewModel(_ contact: ContactItem) -> ContactPayChoiceViewModel {
+        ContactPayChoiceViewModel(contact: contact, reader: reader, profiles: profiles, contacts: listed,
+                                  notificationCenter: notifications)
+    }
+
     private func opened(_ answer: ContactRecipientAnswer, username: String? = "alice") async
         -> ContactPayChoiceViewModel {
         reader.answer = answer
-        let vm = ContactPayChoiceViewModel(contact: contact(username: username), reader: reader)
+        let vm = makeViewModel(contact(username: username))
         await vm.open()
         return vm
     }
@@ -132,7 +162,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
     /// After a translation pull this compares real German: if the service fills "Pay %@ (contact)" with the price
     /// button's text, it fails on purpose — the title needs its own translation.
     func testTheTitleNamesTheContactUnderItsOwnKey() throws {
-        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        let vm = makeViewModel(contact())
         XCTAssertEqual(vm.title, "Pay Alice")
         let de = try XCTUnwrap(Bundle(for: ContactPayChoiceViewModel.self)
             .path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:)))
@@ -155,7 +185,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         XCTAssertEqual(vm.shielded, .payable)
         await vm.checkAgain()
         XCTAssertEqual(reader.calls, 2, "Check again is offered only in the error state")
-        let reopened = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        let reopened = makeViewModel(contact())
         await reopened.open()
         XCTAssertEqual(reader.calls, 3, "every new opening reads again")
     }
@@ -163,7 +193,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
     func testCheckingWhileTheReadRunsAndCoreStaysAvailable() async {
         reader.answer = .payable(review)
         reader.hold = true
-        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        let vm = makeViewModel(contact())
         var picked: [String] = []
         vm.onCore = { picked.append("core") }
         vm.onShielded = { picked.append("shielded") }
@@ -178,7 +208,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         vm.chooseShielded()
         XCTAssertEqual(picked, ["shielded"])
 
-        let checking = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        let checking = makeViewModel(contact())
         checking.onCore = { picked.append("core") }
         reader.hold = true
         let second = Task { await checking.open() }
@@ -192,7 +222,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
     /// One choice per sheet: the sheet closes on it, so a second tap while it closes opens nothing more.
     func testASecondTapAfterAChoiceDoesNothing() async {
         reader.answer = .payable(review)
-        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        let vm = makeViewModel(contact())
         var picked: [String] = []
         vm.onCore = { picked.append("core") }
         vm.onShielded = { picked.append("shielded") }
@@ -207,17 +237,64 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
     /// it); an answer with Check again is no shorter than Checking.
     func testTheSheetsNaturalHeightIsTheHeaderPlusTheRows() async {
         reader.answer = .couldNotBeChecked
-        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        let vm = makeViewModel(contact())
         let checking = ContactPayChoiceSheet.naturalHeight(of: vm, width: 390)
         XCTAssertGreaterThan(checking, CappedSheetBody<SwiftUI.EmptyView>.headerHeight)
         await vm.open()
         XCTAssertGreaterThanOrEqual(ContactPayChoiceSheet.naturalHeight(of: vm, width: 390), checking)
     }
 
+    // MARK: - The contact's profile (MO-1237 AC-3)
+
+    /// Every opening reads the contact's profile fresh once, through the one refresher, next to the recipient read; a
+    /// second appearance and Check again read no profile.
+    func testEachOpeningReadsTheContactsProfileOnce() async {
+        let read = expectation(description: "the profile is read")
+        profiles.onRead = { read.fulfill() }
+        let vm = await opened(.couldNotBeChecked)
+        await fulfillment(of: [read], timeout: 2)
+        profiles.onRead = nil
+        await vm.open()
+        await vm.checkAgain()
+        await contactListDelivered()
+        XCTAssertEqual(profiles.reads, [Data(repeating: 0xC1, count: 32)])
+        XCTAssertEqual(reader.calls, 2)
+    }
+
+    /// The sheet shows the cached name at once, and the fresh one in place once the contact list holds it.
+    func testTheTitleFollowsTheContactListInPlace() async {
+        let cached = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice",
+                                         profileDisplayName: "Alice", createdAt: Date(timeIntervalSince1970: 1))
+        let vm = makeViewModel(cached)
+        XCTAssertEqual(vm.title, "Pay Alice")
+        let fresh = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice",
+                                        profileDisplayName: "Alicia", createdAt: Date(timeIntervalSince1970: 1))
+        listed.held = [fresh]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        XCTAssertEqual(vm.contact, fresh)
+        XCTAssertEqual(vm.title, "Pay Alicia")
+    }
+
+    /// A contact gone from the list keeps what the sheet shows; its choices refuse it further on.
+    func testAContactNoLongerListedKeepsTheShownValues() async {
+        let vm = makeViewModel(contact())
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        XCTAssertEqual(vm.contact, contact())
+    }
+
+    /// The contact list's change reaches the sheet on the main queue: one turn of it after the post.
+    private func contactListDelivered() async {
+        let delivered = expectation(description: "the main queue turned")
+        DispatchQueue.main.async { delivered.fulfill() }
+        await fulfillment(of: [delivered], timeout: 2)
+    }
+
     /// Close ends the sheet's choices: a row tapped while it closes opens nothing.
     func testARowTappedAfterCloseDoesNothing() async {
         reader.answer = .payable(review)
-        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        let vm = makeViewModel(contact())
         var events: [String] = []
         vm.onCore = { events.append("core") }
         vm.onShielded = { events.append("shielded") }
