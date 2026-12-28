@@ -109,7 +109,7 @@ private func previewSheet(_ reason: NotSentReason, source: String = "Core") -> s
 
 #Preview("Contact, username moved, no Retry") { previewSheet(.contactUsernameMoved, source: "Shielded") }
 
-#Preview("Contact, earlier payment may arrive") { previewSheet(.earlierPaymentMayArrive, source: "Shielded") }
+#Preview("Contact, earlier payment may arrive") { previewSheet(.earlierPaymentMayArrive) }
 
 #Preview("Failed, generic") { previewSheet(.failed) }
 

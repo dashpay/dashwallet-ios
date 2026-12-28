@@ -70,6 +70,13 @@ final class SendOutcomeRouterContactTests: XCTestCase {
                 XCTAssertFalse(info.contains("\(source.title) balance"), "\(route) names \(source)")
             }
         }
+        // The same warning's other texts: the sheet's reason and the refusal under Send's amount.
+        for text in [NotSentReason.earlierPaymentMayArrive.localizedMessage,
+                     ContactPrepareRefusal.earlierPaymentMayArrive.message] {
+            for source in SendSource.allCases {
+                XCTAssertFalse(text.contains("\(source.title) balance"), "\(text) names \(source)")
+            }
+        }
     }
 
     func testTheInfoLineNamesTheSource() throws {
