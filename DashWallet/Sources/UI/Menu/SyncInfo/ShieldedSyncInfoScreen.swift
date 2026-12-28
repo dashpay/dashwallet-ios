@@ -136,6 +136,11 @@ struct ShieldedSyncInfoScreen: View {
             row(
                 title: String(localized: "Total Shielded Balance", comment: "Sync Info › Shielded Sync Info: row title, the whole private shielded balance. A noun."),
                 value: coordinator.shieldedBalanceState.credits.map(PlatformCreditsFormatter.dashString) ?? "—")
+            if let held = ShieldedHeldAmount.text(heldCredits: coordinator.shieldedHeldCredits) {
+                Text(held)
+                    .font(.footnote)
+                    .foregroundColor(Color.dash.secondaryText)
+            }
             row(
                 title: String(localized: "Notes Synced",
                     comment: "Sync Info › Shielded Sync Info: row title, the number of notes synced. Note = a piece of the shielded balance, not a written note."),

@@ -78,6 +78,7 @@ struct TransferEndpointCards: View {
         DashUIKit.ConverterCard(
             fromItem: converterItem(
                 viewModel.resolvedReceiveSource,
+                isSource: true,
                 onTap: { picker = .source }),
             toItem: converterItem(target),
             onSwap: nil)
@@ -127,7 +128,7 @@ struct TransferEndpointCards: View {
     private var fromItem: DashUIKit.ConverterCardItem {
         viewModel.isIdentitySource
             ? identityConverterItem(onTap: pickerTap(.source))
-            : converterItem(viewModel.source, onTap: pickerTap(.source))
+            : converterItem(viewModel.source, isSource: true, onTap: pickerTap(.source))
     }
 
     private var toItem: DashUIKit.ConverterCardItem {
@@ -160,9 +161,11 @@ struct TransferEndpointCards: View {
     /// read as the wrong side mid-flight. The badge on the seam is what says
     /// which way the transfer runs — the same bargain the Coinbase transfer
     /// card makes. `onTap` turns the whole row into the button that opens
-    /// that side's picker.
+    /// that side's picker. The Shielded source also names what a payment in
+    /// progress holds, which explains a balance lower than expected.
     private func converterItem(
         _ network: ChainNetwork,
+        isSource: Bool = false,
         onTap: (() -> Void)? = nil
     ) -> DashUIKit.ConverterCardItem {
         let display = TransferEndpointDisplay.network(network, in: viewModel)
@@ -170,6 +173,8 @@ struct TransferEndpointCards: View {
             id: network,
             icon: display.icon,
             title: display.title,
+            subtitle: isSource && network == .shielded ? viewModel.shieldedHeldText : nil,
+            subtitleLineLimit: nil,
             dashBalance: display.dashBalance ?? 0,
             trailingView: display.dashBalance == nil ? AnyView(Text(verbatim: "—")) : nil,
             onTap: onTap)

@@ -1124,6 +1124,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		5E3A17000000000000000022 /* PlatformShieldSpend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3A17000000000000000021 /* PlatformShieldSpend.swift */; };
 		5E3A17000000000000000045 /* TransferCost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3A17000000000000000044 /* TransferCost.swift */; };
 		5E3A17000000000000000042 /* ShieldedPoolSpend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3A17000000000000000041 /* ShieldedPoolSpend.swift */; };
+		5E3A170000000000000000A2 /* ShieldedHeldAmount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3A170000000000000000A1 /* ShieldedHeldAmount.swift */; };
 		BABA10000000000000000F21 /* WithdrawalCoreFee.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F20 /* WithdrawalCoreFee.swift */; };
 		BABA10000000000000000F31 /* PlatformPaymentBlocking.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F30 /* PlatformPaymentBlocking.swift */; };
 		97C1167F9600BF7E489A8545 /* SwapTransactionStatusHostingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52B5469F5588395FA0668C4B /* SwapTransactionStatusHostingController.swift */; };
@@ -1991,6 +1992,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		5E3A17000000000000000023 /* PlatformShieldSpend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3A17000000000000000021 /* PlatformShieldSpend.swift */; };
 		5E3A17000000000000000046 /* TransferCost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3A17000000000000000044 /* TransferCost.swift */; };
 		5E3A17000000000000000043 /* ShieldedPoolSpend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3A17000000000000000041 /* ShieldedPoolSpend.swift */; };
+		5E3A170000000000000000A3 /* ShieldedHeldAmount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3A170000000000000000A1 /* ShieldedHeldAmount.swift */; };
 		BABA10000000000000000F22 /* WithdrawalCoreFee.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F20 /* WithdrawalCoreFee.swift */; };
 		BABA10000000000000000F32 /* PlatformPaymentBlocking.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F30 /* PlatformPaymentBlocking.swift */; };
 		D6C0C001D6C0C001D6C0C001 /* GiftCardDetailsInfoCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C0B001D6C0B001D6C0B001 /* GiftCardDetailsInfoCard.swift */; };
@@ -2410,6 +2412,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		5E3A17000000000000000021 /* PlatformShieldSpend.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlatformShieldSpend.swift; sourceTree = "<group>"; };
 		5E3A17000000000000000044 /* TransferCost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TransferCost.swift; sourceTree = "<group>"; };
 		5E3A17000000000000000041 /* ShieldedPoolSpend.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldedPoolSpend.swift; sourceTree = "<group>"; };
+		5E3A170000000000000000A1 /* ShieldedHeldAmount.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldedHeldAmount.swift; sourceTree = "<group>"; };
 		BABA10000000000000000F20 /* WithdrawalCoreFee.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WithdrawalCoreFee.swift; sourceTree = "<group>"; };
 		BABA10000000000000000F30 /* PlatformPaymentBlocking.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlatformPaymentBlocking.swift; sourceTree = "<group>"; };
 		0C1D2D397047E72188C90FAE /* DWAboutModel+MasternodeSync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "DWAboutModel+MasternodeSync.swift"; sourceTree = "<group>"; };
@@ -4411,6 +4414,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C017200000000000000DA1 /* ShieldedTransferStepList.swift */,
 				5E3A17000000000000000021 /* PlatformShieldSpend.swift */,
 				5E3A17000000000000000041 /* ShieldedPoolSpend.swift */,
+				5E3A170000000000000000A1 /* ShieldedHeldAmount.swift */,
 				0D2C8F8102C5C603DB63569F /* ShieldedTransferCoordinator.swift */,
 				C0A7AC70DE200000E5700307 /* ShieldedTransferCoordinator+ContactRequests.swift */,
 				59C9D64AB542D03FE3704D02 /* ShieldedWithdrawalStore.swift */,
@@ -10782,6 +10786,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				5E3A17000000000000000023 /* PlatformShieldSpend.swift in Sources */,
 				5E3A17000000000000000046 /* TransferCost.swift in Sources */,
 				5E3A17000000000000000043 /* ShieldedPoolSpend.swift in Sources */,
+				5E3A170000000000000000A3 /* ShieldedHeldAmount.swift in Sources */,
 				BABA10000000000000000F22 /* WithdrawalCoreFee.swift in Sources */,
 				BABA10000000000000000F32 /* PlatformPaymentBlocking.swift in Sources */,
 				950A3F8FA0D89530F227FE25 /* CoinJoinWithdrawalTxSet.swift in Sources */,
@@ -12027,6 +12032,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				5E3A17000000000000000022 /* PlatformShieldSpend.swift in Sources */,
 				5E3A17000000000000000045 /* TransferCost.swift in Sources */,
 				5E3A17000000000000000042 /* ShieldedPoolSpend.swift in Sources */,
+				5E3A170000000000000000A2 /* ShieldedHeldAmount.swift in Sources */,
 				BABA10000000000000000F21 /* WithdrawalCoreFee.swift in Sources */,
 				BABA10000000000000000F31 /* PlatformPaymentBlocking.swift in Sources */,
 				931B18EAFD7F2563BFAAF21E /* CoinJoinWithdrawalTxSet.swift in Sources */,

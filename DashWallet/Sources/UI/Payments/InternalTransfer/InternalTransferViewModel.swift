@@ -1242,6 +1242,10 @@ final class InternalTransferViewModel: ObservableObject {
     /// balance mirror. Updates whenever a shielded sync pass completes.
     @Published private(set) var shieldedBalanceState: ShieldedBalanceState = .unavailable
     var shieldedBalance: UInt64 { shieldedBalanceState.credits ?? 0 }
+    /// Shielded credits a payment in progress holds. Not in `shieldedBalance`, and no amount may use them.
+    @Published private(set) var shieldedHeldCredits: UInt64 = 0
+    /// The note under the Shielded balance a transfer is paid from; nil when nothing is held.
+    var shieldedHeldText: String? { ShieldedHeldAmount.text(heldCredits: shieldedHeldCredits) }
 
     /// Largest amount the pool can fund inside ONE transition — see
     /// `ShieldedTransferCoordinator.spendCeilingCredits`: its notes, and on a
@@ -1413,6 +1417,10 @@ final class InternalTransferViewModel: ObservableObject {
                 self?.refreshShieldedSpendCeiling()
             }
             .store(in: &cancellables)
+
+        PlatformAddressSyncCoordinator.shared.$shieldedHeldCredits
+            .receive(on: RunLoop.main)
+            .assign(to: &$shieldedHeldCredits)
 
         // Eager, not deferred to the first Identity pick: the destination
         // picker lists the identity's balance alongside the other three, so

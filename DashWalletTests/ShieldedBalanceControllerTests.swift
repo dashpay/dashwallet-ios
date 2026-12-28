@@ -13,7 +13,7 @@ final class ShieldedBalanceControllerTests: XCTestCase {
         await controller.restore(scope: wallet, owner: ObjectIdentifier(owner)) { .restored(150_000) }
         XCTAssertEqual(controller.state, .restored(150_000))
         XCTAssertTrue(controller.isPrepared)
-        controller.accept(credits: 0)
+        controller.accept(.refreshed(0))
         XCTAssertEqual(controller.state, .refreshed(0))
         XCTAssertTrue(controller.state.isAvailable)
     }
@@ -22,7 +22,7 @@ final class ShieldedBalanceControllerTests: XCTestCase {
         let controller = ShieldedBalanceController()
         let first = NSObject(), replacement = NSObject()
         await controller.restore(scope: wallet, owner: ObjectIdentifier(first)) { .restored(200) }
-        controller.accept(credits: 175)
+        controller.accept(.refreshed(175))
         controller.detach()
         XCTAssertEqual(controller.state, .restored(175))
         await controller.restore(scope: wallet, owner: ObjectIdentifier(replacement)) {
@@ -90,7 +90,7 @@ final class ShieldedBalanceControllerTests: XCTestCase {
         let controller = ShieldedBalanceController()
         let owner = NSObject()
         let started = expectation(description: "local read started")
-        var continuation: CheckedContinuation<ShieldedBalanceState, Never>?
+        var continuation: CheckedContinuation<ShieldedBalanceReading, Never>?
         let load = Task {
             await controller.restore(scope: wallet, owner: ObjectIdentifier(owner)) {
                 await withCheckedContinuation {
@@ -100,7 +100,7 @@ final class ShieldedBalanceControllerTests: XCTestCase {
             }
         }
         await fulfillment(of: [started], timeout: 2)
-        controller.accept(credits: 250)
+        controller.accept(.refreshed(250))
         continuation?.resume(returning: .restored(100))
         await load.value
         XCTAssertEqual(controller.state, .refreshed(250))
@@ -110,7 +110,7 @@ final class ShieldedBalanceControllerTests: XCTestCase {
         let controller = ShieldedBalanceController()
         let owner = NSObject()
         let started = expectation(description: "old read started")
-        var continuation: CheckedContinuation<ShieldedBalanceState, Never>?
+        var continuation: CheckedContinuation<ShieldedBalanceReading, Never>?
         let load = Task {
             await controller.restore(scope: wallet, owner: ObjectIdentifier(owner)) {
                 await withCheckedContinuation {
@@ -206,7 +206,7 @@ final class ShieldedBalanceControllerTests: XCTestCase {
         await controller.restore(scope: wallet, owner: ObjectIdentifier(owner)) { .unavailable }
         XCTAssertTrue(controller.isPrepared)
         XCTAssertNil(controller.state.credits)
-        controller.accept(credits: 0)
+        controller.accept(.refreshed(0))
         controller.markStale()
         XCTAssertEqual(controller.state, .restored(0))
     }
@@ -220,7 +220,7 @@ final class ShieldedBalanceControllerTests: XCTestCase {
         XCTAssertTrue(controller.isBound)
         XCTAssertFalse(controller.isPrepared)
         XCTAssertNil(controller.state.credits)
-        controller.accept(credits: 42)
+        controller.accept(.refreshed(42))
         await controller.restore(scope: wallet, owner: ObjectIdentifier(owner), bind: { binds += 1 }) {
             .refreshed(42)
         }
@@ -290,4 +290,93 @@ final class ShieldedBalanceControllerTests: XCTestCase {
         XCTAssertEqual(controller.lastError, restoreFailure)
     }
 
+    // MARK: - Held by a payment in progress
+
+    func testHeldCreditsStayBesideTheBalanceAcrossAManagerRetry() async {
+        let controller = ShieldedBalanceController()
+        let owner = NSObject()
+        await controller.restore(scope: wallet, owner: ObjectIdentifier(owner)) { .restored(200, held: 50) }
+        XCTAssertEqual(controller.state, .restored(200), "the held credits are not part of the balance")
+        XCTAssertEqual(controller.heldCredits, 50)
+        controller.detach()
+        XCTAssertEqual(controller.heldCredits, 50)
+        controller.accept(.refreshed(250))
+        XCTAssertEqual(controller.state, .refreshed(250))
+        XCTAssertEqual(controller.heldCredits, 0, "a settled payment holds nothing")
+    }
+
+    func testClearDropsTheHeldCreditsWithTheBalance() async {
+        let controller = ShieldedBalanceController()
+        let owner = NSObject()
+        await controller.restore(scope: wallet, owner: ObjectIdentifier(owner)) { .restored(200, held: 50) }
+        controller.clear()
+        XCTAssertNil(controller.state.credits)
+        XCTAssertEqual(controller.heldCredits, 0)
+    }
+
+    func testAnotherWalletOrNetworkNeverInheritsHeldCredits() async {
+        for scope in [
+            ShieldedBalanceController.Scope(walletId: Data([2]), network: "testnet"),
+            ShieldedBalanceController.Scope(walletId: Data([1]), network: "mainnet")
+        ] {
+            let controller = ShieldedBalanceController()
+            let owner = NSObject()
+            await controller.restore(scope: wallet, owner: ObjectIdentifier(owner)) { .restored(200, held: 50) }
+            await controller.restore(scope: scope, owner: ObjectIdentifier(owner)) {
+                throw NSError(domain: "synthetic", code: 1)
+            }
+            XCTAssertEqual(controller.state, .unavailable)
+            XCTAssertEqual(controller.heldCredits, 0)
+        }
+    }
+
+    func testAPushedReadingWithoutFundsLeavesWhatIsShownToTheSync() {
+        let controller = ShieldedBalanceController()
+        controller.acceptPushed(.refreshed(0))
+        XCTAssertEqual(controller.state, .refreshed(0), "nothing was shown, so nothing can vanish")
+        controller.acceptPushed(.refreshed(0, held: 80))
+        XCTAssertEqual(controller.state, .refreshed(0))
+        XCTAssertEqual(controller.heldCredits, 80, "a payment that takes every note is shown at once")
+        controller.acceptPushed(.refreshed(0))
+        XCTAssertEqual(controller.heldCredits, 80)
+        controller.accept(.refreshed(0))
+        XCTAssertEqual(controller.heldCredits, 0)
+    }
+
+    func testTheChangeOfASettledPaymentDoesNotVanishBeforeTheSyncFindsIt() {
+        let controller = ShieldedBalanceController()
+        controller.accept(.refreshed(347))
+        controller.acceptPushed(.refreshed(100, held: 247))
+        XCTAssertEqual(controller.state, .refreshed(100))
+        XCTAssertEqual(controller.heldCredits, 247)
+        controller.acceptPushed(.refreshed(100))
+        XCTAssertEqual(controller.heldCredits, 247, "the notes are spent, their change is not found yet")
+        controller.accept(.refreshed(295))
+        XCTAssertEqual(controller.state, .refreshed(295))
+        XCTAssertEqual(controller.heldCredits, 0)
+    }
+
+    func testNotesGivenBackByARefusedPaymentShowAtOnce() {
+        let controller = ShieldedBalanceController()
+        controller.accept(.refreshed(100, held: 247))
+        controller.acceptPushed(.refreshed(347))
+        XCTAssertEqual(controller.state, .refreshed(347))
+        XCTAssertEqual(controller.heldCredits, 0)
+    }
+
+    func testAfterASyncBothAmountsComeFromOneReading() {
+        typealias Reading = ShieldedBalanceReading
+        XCTAssertEqual(Reading.afterSync(syncedCredits: 300, pushed: nil), .refreshed(300))
+        XCTAssertEqual(Reading.afterSync(syncedCredits: 300, pushed: .refreshed(300, held: 40)), .refreshed(300, held: 40))
+        XCTAssertEqual(
+            Reading.afterSync(syncedCredits: 300, pushed: .refreshed(200, held: 100)), .refreshed(200, held: 100),
+            "a payment took notes after the pass counted them")
+        XCTAssertEqual(
+            Reading.afterSync(syncedCredits: 300, pushed: .refreshed(0)), .refreshed(300),
+            "the reading of the found funds is still on its way")
+        XCTAssertEqual(Reading.afterSync(syncedCredits: 0, pushed: .refreshed(0, held: 40)), .refreshed(0, held: 40))
+        XCTAssertEqual(
+            Reading.afterSync(syncedCredits: 0, pushed: .refreshed(300, held: 40)), .refreshed(0),
+            "a reading from before the notes were spent")
+    }
 }

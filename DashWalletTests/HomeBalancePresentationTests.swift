@@ -129,4 +129,16 @@ final class HomeBalancePresentationTests: XCTestCase {
         XCTAssertEqual(balance.totalDuffs, 30)
         XCTAssertTrue(balance.isPartial)
     }
+
+    func testHeldShieldedCreditsAreNamedAndInNoTotal() {
+        func balance(held: UInt64) -> HomeBalancePresentation {
+            HomeBalancePresentation(transparentDuffs: 10, platformState: .available(0), shieldedCredits: 30_000, shieldedHeldCredits: held, showsPlatformBalance: false)
+        }
+        XCTAssertNil(balance(held: 0).shieldedHeldText)
+        XCTAssertNil(balance(held: 999).shieldedHeldText, "less than one duff")
+        let held = balance(held: 50_000_000_000)
+        XCTAssertEqual(held.shieldedDuffs, 30)
+        XCTAssertEqual(held.totalDuffs, 40)
+        XCTAssertTrue(held.shieldedHeldText?.contains(UInt64(50_000_000).formattedDashAmountWithoutCurrencySymbol) == true)
+    }
 }
