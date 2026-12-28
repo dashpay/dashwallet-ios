@@ -75,7 +75,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
     private func recoverWallet() {
         flow.startRecovering()
 
-        let controller = DWRecoverViewController()
+        let controller = RecoverWalletViewController()
         controller.action = .recover
         controller.delegate = self
         navigationController?.pushViewController(controller, animated: true)
@@ -261,10 +261,10 @@ extension SetupViewController: BackupInfoViewControllerDelegate {
     }
 }
 
-// MARK: - DWRecoverViewControllerDelegate
+// MARK: - RecoverWalletViewControllerDelegate
 
-extension SetupViewController: DWRecoverViewControllerDelegate {
-    func recoverViewControllerDidRecoverWallet(_ controller: DWRecoverViewController,
+extension SetupViewController: RecoverWalletViewControllerDelegate {
+    func recoverViewControllerDidRecoverWallet(_ controller: RecoverWalletViewController,
                                                recover recoverCommand: DWRecoverWalletCommand) {
         restore(covering: flow.restoresWhenPhraseIsEntered) { [flow] in
             try await flow.didEnterRecoveryPhrase {
@@ -281,7 +281,7 @@ extension SetupViewController: DWRecoverViewControllerDelegate {
         }
     }
 
-    func recoverViewControllerDidWipe(_ controller: DWRecoverViewController) {
+    func recoverViewControllerDidWipe(_ controller: RecoverWalletViewController) {
         navigationController?.popViewController(animated: true)
     }
 }
