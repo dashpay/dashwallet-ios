@@ -36,6 +36,8 @@ private final class FakeRecoverModel: RecoverPhraseChecking {
     var multipleWallets = false
     var plainWipeAllowed = true
     var wipeCount = 0
+    /// What `cleanupPhrase` answers instead, when a test sets it.
+    var cleanedUp: String?
 
     init(action: DWRecoverAction) {
         self.action = action
@@ -45,7 +47,8 @@ private final class FakeRecoverModel: RecoverPhraseChecking {
     func hasPinSet() -> Bool { hasPinSetValue }
     func isWipeAcceptancePhrase(_ phrase: String) -> Bool { phrase == acceptancePhrase }
     func cleanupPhrase(_ phrase: String) -> String {
-        phrase.lowercased()
+        if let cleanedUp { return cleanedUp }
+        return phrase.lowercased()
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
             .joined(separator: " ")
@@ -173,26 +176,33 @@ final class RecoverPhraseEvaluatorTests: XCTestCase {
         XCTAssertEqual(evaluate(validPhrase, with: wipe).outcome, .storedWalletsUnreadable)
     }
 
-    func testThePlainWipeShortcutCanBeSubmitted() {
+    func testTheWipeWordAloneCannotBeSubmitted() {
         let wipe = model(.wipe)
         wipe.walletEmpty = true
-        XCTAssertTrue(RecoverPhraseEvaluator(model: wipe).canSubmit(" Wipe "))
-        XCTAssertEqual(evaluate(" Wipe ", with: wipe).outcome, .confirmWipe)
+        for typed in ["wipe", " Wipe ", "wipe\n", DW_WIPE_STRONG] {
+            XCTAssertFalse(RecoverPhraseEvaluator(model: wipe).canSubmit(typed), typed)
+            XCTAssertEqual(evaluate(typed, with: wipe).outcome, .none, typed)
+        }
     }
 
-    func testThePlainWipeShortcutStillChecksTheWallet() {
+    func testTheWipeWordStillChecksTheWallet() {
         let wipe = model(.wipe)
-        XCTAssertEqual(evaluate("wipe", with: wipe).outcome, .wipeNotAllowed)
+        wipe.cleanedUp = DW_WIPE
+        XCTAssertEqual(evaluate(validPhrase, with: wipe).outcome, .wipeNotAllowed)
+        wipe.plainWipeAllowed = false
+        XCTAssertEqual(evaluate(validPhrase, with: wipe).outcome, .wipeShortcutUnavailableOnTestnet)
         wipe.multipleWallets = true
-        XCTAssertEqual(evaluate("wipe", with: wipe).outcome, .multipleWallets)
+        XCTAssertEqual(evaluate(validPhrase, with: wipe).outcome, .multipleWallets)
+        wipe.walletEmpty = true
+        XCTAssertEqual(evaluate(validPhrase, with: wipe).outcome, .confirmWipe)
     }
 
     func testTheWipeShortcutIsOnlyForWipeWallet() {
         for action in [DWRecoverAction.recover, .resetPin, .supportWipe] {
             let other = model(action)
             other.walletEmpty = true
-            XCTAssertFalse(RecoverPhraseEvaluator(model: other).canSubmit("wipe"))
-            XCTAssertEqual(evaluate("wipe", with: other).outcome, .none)
+            other.cleanedUp = DW_WIPE
+            XCTAssertNotEqual(evaluate(validPhrase, with: other).outcome, .confirmWipe, "\(action.rawValue)")
         }
     }
 

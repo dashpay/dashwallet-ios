@@ -172,18 +172,11 @@ struct RecoverPhraseEvaluator {
         return Evaluation(cleanedPhrase: cleanedPhrase, outcome: outcome)
     }
 
-    /// Whether the phrase entered so far is enough to try: ten words, the
-    /// support acknowledgement, or the plain "wipe" shortcut on Wipe Wallet,
-    /// whose own checks decide whether it may wipe.
+    /// Whether the phrase entered so far is enough to try: ten words or the
+    /// support acknowledgement.
     func canSubmit(_ phrase: String) -> Bool {
         (phrase as NSString).wordsCount >= 10
             || model.isWipeAcceptancePhrase(phrase)
-            || isPlainWipeShortcut(phrase)
-    }
-
-    private func isPlainWipeShortcut(_ phrase: String) -> Bool {
-        guard model.action == .wipe else { return false }
-        return model.normalizePhrase(model.cleanupPhrase(phrase)) == DW_WIPE
     }
 
     private func wipe(with phrase: String) -> Outcome {
