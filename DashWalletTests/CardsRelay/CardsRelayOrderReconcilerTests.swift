@@ -302,7 +302,8 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
     func testACardStoredLaterLeavesTheOrderAsItWas() async throws {
         try await store.save(.fixture(txId: txId, paidAt: saved))
         await reconciler.run(.launch)
-        await GiftCardsDAOImpl(connection: { [db] in db! }).updateCardDetails(txId: txId, number: "4111", pin: "12")
+        try await GiftCardsDAOImpl(connection: { [db] in db! }).updateCardDetails(
+            txId: txId, number: "4111", pin: "12", barcodeValue: "", barcodeFormat: "")
         XCTAssertEqual(try db.pluck(GiftCard.table)?[GiftCard.number], "4111")
         await reconciler.run(.syncDone)
         let order = try await order()
