@@ -141,6 +141,9 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         case readFailed
         /// The write never left the wallet, as the SDK classed it.
         case notDelivered
+        /// The write stopped before signing: the wallet, network or identity was not the scope's. The same scope
+        /// may still be the store's while the host catches up, so it waits as a failed read does.
+        case scopeChanged
         /// The network's profiles cannot hold the address.
         case unsupported
         /// A read back after a write whose outcome is not known, the `count`th one (from 1).
@@ -150,7 +153,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     /// The one rule for how long every read that has to be made again waits.
     static func retryDelay(_ reason: RetryReason) -> TimeInterval {
         switch reason {
-        case .readFailed, .notDelivered: retryInterval
+        case .readFailed, .notDelivered, .scopeChanged: retryInterval
         case .unsupported: longRetryInterval
         case .readBack(let count): count <= shortReadBacks ? retryInterval : longRetryInterval
         }
@@ -341,7 +344,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         usedAttempts.remove(key)
         switch reason {
         case .scopeChanged:
-            log("skipped reason=scopeChanged")
+            readEnded(key, .scopeChanged)
+            log("waiting reason=retryNotDue scopeChanged")
         case .unsupported:
             readEnded(key, .unsupported)
             log("waiting reason=retryNotDue unsupported")

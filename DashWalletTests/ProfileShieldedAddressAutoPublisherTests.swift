@@ -269,13 +269,16 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 4, "published: nothing more")
     }
 
-    func testAScopeChangedStopIsSkippedAndGivesTheAttemptBack() async {
+    func testAScopeChangedStopGivesTheAttemptBackAndWaitsSixtySecondsForTheSameScope() async {
         _ = ready()
         store.outcomes = [.notSent(.scopeChanged)]
         await tick()
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH skipped reason=scopeChanged"))
-        await tick()
-        XCTAssertEqual(store.executions.count, 2)
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH waiting reason=retryNotDue scopeChanged"))
+        // The store still holds the same scope while the host catches up: its ticks do not write again at once.
+        await tick(5)
+        XCTAssertEqual(store.executions.count, 1)
+        await pass(60)
+        XCTAssertEqual(store.executions.count, 2, "the attempt was given back: the same scope is tried after 60 s")
     }
 
     // MARK: - Failed reads wait 60 s
@@ -302,6 +305,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         typealias Publisher = ProfileShieldedAddressAutoPublisher
         XCTAssertEqual(Publisher.retryDelay(.readFailed), 60)
         XCTAssertEqual(Publisher.retryDelay(.notDelivered), 60)
+        XCTAssertEqual(Publisher.retryDelay(.scopeChanged), 60)
         XCTAssertEqual(Publisher.retryDelay(.unsupported), 60 * 60)
         for count in 1...5 {
             XCTAssertEqual(Publisher.retryDelay(.readBack(count: count)), 60, "read back \(count)")
