@@ -153,6 +153,22 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
 
     // MARK: - T7: session scope, the mark and the entry
 
+    func testTheScopeEpochMovesOnEveryUnequalScopeAndEndedSessionButNotOnAnEqualOne() {
+        let a = scope(identity: 5)
+        var epoch = store.scopeEpoch
+        func moved(_ change: () -> Void, _ expected: Bool, _ name: String) {
+            change()
+            XCTAssertEqual(store.scopeEpoch != epoch, expected, name)
+            epoch = store.scopeEpoch
+        }
+        moved({ store.setScope(a) }, true, "a scope")
+        moved({ store.setScope(a) }, false, "the equal scope again")
+        moved({ store.setScope(scope(identity: 5, manager: managerB)) }, true, "another manager, same key")
+        moved({ store.scopeUnresolved() }, true, "unresolved")
+        moved({ store.setScope(a) }, true, "back")
+        moved({ store.endSession(reason: "wipe") }, true, "an ended session")
+    }
+
     func testTheMarkBelongsToItsScopeAndIsNeverShownForAnother() {
         let a = scope(identity: 5)
         store.setScope(a)

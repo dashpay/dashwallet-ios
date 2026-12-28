@@ -102,6 +102,7 @@ protocol ProfileShieldedAutoPublishStore: AnyObject {
     var scope: IdentityShieldedScope? { get }
     /// The scope owner's last decision, which a scope only not known for a while keeps.
     var decidedScope: ProfileShieldedAddressStore.DecidedScope { get }
+    var scopeEpoch: UInt64 { get }
     var isProfileOpen: Bool { get }
 
     func state(for scope: IdentityShieldedScope) -> ProfileShieldedAddressScopeState
@@ -141,8 +142,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         case readFailed
         /// The write never left the wallet, as the SDK classed it.
         case notDelivered
-        /// The write stopped before signing for the wallet, network or identity while the store still holds the
-        /// same scope: the host has not caught up, so it waits as a failed read does.
+        /// The write stopped before signing for the wallet, network or identity: the host has not caught up with
+        /// the store's scope. It waits as a failed read does, for as long as the store keeps the scope it started in.
         case scopeChanged
         /// The network's profiles cannot hold the address.
         case unsupported
@@ -186,6 +187,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private var readBackPending: Set<AttemptKey> = []
     /// When the next read may be made, after a read that has to be made again.
     private var nextReadAt: [AttemptKey: Date] = [:]
+    /// The store's scope epoch a `.scopeChanged` wait was armed in: any change of the store's scope since voids it.
+    private var hostWaitEpoch: [AttemptKey: UInt64] = [:]
     /// The read backs scheduled since the write whose outcome is not known.
     private var readBacks: [AttemptKey: Int] = [:]
     private var isRunning = false
@@ -234,7 +237,9 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             guard let scope = inputs.scope else { return }
             // Publishing from this decision on: an Edit Profile save's gate meets it before the task starts.
             isPublishing = true
-            run { await self.publish(scope) }
+            // The epoch is read with the scope, before the task starts.
+            let epoch = store.scopeEpoch
+            run { await self.publish(scope, epoch: epoch) }
         }
     }
 
@@ -269,7 +274,17 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             isReadBackPending: key.map(readBackPending.contains) ?? false)
     }
 
+    /// The one reader of the waits. A `.scopeChanged` wait armed in another scope epoch is void: the store's scope
+    /// changed since, so the scope it holds now is tried at once. The other waits are facts of the identity on the
+    /// network and stand.
     private func isRetryNotDue(_ key: AttemptKey) -> Bool {
+        if let armed = hostWaitEpoch[key], armed != store.scopeEpoch {
+            hostWaitEpoch[key] = nil
+            nextReadAt[key] = nil
+            retryTimers[key]?.cancel()
+            retryTimers[key] = nil
+            return false
+        }
         guard let next = nextReadAt[key] else { return false }
         return clock.now < next
     }
@@ -295,7 +310,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
 
     /// The attempt is recorded before the store is asked and given back only when nothing was signed; «submitted»
     /// is logged only for an outcome of a signed write.
-    private func publish(_ scope: IdentityShieldedScope) async {
+    private func publish(_ scope: IdentityShieldedScope, epoch: UInt64) async {
         let key = AttemptKey(scope)
         usedAttempts.insert(key)
         // Taken before the write's first await: a wipe while it runs leaves no mark behind.
@@ -313,7 +328,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             usedAttempts.remove(key)
             log("skipped reason=another")
         case .notSent(let reason):
-            notSent(reason, scope: scope)
+            notSent(reason, key: key, epoch: epoch)
         case .refusedCredits:
             // No mark: the attempt stays used for this run, and the next run tries again, after a top-up for one.
             // The message stands until the holder closes it or it no longer applies; a scope that changed meanwhile
@@ -340,17 +355,12 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     }
 
     /// Nothing was signed: the attempt is given back; a read that has to be made again waits as `retryDelay` says.
-    private func notSent(_ reason: ProfileShieldedAutomaticNotSentReason, scope: IdentityShieldedScope) {
-        let key = AttemptKey(scope)
+    private func notSent(_ reason: ProfileShieldedAutomaticNotSentReason, key: AttemptKey, epoch: UInt64) {
         usedAttempts.remove(key)
         switch reason {
         case .scopeChanged:
-            // A scope that really changed is decided at once; the same scope would meet the same stop again.
-            guard store.scope == scope else {
-                log("skipped reason=scopeChanged")
-                return
-            }
             readEnded(key, .scopeChanged)
+            hostWaitEpoch[key] = epoch
             log("waiting reason=retryNotDue scopeChanged")
         case .unsupported:
             readEnded(key, .unsupported)
@@ -407,6 +417,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     /// A read that has to be made again: not before `retryDelay(reason)`, then by the key's timer or the next tick.
     private func readEnded(_ key: AttemptKey, _ reason: RetryReason) {
         nextReadAt[key] = clock.now.addingTimeInterval(Self.retryDelay(reason))
+        hostWaitEpoch[key] = nil
         retryTimers[key]?.cancel()
         retryTimers[key] = nil
         scheduleRetry(key)

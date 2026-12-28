@@ -98,7 +98,11 @@ final class ProfileShieldedAddressStore: ObservableObject {
     /// The count after the running change's own last change; it stops following once anything else changed.
     private var ownExpected: UInt64?
     /// The session's scope, set by the scope owner; the section follows it while My Profile is open.
-    @Published private(set) var scope: IdentityShieldedScope?
+    @Published private(set) var scope: IdentityShieldedScope? {
+        didSet { if scope != oldValue { scopeEpoch &+= 1 } }
+    }
+    /// Moves on every unequal scope (another one, none, back again) and every ended session; never on an equal one.
+    private(set) var scopeEpoch: UInt64 = 0
     /// The session of a change: bumped when it ends — another decided wallet, network or identity (or a decided
     /// «no active identity»), a wipe, a network switch. A scope only not known for a while keeps it. A change's
     /// outcome and mark belong to the session they started in.
@@ -159,6 +163,7 @@ final class ProfileShieldedAddressStore: ObservableObject {
     /// is dropped, and a running write's late outcome belongs to no session shown.
     func endSession(reason: String) {
         sessionId &+= 1
+        scopeEpoch &+= 1
         changeCount &+= 1
         switch state {
         case .idle: return

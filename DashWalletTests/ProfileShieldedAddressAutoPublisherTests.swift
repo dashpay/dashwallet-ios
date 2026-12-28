@@ -17,7 +17,10 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
 
     @MainActor
     final class FakeStore: ProfileShieldedAutoPublishStore {
-        var scope: IdentityShieldedScope?
+        var scope: IdentityShieldedScope? {
+            didSet { if scope != oldValue { scopeEpoch &+= 1 } }
+        }
+        private(set) var scopeEpoch: UInt64 = 0
         /// Follows `scope` (a nil one as «no identity decided»), unless a test sets it.
         var decidedOverride: ProfileShieldedAddressStore.DecidedScope?
         var decidedScope: ProfileShieldedAddressStore.DecidedScope {
@@ -281,7 +284,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 2, "the attempt was given back: the same scope is tried after 60 s")
     }
 
-    func testAScopeChangedStopAfterTheScopeReallyChangedWaitsForNothing() async {
+    func testAHostStopOfAWriteTheScopeChangedDuringWaitsForNothingWhenItComesBack() async {
         let first = ready()
         store.hold = true
         store.outcomes = [.notSent(.scopeChanged), .published]
@@ -291,10 +294,53 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.hold = false
         store.release()
         await settle()
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH skipped reason=scopeChanged"))
         _ = ready(first)
         await tick()
         XCTAssertEqual(store.executions.filter { $0 == first }.count, 2, "the scope that comes back is tried at once")
+    }
+
+    /// A `.scopeChanged` wait armed for `first`, then `change`; how many attempts the next tick adds.
+    private func attemptsAfterAHostStop(then change: (IdentityShieldedScope) -> Void) async -> Int {
+        let first = ready()
+        store.outcomes = [.notSent(.scopeChanged)]
+        await tick()
+        let before = store.executions.count
+        change(first)
+        await tick()
+        return store.executions.count - before
+    }
+
+    func testAHostStopWaitStandsWhileTheStoreKeepsItsScope() async {
+        let added = await attemptsAfterAHostStop { first in store.scope = first }
+        XCTAssertEqual(added, 0, "an equal scope again is no change")
+    }
+
+    func testAHostStopWaitEndsWhenTheSameIdentityComesWithAnotherManager() async {
+        let otherManager = NSObject()
+        let added = await attemptsAfterAHostStop { first in
+            store.scope = IdentityShieldedScope(walletId: first.walletId, network: first.network,
+                                                identityId: first.identityId, identityIndex: 0,
+                                                managerInstance: ObjectIdentifier(otherManager))
+        }
+        XCTAssertEqual(added, 1, "the scope the store holds now is tried at once")
+    }
+
+    func testAHostStopWaitEndsWhenTheScopeGoesAwayAndComesBack() async {
+        let added = await attemptsAfterAHostStop { first in
+            store.scope = scope(identity: 6)
+            store.scope = first
+        }
+        XCTAssertEqual(added, 1)
+    }
+
+    func testAFailedReadWaitStandsWhenTheScopeGoesAwayAndComesBack() async {
+        let first = ready()
+        store.outcomes = [.notSent(.readFailed)]
+        await tick()
+        store.scope = scope(identity: 6)
+        store.scope = first
+        await tick()
+        XCTAssertEqual(store.executions, [first], "a failed read waits for the identity on the network")
     }
 
     // MARK: - Failed reads wait 60 s
