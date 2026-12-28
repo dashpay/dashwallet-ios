@@ -78,8 +78,22 @@ struct PointOfUseRowModel: Equatable {
 /// The savings label of a merchant row. Savings are basis points (400 = 4%).
 enum MerchantListSavings {
     /// The row label of a merchant, or nil when it shows none.
+    /// For a merchant listed by a filter, the savings are those of its enabled entries of the filter's providers
+    /// and, when a card type is checked, of that type. A merchant with no such entry, like the «Discount» sort,
+    /// shows its merchant-level discount.
     static func text(for merchant: ExplorePointOfUse.Merchant) -> String? {
-        let basisPoints = basisPoints(providers: merchant.giftCardProviders,
+        var providers = merchant.giftCardProviders
+        if let filterProviders = merchant.filterProviders {
+            providers = providers.filter { $0.isEnabled == true && $0.provider.map(filterProviders.contains) == true }
+        }
+        if let cardTypes = merchant.filterCardTypes {
+            // Each provider's shown entry, then its type: another row of the same provider does not stand in.
+            providers = GiftCardProvider.allCases
+                .filter { merchant.filterProviders?.contains($0) ?? true }
+                .compactMap { merchant.entry(for: $0) }
+                .filter { $0.isEnabled == true && cardTypes.contains($0.denominationsType) }
+        }
+        let basisPoints = basisPoints(providers: providers,
                                       merchantLevelBasisPoints: merchant.savingsBasisPoints)
         guard let basisPoints else { return nil }
         return text(basisPoints: basisPoints)
@@ -198,7 +212,7 @@ final class PointOfUseListViewModel: ObservableObject {
         // would otherwise run unfiltered and could land after the filtered one.
         let appliesDefaults = model.filters(for: segment) == nil
         if appliesDefaults {
-            model.setFilters(.defaults(sortBy: defaultSortBy(for: segment)), for: segment)
+            model.setFilters(defaultFilters(for: segment), for: segment)
         }
 
         // The previous segment's area may have another radius, or be unset.
@@ -241,13 +255,20 @@ final class PointOfUseListViewModel: ObservableObject {
     /// this segment offers.
     var filtersForEditing: PointOfUseListFilters {
         let segment = model.currentSegment
-        var filters = model.filters ?? PointOfUseListFilters()
+        var filters = model.filters ?? defaultFilters(for: segment)
 
         if let sortBy = filters.sortBy, segment.sortOptions.contains(sortBy) {
             return filters
         }
         filters.sortBy = defaultSortBy(for: segment)
         return filters
+    }
+
+    /// The filters the current segment starts with and resets to.
+    var defaultFilters: PointOfUseListFilters { defaultFilters(for: model.currentSegment) }
+
+    private func defaultFilters(for segment: PointOfUseListSegment) -> PointOfUseListFilters {
+        .defaults(sortBy: defaultSortBy(for: segment), groups: segment.filterGroups)
     }
 
     /// Applies filters and searches `bounds`, the map area the new radius

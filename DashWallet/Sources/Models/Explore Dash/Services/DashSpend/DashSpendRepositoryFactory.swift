@@ -27,7 +27,13 @@ class DashSpendRepositoryFactory {
     /// reaches the same client and store the repository uses.
     private(set) lazy var cardsRelayAPI = CardsRelayAPI(
         callContext: LiveCardsRelayCallContextSource(),
-        coordinators: CardsRelaySessionCoordinators(store: cardsRelayStore))
+        coordinators: cardsRelayCoordinators)
+
+    /// Shared by every client of this run, so that a session is renewed once at a time.
+    private(set) lazy var cardsRelayCoordinators = CardsRelaySessionCoordinators(store: cardsRelayStore)
+
+    /// The one wait CardsRelay asked for between order checks: it holds for every card screen.
+    private(set) lazy var cardsRelayCheckWait = CardsRelayCheckWait()
 
     /// The one Keychain-backed CardsRelay session store of this run, built on the first request for it.
     private(set) lazy var cardsRelayStore = KeychainCardsRelaySessionStore()
@@ -85,6 +91,27 @@ class DashSpendRepositoryFactory {
             store: cardsRelayOrderStore,
             payments: SendCoinsService(),
             record: { await purchases.recordAndWait($0) }))
+    }
+
+    /// The CardsRelay branch of one card screen. Its checks go through a client of their own, whose log line is
+    /// written when it changes and not at every check.
+    @MainActor
+    func cardsRelayCardScreen(payment: Data, openedUnder: CardsRelayCallContext) -> CardsRelayCardScreen {
+        let callContext = cardsRelayAPI.callContext
+        let store = cardsRelayOrderStore
+        let lines = CardsRelayChangedLines { DWLogger.log(CardsRelayLog.prefix + $0) }
+        let client = CardsRelayAPI(callContext: callContext, coordinators: cardsRelayCoordinators,
+                                   log: { lines.write($0) })
+        let wait = cardsRelayCheckWait
+        let repository = cardsRelayRepository
+        return CardsRelayCardScreen(
+            payment: payment, store: store, callContext: callContext, openedUnder: openedUnder,
+            email: { repository.signInEmail }, openURL: { await UIApplication.shared.open($0) },
+            makeWatch: { purchase in
+                CardsRelayOrderWatch(
+                    purchase: purchase, orders: client, store: store, wait: wait, callContext: callContext,
+                    isWalletWiped: { CardsRelayWipeRecord().walletIds.contains(purchase.walletId) })
+            })
     }
 
     /// What starts a pass of the reconciler besides the launch and new transactions.

@@ -3,7 +3,7 @@
 //  dashpay
 //
 //  Picks the one CardsRelay entry to keep for a merchant when the sync sends several.
-//  Order: enabled, then range (`min-max`) before fixed, then the lowest savings, then the
+//  Order: enabled, then range (`DenominationType.rangeValues`) before fixed, then the lowest savings, then the
 //  first in explore order.
 //
 
@@ -42,7 +42,7 @@ enum CardsRelayEntryPicker {
     }
 
     private static func kind(of entry: Info) -> Kind {
-        entry.denominationsType == "min-max" ? .range : .fixed
+        DenominationType.isRange(entry.denominationsType) ? .range : .fixed
     }
 
     /// Strictly better only, so a true tie keeps the earlier entry.
