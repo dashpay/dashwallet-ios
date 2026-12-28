@@ -628,6 +628,37 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         }
     }
 
+    func testAReadThatEndsAfterAWipeKeepsTheCreditsMessageTheNewWalletSet() async {
+        let wallet = scope.walletId.hexEncodedString()
+        let own = FakeCalls()
+        own.documents = .success(named(Self.validShieldedBytes))
+        own.defaultAddress = .success(Self.validShieldedBytes)
+        own.ownership = .success(true)
+        let other = FakeCalls()
+        other.documents = .success(named(Self.validShieldedBytes))
+        other.ownership = .success(false)
+        let unreadable = FakeCalls()
+        unreadable.documents = .success(named(Data(repeating: 7, count: 42)))
+        for (name, calls) in [("own", own), ("another", other), ("not an address", unreadable)] {
+            for clear in [{ (r: ProfileShieldedAddressPublishRecord) in r.clearAll() },
+                          { (r: ProfileShieldedAddressPublishRecord) in r.clear(walletIdHex: wallet) }] {
+                calls.holdQuery = true
+                let sut = reader(calls)
+                let read = Task { await sut.read(scope: self.scope) }
+                await settle()
+                XCTAssertTrue(calls.queryIsHeld)
+                clear(ProfileShieldedAddressPublishRecord(defaults: recordDefaults))
+                // The same seed re-imported: its automatic write is refused for credits while the old read runs.
+                record.setCreditsMessage(scope, since: record.ticket(scope))
+                calls.releaseQuery()
+                _ = await read.value
+                XCTAssertTrue(record.hasCreditsMessage(scope),
+                              "\(name): the read started before the wipe, so it does not end the new wallet's message")
+                record.clearCreditsMessage(scope)
+            }
+        }
+    }
+
     func testAReadCutByTheLimitRecordsNothingEvenWhenItsAnswerArrivesLate() async {
         let calls = FakeCalls()
         calls.holdQuery = true

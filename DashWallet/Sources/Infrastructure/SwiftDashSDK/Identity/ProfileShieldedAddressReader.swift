@@ -124,16 +124,16 @@ final class ProfileShieldedAddressReader {
                 record.recordMark(scope, since: ticket)
                 record.setLastKnownState(.published, scope: scope, since: ticket)
                 // Published: the credits message no longer applies.
-                record.clearCreditsMessage(scope)
+                record.clearCreditsMessage(scope, since: ticket)
             case .other:
                 record.recordMark(scope, since: ticket)
                 record.setLastKnownState(.notPublished, scope: scope, since: ticket)
                 // Another address is never replaced automatically: the credits message no longer applies.
-                record.clearCreditsMessage(scope)
+                record.clearCreditsMessage(scope, since: ticket)
             case .none:
                 if reading.holdsUnreadableAddress {
                     record.recordMark(scope, since: ticket)
-                    record.clearCreditsMessage(scope)
+                    record.clearCreditsMessage(scope, since: ticket)
                 }
                 record.setLastKnownState(.notPublished, scope: scope, since: ticket)
             }

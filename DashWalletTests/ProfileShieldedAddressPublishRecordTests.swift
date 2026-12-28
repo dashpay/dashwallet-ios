@@ -192,6 +192,19 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
         XCTAssertTrue(recordKeys().isEmpty, "the wallet was deleted after the operation started")
     }
 
+    func testACreditsMessageClearWhoseTicketIsOlderThanAWipeKeepsTheMessageSetSince() {
+        for clear in [{ (r: ProfileShieldedAddressPublishRecord) in r.clearAll() },
+                      { (r: ProfileShieldedAddressPublishRecord) in r.clear(walletIdHex: "AB01") }] {
+            let ticket = publishRecord.ticket(scope())
+            clear(ProfileShieldedAddressPublishRecord(defaults: defaults))
+            publishRecord.setCreditsMessage(scope(), since: publishRecord.ticket(scope()))
+            publishRecord.clearCreditsMessage(scope(), since: ticket)
+            XCTAssertTrue(publishRecord.hasCreditsMessage(scope()), "a wipe after the reading started: it ends nothing")
+            publishRecord.clearCreditsMessage(scope(), since: publishRecord.ticket(scope()))
+            XCTAssertFalse(publishRecord.hasCreditsMessage(scope()), "a ticket taken after the wipe clears")
+        }
+    }
+
     func testAClearOfAnotherWalletKeepsTheWrite() {
         let ticket = publishRecord.ticket(scope())
         publishRecord.clear(walletIdHex: "01")

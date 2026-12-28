@@ -73,11 +73,24 @@ final class ProfileShieldedAddressPublishRecord {
         if written { announceChange() }
     }
 
-    /// The message of `scope` no longer stands: the holder closed it, or the address was read as published.
+    /// The message of `scope` no longer stands: the holder closed it. A write whose facts were read with no `await`
+    /// before it; one after an `await` passes a ticket.
     func clearCreditsMessage(_ scope: IdentityShieldedScope) {
-        guard let key = Self.key(Self.creditsMessageBase, scope), defaults.object(forKey: key) != nil else { return }
-        defaults.removeObject(forKey: key)
-        announceChange()
+        clearCreditsMessage(scope, since: ticket(scope))
+    }
+
+    /// Clears the credits message of `scope` unless the record or the scope's wallet was cleared after `ticket`: a
+    /// reading that started before a wipe never ends the message a later run of the same wallet set.
+    func clearCreditsMessage(_ scope: IdentityShieldedScope, since ticket: Ticket) {
+        let cleared: Bool = Self.lock.withLock {
+            guard isCurrent(ticket, walletIdHex: scope.walletId.hexEncodedString()),
+                  let key = Self.key(Self.creditsMessageBase, scope), defaults.object(forKey: key) != nil else {
+                return false
+            }
+            defaults.removeObject(forKey: key)
+            return true
+        }
+        if cleared { announceChange() }
     }
 
     /// Every credits message but `kept`'s, or every one without `kept`: once another identity, wallet or network,
