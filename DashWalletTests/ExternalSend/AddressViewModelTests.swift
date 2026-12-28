@@ -95,9 +95,9 @@ final class AddressViewModelTests: XCTestCase {
 
     private func makeVM(network: Network? = nil) -> AddressViewModel {
         let vm = AddressViewModel(network: network ?? self.network, identityLookup: lookup, pasteboard: pasteboard,
-                                  opensDashConnect: { [unowned self] text in
+                                  opensDashConnect: { [unowned self] text, previous in
                                       guard text.hasPrefix("dashpay://sign?") else { return false }
-                                      openedCodes.append(text)
+                                      openedCodes.append("\(text) over \(previous ?? "nothing")")
                                       return true
                                   })
         vm.onResolved = { [unowned self] destination, recipient in handed.append((destination, recipient)) }
@@ -143,7 +143,7 @@ final class AddressViewModelTests: XCTestCase {
         let vm = makeVM()
         vm.setText("abc")
         vm.setText("dashpay://sign?v=1\n")
-        XCTAssertEqual(openedCodes, ["dashpay://sign?v=1"])
+        XCTAssertEqual(openedCodes, ["dashpay://sign?v=1 over abc"])
         XCTAssertEqual(vm.text, "")
         XCTAssertEqual(vm.state, .initial)
     }
@@ -151,8 +151,9 @@ final class AddressViewModelTests: XCTestCase {
     func testShowClipboardOpensADashConnectCode() {
         pasteboard.content = "dashpay://sign?v=1"
         let vm = makeVM()
+        vm.setText("abc")
         vm.showClipboard()
-        XCTAssertEqual(openedCodes, ["dashpay://sign?v=1"])
+        XCTAssertEqual(openedCodes, ["dashpay://sign?v=1 over nothing"])
         XCTAssertEqual(vm.clipboard, .button)
     }
 

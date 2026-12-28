@@ -29,6 +29,8 @@ class EnterAddressViewModel: ObservableObject {
     // MARK: - Published State
 
     @Published var addressText: String = ""
+    /// What the field held before the edit `onAddressChanged` looks at.
+    private var previousAddressText = ""
     @Published var errorMessage: String?
     @Published private(set) var shouldShowAddressValidationError: Bool = false
 
@@ -139,7 +141,7 @@ class EnterAddressViewModel: ObservableObject {
             hasRevealedClipboard = true
             refreshClipboardAddress()
         }
-        guard let content = clipboardContent, !DashConnectInbox.takesPasted(content) else { return }
+        guard let content = clipboardContent, !DashConnectInbox.takesPasted(content, replacing: nil) else { return }
         addressText = extractAddressFromURI(content)
         clearValidationError()
     }
@@ -158,7 +160,9 @@ class EnterAddressViewModel: ObservableObject {
             addressText = trimmed
             return
         }
-        if DashConnectInbox.takesPasted(addressText) {
+        let previous = previousAddressText
+        previousAddressText = addressText
+        if DashConnectInbox.takesPasted(addressText, replacing: previous) {
             addressText = ""
             return
         }

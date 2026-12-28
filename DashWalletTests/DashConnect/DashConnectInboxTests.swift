@@ -48,11 +48,11 @@ final class DashConnectInboxTests: XCTestCase {
     func testAPastedCodeOpensOnce() {
         let inbox = inbox()
         let start = ContinuousClock.now
-        XCTAssertFalse(inbox.takesPasted("yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr", now: start))
-        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, now: start))
-        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, now: start + .milliseconds(20)))
+        XCTAssertFalse(inbox.takesPasted("yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr", replacing: "", now: start))
+        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, replacing: "", now: start))
+        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, replacing: "", now: start + .milliseconds(20)))
         XCTAssertEqual(opened, ["scan \(AppSignVector.uri)"])
-        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, now: start + .seconds(5)))
+        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, replacing: "", now: start + .seconds(5)))
         XCTAssertEqual(opened.count, 2, "pasted again")
     }
 
@@ -60,11 +60,19 @@ final class DashConnectInboxTests: XCTestCase {
         let inbox = inbox()
         let code = "dashpay://sign?v=2&n=t"
         for length in 1...code.count {
-            XCTAssertFalse(inbox.takesPasted(String(code.prefix(length))), "\(length)")
+            XCTAssertFalse(inbox.takesPasted(String(code.prefix(length)), replacing: String(code.prefix(length - 1))), "\(length)")
         }
-        XCTAssertFalse(inbox.takesPasted(String(code.dropLast())), "a character deleted")
+        XCTAssertFalse(inbox.takesPasted(String(code.dropLast()), replacing: code), "a character deleted")
         XCTAssertEqual(opened, [])
-        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri), "pasted over what was typed")
+        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, replacing: code), "pasted over what was typed")
+        XCTAssertEqual(opened, ["scan \(AppSignVector.uri)"])
+    }
+
+    /// The clipboard is no edit: it opens whatever the field holds.
+    func testTheClipboardOpensACodeTheFieldHoldsToo() {
+        let inbox = inbox()
+        XCTAssertFalse(inbox.takesPasted(AppSignVector.uri, replacing: AppSignVector.uri))
+        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, replacing: nil))
         XCTAssertEqual(opened, ["scan \(AppSignVector.uri)"])
     }
 
