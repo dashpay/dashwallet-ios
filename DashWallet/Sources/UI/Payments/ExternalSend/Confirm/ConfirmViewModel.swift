@@ -193,19 +193,23 @@ final class ConfirmViewModel: ObservableObject {
     /// What VoiceOver reads for the To row: the whole recipient, expanded or not.
     var toAccessibilityValue: String { named(SendAmountViewModel.fullAddress(of: request.destination)) }
 
-    /// Whether the fee shown is the one the send pays; otherwise fee and total are an estimate marked "~".
-    var isFeeExact: Bool { request.route.isFeeExact && !isPreparedRounded }
+    /// How far the fee and the total can be trusted (`SendRoute.feePrecision`): an exact fee that had to be rounded to
+    /// duffs is an estimate.
+    var feePrecision: TransferCost.Precision {
+        let precision = request.route.feePrecision
+        return precision == .exact && isPreparedRounded ? .estimate : precision
+    }
 
-    /// The fee in DASH, "~ " before an estimate; nil while preparing.
+    /// The fee in DASH, "Up to …" for a limit and "~ …" for an estimate; nil while preparing.
     var feeText: String? {
-        feeDuffs.map { estimateMark + $0.formattedDashAmount }
+        feeDuffs.map { TransferCost.marked($0.formattedDashAmount, feePrecision) }
     }
 
     var totalText: String? {
-        feeDuffs.map { estimateMark + (request.amount + $0).formattedDashAmount }
+        feeDuffs.map { TransferCost.marked((request.amount + $0).formattedDashAmount, feePrecision) }
     }
 
-    /// What VoiceOver reads for the fee and the total: "about" in place of "~".
+    /// What VoiceOver reads for the fee and the total: "about" in place of "~"; "Up to …" is read as it is shown.
     var feeAccessibilityValue: String { spoken(feeDuffs, feeRowText) }
     var totalAccessibilityValue: String { spoken(feeDuffs.map { request.amount + $0 }, totalRowText) }
 
@@ -373,10 +377,8 @@ final class ConfirmViewModel: ObservableObject {
         return name + " · " + address
     }
 
-    private var estimateMark: String { isFeeExact ? "" : "~ " }
-
     private func spoken(_ duffs: UInt64?, _ shown: String) -> String {
-        guard !isFeeExact, let duffs else { return shown }
+        guard feePrecision == .estimate, let duffs else { return shown }
         return String(localized: "about \(duffs.formattedDashAmount)", comment: "Send › Confirm sheet: VoiceOver label of an estimated amount. 'about' means approximately. %@ = a Dash amount with its currency, or its value in the local currency.")
     }
 

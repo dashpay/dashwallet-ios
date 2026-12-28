@@ -446,7 +446,12 @@ private let identityDestination = Destination(type: .identityID, text: previewId
 #Preview("Ready, exact fee") { previewSheet() }
 
 /// "~" before fee and total, "about" for VoiceOver, no note under the fee.
-#Preview("Ready, estimated fee") { previewSheet(route: .platformToCore) }
+#Preview("Ready, estimated fee") {
+    previewSheet(route: .coreToShielded, destination: Destination(type: .shieldedAddress, text: previewAddress))
+}
+
+/// "Up to" before fee and total: the send is held to the figure.
+#Preview("Ready, fee limit") { previewSheet(route: .platformToCore) }
 
 #Preview("Ready, stacked warnings") {
     previewSheet(route: .shieldedToPlatform, destination: Destination(type: .platformAddress, text: previewAddress),

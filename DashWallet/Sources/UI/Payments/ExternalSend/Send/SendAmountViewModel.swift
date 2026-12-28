@@ -110,8 +110,8 @@ final class SendAmountViewModel: ObservableObject {
         /// .routeMinimum`): a Core output's, a Core top-up's, Platform's minimum output to a Platform address, an
         /// identity top-up's or credit transfer's, or Platform's minimum withdrawal to Core.
         case belowMinimum
-        /// Platform to Core: the SDK refused this amount (`SourceFacts.Funding.refusedBySDK`); its reason or range is
-        /// the message, and Try again asks it again, as a refusal can be temporary.
+        /// Platform to Core or to a Platform address: the SDK refused this amount (`SourceFacts.Funding.refusedBySDK`);
+        /// its reason or range is the message, and Try again asks it again, as a refusal can be temporary.
         case withdrawalRefused
         /// Max found no amount on the other routes: `maxNotice` says why (an earlier payment still pending, a balance
         /// too low for the fee), and Try again plans it again. Not sent until a plan lands or the amount is edited.
@@ -163,14 +163,15 @@ final class SendAmountViewModel: ObservableObject {
     @Published private(set) var maxPlanNotice: String?
     /// A source read started after the Max line was set: the next answer about the amount replaces the line.
     private var maxNoticeEndsWithNextAnswer = false
-    /// How long typing must pause before the SDK is asked about a Platform to Core amount. Tests set it to zero.
+    /// How long typing must pause before the SDK is asked about an amount it decides
+    /// (`SendRoute.isDecidedBySDKPreflight`). Tests set it to zero.
     var typingDebounce: Duration = .milliseconds(400)
-    /// The last Platform to Core SDK call (an amount preflight or the Max lookup), finished or not: it outlives a
+    /// The last SDK preflight call (of an amount or the Max lookup), finished or not: it outlives a
     /// cancelled operation, and the next call waits for it to end.
     private var sdkCall: Task<Void, Never>?
     /// SDK calls waiting for the one before them to end.
     private(set) var queuedSDKCalls = 0
-    /// Preparation at Continue failed for this typed Platform to Core amount: Send keeps the fee failure with Try
+    /// Preparation at Continue failed for this typed amount the SDK decides: Send keeps the fee failure with Try
     /// again even when the SDK accepts the amount on its own re-ask, so the holder is not sent back to a ready screen
     /// with no word. Ends with Try again, an edit, a source pick, or a Max tap (offered while the SDK refuses).
     private var preparationFailed = false
@@ -457,12 +458,17 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// The SDK's refusal of the amount on screen, as the old Send words it: its range when the amount is outside it,
-    /// otherwise its reason.
+    /// otherwise its reason. A transfer above the balance on screen, refused without a range, is not enough balance:
+    /// that holds whatever the SDK's text says, which is English and in credits.
     private var withdrawalRefusalMessage: String? {
-        guard case .refusedBySDK(let check) = facts.funding else { return nil }
+        guard case .refusedBySDK(let check) = facts.funding, let subject = route?.checkedPlatformSpend else { return nil }
+        if subject == .transfer, check.maxWithdrawableCredits == nil, case .known(let balance) = facts.balance,
+           amountDuffs > balance {
+            return Self.balanceNotEnoughText
+        }
         return PlatformWithdrawalAmountPolicy.validationMessage(
             requestedCredits: check.amountCredits, state: .resolved(check), localShortfallMessage: nil,
-            unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+            unavailableMessage: PlatformWithdrawalAmountPolicy.unavailableMessage(subject: subject), subject: subject)
     }
 
     /// From `facts` and the amount alone. An unread balance or fee is the fee failure (Try again), and so is an unknown
@@ -506,16 +512,19 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// Platform to Core: the SDK's answer for the exact amount on screen alone decides. The balance read when Send
-    /// opened (zero included) is not asked: funds can arrive while Send is open, and the SDK reads them on chain.
+    /// Platform to Core or to a Platform address: the SDK's answer for the exact amount on screen alone decides, past
+    /// the route's own minimum. The balance read when Send opened (zero included) is not asked: funds can arrive while
+    /// Send is open, and the SDK reads them on chain.
     /// A Max that could not be planned again is not sent: its lookup's answer says why (`maxNotice`), and Try again
     /// or Max plans it again.
     private var sdkDecidedState: State {
         if facts.max == .unplanned { return maxNotice == nil ? .feeFailed : .withdrawalRefused }
         if amountDuffs == 0, !isMax { return .amountEmpty }
+        if let route, ExternalSendExecutor.routeMinimum(route) == .unreadable { return .feeFailed }
+        if let minimum = route.flatMap(Self.minimumDuffs), amountDuffs < minimum { return .belowMinimum }
         switch facts.funding {
         case .refusedBySDK: return .withdrawalRefused
-        // Only a Shielded source's ceiling waits for an earlier payment; Platform to Core never reads it.
+        // Only a Shielded source's ceiling waits for an earlier payment; these routes never read it.
         case .unknown, .waitsForEarlierPayment: return .feeFailed
         // The verdict for this amount is being asked: the last fee keeps the state, and Continue stays off.
         case .pending: return facts.knownFee == nil ? .estimating : .ready
@@ -547,7 +556,7 @@ final class SendAmountViewModel: ObservableObject {
     /// wait for an estimate leaves that Continue off, without progress.
     var isContinueLoading: Bool { state == .estimating || isContinuing }
     /// The keypad stops taking keys only while Continue prepares the amount on screen. A check that waits for typing
-    /// to settle (the Platform to Core pause, a first fee) only keeps Continue off: a key tapped meanwhile is the
+    /// to settle (the pause before the SDK is asked, a first fee) only keeps Continue off: a key tapped meanwhile is the
     /// next edit, and dropping it would check and send a shorter amount.
     var isKeypadLocked: Bool { isContinuing }
     /// Off while a Max plan runs, so a second tap cannot start a plan that races the first one, and while Continue
@@ -692,7 +701,7 @@ final class SendAmountViewModel: ObservableObject {
     /// it shows that plan's reason and stays ready (`confirmReportedRefusal`). On every other route preparation refused
     /// it only by checks Send makes too
     /// (`ExternalSendExecutor.preparationChecksAsSendDoes`): Send's re-check decides it, so an amount it now accepts is
-    /// ready, and the next Continue checks it again. A typed Platform to Core amount is asked of the SDK again at
+    /// ready, and the next Continue checks it again. A typed amount the SDK decides is asked of it again at
     /// once, so its reason shows. It carries only refusals before anything is sent (preparation's, Confirm's Identity
     /// reserve check, a Max not confirmed at send); a typed amount refused at send is a Send failed outcome instead.
     func confirmReportedNotEnough() async {
@@ -744,7 +753,7 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// Preparation at Continue failed: Send shows that the fee could not be calculated, and Try again estimates anew.
-    /// A typed Platform to Core amount is asked about again at once instead (its fee quote fails on a refusal too),
+    /// A typed amount the SDK decides is asked about again at once instead (its fee quote fails on a refusal too),
     /// with Continue off meanwhile: a refusal shows the SDK's reason or range; an acceptance shows the fee failure
     /// with Try again (`preparationFailed`), as preparation just failed on it.
     /// A Max line is not cleared here: every way out of the failure is a source read, whose next answer about the
@@ -759,7 +768,7 @@ final class SendAmountViewModel: ObservableObject {
         askSDKAgain()
     }
 
-    /// Asks the SDK about the Platform to Core amount on screen again, with Continue off meanwhile.
+    /// Asks the SDK about the amount on screen again, with Continue off meanwhile.
     private func askSDKAgain() {
         var asking = facts
         asking.fee = .pending
@@ -768,7 +777,7 @@ final class SendAmountViewModel: ObservableObject {
         preparationRecheck = Task { await rereadSource() }
     }
 
-    /// The SDK's re-ask after a Platform to Core preparation failure (`confirmReportedFeeFailure`); a newer source
+    /// The SDK's re-ask after a preparation failure on a route it decides (`confirmReportedFeeFailure`); a newer source
     /// operation overtakes it.
     private(set) var preparationRecheck: Task<Void, Never>?
 
@@ -842,7 +851,7 @@ final class SendAmountViewModel: ObservableObject {
 
     /// Send offers Try again under the amount while the fee or balance cannot be read and the dialog is closed: a
     /// failed retry leaves the dialog closed, never the holder without a way to read again (AC-01b). Also while the
-    /// SDK refuses a Platform to Core amount: a refusal can be a balance read that failed.
+    /// SDK refuses an amount it decides: a refusal can be a balance read that failed.
     var isFeeRetryOffered: Bool {
         !isDrainWaitingForSync
             && (state == .feeFailed && !isFeeFailureDialogPresented || state == .withdrawalRefused
@@ -1046,8 +1055,12 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// Not asked for Platform to Core, which the SDK's answer decides (`sdkDecidedState`).
-    private var isAffordable: Bool { facts.funding != .refused && fitsBalanceLessFee }
+    /// Not asked on the routes the SDK's answer decides (`sdkDecidedState`). Within the SDK's shield capacity an amount
+    /// fits, whatever the balance in duffs less the reserve says (`SendRoute.isFundedByShieldCapacity`).
+    private var isAffordable: Bool {
+        if route?.isFundedByShieldCapacity == true, facts.funding == .ok { return true }
+        return facts.funding != .refused && fitsBalanceLessFee
+    }
     /// The amount fits the source's balance less the fee, each in the source's own unit.
     private var fitsBalanceLessFee: Bool {
         guard let fee, let nativeBalance, let native = source == .identity ? amountCredits : amountDuffs else { return false }
@@ -1114,7 +1127,7 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// Opens the fee-failure dialog on the first `.feeFailed` of a streak; an answered estimate (balance, fee and
-    /// funding all read; for Platform to Core, the SDK's answer about the amount, or no amount) ends the streak and
+    /// funding all read; on a route the SDK decides, its answer about the amount, or no amount) ends the streak and
     /// closes it. An empty source never reaches `.feeFailed`.
     private func syncFeeFailureDialog() {
         if state == .feeFailed {
@@ -1131,7 +1144,7 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// Platform to Core: the SDK answered the amount on screen (accepted with its fee, or refused), or there is no
+    /// On a route the SDK decides: it answered the amount on screen (accepted with its fee, or refused), or there is no
     /// amount to ask about.
     private var isSDKAnswered: Bool {
         if facts.fee == .noAmount, amountDuffs == 0 { return true }
@@ -1338,10 +1351,9 @@ final class SendAmountViewModel: ObservableObject {
             } else {
                 result = await self.feeEstimator.estimate(route: route, amount: amount)
             }
-            let estimatedFee: UInt64?
-            if case .fee(let value, _) = result { estimatedFee = value } else { estimatedFee = nil }
             let fundable = await self.maxPlanner.canFund(
-                route: route, amount: amount, fee: estimatedFee, isMax: isMax, limit: await self.fundingLimit())
+                route: route, destination: self.destination, amount: amount, isMax: isMax,
+                limit: await self.fundingLimit())
             guard !Task.isCancelled else { return }
             // One mutation: no state in between reads the new verdict with the old fee.
             var answered = self.facts
@@ -1370,7 +1382,7 @@ final class SendAmountViewModel: ObservableObject {
 }
 
 extension SendAmountViewModel {
-    /// Platform to Core: one SDK preflight of the exact amount gives both the fee and the verdict, kept whole with its
+    /// A route the SDK decides: one preflight of the exact amount gives both the fee and the verdict, kept whole with its
     /// reason and range. Nothing is asked for no amount (the SDK refuses zero). While typing (`isTyping`) the last
     /// known fee keeps the state, so it does not turn to estimating per keystroke (Continue is off), and the SDK is asked once
     /// typing settles (`typingDebounce`). One SDK call runs at a time (`serializedSDKCall`), as the old Send's
@@ -1390,14 +1402,15 @@ extension SendAmountViewModel {
             guard !Task.isCancelled else { return }
         }
         let planner = maxPlanner
+        let destination = destination
         guard let answer = await serializedSDKCall({
-            await planner.canFund(route: route, amount: amount, fee: nil, isMax: isMax, limit: .none)
+            await planner.canFund(route: route, destination: destination, amount: amount, isMax: isMax, limit: .none)
         }) else { return }
         // One mutation: no state in between reads the new verdict with the old fee.
         var answered = facts
         answered.funding = SourceFacts.Funding(answer)
         switch answer {
-        // A withdrawal always pays a transition fee: an accepted answer without one is no answer, as at preparation.
+        // Every such send pays a transition fee: an accepted answer without one is no answer, as at preparation.
         case .withdrawal(let check) where check.canWithdraw && check.estimatedFeeCredits > 0:
             answered.fee = preparationFailed ? .failed : .known(ExternalSendFeeEstimator.duffs(check.estimatedFeeCredits))
         case .withdrawal(let check) where check.canWithdraw:
@@ -1412,7 +1425,7 @@ extension SendAmountViewModel {
         facts = answered
     }
 
-    /// Runs one Platform to Core SDK call after the previous one has ended: the preflight is a network query that
+    /// Runs one SDK preflight call after the previous one has ended: the preflight is a network query that
     /// cannot be cancelled once started. nil when the caller was cancelled before or during it (its answer is dropped).
     fileprivate func serializedSDKCall<T: Sendable>(_ work: @escaping @MainActor () async -> T) async -> T? {
         queuedSDKCalls += 1

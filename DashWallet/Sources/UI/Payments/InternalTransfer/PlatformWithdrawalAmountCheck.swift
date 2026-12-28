@@ -170,6 +170,19 @@ enum PlatformWithdrawalAmountPolicy {
         case transfer
     }
 
+    /// The line for a preflight that threw instead of answering.
+    @MainActor
+    static func unavailableMessage(subject: Subject) -> String {
+        switch subject {
+        case .withdrawal:
+            return InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage
+        case .transfer:
+            return String(
+                localized: "Could not check this amount against your Platform balance. Sync and try again.",
+                comment: "Send from Platform: the transfer preflight failed")
+        }
+    }
+
     /// The fee limit to submit the amount on screen with, once the SDK
     /// confirmed it.
     static func feeLimitCredits(

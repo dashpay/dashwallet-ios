@@ -225,7 +225,7 @@ private struct PreviewPlanner: SendMaxPlanning {
     func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
         .unavailable(reason: nil)
     }
-    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
+    func canFund(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, limit: SendFundingLimit) async
         -> SendFundingCheck { .notChecked }
     func fundingLimit(route: SendRoute) async -> SendFundingLimit { .none }
 }

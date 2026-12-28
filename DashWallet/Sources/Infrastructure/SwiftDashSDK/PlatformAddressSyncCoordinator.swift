@@ -887,20 +887,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             send, spendingWalletId: spendingWalletId, destinationOwner: destinationOwner, context: ledger, spend)
     }
 
-    /// The credits `transfer` can draw on: every address, of both types, of
-    /// the account it selects (`OwnPlatformFunds.transferAccount`), not the
-    /// wallet's aggregate.
-    public func transferAccountCredits() throws -> UInt64 {
-        guard isRunning, let container = modelContainer, let walletId = wallet?.walletId,
-              let network = runningNetwork
-        else { throw SendError.coordinatorNotReady }
-        try refreshOwnFunds(container: container, walletId: walletId, network: network)
-        guard let credits = OwnPlatformFunds.transferAccountCredits(
-            classical: classicalFunds, postQuantum: postQuantumFunds)
-        else { throw SendError.noFundedAddress }
-        return credits
-    }
-
     /// The destination of a transfer to someone else's address: any Platform
     /// address type except P2SH, for the given network only. The address
     /// types the network credits are `PlatformRecipientPolicy`'s to judge.

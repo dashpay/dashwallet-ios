@@ -42,11 +42,11 @@ enum SendMaxPlanResult: Equatable {
 /// The Max for one route, or why there is none.
 protocol SendMaxPlanning {
     /// `limit` is the source's read of the route's funding limit, which a Platform to Shielded Max is. `destination`
-    /// is the one a Shielded withdrawal's sweep is planned for (`LiveShieldedSpendPlanner`).
+    /// is the one a Shielded withdrawal's sweep (`LiveShieldedSpendPlanner`) or a Platform transfer is planned for.
     func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult
-    /// The route's funding step (`PlatformSendFundingChecking.fundingCheck`); `fee` is the estimate, nil when unknown,
-    /// `isMax` exempts a Max the seam sizes itself, as preparation does, and `limit` is the source's one read of it.
-    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
+    /// The route's funding step (`PlatformSendFundingChecking.fundingCheck`); `isMax` exempts a Max the seam sizes
+    /// itself, as preparation does, and `limit` is the source's one read of it.
+    func canFund(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, limit: SendFundingLimit) async
         -> SendFundingCheck
     /// The route's funding limit (`PlatformSendFundingChecking.fundingLimit`), read once per source.
     func fundingLimit(route: SendRoute) async -> SendFundingLimit
@@ -72,8 +72,8 @@ struct CoreMaxRead {
 }
 
 /// Today's per-route Max of the old Send, asked once per route: the fee-aware Core maximum, the Core drain
-/// preview, the Platform planners the internal transfer shares. Platform to Platform is the credits of the account the
-/// transfer pays from, less the fee reserve, as preparation checks it. Platform to an Identity is the most the
+/// preview, the Platform planners the internal transfer shares. Platform to Core and to a Platform address is the most
+/// the SDK's preflight says one spend can carry there. Platform to an Identity is the most the
 /// top-up's input planning can fund (`PlatformPaymentIdentityFundingPolicy.maxFundableDuffs`). A Shielded source's Max
 /// is the SDK's sweep plan for the route's spend (`shieldedPlanSpend`, a withdrawal's capped at Platform's largest
 /// withdrawal), which Continue plans again for exactly those credits. A Core lock to an Identity or a Platform address is
@@ -136,20 +136,16 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         case .coreToShielded:
             return await coreDrainMax()
         // One SDK answer gives the Max or says why there is none, as on the old Send.
-        case .platformToCore:
-            return Self.withdrawalPlan(await platformFunding.withdrawalMaxProbe())
+        case .platformToCore, .platformToPlatform:
+            return await Self.probePlan(
+                platformFunding.maxProbe(route: route, destination: destination),
+                subject: route.checkedPlatformSpend ?? .withdrawal)
         case .coreToCore:
             // One read of the wallet state gives the Max and why it is 0.
             let core = await MainActor.run { coreRead() }
             return Self.plan(core.feeAwareMax, zeroReason: core.zeroReason)
         case .coreToIdentity, .coreToPlatform:
             return await lockMax(route)
-        case .platformToPlatform:
-            let duffs = await platformFunding.transferAccountCredits().map {
-                TransferSpendAmountPolicy.spendableCredits(
-                    balanceCredits: $0, feeReserveCredits: SendViewModel.platformTransferFeeReserveCredits) / 1000
-            }
-            return Self.plan(duffs, zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.platform))
         case .platformToShielded:
             guard case .shieldCapacity(let capacity) = limit else { return .unavailable(reason: nil) }
             return Self.plan(PlatformShieldAmountPolicy.maximumDuffs(capacity: capacity),
@@ -165,9 +161,10 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         }
     }
 
-    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
+    func canFund(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, limit: SendFundingLimit) async
         -> SendFundingCheck {
-        await platformFunding.fundingCheck(route: route, amountDuffs: amount, feeDuffs: fee, isMax: isMax, limit: limit)
+        await platformFunding.fundingCheck(
+            route: route, destination: destination, amountDuffs: amount, isMax: isMax, limit: limit)
     }
 
     func fundingLimit(route: SendRoute) async -> SendFundingLimit {
@@ -181,14 +178,17 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil))
     }
 
-    /// Platform to Core: the SDK's maximum, or the SDK's reason why there is none (the old Send's words when it gives
-    /// none, or when the lookup threw). The executor sends a Max only while this is still the SDK's maximum
-    /// (`platformMaxRefusal`).
-    static func withdrawalPlan(_ probe: PlatformWithdrawalMaxProbe) -> SendMaxPlanResult {
+    /// Platform to Core or to a Platform address: the SDK's maximum, or the SDK's reason why there is none (the old
+    /// Send's words when it gives none, or when the lookup threw). The executor sends a Max only while this is still
+    /// the SDK's maximum (`platformMaxRefusal`).
+    @MainActor
+    static func probePlan(
+        _ probe: PlatformWithdrawalMaxProbe, subject: PlatformWithdrawalAmountPolicy.Subject
+    ) -> SendMaxPlanResult {
         if let duffs = probe.maxDuffs, duffs > 0 { return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil)) }
         return .unavailable(reason: PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
             probe: probe, noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.platform),
-            unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage))
+            unavailableMessage: PlatformWithdrawalAmountPolicy.unavailableMessage(subject: subject), subject: subject))
     }
 
     /// A Core lock's Max (to an Identity or a Platform address); unread when the balance, the fee or the coins cannot

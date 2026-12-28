@@ -43,8 +43,8 @@ struct SourceFacts: Equatable {
         case pending
         case ok
         case refused
-        /// Platform to Core: the SDK refused this amount; its reason and range say why, and the refusal may be
-        /// temporary (a balance read that failed is reported the same way).
+        /// A route the SDK preflight decides: the SDK refused this amount; its reason and range say why, and the
+        /// refusal may be temporary (a balance read that failed is reported the same way).
         case refusedBySDK(PlatformWithdrawalAmountCheck)
         /// What the funding step draws on could not be read.
         case unknown

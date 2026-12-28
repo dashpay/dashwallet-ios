@@ -65,6 +65,10 @@ this section describes the flow as it works once all three are in.
   another source clears the reason. Continue stays off only for a refusal an app update alone lifts,
   and for a withdrawal whose plan quotes less for the recipient than the amount (a Core link's own
   amount or a typed one: the protocol took more than the Core fee the app carries).
+  A send from Platform addresses to Core, Platform or Shielded shows "Up to" the figure the SDK's
+  preflight gives for the amount and recipient, and is refused before anything is signed when it
+  would keep more; Identity to Platform shows "Up to" the reserve the app keeps, which nothing
+  enforces. [ADR-0125](../../adr/0125-hold-a-send-from-platform-addresses-to-the-fee-shown-on-confirm.md).
   Every other route marks it with "~" as an estimate, because Platform meters it while it runs the
   transition.
   [ADR-0043](../../adr/0043-bind-the-fee-where-the-sdk-can-and-mark-the-rest-as-an-estimate.md),
@@ -125,9 +129,11 @@ A Platform address of the family the network does not credit is unavailable from
 - **AC-06** An unavailable pair shows in Select source with its reason and cannot be picked.
 - **AC-07** Without a Current identity with a username, Identity is not offered.
 - **AC-08** Max is the balance minus the fee; a larger amount cannot continue and says the balance
-  is not enough. From Platform to Core the SDK's answer for the amount decides and says why, in its
-  own range or reason (as on the old Send), with Try again: it reports a balance read that failed the
-  same way as a refusal.
+  is not enough. From Platform to Core or to a Platform address the SDK's answer for the amount
+  decides and says why, in its own range or reason (as on the old Send), with Try again: it reports a
+  balance read that failed the same way as a refusal. An amount to a Platform address above the balance
+  on screen, refused without a range, says the balance is not enough. Max there is the most the SDK can
+  send, and from Platform to Shielded its shield capacity.
 - **AC-09** Max on Identity keeps the DashPay reserve and explains it; a typed amount below the
   reserve is allowed with a warning on Send and Confirm; with nothing above the reserve Max is
   disabled with a note.
@@ -193,9 +199,6 @@ Code comments name the screens by these ids.
   network credits the address no more. The SDK can credit such a lock back to the wallet
   (`refundUnpayableExternalFunding`), and the app has no screen for that yet
   ([#1844](https://github.com/dashpay/dashwallet-ios/issues/1844)).
-- **A Platform source on protocol 16**: the checks and the Max of a send from the Platform balance still
-  read only the wallet's classical addresses, so what sits on its post-quantum ones cannot be sent from
-  here yet ([#1844](https://github.com/dashpay/dashwallet-ios/issues/1844)).
 - **A Core payment to someone else's identity whose lock records no identity** (a lock rebuilt from
   the chain after a restore) cannot be finished from the app yet: the SDK needs a recipient assigned
   first (`assignTopUpRecipient`), and the app has no screen for that.
