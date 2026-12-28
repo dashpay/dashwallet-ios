@@ -30665,6 +30665,17 @@
         }
       }
     },
+    "%lld of %lld digits entered" : {
+      "comment" : "PIN entry, VoiceOver value: progress of the PIN being typed. The first %lld is the number of digits entered so far, the second %lld is the total PIN length.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld digits entered"
+          }
+        }
+      }
+    },
     "%lld receive" : {
       "comment" : "Wallets › Accounts: count of the account's receiving addresses. %lld = the number of addresses. Keep it short.",
       "localizations" : {
@@ -171186,6 +171197,9 @@
         }
       }
     },
+    "Dash. Your money, your way." : {
+      "comment" : "Wallet setup screen, VoiceOver label of the Dash logo and tagline shown at the top."
+    },
     "DashConnect cannot publish from this wallet: the app runtime is on %@, which does not match the network DashConnect is configured for." : {
       "comment" : "DashConnect: error message when the wallet runs on another Dash network than DashConnect. %@ = a network name (e.g. Testnet).",
       "localizations" : {
@@ -178291,6 +178305,9 @@
           }
         }
       }
+    },
+    "Delete" : {
+      "comment" : "PIN entry number keyboard, VoiceOver label of the key that deletes the last digit typed."
     },
     "Delete All" : {
       "comment" : "Alert about wallets stored on this device: destructive button, a verb phrase: delete every wallet stored on this device.",
@@ -447404,6 +447421,9 @@
         }
       }
     },
+    "Restoring your wallet…" : {
+      "comment" : "Wallet setup screen: progress text shown under a spinner while the wallet is restored from the recovery phrase."
+    },
     "Restricted" : {
       "comment" : "Explore › Where to Spend › Filters: status of the location permission, an adjective: blocked by device limits such as parental controls.",
       "localizations" : {
@@ -621323,7 +621343,7 @@
       }
     },
     "Try Again" : {
-      "comment" : "Wallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
+      "comment" : "Button, a verb phrase: retry the failed wallet restore. Shown in the alert that reports a failed recovery.\nWallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
