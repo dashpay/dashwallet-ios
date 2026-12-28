@@ -946,7 +946,8 @@ final class SendViewModel: ObservableObject {
     ///
     /// `presetDuffs` is the amount «Pay via Core» carries from Send: the step
     /// opens in DASH with it, checked as the same amount typed would be. nil
-    /// leaves the amount as the step opens today (after Max on Send).
+    /// leaves the amount as the step opens today (after Max on Send, or an
+    /// empty field there).
     func setContactRecipient(_ contact: ContactItem, presetDuffs: UInt64? = nil) {
         contactRecipient = contact
         // Every host of the amount step gets the newer snapshots, not just one:

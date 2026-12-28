@@ -360,7 +360,7 @@ final class SendAmountViewModel: ObservableObject {
     /// contact's Core payment channel works, read when the refusal is set and again on every contact list change
     /// (pay-contact-from-profile AC-06).
     @Published private(set) var isPayViaCoreVisible = false
-    /// Called with the DASH amount Send shows (nil after Max) when the payer taps «Pay via Core»; only while
+    /// Called with the DASH amount Send shows (nil after Max or with an empty field) when the payer taps «Pay via Core»; only while
     /// `isPayViaCoreVisible`.
     var onPayViaCore: ((UInt64?) -> Void)?
     private let contacts: EstablishedContactChecking
@@ -479,8 +479,9 @@ final class SendAmountViewModel: ObservableObject {
     /// none while the field is empty (a contact's Max that found no plan clears it).
     func payViaCore() {
         guard isPayViaCoreVisible else { return }
+        let carried = isMaxAmount ? "Max, no amount" : amountDuffs == 0 ? "empty field, no amount" : "amount"
         let duffs: UInt64? = isMaxAmount || amountDuffs == 0 ? nil : amountDuffs
-        log("Contact payment Send: Pay via Core tapped, \(duffs == nil ? "Max" : "amount") carried")
+        log("Contact payment Send: Pay via Core tapped, \(carried) carried")
         onPayViaCore?(duffs)
     }
 

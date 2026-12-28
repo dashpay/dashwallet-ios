@@ -246,8 +246,11 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
         XCTAssertTrue(send.isPayViaCoreVisible, "the refusal and its action stay")
         var carried: [UInt64?] = []
         send.onPayViaCore = { carried.append($0) }
+        logged = []
         send.payViaCore()
         XCTAssertEqual(carried, [nil])
+        XCTAssertEqual(logged.filter { $0.contains("Pay via Core tapped") }.last?.contains("empty field"), true,
+                       "the log names what was carried")
     }
 
     /// Never on its own: without the action on screen a tap carries nothing, and no refusal or channel change ends

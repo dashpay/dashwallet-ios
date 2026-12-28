@@ -50,7 +50,7 @@ enum SendToContactEntry {
         /// The Send flow's own end already took the payer where they belong.
         case nothing
         /// The payer's «Pay via Core»: the entry opens its own Core payment to the contact with this DASH amount
-        /// (nil after Max, so Core works out its own).
+        /// (nil after Max, so Core works out its own, or when Send's field was empty).
         case corePayment(presetDuffs: UInt64?)
     }
 
