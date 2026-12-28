@@ -30666,7 +30666,7 @@
       }
     },
     "%lld of %lld" : {
-      "comment" : "Onboarding page indicator, VoiceOver",
+      "comment" : "Onboarding page dots, VoiceOver value. The first %lld is the current page number, the second %lld is the number of pages.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -371869,7 +371869,7 @@
       }
     },
     "Page" : {
-      "comment" : "Onboarding page indicator, VoiceOver"
+      "comment" : "Onboarding page dots, VoiceOver label: which introduction page is shown."
     },
     "Paid by sender" : {
       "comment" : "Network fee on a received transaction",

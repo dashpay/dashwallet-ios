@@ -34,18 +34,16 @@ enum OnboardingDemoFixtures {
     /// The Pay with Ease page: 2.5 DASH typed on the Send screen, to a
     /// shielded address. The address is display-only: the demo never parses
     /// or pays it.
-    static let sendAmountText = "2.5"
+    static var sendAmountText: String { "2\(Locale.current.decimalSeparator ?? ".")5" }
     static let sendShieldedAddress =
         "dash1z8qf3hd2v0m6kx4w7n9c5yt2lr8gj6ue3pa4s0d7k9mh2xq5vw3nf6rc8tz4yb2lj7e"
 
-    /// A duff amount in US dollars at the demo price, signed when asked.
-    static func usdString(duffs: Int64, signed: Bool = false) -> String {
+    /// A duff amount in US dollars at the demo price.
+    static func usdString(duffs: Int64) -> String {
         let dash = Decimal(duffs) / 100_000_000
         let usd = dash * usdPerDash
         let formatter = NumberFormatter.fiatFormatter(currencyCode: fiatCurrencyCode)
-        let text = formatter.string(from: abs(usd) as NSDecimalNumber) ?? ""
-        guard signed, duffs != 0 else { return text }
-        return (duffs < 0 ? "-" : "+") + text
+        return formatter.string(from: abs(usd) as NSDecimalNumber) ?? ""
     }
 }
 

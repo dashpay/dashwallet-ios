@@ -247,8 +247,10 @@ private struct OnboardingPageIndicator: View {
         }
         .padding(.horizontal, 8)
         .accessibilityElement()
-        .accessibilityLabel(String(localized: "Page", comment: "Onboarding page indicator, VoiceOver"))
-        .accessibilityValue(String(localized: "\(page + 1) of \(count)", comment: "Onboarding page indicator, VoiceOver"))
+        .accessibilityLabel(String(localized: "Page",
+                                   comment: "Onboarding page dots, VoiceOver label: which introduction page is shown."))
+        .accessibilityValue(String(localized: "\(page + 1) of \(count)",
+                                   comment: "Onboarding page dots, VoiceOver value. The first %lld is the current page number, the second %lld is the number of pages."))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: select(min(page + 1, count - 1))
@@ -258,3 +260,21 @@ private struct OnboardingPageIndicator: View {
         }
     }
 }
+
+// MARK: - Previews
+
+#if DEBUG
+@MainActor
+private func previewCarousel(page: Int) -> some View {
+    let viewModel = OnboardingViewModel(pages: [
+        OnboardingPage(id: 0, title: "Welcome", detail: "An intuitive and familiar experience across all your devices"),
+        OnboardingPage(id: 1, title: "Pay with Ease", detail: "Pay and get paid instantly with easy to use payment flows"),
+        OnboardingPage(id: 2, title: "More Control", detail: "Have complete control and customize your wallet based on your needs"),
+    ])
+    viewModel.page = page
+    return OnboardingView(viewModel: viewModel)
+}
+
+#Preview("First page") { previewCarousel(page: 0) }
+#Preview("Last page") { previewCarousel(page: 2) }
+#endif
