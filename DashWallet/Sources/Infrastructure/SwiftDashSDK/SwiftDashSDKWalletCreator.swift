@@ -137,7 +137,12 @@ final class SwiftDashSDKWalletCreator: NSObject {
     /// (recover-from-recovery-phrase). The two callers differ only in the
     /// `isImported` and `label` values they pass for logging.
     ///
-    /// - Returns: nil on success, otherwise the error that stopped creation.
+    /// - Returns: `error` is nil on success, otherwise the error that stopped
+    ///   creation. `backedUpWalletIdHexes` lists, as lowercase hex wallet ids
+    ///   one per provisioned network, the wallets of an import whose backup flag
+    ///   the caller clears, on the main queue and before it reports the result.
+    ///   It is empty for a new wallet, on failure, and when the ids cannot be
+    ///   derived after a successful import (logged, not an error).
     private static func performCreate(
         mnemonic: String,
         pin: String,
