@@ -42,8 +42,7 @@ struct KeysOverviewContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             DashUIKit.NavigationBar(leading: {
-                DashUIKit.NavigationBarElement.back.button(action: onBack)
-                    .accessibilityLabel(Text(DashUIKit.NavigationBarElement.back.localizedAccessibilityLabel ?? ""))
+                DashUIKit.NavigationBarElement.back.localizedButton(action: onBack)
             })
 
             ScrollView {

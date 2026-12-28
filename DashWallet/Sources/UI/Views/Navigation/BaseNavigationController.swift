@@ -434,7 +434,7 @@ private struct UIKitNavigationBar: View {
         DashUIKit.NavigationBar(
             leading: {
                 if let item = model.leading {
-                    Self.button(for: item)
+                    item.element.localizedButton(action: item.action)
                 }
             },
             central: {
@@ -447,30 +447,30 @@ private struct UIKitNavigationBar: View {
             },
             trailing: {
                 if let item = model.trailing {
-                    Self.button(for: item)
+                    item.element.localizedButton(action: item.action)
                 }
             })
-    }
-
-    /// The element's button with the wallet's spoken label. DashUIKit's own
-    /// label is read from its package bundle, which has no translations, so
-    /// VoiceOver would say "Close" in every language.
-    @ViewBuilder
-    private static func button(for item: NavigationBarModel.Item) -> some View {
-        if let label = item.element.localizedAccessibilityLabel {
-            item.element.button(action: item.action)
-                .accessibilityLabel(Text(label))
-        } else {
-            item.element.button(action: item.action)
-        }
     }
 }
 
 // MARK: - Localized bar element labels
 
 extension DashUIKit.NavigationBarElement {
+    /// The element's button with the wallet's spoken label. DashUIKit's own
+    /// label is read from its package bundle, which has no translations, so
+    /// VoiceOver would say "Close" in every language.
+    @ViewBuilder
+    func localizedButton(action: @escaping () -> Void) -> some View {
+        if let label = localizedAccessibilityLabel {
+            button(action: action)
+                .accessibilityLabel(Text(label))
+        } else {
+            button(action: action)
+        }
+    }
+
     /// `nil` keeps DashUIKit's own label.
-    var localizedAccessibilityLabel: String? {
+    private var localizedAccessibilityLabel: String? {
         switch self {
         case .back:
             return String(localized: "Back", comment: "Navigation bar: VoiceOver label of the back arrow, a verb: go to the previous screen.")
