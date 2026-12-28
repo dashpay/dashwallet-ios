@@ -206,7 +206,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private var readBackPending: Set<AttemptKey> = []
     /// When the next read may be made, after a read that has to be made again.
     private var nextReadAt: [AttemptKey: Date] = [:]
-    /// The store's scope epoch a `.scopeChanged` wait was armed in: any change of the store's scope since voids it.
+    /// The store's scope epoch a `.scopeChanged` wait, or the wait after a failed credits read before a write, was
+    /// armed in: any change of the store's scope since voids it.
     private var hostWaitEpoch: [AttemptKey: UInt64] = [:]
     /// The read backs scheduled since the write whose outcome is not known.
     private var readBacks: [AttemptKey: Int] = [:]
@@ -412,10 +413,9 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             isReadBackPending: key.map(readBackPending.contains) ?? false)
     }
 
-    /// The one reader of the waits. A `.scopeChanged` wait, or a failed credits read before a write, armed in another
-    /// scope epoch is void: the store's scope
-    /// changed since, so the scope it holds now is tried at once. The other waits are facts of the identity on the
-    /// network and stand.
+    /// The one reader of the waits. A `.scopeChanged` wait, or the wait after a failed credits read before a write,
+    /// armed in another scope epoch is void: the store's scope changed since, so the scope it holds now is tried at
+    /// once. The other waits are facts of the identity on the network and stand.
     private func isRetryNotDue(_ key: AttemptKey) -> Bool {
         if let armed = hostWaitEpoch[key], armed != store.scopeEpoch {
             hostWaitEpoch[key] = nil
@@ -458,8 +458,9 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         let ticket = record.ticket(scope)
         // The credits Platform answers right before every write are a refusal's baseline, so a balance the app saw
         // earlier never hides a top-up. No answer, no write this time: the attempt and any grant are given back, and
-        // the decision is taken again when the short wait ends (Roman, 2026-12-28), or at once once the store's scope
-        // changed, as for a write stopped for the host's scope: a read skipped while the host had not caught up.
+        // the decision is taken again when the short wait ends (Roman, 2026-12-28), or as soon as the store's scope
+        // changes, as for a write stopped for the host's scope: the read may have been skipped while the host had not
+        // caught up.
         guard let creditsBefore = await readCreditsWithinLimit(scope) else {
             if let usedGrant {
                 creditsGrants[key] = usedGrant

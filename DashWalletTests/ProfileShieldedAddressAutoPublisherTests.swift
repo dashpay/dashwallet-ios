@@ -260,8 +260,12 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         let active = ready()
         holdCreditsRead = true
         await tick()
+        // The save's start and end each tick while the attempt reads the credits.
         otherWrite = true
+        await tick()
         otherWrite = false
+        await tick()
+        XCTAssertTrue(store.executions.isEmpty)
         holdCreditsRead = false
         heldRead?.resume()
         heldRead = nil

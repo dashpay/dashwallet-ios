@@ -68,8 +68,9 @@ and that every write after an `await` checks against a wipe ticket.
 - **One write per run, and the retries.** An identity and network get one attempt per run of the
   app; it is given back only when nothing was signed, or by a rise of the credits after a credits
   refusal (below). A fresh read failed, a write not delivered,
-  or one stopped for the host's wallet, network or identity is tried again after 60 s. The last
-  wait lasts only while the store keeps the scope it started in (a scope epoch); the others are
+  or one stopped for the host's wallet, network or identity is tried again after 60 s, as is an
+  attempt whose credits read before the write had no answer. The wait of a host stop and of that
+  credits read lasts only while the store keeps the scope it started in (a scope epoch); the others are
   facts of the identity on the network and stand across a switch away and back; a network whose profiles cannot hold the field after an hour; a write
   whose outcome is not known is never written again, only read back, every 60 s five times and
   hourly after that, until it shows the address. One timer per identity and network. A
@@ -85,7 +86,7 @@ and that every write after an `await` checks against a wipe ticket.
   the session (never a cache). Every write, the first and each retry, is preceded by a read of
   the identity's credits from Platform (Roman 2026-12-28): with no answer within 30 s there is no
   write this time, the attempt (or the grant) is given back and the decision is taken again after
-  60 s. That answer is the baseline of a refusal, lowered to any lower credits seen since, so a
+  60 s, or at once when the store's scope changes. That answer is the baseline of a refusal, lowered to any lower credits seen since, so a
   balance the app saw earlier never hides a top-up; a rise above it grants, so a top-up during the
   write counts. The
   refusal waits from its outcome on, and the credits are read right then. The publisher checks on every tick (a read
