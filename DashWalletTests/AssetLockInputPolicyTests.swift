@@ -554,10 +554,12 @@ final class SpendFailureProofTests: XCTestCase {
 
     /// A not-sent refusal another payment may have caused proves nothing: that payment may be this one.
     func testANotSentRefusalAnotherPaymentMayCauseProvesNothing() {
-        let blocked = PlatformWalletError.shieldedTipPending("pending", payment: notSent)
-        XCTAssertTrue(blocked.mayBeBlockedByAnotherPayment)
-        XCTAssertFalse(SpendFailureProof.sentNothing(blocked, afterSpendCall: true))
-        XCTAssertTrue(SpendFailureProof.sentNothing(blocked, afterSpendCall: false), "before the call nothing was sent")
+        for blocked in [PlatformWalletError.shieldedTipPending("pending", payment: notSent),
+                        .shieldedBalanceHeld("held", payment: notSent)] {
+            XCTAssertTrue(blocked.mayBeBlockedByAnotherPayment)
+            XCTAssertFalse(SpendFailureProof.sentNothing(blocked, afterSpendCall: true))
+            XCTAssertTrue(SpendFailureProof.sentNothing(blocked, afterSpendCall: false), "before the call nothing was sent")
+        }
         let fold = PlatformWalletError.walletOperation(
             "refused", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
         XCTAssertFalse(SpendFailureProof.sentNothing(fold, afterSpendCall: true), "a fold code Rust will not rerun")

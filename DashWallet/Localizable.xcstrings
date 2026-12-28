@@ -135740,6 +135740,9 @@
     "Contact requests are temporarily unavailable on this network. Your existing contacts and payments to them work as before." : {
       "comment" : "DashPay Contacts: the network takes no new contact request"
     },
+    "Contact requests with this person need a newer version of the app. Nothing was sent." : {
+      "comment" : "DashPay › Contacts: error when the user sends or accepts a contact request of a newer kind, which this version of the app cannot send or answer."
+    },
     "Contact settings" : {
       "comment" : "DashPay › Contact profile: title of the section with the alias and note the user keeps about this contact.",
       "localizations" : {
@@ -550886,6 +550889,9 @@
         }
       }
     },
+    "The saved details of this contact could not be read in full, so nothing was changed. Please try again later." : {
+      "comment" : "DashPay › Contact profile: error when saving a contact's nickname, note or hidden setting. Saving would have lost details the app could not read."
+    },
     "The scanned token purchase names a token that does not belong to the contract and position it would buy from." : {
       "comment" : "DashConnect",
       "extractionState" : "stale",
@@ -691547,6 +691553,9 @@
         }
       }
     },
+    "You cannot send this contact any more contact requests. Nothing was sent." : {
+      "comment" : "DashPay › Contacts: error when the user already sent this contact the highest number of contact requests the network allows."
+    },
     "You chose “%@” as your username." : {
       "comment" : "DashPay › username request confirmation: text above the warning. %@ = the username the user typed.",
       "localizations" : {
@@ -705856,6 +705865,9 @@
           }
         }
       }
+    },
+    "Your contact requests could not be read, so nothing was sent. Please try again." : {
+      "comment" : "DashPay › Contacts: error when the app could not load the user's contact requests from the network, which it does before it sends or accepts one."
     },
     "Your Core balance" : {
       "comment" : "Shielded activity: source/destination of an internal move",

@@ -107,6 +107,7 @@ where they disagree, ADR-0001 wins.
 | [0104](0104-price-a-spend-from-the-shielded-pool-with-its-plan-before-the-confirmation.md) | Price a spend from the shielded pool with its plan before the confirmation | payments | Proposed | |
 | [0105](0105-keep-transaction-metadata-per-wallet.md) | Keep a transaction's metadata per wallet | storage | Proposed | |
 | [0109](0109-decide-merchant-and-provider-visibility-from-one-set-of-offered-providers.md) | Decide merchant and provider visibility from one set of offered providers | payments | Proposed | |
+| [0124](0124-read-key-exchange-contact-requests-before-every-classical-one.md) | Read the contact requests that came through key exchanges before every classical one | platform | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

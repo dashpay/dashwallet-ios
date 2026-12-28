@@ -246,9 +246,12 @@ enum ShieldedRefusal: Error, Equatable {
              .keyExchangeRecipientUnavailable, .keyExchangeAlreadyEstablished, .keyExchangeReadNotSettled,
              .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
              .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
-             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged:
+             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged, .keyExchangeRequestsUsedUp,
+             .contactInfoNotFullyReadable, .shieldedBalanceHeld:
             break
         }
+        // The wallet's own earlier spend holds the notes: with one in the app's records, they clear it.
+        if case .shieldedBalanceHeld = error, case .waiting = earlierSpendWaiting { return .earlierPaymentPending }
         if error.isNamedBlockedByAnotherPayment { return .blockedByAnotherPayment }
         if error.isNotRetryableFold {
             switch earlierSpendWaiting {
@@ -272,7 +275,8 @@ enum ShieldedRefusal: Error, Equatable {
         // Read above: the recovery codes, a blocking code, or a fold code the wallet allows running again.
         case .walletOperation, .unknown, .shieldedTipPending, .shieldedIdentityDebitPending,
              .privateContactRequestPending, .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted,
-             .shieldedRecoveryKeysRequired, .pendingOperationInProgress, .earlierOperationExecuted, .keyExchangePending:
+             .shieldedRecoveryKeysRequired, .pendingOperationInProgress, .earlierOperationExecuted, .keyExchangePending,
+             .shieldedBalanceHeld:
             return .unreadable
         case .nullPointer, .invalidHandle, .invalidIdentifier, .invalidNetwork, .identityNotFound,
              .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
@@ -301,7 +305,8 @@ enum ShieldedRefusal: Error, Equatable {
              .keyExchangeRecipientUnavailable, .keyExchangeAlreadyEstablished, .keyExchangeReadNotSettled,
              .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
              .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
-             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged:
+             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged, .keyExchangeRequestsUsedUp,
+             .contactInfoNotFullyReadable:
             return .unreadable
         }
     }

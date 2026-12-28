@@ -528,8 +528,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
     /// the quorum service: without this, an offline device or a retired
     /// devnet would make locally stored recovery material undeletable. It
     /// deletes exactly what `PlatformWalletManager.deleteWallet` deletes —
-    /// identity keychain items, SwiftData rows, then the Keychain
-    /// mnemonic/metadata once no row for the id survives — minus the native
+    /// identity keychain items, SwiftData rows, then the Keychain key exchange
+    /// wrapping key, metadata and mnemonic once no row for the id survives — minus the native
     /// removal, which has no meaning when no native manager holds the wallet.
     private enum DeletionBackend {
         case manager(PlatformWalletManager, isTemporary: Bool)
@@ -599,7 +599,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 guard !preservingSharedSecrets else { return }
                 if try handler.walletRowCountAcrossNetworks(walletId: walletId) == 0 {
                     let storage = WalletStorage()
-                    // Metadata first so the mnemonic stays available for a retry.
+                    // The mnemonic last, so it stays available for a retry.
+                    try KeychainKeyExchangeWrappingKeyStorage().deleteWrappingKey(walletId: walletId)
                     try storage.deleteMetadata(for: walletId)
                     try storage.deleteMnemonic(for: walletId)
                 }
