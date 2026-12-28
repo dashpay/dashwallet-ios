@@ -104,10 +104,31 @@ struct ContactActionPreview: Equatable {
     /// An earlier request that may be on its way: no new one goes out.
     var hold: ContactHold?
 
-    /// The estimate in DASH and in the local currency: "~ 0.001 DASH (≈ $0.03)".
-    @MainActor var costText: String? {
-        feeCredits.map {
-            TransferCost.dashAndFiatText(duffs: PlatformWithdrawalAmountPolicy.minimumDuffs($0), .estimate)
+    /// What the step costs, for the row beside the button that takes it.
+    struct Cost: Equatable {
+        /// `nil` when it has no price. The user is told what pays all the same.
+        let text: String?
+        /// What pays for it.
+        let source: String
+    }
+
+    /// `nil` for a step that pays nothing.
+    @MainActor var cost: Cost? {
+        switch step {
+        case .keyExchange:
+            return Cost(
+                // "~ 0.001 DASH (≈ $0.03)"
+                text: feeCredits.map {
+                    TransferCost.dashAndFiatText(duffs: PlatformWithdrawalAmountPolicy.minimumDuffs($0), .estimate)
+                },
+                source: String(localized: "Paid from your Shielded balance.",
+                    comment: "DashPay › Add contact › user preview sheet: note under the network fee of a private contact request. Shielded = the wallet's private balance."))
+        case .enableDashPay, .addKeyExchangeKeys:
+            return Cost(
+                text: SwiftDashSDKContactsService.identityKeysFeeText,
+                source: String(localized: "Paid from your identity's credit balance.", comment: "DashPay: fee source note of the Enable DashPay confirmation"))
+        case .classical, .notAvailable:
+            return nil
         }
     }
 }

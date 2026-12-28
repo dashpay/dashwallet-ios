@@ -75,10 +75,10 @@ final class ContactRequestCostTests: XCTestCase {
     }
 
     func testTheCostIsShownAsAnEstimateInWholeDuffs() {
-        let text = ContactActionPreview(step: .keyExchange, feeCredits: 123_456_001).costText
+        let text = ContactActionPreview(step: .keyExchange, feeCredits: 123_456_001).cost?.text
         let duffs = UInt64(123_457).formattedDashAmountWithoutCurrencySymbol
         XCTAssertEqual(text?.hasPrefix(TransferCost.marked("\(duffs) DASH", .estimate)), true, text ?? "nil")
-        XCTAssertNil(ContactActionPreview(step: .keyExchange).costText)
+        XCTAssertNil(ContactActionPreview(step: .keyExchange).cost?.text)
     }
 
     func testTheKeyExchangeContractIdIsAnIdentifier() {
@@ -109,5 +109,26 @@ final class ContactRequestCostTests: XCTestCase {
         XCTAssertNil(refusal(notes: nil), "A node decides about a pool the app does not know")
         let text = refusal(notes: 249)
         XCTAssertEqual(text?.contains(ShieldedIdentityFundingReadiness.poolTooSmallMessage(current: 249)), true)
+    }
+
+    // MARK: What the sheet shows
+
+    func testAPaidRequestSaysWhatPaysEvenWithoutAPrice() throws {
+        let priced = try XCTUnwrap(ContactActionPreview(step: .keyExchange, feeCredits: 207_472_000).cost)
+        XCTAssertEqual(priced.text?.hasPrefix("~"), true, "An estimate (ADR-0104)")
+
+        let unpriced = try XCTUnwrap(ContactActionPreview(step: .keyExchange, feeCredits: nil).cost)
+        XCTAssertNil(unpriced.text, "No figure is made up")
+        XCTAssertEqual(unpriced.source, priced.source)
+        XCTAssertFalse(unpriced.source.isEmpty)
+    }
+
+    func testOnlyAStepThatPaysHasACost() {
+        for step: ContactRequestStep in [.classical, .notAvailable(.contactHasNoKeys)] {
+            XCTAssertNil(ContactActionPreview(step: step).cost)
+        }
+        for step: ContactRequestStep in [.enableDashPay, .addKeyExchangeKeys] {
+            XCTAssertNotNil(ContactActionPreview(step: step).cost?.text)
+        }
     }
 }

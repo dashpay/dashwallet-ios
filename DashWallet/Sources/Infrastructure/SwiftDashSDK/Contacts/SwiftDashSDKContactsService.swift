@@ -78,9 +78,13 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// `outgoingRequests`, which the notifications count as sent.
     @Published private(set) var unsettledRequests: [ContactItem] = []
 
-    /// How a request ended whose screen was closed meanwhile, until a screen
-    /// that lists contacts shows it.
-    @Published private(set) var missedNotice: ContactActionNotice?
+    @Published private var missedNotices = MissedContactNotices()
+
+    /// How a request of the current identity ended whose screen was closed
+    /// meanwhile, until a screen that lists contacts shows it.
+    var missedNotice: ContactActionNotice? {
+        missedNotices.notice(for: DWCurrentUserIdentityInfo.shared.identityId)
+    }
 
     // MARK: - Errors
 
@@ -221,7 +225,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
     private var didBecomeActiveCancellable: AnyCancellable?
 
     /// The requests and answers under way, one per pair.
-    private var actionsInFlight = ContactActionsInFlight()
+    private let actionsInFlight = ContactActionsInFlight()
 
     /// Pairs a request of this process may be on its way for, and since when.
     /// The SDK's holds say when that is over.
@@ -914,10 +918,28 @@ final class SwiftDashSDKContactsService: ObservableObject {
             return .of(error, sentOn: nil)
         }
         let pair = ContactPair(ownerId: context.ownerId, contactId: contactId)
-        guard actionsInFlight.begin(pair) else { return .pending }
-        defer {
-            actionsInFlight.end(pair)
-            refresh()
+        defer { refresh() }
+        return try await actionsInFlight.run(pair) {
+            try await self.perform(
+                action, wallet: context.wallet, modelContainer: context.modelContainer, pair: pair, agreed: agreed)
+        }
+    }
+
+    /// The action itself, once it has the pair. The user can switch to another
+    /// wallet while it runs, so everything it keeps goes by `pair.ownerId`.
+    private func perform(
+        _ action: ContactAction,
+        wallet: ManagedPlatformWallet,
+        modelContainer: ModelContainer,
+        pair: ContactPair,
+        agreed: ContactRequestStep?
+    ) async throws -> ContactActionOutcome {
+        let nameKey = Self.hintKey(for: pair)
+        // Before the request goes out: a wallet that is removed meanwhile takes
+        // the names of its contacts with it.
+        let keepName = {
+            guard case .request(let usernameHint?) = action, !usernameHint.isEmpty, let nameKey else { return }
+            UserDefaults.standard.set(usernameHint, forKey: nameKey)
         }
         // The proving key builds while the user enters the PIN.
         let timing = agreed == .keyExchange
@@ -929,19 +951,21 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 agreed: agreed,
                 authorize: { try await self.authorize() },
                 currentStep: {
-                    try await self.currentStep(wallet: context.wallet, ownerId: context.ownerId, contactId: contactId)
+                    try await self.currentStep(wallet: wallet, ownerId: pair.ownerId, contactId: pair.contactId)
                 },
                 ensureOwnKeys: {
                     try await self.ensureOwnDashPayKeys(
-                        wallet: context.wallet, ownerId: context.ownerId, modelContainer: context.modelContainer)
+                        wallet: wallet, ownerId: pair.ownerId, modelContainer: modelContainer)
                 },
                 sendClassical: {
-                    try await self.sendClassical(
-                        action, wallet: context.wallet, modelContainer: context.modelContainer, pair: pair)
+                    keepName()
+                    return try await self.sendClassical(
+                        action, wallet: wallet, modelContainer: modelContainer, pair: pair)
                 },
                 sendThroughKeyExchange: {
                     guard let timing else { throw ServiceError.needsAgreement }
-                    return try await self.sendPrivate(action, wallet: context.wallet, pair: pair, timing: timing)
+                    keepName()
+                    return try await self.sendPrivate(action, wallet: wallet, pair: pair, timing: timing)
                 })
         } catch ServiceError.authCancelled {
             throw ServiceError.authCancelled
@@ -952,17 +976,14 @@ final class SwiftDashSDKContactsService: ObservableObject {
             outcome = .of(error, sentOn: nil)
         }
 
-        Self.logger.info("👥 CONTACTS :: \(action.logName, privacy: .public) to \(contactId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .private)… ended \(outcome.logName, privacy: .public)")
+        Self.logger.info("👥 CONTACTS :: \(action.logName, privacy: .public) to \(pair.contactId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .private)… ended \(outcome.logName, privacy: .public)")
         if outcome.mayHaveReachedContact {
-            if case .request(let usernameHint?) = action, !usernameHint.isEmpty {
-                setUsernameHint(usernameHint, for: contactId)
-            }
             if let hold = outcome.hold {
                 unsettledPairs[pair] = Date()
                 // Until the SDK's own holds are read again, so a stored row
                 // offers nothing meanwhile either.
                 if requestStatesOwner == pair.ownerId {
-                    requestStates[contactId, default: ContactRequestState()].hold = hold
+                    requestStates[pair.contactId, default: ContactRequestState()].hold = hold
                 }
                 lastRequestStatesRead = .distantPast
             }
@@ -1051,14 +1072,14 @@ final class SwiftDashSDKContactsService: ObservableObject {
         }
     }
 
-    /// Keeps how a request ended for the next screen that lists contacts, when
-    /// the one that asked for it is gone.
-    func keepNotice(_ notice: ContactActionNotice) {
-        missedNotice = notice
+    /// Keeps how a request of `ownerId` ended for the next screen that lists
+    /// its contacts, when the one that asked for it is gone.
+    func keepNotice(_ notice: ContactActionNotice, for ownerId: Data?) {
+        missedNotices.keep(notice, for: ownerId)
     }
 
     func dropMissedNotice() {
-        missedNotice = nil
+        missedNotices.drop(for: DWCurrentUserIdentityInfo.shared.identityId)
     }
 
     /// The contact's request that waits for an answer, or `nil` when it is
@@ -1417,13 +1438,15 @@ final class SwiftDashSDKContactsService: ObservableObject {
             return cached
         }
         guard let sdk = SwiftDashSDKHost.shared.sdk else { return nil }
+        // Before the lookup: the user can switch to another wallet meanwhile.
+        let hintKey = Self.hintKey(for: contactId)
         let base58 = contactId.toBase58String()
         do {
             let usernames = try await sdk.dpnsGetUsername(identityId: base58, limit: 1)
             guard let label = usernames.first?["label"] as? String, !label.isEmpty else {
                 return nil
             }
-            setUsernameHint(label, for: contactId)
+            if let hintKey { UserDefaults.standard.set(label, forKey: hintKey) }
             refresh()
             return label
         } catch {
@@ -1631,8 +1654,11 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// Resolved once per batch so a caller reading many contacts does not
     /// re-read the identity snapshot per contact.
     private static func hintKeyPrefix() -> String? {
-        guard let ownerId = DWCurrentUserIdentityInfo.shared.identityId,
-              let network = SwiftDashSDKHost.shared.runningNetwork else {
+        DWCurrentUserIdentityInfo.shared.identityId.flatMap { hintKeyPrefix(ownerId: $0) }
+    }
+
+    private static func hintKeyPrefix(ownerId: Data) -> String? {
+        guard let network = SwiftDashSDKHost.shared.runningNetwork else {
             return nil
         }
         return ContactNameHints.keyPrefix(networkRawValue: network.rawValue, ownerId: ownerId)
@@ -1640,6 +1666,10 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
     private static func hintKey(for contactId: Data) -> String? {
         hintKeyPrefix().map { ContactNameHints.key(prefix: $0, contactId: contactId) }
+    }
+
+    private static func hintKey(for pair: ContactPair) -> String? {
+        hintKeyPrefix(ownerId: pair.ownerId).map { ContactNameHints.key(prefix: $0, contactId: pair.contactId) }
     }
 
     /// DPNS labels for `contactIds`, keyed by contact identity id.
@@ -1667,11 +1697,6 @@ final class SwiftDashSDKContactsService: ObservableObject {
         guard let key = Self.hintKey(for: contactId) else { return nil }
         let value = UserDefaults.standard.string(forKey: key)
         return (value?.isEmpty == false) ? value : nil
-    }
-
-    private func setUsernameHint(_ label: String, for contactId: Data) {
-        guard let key = Self.hintKey(for: contactId) else { return }
-        UserDefaults.standard.set(label, forKey: key)
     }
 }
 

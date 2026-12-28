@@ -34,6 +34,10 @@ final class ContactRequestFlowTests: XCTestCase {
     /// The steps the user agreed to for an answer, in order.
     private var answered: [ContactRequestStep] = []
     private var kept: [ContactActionNotice] = []
+    /// The identities the kept notices are for, in the same order.
+    private var keptFor: [Data?] = []
+    /// The identity of the wallet that is active.
+    private var owner = Data(repeating: 1, count: 32)
     /// What the lists hold about `person`.
     private var row: ContactItem?
 
@@ -62,8 +66,11 @@ final class ContactRequestFlowTests: XCTestCase {
         actions.enableDashPay = {}
         actions.addKeyExchangeKeys = {}
         actions.eligibility = { _ in eligible }
-        actions.keepNotice = { self.kept.append($0) }
-        let model = ContactRequestFlow(actions: actions, ownIdentityId: { nil })
+        actions.keepNotice = {
+            self.kept.append($0)
+            self.keptFor.append($1)
+        }
+        let model = ContactRequestFlow(actions: actions, ownIdentityId: { self.owner })
         model.screenAppeared()
         return model
     }
@@ -158,6 +165,23 @@ final class ContactRequestFlowTests: XCTestCase {
         await until { !self.kept.isEmpty }
         XCTAssertNil(model.notice)
         XCTAssertEqual(kept.map(\.contactId), [person.identityId])
+        XCTAssertEqual(keptFor, [owner])
+    }
+
+    /// The user switches to another wallet while the request is on its way.
+    func testAnotherWalletIsNotToldHowTheRequestEnded() async {
+        let sender = owner
+        for outcome: ContactActionOutcome in [.mayHaveBeenSent, .sent] {
+            owner = sender
+            let model = model(outcome: .success(outcome))
+            await take(.send(.keyExchange), on: model)
+            owner = Data(repeating: 2, count: 32)
+            await until { model.busyIds.isEmpty }
+            XCTAssertNil(model.notice)
+            XCTAssertNil(model.sentToUsername)
+        }
+        XCTAssertEqual(kept.map(\.contactId), [person.identityId], "The one that went out simply has no message")
+        XCTAssertEqual(keptFor, [sender])
     }
 
     func testAddedKeysLeadBackToTheSheetAndSendNothing() async {
@@ -199,6 +223,30 @@ final class ContactRequestFlowTests: XCTestCase {
         }
         XCTAssertEqual(answered, [.keyExchange, .keyExchange])
         XCTAssertTrue(sent.isEmpty)
+    }
+
+    /// Two taps on one screen: the second finds the first still running.
+    func testADoubleTapAnswersOnce() async {
+        row = incoming()
+        let model = model(answer: .success(ContactActionPreview(step: .classical)))
+        model.accept(person)
+        model.accept(person)
+        await until { model.acceptedId != nil && model.busyIds.isEmpty }
+        XCTAssertEqual(answered, [.classical])
+    }
+
+    /// The sheet's button and its dismissal can both come twice.
+    func testAPaidAnswerGoesOutOnceHoweverOftenItIsTapped() async {
+        row = incoming()
+        let model = model(answer: .success(ContactActionPreview(step: .keyExchange, feeCredits: 1)))
+        model.accept(person)
+        await until { model.previewTarget != nil && model.busyIds.isEmpty }
+        model.choose(.accept(.keyExchange))
+        model.choose(.accept(.keyExchange))
+        model.performQueuedAction()
+        model.performQueuedAction()
+        await until { model.acceptedId != nil && model.busyIds.isEmpty }
+        XCTAssertEqual(answered, [.keyExchange])
     }
 
     func testAClosedSheetAnswersNothing() async {

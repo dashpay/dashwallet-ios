@@ -52,8 +52,9 @@ final class ContactRequestFlow: ObservableObject {
         var eligibility: @MainActor (_ contactId: Data) async -> Bool? = {
             await SwiftDashSDKContactsService.shared.contactRequestEligibility(for: [$0])[$0]
         }
-        var keepNotice: @MainActor (ContactActionNotice) -> Void = {
-            SwiftDashSDKContactsService.shared.keepNotice($0)
+        /// `ownerId` is the identity the request went out from.
+        var keepNotice: @MainActor (ContactActionNotice, _ ownerId: Data?) -> Void = {
+            SwiftDashSDKContactsService.shared.keepNotice($0, for: $1)
         }
         /// The row of someone the lists hold.
         var contact: @MainActor (_ contactId: Data) -> ContactItem? = {
@@ -229,7 +230,7 @@ final class ContactRequestFlow: ObservableObject {
             send(to: target, agreed: step)
         case .accept(let step):
             guard collision == .theyAskedUs else { return }
-            run(on: target) { await self.answer(target, agreed: step) }
+            run(on: target) { await self.answer(target, agreed: step, from: $0) }
         case .enableDashPay:
             addKeys(for: target, with: actions.enableDashPay)
         case .addKeyExchangeKeys:
@@ -253,14 +254,14 @@ final class ContactRequestFlow: ObservableObject {
     // MARK: Actions
 
     private func send(to target: ContactCandidate, agreed step: ContactRequestStep) {
-        run(on: target) {
+        run(on: target) { ownerId in
             do {
                 let outcome = try await self.actions.send(target, step)
-                await self.show(outcome, of: .request, for: target)
+                await self.show(outcome, of: .request, for: target, from: ownerId)
             } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
                 // The user backed out of the PIN prompt.
             } catch {
-                await self.show(.of(error, sentOn: nil), of: .request, for: target)
+                await self.show(.of(error, sentOn: nil), of: .request, for: target, from: ownerId)
             }
         }
     }
@@ -269,13 +270,13 @@ final class ContactRequestFlow: ObservableObject {
     /// the PIN; any other opens the sheet first, each time, so nothing is paid
     /// without the user's word.
     func accept(_ target: ContactCandidate) {
-        run(on: target) {
+        run(on: target) { ownerId in
             do {
                 guard let preview = try await self.actions.previewAnswer(target.identityId) else {
-                    return await self.show(.alreadySent, of: .answer, for: target)
+                    return await self.show(.alreadySent, of: .answer, for: target, from: ownerId)
                 }
                 guard preview.step != .classical || preview.hold != nil else {
-                    return await self.answer(target, agreed: .classical)
+                    return await self.answer(target, agreed: .classical, from: ownerId)
                 }
                 // Nothing was sent, so there is nothing to tell another screen,
                 // and a sheet the user opened meanwhile stays.
@@ -283,24 +284,24 @@ final class ContactRequestFlow: ObservableObject {
                 self.previewTarget = target
                 self.preview = .ready(preview)
             } catch {
-                await self.show(.of(error, sentOn: nil), of: .answer, for: target)
+                await self.show(.of(error, sentOn: nil), of: .answer, for: target, from: ownerId)
             }
         }
     }
 
-    private func answer(_ target: ContactCandidate, agreed step: ContactRequestStep) async {
+    private func answer(_ target: ContactCandidate, agreed step: ContactRequestStep, from ownerId: Data?) async {
         do {
-            await show(try await actions.accept(target.identityId, step), of: .answer, for: target)
+            await show(try await actions.accept(target.identityId, step), of: .answer, for: target, from: ownerId)
         } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
             // The user backed out of the PIN prompt.
         } catch {
-            await show(.of(error, sentOn: nil), of: .answer, for: target)
+            await show(.of(error, sentOn: nil), of: .answer, for: target, from: ownerId)
         }
     }
 
     /// Adds keys to the user's identity, then shows what the request takes with them.
     private func addKeys(for target: ContactCandidate, with add: @escaping @MainActor () async throws -> Void) {
-        run(on: target) {
+        run(on: target) { _ in
             do {
                 try await add()
                 if self.isOnScreen { self.previewTarget = target }
@@ -312,26 +313,35 @@ final class ContactRequestFlow: ObservableObject {
         }
     }
 
-    private func run(on target: ContactCandidate, _ operation: @escaping @MainActor () async -> Void) {
+    /// `operation` gets the identity it runs for: the user can switch to
+    /// another wallet while it runs.
+    private func run(
+        on target: ContactCandidate, _ operation: @escaping @MainActor (_ ownerId: Data?) async -> Void
+    ) {
         guard busyIds.insert(target.identityId).inserted else { return }
+        let ownerId = ownIdentityId()
         Task {
-            await operation()
+            await operation(ownerId)
             busyIds.remove(target.identityId)
         }
     }
 
     private func show(
-        _ outcome: ContactActionOutcome, of action: ContactActionNotice.Action, for target: ContactCandidate
+        _ outcome: ContactActionOutcome, of action: ContactActionNotice.Action,
+        for target: ContactCandidate, from ownerId: Data?
     ) async {
+        // Another wallet's screen says nothing about it.
+        let isCurrentOwner = ownIdentityId() == ownerId
         let name = target.fullName.withoutDashSuffix
         if let notice = ContactActionNotice(
             outcome: outcome, of: action, contactId: target.identityId, name: name) {
-            guard canShowNotice else { return actions.keepNotice(notice) }
+            guard isCurrentOwner, canShowNotice else { return actions.keepNotice(notice, ownerId) }
             noticeTarget = target
             self.notice = notice
             return
         }
         busyIds.remove(target.identityId)
+        guard isCurrentOwner else { return }
         guard action == .request else {
             acceptedId = target.identityId
             return

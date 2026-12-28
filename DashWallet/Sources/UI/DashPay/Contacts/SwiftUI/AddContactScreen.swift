@@ -698,8 +698,8 @@ struct AddContactPreviewSheet: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 12) {
-                    if let fee {
-                        feeRow(fee.text, source: fee.source)
+                    if let cost {
+                        costRow(cost)
                     }
                     if let refusal {
                         Text(refusal)
@@ -798,35 +798,26 @@ struct AddContactPreviewSheet: View {
     }
 
     /// Whether the sheet asks for more than a request that is simply sent.
-    private var asksForMore: Bool { fee != nil || refusal != nil }
+    private var asksForMore: Bool { cost != nil || refusal != nil }
 
     /// The cost of what the button does, and what pays for it.
-    private var fee: (text: String, source: String)? {
+    private var cost: ContactActionPreview.Cost? {
         guard isOpen(shownCollision), case .ready(let ready) = preview else { return nil }
-        switch ready.step {
-        case .keyExchange:
-            return ready.costText.map {
-                ($0, String(localized: "Paid from your Shielded balance.",
-                    comment: "DashPay › Add contact › user preview sheet: note under the network fee of a private contact request. Shielded = the wallet's private balance."))
-            }
-        case .enableDashPay, .addKeyExchangeKeys:
-            return (SwiftDashSDKContactsService.identityKeysFeeText,
-                    String(localized: "Paid from your identity's credit balance.", comment: "DashPay: fee source note of the Enable DashPay confirmation"))
-        case .classical, .notAvailable:
-            return nil
-        }
+        return ready.cost
     }
 
-    private func feeRow(_ text: String, source: String) -> some View {
+    private func costRow(_ cost: ContactActionPreview.Cost) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(String(localized: "Network fee", comment: "DashPay: fee line of the Enable DashPay confirmation"))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
-            Text(text)
-                .scaledSystemFont(size: 15, weight: .semibold, relativeTo: .subheadline)
-                .foregroundColor(.dash.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(source)
+            if let text = cost.text {
+                Text(text)
+                    .scaledSystemFont(size: 15, weight: .semibold, relativeTo: .subheadline)
+                    .foregroundColor(.dash.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(cost.source)
                 .scaledSystemFont(size: 12, relativeTo: .caption)
                 .foregroundColor(.dash.secondaryText)
         }

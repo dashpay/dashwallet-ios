@@ -33,7 +33,7 @@ final class UnsettledContactRequestTests: XCTestCase {
     // MARK: In flight
 
     func testAPairTakesOneActionAtATime() {
-        var inFlight = ContactActionsInFlight()
+        let inFlight = ContactActionsInFlight()
         let pair = ContactPair(ownerId: owner, contactId: contact)
         XCTAssertTrue(inFlight.begin(pair))
         XCTAssertFalse(inFlight.begin(pair))
@@ -44,8 +44,53 @@ final class UnsettledContactRequestTests: XCTestCase {
         XCTAssertTrue(inFlight.begin(pair))
     }
 
+    /// Contacts and Notifications can both have the request on screen: the
+    /// second accept neither pays nor waits its turn to pay.
+    func testASecondAcceptOfThePairDoesNotRun() async {
+        let inFlight = ContactActionsInFlight()
+        let pair = ContactPair(ownerId: owner, contactId: contact)
+        var paid = 0
+        var finishFirst: CheckedContinuation<Void, Never>?
+
+        let first = Task {
+            await inFlight.run(pair) {
+                paid += 1
+                await withCheckedContinuation { finishFirst = $0 }
+                return .sent
+            }
+        }
+        while finishFirst == nil { await Task.yield() }
+
+        let second = await inFlight.run(pair) {
+            paid += 1
+            return .sent
+        }
+        XCTAssertEqual(second, .pending)
+        XCTAssertEqual(paid, 1)
+        XCTAssertTrue(inFlight.contains(pair), "The refused one leaves the pair to the first")
+
+        let another = await inFlight.run(ContactPair(ownerId: owner, contactId: other)) { .sent }
+        XCTAssertEqual(another, .sent, "Someone else's request is not held up")
+
+        finishFirst?.resume()
+        let outcome = await first.value
+        XCTAssertEqual(outcome, .sent)
+        XCTAssertFalse(inFlight.contains(pair))
+    }
+
+    func testAPairIsFreeAgainAfterAnActionThatThrew() async {
+        let inFlight = ContactActionsInFlight()
+        let pair = ContactPair(ownerId: owner, contactId: contact)
+        do {
+            _ = try await inFlight.run(pair) { throw SwiftDashSDKContactsService.ServiceError.authCancelled }
+            XCTFail("The cancelled PIN prompt was swallowed")
+        } catch {}
+        let again = await inFlight.run(pair) { .sent }
+        XCTAssertEqual(again, .sent)
+    }
+
     func testOnlyARequestBeingPaidForCountsAsSent() {
-        var inFlight = ContactActionsInFlight()
+        let inFlight = ContactActionsInFlight()
         let pair = ContactPair(ownerId: owner, contactId: contact)
         inFlight.startPaying(pair, contactName: "alice", at: early)
         XCTAssertTrue(inFlight.payments(of: owner).isEmpty, "Nothing was begun")
@@ -103,6 +148,21 @@ final class UnsettledContactRequestTests: XCTestCase {
         _ outcome: ContactActionOutcome, of action: ContactActionNotice.Action = .request
     ) -> ContactActionNotice? {
         ContactActionNotice(outcome: outcome, of: action, contactId: contact, name: "alice")
+    }
+
+    func testAMissedNoticeIsToldOnlyToTheIdentityThatSent() throws {
+        let missed = try XCTUnwrap(notice(.mayHaveBeenSent))
+        let answer = try XCTUnwrap(notice(.pending, of: .answer))
+        var notices = MissedContactNotices()
+        notices.keep(missed, for: owner)
+        XCTAssertNil(notices.notice(for: other))
+        XCTAssertNil(notices.notice(for: nil))
+        XCTAssertEqual(notices.notice(for: owner), missed)
+
+        notices.keep(answer, for: other)
+        notices.drop(for: other)
+        XCTAssertNil(notices.notice(for: other))
+        XCTAssertEqual(notices.notice(for: owner), missed, "Still waits for its own wallet")
     }
 
     func testOnlyARequestThatWasNotSentIsOfferedAgain() {

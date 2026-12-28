@@ -27,7 +27,8 @@ struct ContactPair: Hashable {
 /// every screen reads this to offer nothing for the pair meanwhile. It does not
 /// outlive the process: after a restart the SDK's own holds tell what may still
 /// be on its way.
-struct ContactActionsInFlight: Equatable {
+@MainActor
+final class ContactActionsInFlight {
     enum Stage: Equatable {
         /// The user is asked for the PIN, or the way to the contact is read.
         case preparing
@@ -37,19 +38,30 @@ struct ContactActionsInFlight: Equatable {
 
     private(set) var stages: [ContactPair: Stage] = [:]
 
+    /// Runs `action`, a request or an answer, with the pair taken for it. While
+    /// another one has the pair it does not run and ends as `pending`, whichever
+    /// screen or tap it comes from.
+    func run(
+        _ pair: ContactPair, _ action: () async throws -> ContactActionOutcome
+    ) async rethrows -> ContactActionOutcome {
+        guard begin(pair) else { return .pending }
+        defer { end(pair) }
+        return try await action()
+    }
+
     /// Takes the pair for one action; `false` while another has it.
-    mutating func begin(_ pair: ContactPair) -> Bool {
+    func begin(_ pair: ContactPair) -> Bool {
         guard stages[pair] == nil else { return false }
         stages[pair] = .preparing
         return true
     }
 
-    mutating func startPaying(_ pair: ContactPair, contactName: String?, at date: Date = Date()) {
+    func startPaying(_ pair: ContactPair, contactName: String?, at date: Date = Date()) {
         guard stages[pair] != nil else { return }
         stages[pair] = .paying(contactName: contactName, since: date)
     }
 
-    mutating func end(_ pair: ContactPair) {
+    func end(_ pair: ContactPair) {
         stages[pair] = nil
     }
 
