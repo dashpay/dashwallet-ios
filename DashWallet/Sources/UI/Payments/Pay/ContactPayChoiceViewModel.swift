@@ -119,13 +119,15 @@ final class ContactPayChoiceViewModel: ObservableObject {
     private func followContactList() {
         guard let listed = contacts.contact(contactIdentityId: contact.contactIdentityId) else { return }
         let usernameChanged = listed.username != contact.username
+        // The recipient read checks the username and the published shielded address: a change of either is read again.
+        let recipientChanged = usernameChanged || listed.shieldedAddress != contact.shieldedAddress
         contact = listed
-        guard usernameChanged, !hasChosen else { return }
+        guard recipientChanged, !hasChosen else { return }
         guard didOpen else {
-            shielded = Self.hasUsername(listed) ? .checking : .usernameNotKnown
+            if usernameChanged { shielded = Self.hasUsername(listed) ? .checking : .usernameNotKnown }
             return
         }
-        // Started here, before any tap can be handled: the earlier username's state and answer stop counting at once.
+        // Started here, before any tap can be handled: the earlier recipient's state and answer stop counting at once.
         guard let request = beginRead() else { return }
         Task { await finishRead(request) }
     }

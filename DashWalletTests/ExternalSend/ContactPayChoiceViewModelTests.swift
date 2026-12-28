@@ -385,6 +385,50 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         XCTAssertEqual(paid, ["alicia"])
     }
 
+    /// A shielded address the contact publishes while the sheet is open is read again, with the username unchanged:
+    /// the fresh recipient read decides the Shielded row, not the cached address.
+    func testAnAddressPublishedWhileOpenIsReadAgain() async {
+        let vm = await opened(.notPublished)
+        XCTAssertEqual(vm.shielded, .notPublished)
+        reader.answer = .payable(review)
+        var published = contact()
+        published.shieldedAddress = Data(repeating: 0xD4, count: 43)
+        listed.held = [published]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        for _ in 0 ..< 200 where vm.shielded != .payable { await Task.yield() }
+        XCTAssertEqual(reader.calls, 2, "a published address was not read again")
+        XCTAssertEqual(vm.shielded, .payable)
+    }
+
+    /// An address the contact removes while the sheet is open is read again too.
+    func testAnAddressRemovedWhileOpenIsReadAgain() async {
+        reader.answer = .payable(review)
+        var published = contact()
+        published.shieldedAddress = Data(repeating: 0xD4, count: 43)
+        let vm = makeViewModel(published)
+        await vm.open()
+        XCTAssertEqual(vm.shielded, .payable)
+        reader.answer = .notPublished
+        listed.held = [contact()]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        for _ in 0 ..< 200 where vm.shielded != .notPublished { await Task.yield() }
+        XCTAssertEqual(reader.calls, 2, "a removed address was not read again")
+        XCTAssertEqual(vm.shielded, .notPublished)
+    }
+
+    /// The same recipient listed again reads nothing more.
+    func testAnUnchangedRecipientReadsNothingMore() async {
+        let vm = await opened(.payable(review))
+        listed.held = [contact()]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(reader.calls, 1)
+        XCTAssertEqual(vm.shielded, .payable)
+    }
+
     /// After a choice the sheet is closing: a changed username reads nothing more.
     func testAChangedUsernameAfterAChoiceReadsNothing() async {
         reader.answer = .payable(review)

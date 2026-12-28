@@ -16,6 +16,7 @@
 //
 
 @testable import dashpay
+import SwiftDashSDK
 import XCTest
 
 #if DASHPAY
@@ -28,10 +29,10 @@ final class ContactProfileRefresherTests: XCTestCase {
         var failure: Error?
         private(set) var passes = 0
 
-        func syncNow() async throws -> Bool {
+        func syncNow() async throws -> DashPaySyncSummary {
             passes += 1
             if let failure { throw failure }
-            return true
+            return DashPaySyncSummary(success: 1, errors: 0, syncUnixSeconds: 1)
         }
     }
 
@@ -47,6 +48,14 @@ final class ContactProfileRefresherTests: XCTestCase {
         XCTAssertEqual(syncing.passes, 1)
         await refresher.refresh(contactIdentityId: contact)
         XCTAssertEqual(syncing.passes, 2)
+    }
+
+    /// The log keeps the pass's wallet counts, failures included, and tells a pass that did not run apart.
+    func testTheOutcomeKeepsTheWalletCountsAndANotRunPass() {
+        XCTAssertEqual(ContactProfileRefresher.outcome(of: DashPaySyncSummary(success: 1, errors: 2, syncUnixSeconds: 9)),
+                       "DashPay pass ran, 1 wallets synced, 2 failed")
+        XCTAssertEqual(ContactProfileRefresher.outcome(of: DashPaySyncSummary(success: 0, errors: 0, syncUnixSeconds: 0)),
+                       "no pass ran, one was running or the SDK was stopping")
     }
 
     /// A refused request ends the refresh; the next one asks again.

@@ -32,8 +32,9 @@ protocol ContactProfileRefreshing {
 /// The SDK's DashPay pass, run now.
 @MainActor
 protocol DashPaySyncRequesting {
-    /// false when no pass ran: one was already running, or the SDK is shutting down.
-    func syncNow() async throws -> Bool
+    /// The SDK's summary of the pass; `syncUnixSeconds` is 0 when no pass ran: one was already running, or the SDK is
+    /// shutting down.
+    func syncNow() async throws -> DashPaySyncSummary
 }
 
 /// The one place the screens ask for a contact's profile to be refreshed on opening (MO-1237 AC-3). It holds nothing:
@@ -51,11 +52,16 @@ final class ContactProfileRefresher: ContactProfileRefreshing {
         self.syncing = syncing
     }
 
+    /// The log's outcome of a pass: whether it ran, and how many wallets it synced and failed. The counts cover every
+    /// wallet of the pass, not the opened contact.
+    static func outcome(of summary: DashPaySyncSummary) -> String {
+        guard summary.syncUnixSeconds != 0 else { return "no pass ran, one was running or the SDK was stopping" }
+        return "DashPay pass ran, \(summary.success) wallets synced, \(summary.errors) failed"
+    }
+
     func refresh(contactIdentityId: Data) async {
         do {
-            let ran = try await syncing.syncNow()
-            let outcome = ran ? "DashPay pass ran" : "no pass ran, one was running or the SDK was stopping"
-            DWLogger.log("Contact profile refresh: \(outcome)")
+            DWLogger.log("Contact profile refresh: \(Self.outcome(of: try await syncing.syncNow()))")
         } catch {
             DWLogger.log("Contact profile refresh: not answered, \(AppLogMessage.errorSummary(error))")
         }
@@ -73,10 +79,10 @@ struct LiveDashPaySync: DashPaySyncRequesting {
     // swiftlint:disable:next unneeded_synthesized_initializer
     nonisolated init() {}
 
-    func syncNow() async throws -> Bool {
+    func syncNow() async throws -> DashPaySyncSummary {
         guard let manager = SwiftDashSDKHost.shared.manager else { throw Unavailable.noManager }
         // The SDK answers a pass it did not run with its all-zero summary.
-        return try await manager.dashPaySyncNow().syncUnixSeconds != 0
+        return try await manager.dashPaySyncNow()
     }
 }
 
