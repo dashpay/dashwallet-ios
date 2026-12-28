@@ -112,5 +112,6 @@ and that every write after an `await` checks against a wipe ticket.
 
 ## Links
 
-- ADR-0104 (session-scoped Identity Shielded store), ADR-0117 (proved own-profile read).
+- [ADR-0104](0104-hold-identity-shielded-state-in-one-session-scoped-store.md) (session-scoped Identity Shielded store),
+  [ADR-0117](0117-read-the-own-profile-with-a-proved-document-query-that-reports-failure.md) (proved own-profile read).
 - MO-1236 acceptance criteria AC-01, AC-02, AC-07, AC-11.
