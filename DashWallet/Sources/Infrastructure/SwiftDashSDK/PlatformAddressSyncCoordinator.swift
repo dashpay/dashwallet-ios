@@ -365,24 +365,48 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 readIdentityCredits: { scope in
                     let host = SwiftDashSDKHost.shared
                     let info = DWCurrentUserIdentityInfo.shared
-                    guard info.isCurrentNetworkContextReady, let wallet = host.wallet else { return nil }
+                    let wallet = host.wallet
                     return await readIdentityCredits(
-                        scope: scope, hostWalletId: wallet.walletId, hostNetwork: host.runningNetwork,
-                        read: { network in
-                            await info.refreshBalanceFromNetwork(identityId: scope.identityId, wallet: wallet,
-                                                                 network: network)
-                        })
+                        scope: scope, isContextReady: info.isCurrentNetworkContextReady, hostWalletId: wallet?.walletId,
+                        hostNetwork: host.runningNetwork,
+                        read: { identityId, network in
+                            guard let wallet else { return .failure(CancellationError()) }
+                            return await info.refreshBalanceFromNetwork(identityId: identityId, wallet: wallet,
+                                                                        network: network)
+                        },
+                        log: { DWLogger.log("AUTO-PUBLISH " + $0) })
                 })
         }
 
-        /// A read of the scope's identity credits from Platform runs only while the host runs the scope's wallet and
-        /// network, and reads the scope's identity: the credits it answered, nil when it did not run or failed.
+        /// A read of the scope's identity credits from Platform runs only while the host's network context is ready and
+        /// it runs the scope's wallet and network, and reads the scope's identity: the credits it answered, nil when it
+        /// did not run or failed. Why it did not run, or the type of the error it failed with, is logged.
         @MainActor
-        static func readIdentityCredits(scope: IdentityShieldedScope, hostWalletId: Data, hostNetwork: Network?,
-                                        read: @MainActor (Network) async -> Result<UInt64, Error>) async -> UInt64? {
-            guard hostWalletId == scope.walletId, let hostNetwork,
-                  IdentityShieldedScope.networkKey(hostNetwork) == scope.network else { return nil }
-            return try? await read(hostNetwork).get()
+        static func readIdentityCredits(scope: IdentityShieldedScope, isContextReady: Bool, hostWalletId: Data?,
+                                        hostNetwork: Network?,
+                                        read: @MainActor (_ identityId: Data, Network) async -> Result<UInt64, Error>,
+                                        log: (String) -> Void) async -> UInt64? {
+            let skipped: String? = if !isContextReady {
+                "contextNotReady"
+            } else if hostWalletId != scope.walletId {
+                "otherWallet"
+            } else if let hostNetwork, IdentityShieldedScope.networkKey(hostNetwork) == scope.network {
+                nil
+            } else {
+                "otherNetwork"
+            }
+            if let skipped {
+                log("creditsRead skipped reason=\(skipped)")
+                return nil
+            }
+            guard let hostNetwork else { return nil }
+            switch await read(scope.identityId, hostNetwork) {
+            case .success(let credits):
+                return credits
+            case .failure(let error):
+                log("creditsRead failed error=\(type(of: error))")
+                return nil
+            }
         }
 
         /// The credits Platform answered this session for the snapshot's identity (never its cached balance), which

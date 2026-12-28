@@ -261,30 +261,44 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
                      "another identity's credits counted")
     }
 
-    func testTheCreditsReadRunsOnlyForTheHostsWalletAndNetworkAndAnswersWhatItRead() async {
+    func testTheCreditsReadRunsOnlyForTheHostsWalletAndNetworkReadsTheScopesIdentityAndAnswersWhatItRead() async {
         let scope = IdentityShieldedScope(walletId: walletId, network: IdentityShieldedScope.networkKey(.testnet),
                                           identityId: Data(repeating: 1, count: 32), identityIndex: 0,
                                           managerInstance: ObjectIdentifier(manager))
         typealias Dependencies = PlatformAddressSyncCoordinator.AutoPublishDependencies
         struct Failed: Error {}
-        var reads = 0
-        let answer: @MainActor (Network) async -> Result<UInt64, Error> = { _ in reads += 1; return .success(700) }
-        let read = await Dependencies.readIdentityCredits(scope: scope, hostWalletId: walletId, hostNetwork: .testnet,
-                                                          read: answer)
-        XCTAssertEqual(read, 700)
-        let otherWallet = await Dependencies.readIdentityCredits(scope: scope, hostWalletId: Data(repeating: 9, count: 32),
-                                                                 hostNetwork: .testnet, read: answer)
-        let otherNetwork = await Dependencies.readIdentityCredits(scope: scope, hostWalletId: walletId,
-                                                                  hostNetwork: .mainnet, read: answer)
-        let noNetwork = await Dependencies.readIdentityCredits(scope: scope, hostWalletId: walletId, hostNetwork: nil,
-                                                               read: answer)
+        var readIdentities: [Data] = []
+        var logged: [String] = []
+        let answer: @MainActor (Data, Network) async -> Result<UInt64, Error> = { identity, _ in
+            readIdentities.append(identity)
+            return .success(700)
+        }
+        let ownWallet = walletId
+        func read(ready: Bool, wallet: Data?, network: Network?,
+                  _ reading: @escaping @MainActor (Data, Network) async -> Result<UInt64, Error>) async -> UInt64? {
+            await Dependencies.readIdentityCredits(scope: scope, isContextReady: ready, hostWalletId: wallet,
+                                                   hostNetwork: network, read: reading, log: { logged.append($0) })
+        }
+        let answered = await read(ready: true, wallet: ownWallet, network: .testnet, answer)
+        XCTAssertEqual(answered, 700)
+        XCTAssertEqual(readIdentities, [scope.identityId], "the read was not of the scope's identity")
+        let notReady = await read(ready: false, wallet: ownWallet, network: .testnet, answer)
+        let otherWallet = await read(ready: true, wallet: Data(repeating: 9, count: 32), network: .testnet, answer)
+        let noWallet = await read(ready: true, wallet: nil, network: .testnet, answer)
+        let otherNetwork = await read(ready: true, wallet: ownWallet, network: .mainnet, answer)
+        let noNetwork = await read(ready: true, wallet: ownWallet, network: nil, answer)
+        XCTAssertNil(notReady, "a read ran before the host's network context was ready")
         XCTAssertNil(otherWallet, "another wallet's read answered for the scope")
+        XCTAssertNil(noWallet, "a read ran with no host wallet")
         XCTAssertNil(otherNetwork, "another network's read answered for the scope")
         XCTAssertNil(noNetwork)
-        XCTAssertEqual(reads, 1, "a read ran outside the scope's wallet and network")
-        let failed = await Dependencies.readIdentityCredits(scope: scope, hostWalletId: walletId, hostNetwork: .testnet,
-                                                            read: { _ in .failure(Failed()) })
+        XCTAssertEqual(readIdentities.count, 1, "a read ran outside the scope's wallet and network")
+        XCTAssertEqual(logged, ["creditsRead skipped reason=contextNotReady", "creditsRead skipped reason=otherWallet",
+                                "creditsRead skipped reason=otherWallet", "creditsRead skipped reason=otherNetwork",
+                                "creditsRead skipped reason=otherNetwork"])
+        let failed = await read(ready: true, wallet: ownWallet, network: .testnet) { _, _ in .failure(Failed()) }
         XCTAssertNil(failed, "a failed read answered credits")
+        XCTAssertEqual(logged.last, "creditsRead failed error=Failed")
     }
 
     func testTheEndOfAPendingSaveTicks() async {

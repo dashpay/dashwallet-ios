@@ -646,7 +646,8 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.hold = false
         store.release()
         await settle()
-        XCTAssertEqual(store.executions, [active, active], "a top-up during the write with no earlier read gave no retry")
+        XCTAssertEqual(store.executions, [active, active],
+                       "a top-up during the write gave no retry after an older higher balance the app saw")
     }
 
     func testATopUpOrTheForegroundStartsTheShortReadsAgain() async {
