@@ -220,16 +220,21 @@ def check_toolchain_first(doc, before_secrets):
     return problems
 
 
+RUN_FILTERS = ("paths", "paths-ignore", "branches", "branches-ignore")
+
+
 def check_run_triggers(doc):
-    """Runs on every pull request (no filter), on a develop push and by hand."""
+    """Runs on every pull request, on every develop push and by hand: no path or branch filter."""
     found, problems = triggers(doc), []
     if "pull_request" not in found:
         problems.append("no pull_request trigger")
-    elif found["pull_request"]:
-        problems.append("pull_request has a {} filter, so some pull requests get no result".format(
-            list(found["pull_request"])))
-    if "develop" not in ((found.get("push") or {}).get("branches") or []):
+    elif set(found["pull_request"] or {}) & set(RUN_FILTERS):
+        problems.append("pull_request has a filter, so some pull requests get no result")
+    push = found.get("push") or {}
+    if "develop" not in (push.get("branches") or []):
         problems.append("no push trigger on develop")
+    if set(push) & {"paths", "paths-ignore"}:
+        problems.append("push has a path filter, so some develop commits get no result")
     if "workflow_dispatch" not in found:
         problems.append("no workflow_dispatch trigger")
     return problems
@@ -244,7 +249,7 @@ def check_superseded_runs(unit_tests):
         problems.append("the group is not the ref, plus the commit for dispatch runs only: {}".format(group))
     if concurrency.get("cancel-in-progress") != "${{ github.event_name == 'pull_request' }}":
         problems.append("cancel-in-progress is not limited to pull requests, so a started develop run can be cancelled")
-    return problems + check_run_triggers(unit_tests)
+    return problems
 
 
 STATIC_CHECKS = ".github/workflows/static-checks.yml"
@@ -259,7 +264,7 @@ def check_static_checks_per_commit(static_checks):
             concurrency.get("group")))
     if concurrency.get("cancel-in-progress") != "${{ github.event_name == 'pull_request' }}":
         problems.append("cancel-in-progress is not limited to pull requests")
-    return problems + check_run_triggers(static_checks)
+    return problems
 
 
 def check_pre_merge_item(template):
@@ -456,6 +461,12 @@ class StaticChecks(unittest.TestCase):
             filtered = copy.deepcopy(doc)
             filtered[True]["pull_request"] = {"paths": [".github/**"]}
             self.assertNotEqual(check_run_triggers(filtered), [], "{} filters pull_request".format(path))
+            filtered_push = copy.deepcopy(doc)
+            filtered_push[True]["push"]["paths"] = ["DashWallet/**"]
+            self.assertNotEqual(check_run_triggers(filtered_push), [], "{} filters the develop push".format(path))
+            typed = copy.deepcopy(doc)
+            typed[True]["pull_request"] = {"types": ["opened", "synchronize", "reopened"]}
+            self.assertEqual(check_run_triggers(typed), [], "{}: types is not a filter".format(path))
 
     def test_every_develop_commit_keeps_its_own_static_checks_run(self):
         static = load(STATIC_CHECKS)
