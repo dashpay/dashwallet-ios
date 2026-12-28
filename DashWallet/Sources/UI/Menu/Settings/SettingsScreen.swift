@@ -46,7 +46,7 @@ struct SettingsScreen: View {
                 }
             })
 
-            TopIntro(title: String(localized: "Settings", comment: ""))
+            TopIntro(title: String(localized: "Settings", comment: "Settings: screen title of the app's settings. A noun."))
                 .padding(.leading, 20)
                 .padding(.trailing, 60)
                 .padding(.top, 10)
@@ -119,6 +119,8 @@ struct SettingsScreen: View {
         .coinJoinSweepAlerts(
             isConfirming: $viewModel.showCoinJoinSweepConfirmation,
             amount: viewModel.coinJoinLeftoverFormatted,
+            moveText: viewModel.coinJoinMoveText,
+            canMove: viewModel.canMoveCoinJoin,
             onConfirm: { Task { await viewModel.performCoinJoinSweep() } },
             errorMessage: $viewModel.coinJoinSweepErrorMessage)
         .sheet(isPresented: $showCSVExportActivity) {

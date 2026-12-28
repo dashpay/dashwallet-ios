@@ -47,9 +47,12 @@ enum VoteChoice: Hashable {
 
     var displayName: String {
         switch self {
-        case .towards: return String(localized: "Approve", comment: "Voting")
-        case .abstain: return String(localized: "Abstain", comment: "Voting")
-        case .lock: return String(localized: "Lock", comment: "Voting")
+        case .towards: return String(localized: "Approve",
+            comment: "Voting: a vote choice and its button, a verb: vote to give the contested username to the person who requested it.")
+        case .abstain: return String(localized: "Abstain",
+            comment: "Username voting: name of a vote choice, a verb: the masternode votes for no contender.")
+        case .lock: return String(localized: "Lock",
+            comment: "DashPay › Voting: name of a vote option, a verb: vote to lock the username so that nobody can register it. Keep it short.")
         }
     }
 
@@ -99,14 +102,16 @@ struct VoteOutcome: Identifiable {
 
     /// A masternode with no vote left here: "No votes left".
     static func noVotesLeft(_ node: VoterNode) -> VoteOutcome {
-        var outcome = VoteOutcome(node: node, failure: String(localized: "No votes left", comment: "Voting"))
+        var outcome = VoteOutcome(node: node, failure: String(localized: "No votes left",
+            comment: "Username voting: a masternode has used all 5 of its votes on this username. Dialog title, or the reason a vote was not cast."))
         outcome.hasNoVotesLeft = true
         return outcome
     }
 
     /// A broadcast whose result the SDK could not confirm.
     static func unconfirmed(_ node: VoterNode) -> VoteOutcome {
-        var outcome = VoteOutcome(node: node, failure: String(localized: "Result not confirmed", comment: "Voting"))
+        var outcome = VoteOutcome(node: node, failure: String(localized: "Result not confirmed",
+            comment: "Voting › vote result: status of one masternode's vote: it was sent, but whether the network accepted it could not be confirmed."))
         outcome.mayHaveLanded = true
         return outcome
     }
@@ -229,17 +234,21 @@ final class MasternodeVoteCaster {
         var errorDescription: String? {
             switch self {
             case .authenticationFailed:
-                return String(localized: "Authentication failed. Your vote was not cast.", comment: "Voting")
+                return String(localized: "Authentication failed. Your vote was not cast.",
+                    comment: "DashPay › Voting: error when the PIN or Face ID / Touch ID check failed, so the user's vote was not sent.")
             case .authenticationCancelled:
-                return String(localized: "Authentication cancelled. Your vote was not cast.", comment: "Voting")
+                return String(localized: "Authentication cancelled. Your vote was not cast.",
+                    comment: "DashPay › Voting: error when the user cancelled the PIN or Face ID / Touch ID prompt, so the vote was not sent.")
             case .noNodesSelected:
-                return String(localized: "Select at least one masternode to vote with.", comment: "Voting")
+                return String(localized: "Select at least one masternode to vote with.",
+                    comment: "DashPay › Voting: error when the user tries to vote without choosing any of their masternodes.")
             case .contestClosed(let label):
-                return String(localized: "Voting on “\(label)” has already closed. Refresh to see the result.", comment: "Voting")
+                return String(localized: "Voting on “\(label)” has already closed. Refresh to see the result.",
+                    comment: "DashPay › Voting: error when voting on a username whose vote has already ended. %@ = the username being voted on.")
             case .sdkUnavailable:
                 return String(
                     localized: "Dash Platform is not connected yet. Wait for syncing to finish and try again.",
-                    comment: "Voting")
+                    comment: "DashPay › Voting: error when the app is not yet connected to Dash Platform because it is still syncing.")
             }
         }
     }
@@ -346,8 +355,10 @@ final class MasternodeVoteCaster {
                 normalizedLabel: cast.normalizedLabel, choice: cast.choice,
                 outcomes: cast.nodes.map { VoteOutcome(node: $0, failure: reason) }, contestClosed: closed)
         }
-        let stopped = String(localized: "Quick voting stopped before this vote was sent.", comment: "Voting")
-        let ended = String(localized: "Voting has ended", comment: "Voting")
+        let stopped = String(localized: "Quick voting stopped before this vote was sent.",
+            comment: "DashPay › Voting › Quick voting: reason shown for a vote not sent because the user stopped Quick voting (voting on many names).")
+        let ended = String(localized: "Voting has ended",
+            comment: "Username voting: the vote on this username is over. Shown on the user's request details, and as the reason a vote was not cast.")
         // The sheet or "One vote left" may have stayed open past the end.
         func hasEnded() -> Bool { cast.endsAt.map { now() >= $0 } ?? false }
         guard !Task.isCancelled else { return notSent(stopped, logReason: "stopped", userStopped: true) }
@@ -423,7 +434,7 @@ final class MasternodeVoteCaster {
                     node: node,
                     failure: String(
                         localized: "Could not check how many votes this node has left.",
-                        comment: "Voting")))
+                        comment: "DashPay › Voting: reason a vote was not sent; the app could not read how many votes this masternode may still cast.")))
                 continue
             }
             let castCount = votes.first { $0.proTxHash == node.proTxHash }?.castCount ?? 0
@@ -439,7 +450,7 @@ final class MasternodeVoteCaster {
                     node: node,
                     failure: String(
                         localized: "This wallet could not derive the voting key for this node.",
-                        comment: "Voting")))
+                        comment: "DashPay › Voting: reason a vote was not sent; the wallet could not create the voting key of this masternode.")))
                 continue
             }
 
@@ -450,7 +461,8 @@ final class MasternodeVoteCaster {
                 logger.info("Voting: \(attempt, privacy: .public) not sent: stopped")
                 outcomes.append(VoteOutcome(
                     node: node,
-                    failure: String(localized: "Quick voting stopped before this vote was sent.", comment: "Voting")))
+                    failure: String(localized: "Quick voting stopped before this vote was sent.",
+                        comment: "DashPay › Voting › Quick voting: reason shown for a vote not sent because the user stopped Quick voting (voting on many names).")))
                 continue
             }
             // A Quick voting name's known end may have passed while the count
@@ -458,7 +470,8 @@ final class MasternodeVoteCaster {
             guard !(endsAt.map { now() >= $0 } ?? false) else {
                 logger.info("Voting: \(attempt, privacy: .public) not sent: voting ended")
                 outcomes.append(VoteOutcome(
-                    node: node, failure: String(localized: "Voting has ended", comment: "Voting")))
+                    node: node, failure: String(localized: "Voting has ended",
+                        comment: "Username voting: the vote on this username is over. Shown on the user's request details, and as the reason a vote was not cast.")))
                 ended = true
                 continue
             }

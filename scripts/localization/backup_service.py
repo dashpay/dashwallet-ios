@@ -91,14 +91,15 @@ def backup():
     previous = last_complete(root)
     retired = read_retired(root)
     shipped = translation_sync.shipped_locales(repo)
+    rc = service_tx.transifexrc()  # read once: the inventory and the downloads ask the same service
     try:
-        service = set(translation_sync.service_call(service_tx.service_locales))
+        service = set(translation_sync.service_call(service_tx.service_locales, rc))
     except service_tx.ServiceError as e:
         raise Stop(str(e))
     folder = os.path.join(root, datetime.datetime.now().strftime(FOLDER_FORMAT))
     os.mkdir(folder)  # a new, empty folder: no file of an earlier run can pass the check
     report_output.write(sys.stdout, "backup folder: %s\n" % folder)
-    downloaded = translation_sync.service_call(service_tx.download_backup, folder)
+    downloaded = translation_sync.service_call(service_tx.download_backup, folder, rc)
 
     got = folder_locales(folder)
     expected = {service_tx.SOURCE_LANG} | service | got

@@ -72,7 +72,7 @@ struct CoreCoinConsolidationSheet: View {
                     size: .large,
                     positiveButtonText: CoreCoinConsolidationViewModel.combineButtonTitle,
                     positiveButtonAction: combine,
-                    negativeButtonText: String(localized: "Cancel", comment: ""),
+                    negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     negativeButtonAction: onClose)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
@@ -110,7 +110,7 @@ struct CoreCoinConsolidationSheet: View {
             Spacer(minLength: 12)
 
             DashButton(
-                text: String(localized: "Done", comment: ""),
+                text: String(localized: "Done", comment: "Combine coins sheet: button after the coins were combined; closes the sheet. Finished."),
                 style: .filled,
                 stretch: true,
                 action: onClose)
@@ -135,9 +135,9 @@ struct CoreCoinConsolidationSheet: View {
             ButtonsGroup(
                 orientation: .horizontal,
                 size: .large,
-                positiveButtonText: String(localized: "Try again", comment: ""),
+                positiveButtonText: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                 positiveButtonAction: combine,
-                negativeButtonText: String(localized: "Close", comment: ""),
+                negativeButtonText: String(localized: "Close", comment: "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb."),
                 negativeButtonAction: onClose)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
@@ -156,7 +156,7 @@ struct CoreCoinConsolidationSheet: View {
 
     private var closeButton: some View {
         DashButton(
-            text: String(localized: "Close", comment: ""),
+            text: String(localized: "Close", comment: "Combine coins sheet: button that closes the sheet. Verb."),
             style: .filled,
             stretch: true,
             action: onClose)
