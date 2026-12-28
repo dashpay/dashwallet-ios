@@ -157,7 +157,7 @@ extension DWRecoverModel {
 
     /// Non-destructive forgot-PIN ownership check. Any one persisted wallet's
     /// phrase is sufficient because resetting the app-global PIN keeps every
-    /// wallet intact. This deliberately differs from `canWipeWithPhrase`,
+    /// wallet intact. This deliberately differs from `storedWalletsMatch`,
     /// whose global destructive action must account for the complete set.
     @objc(canResetPinWithPhrase:)
     func canResetPinWithPhrase(_ phrase: String) -> Bool {
