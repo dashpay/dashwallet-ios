@@ -273,6 +273,22 @@ final class CardsRelayPurchasePaymentTests: XCTestCase {
         XCTAssertEqual(world.orders.sent.map(\.request.attemptKey), ["key-1", "key-2"])
     }
 
+    /// Develop's single send slot or a stopping wallet refuses the send after the txid was written: nothing was handed
+    /// over, so the txid is taken back (AC-12) and the next Confirm is a new order. The order stays saved, unpaid.
+    func testARefusedSlotOrAStoppingWalletAfterTheTxIdLeavesNoTxId() async throws {
+        for refusal in [World.Broadcast.slotTaken, .walletStopping] {
+            let world = try World()
+            world.broadcast = refusal
+            let purchase = world.makePurchase()
+            let result = await world.buy(purchase)
+            try await assertNotPaid(world, result, .failed, broadcasts: 0, last: .paymentNotSent)
+            world.passOrderWait()
+            world.orders.answers = [.success(try World.order(id: "order-2"))]
+            await world.buy(purchase)
+            XCTAssertEqual(world.orders.sent.map(\.request.attemptKey), ["key-1", "key-2"])
+        }
+    }
+
     // MARK: - The session
 
     func testASessionThatEndedAfterTheQuoteSavesAndPaysNothing() async throws {

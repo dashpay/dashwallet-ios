@@ -25,7 +25,8 @@ import SwiftDashSDK
 /// store and its database are real, and so is the send service from the PIN on; only the SDK's broadcast is a script.
 @MainActor
 final class CardsRelayPurchaseWorld {
-    enum Broadcast { case accepted, rejected, unknown, throwsUnclassified }
+    /// `slotTaken` and `walletStopping` are develop's refusals of the send (`SendInFlight`), thrown before anything is handed over.
+    enum Broadcast { case accepted, rejected, unknown, throwsUnclassified, slotTaken, walletStopping }
     enum PIN { case entered, cancelled, failed }
 
     static let wallet = Data(repeating: 0xA1, count: 32)
@@ -233,6 +234,11 @@ final class CardsRelayPurchaseWorld {
         let prepared = PreparedStandardSend(
             txData: Data([number]), txHash: txHash, fee: Self.fee, address: address, amount: amount,
             broadcastAction: {
+                switch outcome {
+                case .slotTaken: throw Self.sendError(WalletSendService.ErrorCode.sendInFlight.rawValue)
+                case .walletStopping: throw Self.sendError(WalletSendService.ErrorCode.walletStopping.rawValue)
+                case .accepted, .rejected, .unknown, .throwsUnclassified: break
+                }
                 network.handOver(Network.Payment(address: address, amount: amount, txId: Data(txHash.reversed())))
                 let txid = txHash.hexEncodedString()
                 switch outcome {
@@ -240,6 +246,7 @@ final class CardsRelayPurchaseWorld {
                 case .rejected: return .rejected(txid: txid, reason: "not started")
                 case .unknown: return .unknown(txid: txid, reason: "timeout")
                 case .throwsUnclassified: throw PlatformWalletError.deserialization("", payment: .maybeSent)
+                case .slotTaken, .walletStopping: preconditionFailure("thrown before the hand-over")
                 }
             })
         whileTransactionIsBuilt()
@@ -254,7 +261,7 @@ final class CardsRelayPurchaseWorld {
         })
     }
 
-    /// An error of `WalletSendService` by its stable code: 1 the PIN was cancelled, 2 it failed.
+    /// An error of `WalletSendService` by its stable code: 1 the PIN was cancelled, 2 it failed, 13 and 14 the send slot and a stopping wallet.
     private static func sendError(_ code: Int) -> NSError {
         NSError(domain: "org.dashfoundation.dash.wallet-send-service", code: code)
     }
