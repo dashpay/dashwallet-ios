@@ -44,7 +44,8 @@ has no price of its own. Once a transition has left the phone, its result can st
   step: a classical request, a private one, keys the own identity lacks first, or nobody to reach. Below protocol 16 the
   read answers `protocolVersionNotActive`; the contact's own keys then decide, as before.
 - The estimate, marked "~" (ADR-0104), adds up the SDK's prices of the two documents a first request writes and takes off
-  once what both hold for the payment itself. Without a price the sheet shows none. A pool known to hold fewer than 250 notes, or a known balance below the estimate, ends at
+  once what both hold for the payment itself. Without a price the sheet shows none, and still says beside the button that
+  the Shielded balance pays. A pool known to hold fewer than 250 notes, or a known balance below the estimate, ends at
   the sheet. What the app does not know refuses nothing: the SDK or a node decides.
 - After the PIN the app reads and asks for the route again. A step other than the one the user agreed to sends nothing
   and adds no key. The identity's own classical keys are added only on the classical way.
@@ -53,7 +54,8 @@ has no price of its own. Once a transition has left the phone, its result can st
   paid for or found among those sent before, so no text claims that a fee was taken.
 - An action that showed no step, such as the request to the person who sent an invitation, never pays: it leads to the
   sheet instead.
-- One action per pair runs at a time, in a task of the contacts service, and goes on when its screen is closed.
+- One action per pair runs at a time, in a task of the contacts service, and goes on when its screen is closed. How it
+  ended is told only to the identity it went out from, also when the user has switched to another wallet meanwhile.
 - Only a request that was certainly not sent is offered again (ADR-0040). For one with an unknown result the contact is
   marked and gets no button until the SDK releases its hold on the pair, also after a restart.
 - The requests that came through key exchanges are read in the background too: with each refresh by the user, every five

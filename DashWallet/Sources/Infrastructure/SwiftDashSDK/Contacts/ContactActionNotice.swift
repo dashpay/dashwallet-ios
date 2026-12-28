@@ -104,3 +104,21 @@ struct ContactActionNotice: Identifiable, Equatable {
         if case .notSent = outcome { offersRetry = true } else { offersRetry = false }
     }
 }
+
+/// How the last request or answer of each identity ended whose screen was gone
+/// by then. An identity is told only about its own: the user may have switched
+/// to another wallet meanwhile.
+struct MissedContactNotices: Equatable {
+    private var byOwner: [Data?: ContactActionNotice] = [:]
+
+    /// `ownerId` is `nil` where the wallet had no identity.
+    func notice(for ownerId: Data?) -> ContactActionNotice? { byOwner[ownerId] }
+
+    mutating func keep(_ notice: ContactActionNotice, for ownerId: Data?) {
+        byOwner.updateValue(notice, forKey: ownerId)
+    }
+
+    mutating func drop(for ownerId: Data?) {
+        byOwner.removeValue(forKey: ownerId)
+    }
+}
