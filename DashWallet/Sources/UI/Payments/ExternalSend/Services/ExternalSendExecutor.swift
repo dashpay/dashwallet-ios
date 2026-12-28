@@ -2284,7 +2284,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     // MARK: - Contact payment
 
     /// A contact payment's refusals that need no PIN: another identity, wallet or network is a changed scope before it
-    /// is a contact that is no longer established. Confirm's Send runs them before its prompt (`syncRefusal`), and the
+    /// is a contact that is no longer established; then what the sender would refuse before sending
+    /// (`ContactPaymentSending.contactPaymentRefusal`: another transfer at the door, a held or unread source, a stale
+    /// scope), read as its send's answer would be. Confirm's Send runs them before its prompt (`syncRefusal`), and the
     /// send in the turn it hands the payment over.
     private func contactRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
         guard let review = prepared.contactPayment else {
@@ -2296,13 +2298,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         guard contacts.isEstablished(contactIdentityId: review.contactIdentityId) else {
             return SendDecision(.notSent(.contactNotEstablished), cause: "contactNotEstablished")
         }
-        return nil
+        return contactPayments().contactPaymentRefusal(review).map(contactSendDecision)
     }
 
     /// Sends a prepared contact payment once, as the coordinator's plan-bound tip, under the PIN of Confirm's Send
-    /// (`authorize`). The scope is checked to be unchanged first, then the contact to be still established. A pending
-    /// tip is split by a second read made now, not by the read of Continue: an earlier payment may have become
-    /// unresolved since (OD-37). Whom it pays is written before it is handed over (AC-18).
+    /// (`authorize`). The scope is checked to be unchanged first, then the contact to be still established, then what
+    /// the sender would refuse. A pending tip is not read again here: it may be this same payment, so it ends as
+    /// `earlierPaymentMayArrive` with no Retry (AC-15). Whom it pays is written before it is handed over (AC-18).
     private func runContactPayment(
         _ prepared: PreparedExternalSend, to destination: Destination
     ) async -> SendDecision {
@@ -2313,6 +2315,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         recordContactPayment(review, to: destination)
         let sender = contactPayments()
         let result = await DWIdentityAuthorizer.preauthorized { await sender.sendContactPayment(review) }
+        return contactSendDecision(result)
+    }
+
+    /// What the sender's answer to a contact payment means for the send, whether it sent (`sendContactPayment`) or
+    /// refused before sending (`contactPaymentRefusal`).
+    private func contactSendDecision(_ result: ContactPaymentSendOutcome) -> SendDecision {
         switch result {
         case .sent:
             return SendDecision(.sent)

@@ -134,10 +134,19 @@ final class ExecutorContactPrepareTests: XCTestCase {
         /// Called as the payment is handed to the SDK, before it returns.
         var onSend: (() -> Void)?
 
+        /// What the sender would refuse before sending (`contactPaymentRefusal`); nil admits.
+        var refusal: ContactPaymentSendOutcome?
+        private(set) var refusalChecks = 0
+
         func sendContactPayment(_ review: ContactPaymentReview) async -> ContactPaymentSendOutcome {
             reviews.append(review)
             onSend?()
             return outcome
+        }
+
+        func contactPaymentRefusal(_ review: ContactPaymentReview) -> ContactPaymentSendOutcome? {
+            refusalChecks += 1
+            return refusal
         }
     }
 
@@ -279,6 +288,46 @@ final class ExecutorContactPrepareTests: XCTestCase {
             XCTAssertEqual(reason(outcome), .offline, "\(route)")
         }
         XCTAssertEqual(prompt.calls, 0)
+        XCTAssertTrue(payments.reviews.isEmpty)
+    }
+
+    /// What the sender would refuse before sending is refused before Confirm's prompt on both contact routes, read as
+    /// that send's answer: another transfer at the runner's door (busy), a source the sync owner's gate holds or cannot
+    /// read, a scope the coordinator rules out. No prompt opens and nothing is handed over.
+    func testWhatTheSenderWouldRefuseIsRefusedBeforeThePIN() async throws {
+        let cases: [(ContactPaymentSendOutcome, NotSentReason)] = [
+            (.busy, .anotherPaymentSending), (.refused(.held(.pending)), .balanceChanged),
+            (.refused(.balanceNotRead), .balanceChanged), (.staleScope, .contactScopeChanged)
+        ]
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            for (answer, expected) in cases {
+                let executor = makeExecutor()
+                let prepared = try await executor.prepare(
+                    route: route, destination: try destination(), amount: amount, isMax: false,
+                    sweepCredits: nil, destinationOwner: .unknownToSite)
+                payments.refusal = answer
+                defer { payments.refusal = nil }
+                guard case .refused(let outcome) = await executor.authorize(prepared) else {
+                    return XCTFail("\(route) \(answer)")
+                }
+                XCTAssertEqual(reason(outcome), expected, "\(route) \(answer)")
+            }
+        }
+        XCTAssertEqual(prompt.calls, 0)
+        XCTAssertTrue(payments.reviews.isEmpty)
+    }
+
+    /// The sender's refusal is asked again at the send: a door that closed while the prompt was up refuses with
+    /// nothing handed over.
+    func testWhatTheSenderWouldRefuseIsAskedAgainAtTheSend() async throws {
+        let executor = makeExecutor()
+        let prepared = try await prepare()
+        guard case .authorized = await executor.authorize(prepared) else { return XCTFail("not authorized") }
+        let checksBeforeSend = payments.refusalChecks
+        payments.refusal = .busy
+        let outcome = await executor.send(prepared)
+        XCTAssertEqual(reason(outcome), .anotherPaymentSending)
+        XCTAssertGreaterThan(payments.refusalChecks, checksBeforeSend)
         XCTAssertTrue(payments.reviews.isEmpty)
     }
 
