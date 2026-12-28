@@ -973,6 +973,17 @@ final class ConfirmViewModelTests: XCTestCase {
         }
     }
 
+    /// The success screen names a contact as Confirm's To row did: its name and its @username, not the raw username
+    /// the payment was read under.
+    func testAContactPaymentsSentDetailsNameTheContactAsConfirmDid() async throws {
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            let vm = try await contactVM(route: route)
+            let details = vm.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000))
+            XCTAssertEqual(details.toText, vm.toText, "\(route)")
+            XCTAssertEqual(details.toText, "Alice Smith\n@alice", "\(route)")
+        }
+    }
+
     /// Every other route keeps its duff figures: no exact figure.
     func testOnlyAContactPaymentShowsAnExactFigure() async {
         executor.shieldedPlan = contactPlan

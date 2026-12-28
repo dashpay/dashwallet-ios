@@ -345,7 +345,8 @@ final class SendAmountViewModel: ObservableObject {
     /// The smallest transfer fee in credits (`estimateShieldedFee(.transfer, 2)`), for a contact payment.
     private let contactSmallestFee: @MainActor () -> UInt64?
     private let contactPlanChecks: ContactSourcePlanChecking
-    /// The smallest transfer fee read when Send opened for a contact; nil when it could not be read (OD-38).
+    /// The smallest transfer fee of a contact payment, read once for the screen (`readContactFee`); nil when it could
+    /// not be read (OD-38), or before the first read of a source.
     private var contactFeeCredits: UInt64?
     /// Feature 1's refusal of the amount from the contact payment's source, Shielded or Identity Shielded (AC-08):
     /// set by every contact check of an amount, cleared when the source is read again.
@@ -847,8 +848,7 @@ final class SendAmountViewModel: ObservableObject {
     /// Logged only when `load` will use it: a pick that cancelled the load has the screen.
     private func contactStartingSource() async -> StartingSource {
         let identityShielded = await balances.spendableBalance(of: .identityShielded)
-        let fee = contactSmallestFee()
-        contactFeeCredits = fee
+        let fee = readContactFee()
         let identityCredits = identityShielded.map {
             $0.multipliedReportingOverflow(by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         }
@@ -1024,6 +1024,14 @@ final class SendAmountViewModel: ObservableObject {
     /// source and the amount kept (AC-06, AC-07, AC-20).
     func confirmReportedContactRefusal(_ refusal: ContactPrepareRefusal) {
         contactContinueRefusal = refusal
+    }
+
+    /// The smallest transfer fee for a contact's Send: read once, then kept; read again while it could not be read.
+    /// nil for any other destination.
+    private func readContactFee() -> UInt64? {
+        guard isContact else { return nil }
+        if contactFeeCredits == nil { contactFeeCredits = contactSmallestFee() }
+        return contactFeeCredits
     }
 
     private func clearContinuableContactRefusal() {
@@ -1412,6 +1420,9 @@ final class SendAmountViewModel: ObservableObject {
         guard !isClosed else { return }
         sourceTask?.cancel()
         amountTask?.cancel()
+        // Every read of a contact's source has the fee its minimum is checked against (AC-07), also when a pick
+        // overtook the load that chose the starting source.
+        _ = readContactFee()
         // The next answer about the amount replaces a Max line set before this read; a Max planned on it sets its own.
         maxNoticeEndsWithNextAnswer = maxNotice != nil
         let newRoute = SendPairPolicy.decide(source: newSource, destination: destination, facts: pairFacts).route
@@ -1721,12 +1732,15 @@ final class SendAmountViewModel: ObservableObject {
             }
             if self.isContact {
                 // The fee shows; the funding stays pending, and Continue off, until feature 1 answered for this amount.
-                self.facts.fee = estimatedFee.map { .known($0) } ?? .failed
+                // A fee that could not be read stays pending until the answer below: the fee failure is the
+                // operation's last word, after the hold is read again, never shown for an amount a newer one replaced.
+                if let estimatedFee { self.facts.fee = .known(estimatedFee) }
                 await self.checkContactSource(
                     route: route, amount: amount, isMax: isMax || self.facts.max == .unplanned)
                 guard !Task.isCancelled else { return }
-                // Any Max with no plan is a refusal, whatever feature 1's check answered (nothing found, or no plan).
-                let refusedAfterCheck = self.contactPlanRefusal != nil || self.contactMaxRefusal != nil
+                // Any Max with no plan is a refusal, whatever feature 1's check answered (nothing found, or no plan);
+                // so is the estimate's own refusal, which a hold that began during the check may have caused too.
+                let refusedAfterCheck = refused || self.contactPlanRefusal != nil || self.contactMaxRefusal != nil
                     || self.facts.max == .unplanned
                 guard !(await self.isSourceHeldNow(ifRefused: refusedAfterCheck, after: "feature 1's check")),
                       !Task.isCancelled else { return }

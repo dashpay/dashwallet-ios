@@ -1187,15 +1187,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         // A held source, and a wallet that does not run, are refused before the PIN, as every route's are: nothing
         // could be sent, and the review stays confirmable. The gate checks again at the send.
-        do {
-            guard let walletId = spendSDK?.walletId ?? SwiftDashSDKHost.shared.wallet?.walletId else {
-                throw ShieldedSpendRefusal.balanceNotRead
-            }
-            try spendGate.checkShieldedSpendNow(account: review.sourceAccount, walletId: walletId)
-        } catch {
+        if let refusal = contactPaymentGateRefusal(review, line: line) {
             submittedReviewIds.remove(review.id)
-            DWLogger.log("\(line) refused before authorization, \(error)")
-            return (error as? ShieldedSpendRefusal).map(ContactPaymentSendOutcome.refused) ?? .busy
+            return refusal
         }
         // A scope that already rules the payment out is refused before the PIN as well.
         guard contactPaymentSDK(review, line: "\(line) before authorization") != nil else { return .staleScope }
@@ -1241,6 +1235,40 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         // The sync owner heard the outcome from `runShieldedSpend`: the balances it touched are read again.
         return outcome
+    }
+
+    /// The refusals `sendContactPayment` answers before its PIN, asked without sending or marking anything: another
+    /// send of this coordinator running, this review submitted already, a held or unread source or a wallet that does
+    /// not run, a scope that rules the payment out. nil when none applies now. Confirm's Send asks them before its
+    /// prompt, through the runner's door (`InternalTransferRunner.contactPaymentRefusal`).
+    func contactPaymentRefusal(_ review: ContactPaymentReview) -> ContactPaymentSendOutcome? {
+        let line = "Contact payment \(ContactPaymentLog.source(review.source)): before Confirm's prompt"
+        guard !phase.isInFlight else {
+            DWLogger.log("\(line), refused, busy")
+            return .busy
+        }
+        guard !submittedReviewIds.contains(review.id) else {
+            DWLogger.log("\(line), refused, already submitted")
+            return .alreadySubmitted
+        }
+        if let refusal = contactPaymentGateRefusal(review, line: line) { return refusal }
+        guard contactPaymentSDK(review, line: line) != nil else { return .staleScope }
+        return nil
+    }
+
+    /// The sync owner's last check before the PIN (`checkShieldedSpendNow`) for the review's paying account: a held or
+    /// unread source, or no running wallet, as `.refused`. Marks nothing.
+    private func contactPaymentGateRefusal(_ review: ContactPaymentReview, line: String) -> ContactPaymentSendOutcome? {
+        do {
+            guard let walletId = spendSDK?.walletId ?? SwiftDashSDKHost.shared.wallet?.walletId else {
+                throw ShieldedSpendRefusal.balanceNotRead
+            }
+            try spendGate.checkShieldedSpendNow(account: review.sourceAccount, walletId: walletId)
+            return nil
+        } catch {
+            DWLogger.log("\(line) refused before authorization, \(AppLogMessage.errorSummary(error))")
+            return (error as? ShieldedSpendRefusal).map(ContactPaymentSendOutcome.refused) ?? .busy
+        }
     }
 
     /// The spend SDK a reviewed contact payment goes through: the store's scope is still the review's, and the host's

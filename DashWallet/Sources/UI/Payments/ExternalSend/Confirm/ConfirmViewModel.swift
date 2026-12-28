@@ -197,6 +197,13 @@ final class ConfirmViewModel: ObservableObject {
             : SendAmountViewModel.shortAddress(of: request.destination))
     }
 
+    /// The recipient as the success screen names it: a contact as this sheet's To row shows it (its name, its username
+    /// and, with the changed-address caution, the address the payment paid); any other recipient in full.
+    private var sentToText: String {
+        if case .dashPayContact = request.destination.type { return toText }
+        return named(SendAmountViewModel.fullAddress(of: request.destination))
+    }
+
     /// The send as this sheet shows it, sent at `date`: the success screen of a send with no Core transaction.
     func sentDetails(at date: Date) -> SendSuccessDetails {
         // Also where this sheet showed the amount as an estimate (a rounded sweep).
@@ -209,7 +216,7 @@ final class ConfirmViewModel: ObservableObject {
             amountDuffs: amountDuffs, exactAmountFigure: exactAmountFigure, isAmountEstimate: isAmountEstimate,
             amountAccessibilityText: [about(spoken), amountFiatText.map(about)].compactMap { $0 }.joined(separator: ", "),
             fiatText: amountFiatText.map { isAmountEstimate ? "~ " + $0 : $0 }, fromText: fromText,
-            toText: named(SendAmountViewModel.fullAddress(of: request.destination)), feeText: feeText,
+            toText: sentToText, feeText: feeText,
             feeAccessibilityText: feeAccessibilityValue, date: date, dateText: SendSuccessDetails.dateText(of: date))
     }
 
