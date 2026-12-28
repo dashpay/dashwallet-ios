@@ -178,7 +178,7 @@ final class EditProfileSaveGateTests: XCTestCase {
     }
 
     func testWhileASaveWaitsTheEditorTakesNoTouchAndNoTyping() {
-        // The live wait both save handlers use (`liveStep`), on the real editor.
+        // The live actions `liveStep` runs for both save handlers, on the real editor.
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         let editor = RootEditProfileViewController()
         window.rootViewController = editor
@@ -188,7 +188,7 @@ final class EditProfileSaveGateTests: XCTestCase {
         field.text = "typed"
         editor.view.addSubview(field)
         XCTAssertTrue(field.becomeFirstResponder())
-        let waiting = EditProfileSaveGate.liveWaiting(for: editor)
+        let waiting = EditProfileSaveGate.liveActions(for: editor).waiting
 
         waiting(true)
         XCTAssertFalse(field.isFirstResponder, "typing during the wait would change nothing the save sends")

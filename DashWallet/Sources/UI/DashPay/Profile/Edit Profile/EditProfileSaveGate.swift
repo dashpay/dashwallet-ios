@@ -168,30 +168,30 @@ enum EditProfileSaveGate {
     /// no input, Cancel included, since a save that went on after its editor closed would write unseen.
     @MainActor
     static func liveStep(for controller: RootEditProfileViewController) async -> Step {
-        let coordinator = DWProfileUpdateCoordinator.shared
-        return await step(
-            writing: liveWritingSource(), clock: SystemProfileShieldedAddressClock(),
-            actions: Actions(
-                waiting: liveWaiting(for: controller),
-                isSlotHeld: { coordinator.isWriting },
-                readiness: { coordinator.editProfileReadiness },
-                refuse: { [weak controller] in await controller?.showProfileSaveRefusal($0) },
-                creditGate: { [weak controller] in await controller?.confirmAgainstIdentityCredits() ?? .stop },
-                savePending: { coordinator.beginSavePending() },
-                savePendingEnded: { coordinator.endSavePending() }))
+        await step(writing: liveWritingSource(), clock: SystemProfileShieldedAddressClock(),
+                   actions: liveActions(for: controller))
     }
 
-    /// The live wait: the Save activity indicator, a VoiceOver announcement, and no input to the editor.
+    /// The live actions of the step. The wait: the Save activity indicator, a VoiceOver announcement, and no input
+    /// to the editor.
     @MainActor
-    static func liveWaiting(for controller: RootEditProfileViewController) -> @MainActor (Bool) -> Void {
-        { [weak controller] waiting in
-            if waiting { controller?.showActivityIndicator() } else { controller?.hideActivityIndicator() }
-            if let view = controller?.view { takesNoInput(waiting, view) }
-            if waiting {
-                UIAccessibility.post(notification: .announcement,
-                                     argument: ProfileShieldedAddressDisplay.Texts.updatingProfile)
-            }
-        }
+    static func liveActions(for controller: RootEditProfileViewController) -> Actions {
+        let coordinator = DWProfileUpdateCoordinator.shared
+        return Actions(
+            waiting: { [weak controller] waiting in
+                if waiting { controller?.showActivityIndicator() } else { controller?.hideActivityIndicator() }
+                if let view = controller?.view { takesNoInput(waiting, view) }
+                if waiting {
+                    UIAccessibility.post(notification: .announcement,
+                                         argument: ProfileShieldedAddressDisplay.Texts.updatingProfile)
+                }
+            },
+            isSlotHeld: { coordinator.isWriting },
+            readiness: { coordinator.editProfileReadiness },
+            refuse: { [weak controller] in await controller?.showProfileSaveRefusal($0) },
+            creditGate: { [weak controller] in await controller?.confirmAgainstIdentityCredits() ?? .stop },
+            savePending: { coordinator.beginSavePending() },
+            savePendingEnded: { coordinator.endSavePending() })
     }
 
     /// While a save waits, its editor takes no input: no touch, and no typing into a field that had the keyboard,
