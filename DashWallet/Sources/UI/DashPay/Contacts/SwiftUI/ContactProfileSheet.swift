@@ -572,11 +572,11 @@ struct ContactProfileSheet: View {
                 comment: "DashPay › Contact profile: title of the section with the payments and contact requests between the user and this contact. Noun."))
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundColor(.dash.primaryText)
-            // Legacy profile's info tooltip, inlined: only payments
-            // that flowed through the DashPay contact channel appear
-            // here — direct-to-address sends are not retained.
-            Text(String(localized: "Payments made directly to an address aren't retained here.",
-                comment: "DashPay › Contact profile: note under 'Activity'; only payments sent through the contact appear in this list."))
+            // Core payments appear here only when they went through the
+            // DashPay contact channel; shielded payments appear when
+            // History names them for this contact (AC-08, AC-09).
+            Text(String(localized: "Core payments made directly to an address aren't shown here.",
+                comment: "DashPay › Contact profile: note under 'Activity'. A regular (Core, non-shielded) payment sent straight to an address instead of through this contact is not listed here; private (shielded) payments to the contact are listed."))
                 .font(.system(size: 12))
                 .foregroundColor(.dash.tertiaryText)
             if activityEntries.isEmpty {
