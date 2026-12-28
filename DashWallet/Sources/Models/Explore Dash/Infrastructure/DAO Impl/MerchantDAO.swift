@@ -217,6 +217,8 @@ class MerchantDAO: PointOfUseDAO {
     /// `providers`, the one `CardsRelayEntryPicker` keeps for CardsRelay and `Merchant.entry(for:)` returns for
     /// the others. The bare `rowid` beside `MIN` is the one of the row with the smallest key. No window function:
     /// it made the discount sort and the card type filter half as slow again.
+    /// The key packs the fields into one integer: the savings weigh `* 1000000`, so a `rowid` of 1,000,000 or more
+    /// would let a lower-savings row win. `gift_card_providers` holds a few hundred rows per network.
     private static func shownEntryRowIds(of providers: Set<GiftCardProvider>) -> String {
         providers.map { provider -> String in
             let bestSavings = "-savingsPercentage * 1000000"

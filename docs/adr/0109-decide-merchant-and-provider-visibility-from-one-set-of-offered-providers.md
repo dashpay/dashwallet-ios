@@ -72,8 +72,8 @@ How it is applied:
   provider option unchecked lists Dash merchants only; CTX checked alone on mainnet is every option and lists every
   gift card merchant that has an active offered entry («Revision: MO-1183»); no merchant is listed through its
   PiggyCards row.
-- **Link-redeemed merchants.** The `redeemType != 'url'` clause (hidden for every provider, MO-1185 AC-01) is kept
-  verbatim.
+- **Link-redeemed merchants.** The `redeemType != 'url'` clause of MO-1185 AC-01 is gone: develop removed it in #1541
+  (link gift cards open in an in-app browser), so a link-redeemed merchant is listed for every provider.
 
 ## Revision: MO-1183 (owner, 2026-12-22)
 
