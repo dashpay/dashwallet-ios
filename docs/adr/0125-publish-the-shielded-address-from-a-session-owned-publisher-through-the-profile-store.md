@@ -67,8 +67,8 @@ and that every write after an `await` checks against a wipe ticket.
   (not while the wallet is kept on another scope) and every key on the full wipe.
 - **One write per run, and the retries.** An identity and network get one attempt per run of the
   app; it is given back only when nothing was signed. A fresh read failed, a write not delivered,
-  or one stopped because the host's wallet, network or identity was not the scope's is tried again
-  after 60 s; a network whose profiles cannot hold the field after an hour; a write
+  or one stopped for the host's wallet, network or identity while the session keeps the same scope
+  is tried again after 60 s; a network whose profiles cannot hold the field after an hour; a write
   whose outcome is not known is never written again, only read back, every 60 s five times and
   hourly after that, until it shows the address. One timer per identity and network. A
   duplicate-create refusal counts as the run's write; the address waits for the next launch.

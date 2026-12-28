@@ -141,8 +141,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         case readFailed
         /// The write never left the wallet, as the SDK classed it.
         case notDelivered
-        /// The write stopped before signing: the wallet, network or identity was not the scope's. The same scope
-        /// may still be the store's while the host catches up, so it waits as a failed read does.
+        /// The write stopped before signing for the wallet, network or identity while the store still holds the
+        /// same scope: the host has not caught up, so it waits as a failed read does.
         case scopeChanged
         /// The network's profiles cannot hold the address.
         case unsupported
@@ -313,7 +313,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             usedAttempts.remove(key)
             log("skipped reason=another")
         case .notSent(let reason):
-            notSent(reason, key: key)
+            notSent(reason, scope: scope)
         case .refusedCredits:
             // No mark: the attempt stays used for this run, and the next run tries again, after a top-up for one.
             // The message stands until the holder closes it or it no longer applies; a scope that changed meanwhile
@@ -340,10 +340,16 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     }
 
     /// Nothing was signed: the attempt is given back; a read that has to be made again waits as `retryDelay` says.
-    private func notSent(_ reason: ProfileShieldedAutomaticNotSentReason, key: AttemptKey) {
+    private func notSent(_ reason: ProfileShieldedAutomaticNotSentReason, scope: IdentityShieldedScope) {
+        let key = AttemptKey(scope)
         usedAttempts.remove(key)
         switch reason {
         case .scopeChanged:
+            // A scope that really changed is decided at once; the same scope would meet the same stop again.
+            guard store.scope == scope else {
+                log("skipped reason=scopeChanged")
+                return
+            }
             readEnded(key, .scopeChanged)
             log("waiting reason=retryNotDue scopeChanged")
         case .unsupported:

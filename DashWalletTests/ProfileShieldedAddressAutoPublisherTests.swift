@@ -281,6 +281,22 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 2, "the attempt was given back: the same scope is tried after 60 s")
     }
 
+    func testAScopeChangedStopAfterTheScopeReallyChangedWaitsForNothing() async {
+        let first = ready()
+        store.hold = true
+        store.outcomes = [.notSent(.scopeChanged), .published]
+        await tick()
+        // Another identity becomes the session's while the write runs, and the first comes back before 60 s pass.
+        _ = ready(scope(identity: 6))
+        store.hold = false
+        store.release()
+        await settle()
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH skipped reason=scopeChanged"))
+        _ = ready(first)
+        await tick()
+        XCTAssertEqual(store.executions.filter { $0 == first }.count, 2, "the scope that comes back is tried at once")
+    }
+
     // MARK: - Failed reads wait 60 s
 
     func testAFailedReadWaitsSixtySecondsWhateverTicksArriveAndUsesNoAttempt() async {
