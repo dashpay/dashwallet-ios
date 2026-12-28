@@ -479,7 +479,7 @@ enum IdentityCreditSpend {
         }
     }
 
-    /// Credits → one typed Platform address (the post-quantum form), `platformAddress` being it in its bech32m form.
+    /// Credits → one Platform address of any type, `platformAddress` being `destination` in its bech32m form.
     static func transfer(
         wallet: ManagedPlatformWallet, identityId: Data, to destination: PlatformAddressDestinationCredit,
         platformAddress: String, destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner
@@ -543,20 +543,5 @@ enum IdentityCreditSpend {
         _ kind: CreditSendDestinationKind, _ destination: String, _ credits: UInt64
     ) -> CreditSend {
         CreditSend(source: .identity, destinationKind: kind, destination: destination, amountCredits: credits)
-    }
-}
-
-extension PlatformAddressCreditOutput {
-    /// A Platform address in bech32m as the 21 storage bytes the SDK takes: the first is the address type, the rest the
-    /// 20-byte hash. Nil when the text is not such an address, or when its network is not the running one
-    /// (`onMainnet`).
-    init?(bech32mAddress: String, credits: UInt64, onMainnet: Bool) {
-        guard DashAddressClassifier.decodeBech32m(bech32mAddress)?.isMainnet == onMainnet,
-              let storageBytes = AddressTransformer.parseBech32mAddress(bech32mAddress),
-              storageBytes.count == 21 else { return nil }
-        self.init(
-            addressType: storageBytes[storageBytes.startIndex],
-            hash: Data(storageBytes.dropFirst()),
-            credits: credits)
     }
 }

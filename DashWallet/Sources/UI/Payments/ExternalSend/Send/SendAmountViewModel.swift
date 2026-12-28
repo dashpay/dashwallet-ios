@@ -119,6 +119,10 @@ final class SendAmountViewModel: ObservableObject {
         /// Continue could not confirm whose the identity is (`ExternalSendError.identityUnverified`): Send says so,
         /// with Try again, which reads the Current identity again. Continue stays off until then or a source pick.
         case identityUnverified
+        /// The network does not credit the destination's type of Platform address, whatever the source: learned after
+        /// Address let it through, on a version not known then or one the network has moved past since. Final for this
+        /// destination, so there is no Try again.
+        case recipientRefused
         case ready
     }
 
@@ -210,7 +214,9 @@ final class SendAmountViewModel: ObservableObject {
     private let maxPlanner: SendMaxPlanning
     private let converter: SendAmountConverting
     private let currentIdentity: CurrentIdentityReading
-    /// Send's read of the Current identity; not known until `load` reads it. Written only through `adopt`.
+    private let protocolVersion: ProtocolVersionReading
+    /// Send's read of the Current identity and the network's protocol version; not known until `load` reads them.
+    /// Written only through `adopt`.
     private var pairFacts = SendPairFacts(read: .unknown)
     /// Source picks taken so far: a Try again's identity read that a pick overtook is dropped (`retryFee`).
     private var pickCount = 0
@@ -239,6 +245,7 @@ final class SendAmountViewModel: ObservableObject {
          maxPlanner: SendMaxPlanning = LiveSendMaxPlanner(),
          converter: SendAmountConverting = LiveSendAmountConverter(),
          currentIdentity: CurrentIdentityReading = WalletCurrentIdentityReader(),
+         protocolVersion: ProtocolVersionReading = LiveProtocolVersion(),
          initialRestoreSync: AnyPublisher<Bool, Never> = WalletSendService.coreSpendBlockedByInitialRestoreSync,
          initialRestoreSyncNow: @escaping () -> Bool = { WalletSendService.isCoreSpendBlockedByInitialRestoreSync },
          chainSynced: AnyPublisher<Bool, Never> = SendAmountViewModel.chainSynced,
@@ -252,6 +259,7 @@ final class SendAmountViewModel: ObservableObject {
         self.maxPlanner = maxPlanner
         self.converter = converter
         self.currentIdentity = currentIdentity
+        self.protocolVersion = protocolVersion
         self.initialRestoreSyncNow = initialRestoreSyncNow
         initialRestoreSyncCancellable = initialRestoreSync
             .sink { [weak self] in self?.isInitialRestoreSyncRunning = $0 }
@@ -412,6 +420,7 @@ final class SendAmountViewModel: ObservableObject {
         if isDrainWaitingForSync { return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription }
         if state == .feeFailed { return Self.feeFailureHeading }
         if state == .identityUnverified { return Self.identityUnverifiedText }
+        if state == .recipientRefused { return recipientRefusal?.localizedDescription }
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
@@ -436,9 +445,15 @@ final class SendAmountViewModel: ObservableObject {
             // A live verdict (an earlier spend still confirming) wins over the last Continue's reason.
             if facts.funding == .waitsForEarlierPayment { return NotSentReason.earlierPaymentPending.localizedMessage }
             return confirmRefusalReason
-        case .amountEmpty, .estimating, .maxUnavailable, .identityUnverified:
+        case .amountEmpty, .estimating, .maxUnavailable, .identityUnverified, .recipientRefused:
             return nil
         }
+    }
+
+    /// Why no source may pay the destination, on the version Send read; nil when the network credits it.
+    private var recipientRefusal: PlatformRecipientPolicy.Refusal? {
+        SendPairPolicy.isPaymentRequest(destination) ? nil
+            : SendPairPolicy.recipientRefusal(destination, verifiedVersion: pairFacts.verifiedProtocolVersion)
     }
 
     /// The SDK's refusal of the amount on screen, as the old Send words it: its range when the amount is outside it,
@@ -455,6 +470,8 @@ final class SendAmountViewModel: ObservableObject {
     var state: State {
         if isIdentityUnverified { return .identityUnverified }
         if facts.balance == .loading { return .estimating }
+        // No route pays it, so no fee answer ever comes.
+        if recipientRefusal != nil { return .recipientRefused }
         if route?.isDecidedBySDKPreflight == true { return sdkDecidedState }
         // An empty source is not enough before any fee answer, but a Max that found nothing with a reason says it (Try again).
         if facts.balance == .known(0) { return facts.max == .unplanned && maxNotice != nil ? .maxUnavailable : .notEnough }
@@ -537,7 +554,7 @@ final class SendAmountViewModel: ObservableObject {
     /// prepares, so Confirm opens for the amount that was on screen when Continue was tapped.
     var isMaxEnabled: Bool {
         !isAmountLocked && !isContinuing && !isPlanningMax && state != .estimating && state != .feeFailed
-            && identityMaxResult != .disabledReserveSpent
+            && state != .recipientRefused && identityMaxResult != .disabledReserveSpent
     }
 
     // MARK: - Actions
@@ -560,7 +577,7 @@ final class SendAmountViewModel: ObservableObject {
             let platform = await balances.spendableBalance(of: .platform)
             // A pick overtook this load: its read of the identity is newer than this one, which changes nothing.
             guard !Task.isCancelled else { return }
-            adopt(SendPairFacts(read: identity))
+            adopt(SendPairFacts(read: identity, verifiedProtocolVersion: protocolVersion.verifiedVersion))
             let starting = SendPairPolicy.startingSource(
                 destination: destination, balances: SendBalances(core: core, shielded: shielded, platform: platform),
                 pinned: pinnedSource, facts: pairFacts)
@@ -782,7 +799,7 @@ final class SendAmountViewModel: ObservableObject {
         await rereadSource()
     }
 
-    /// The one writer of `pairFacts`: only a read that knows the Current identity replaces a known one.
+    /// The one writer of `pairFacts`: a read replaces only the facts it knows (`SendPairFacts.adopted`).
     private func adopt(_ facts: SendPairFacts) {
         pairFacts = pairFacts.adopted(facts)
     }
@@ -793,7 +810,8 @@ final class SendAmountViewModel: ObservableObject {
     /// landed.
     private func rereadIdentity() async -> Bool {
         let picks = pickCount
-        let facts = SendPairFacts(read: await currentIdentity.currentIdentityRead())
+        let facts = SendPairFacts(read: await currentIdentity.currentIdentityRead(),
+                                  verifiedProtocolVersion: protocolVersion.verifiedVersion)
         guard pickCount == picks, !isClosed else { return false }
         guard facts.isIdentityKnown else {
             DWLogger.log("External send: Try again could not read the Current identity yet")
@@ -812,6 +830,14 @@ final class SendAmountViewModel: ObservableObject {
     func confirmReportedIdentityUnverified() {
         guard !isClosed, route == .coreToIdentity else { return }
         isIdentityUnverified = true
+    }
+
+    /// Continue or Confirm's Send refused the destination by the network's version (`NotSentReason.platformRecipient`):
+    /// Send reads the version again, so the reason shows under the amount with Continue off when it holds.
+    func confirmReportedRecipientRefused() async {
+        guard !isClosed else { return }
+        adopt(SendPairFacts(read: .unknown, verifiedProtocolVersion: protocolVersion.verifiedVersion))
+        await rereadSource()
     }
 
     /// Send offers Try again under the amount while the fee or balance cannot be read and the dialog is closed: a

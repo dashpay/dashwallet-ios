@@ -13,8 +13,8 @@ import SwiftDashSDK
 import XCTest
 @testable import dashpay
 
-/// Platform addresses of every type, spelled from their parts.
-private enum Sample {
+/// Platform addresses of every type, spelled from their parts; the new Send's tests use them too.
+enum PlatformAddressSample {
     static let hash20 = Data(repeating: 0x11, count: 20)
     static let hash32 = Data(repeating: 0x22, count: 32)
 
@@ -26,6 +26,34 @@ private enum Sample {
     static func p2sh(isMainnet: Bool) -> String { address(0x80, hash20, isMainnet: isMainnet) }
     static func p2pqkh(isMainnet: Bool) -> String { address(0x00, hash32, isMainnet: isMainnet) }
     static func p2pqsh(isMainnet: Bool) -> String { address(0xd8, hash32, isMainnet: isMainnet) }
+}
+
+private typealias Sample = PlatformAddressSample
+
+/// The network's protocol version as a test sets it. `afterRefresh` is what the network answers to a refresh.
+@MainActor
+final class FakeProtocolVersion: ProtocolVersionReading {
+    var verifiedVersion: UInt32?
+    /// What the refreshes answer, in order; none left keeps the version as it is.
+    var afterRefresh: [UInt32?] = []
+    private(set) var refreshes = 0
+    /// When true, a refresh suspends until `release()`.
+    var suspends = false
+    private var pending: CheckedContinuation<Void, Never>?
+    var isWaiting: Bool { pending != nil }
+
+    init(_ version: UInt32? = nil) { verifiedVersion = version }
+
+    func refresh() async {
+        refreshes += 1
+        if suspends { await withCheckedContinuation { pending = $0 } }
+        if !afterRefresh.isEmpty { verifiedVersion = afterRefresh.removeFirst() }
+    }
+
+    func release() {
+        pending?.resume()
+        pending = nil
+    }
 }
 
 @MainActor
@@ -49,6 +77,31 @@ final class PlatformAddressRecognitionTests: XCTestCase {
                 XCTAssertNil(classify(address, isMainnet: !isMainnet), address)
             }
         }
+    }
+
+    /// The bytes the SDK takes for each type: its storage type byte, not the address's wire one, then the hash.
+    func testEveryPlatformTypeIsTheStorageBytesTheSDKTakes() throws {
+        for isMainnet in [true, false] {
+            let table: [(String, UInt8, Data)] = [
+                (Sample.p2pkh(isMainnet: isMainnet), 0x00, Sample.hash20),
+                (Sample.p2sh(isMainnet: isMainnet), 0x01, Sample.hash20),
+                (Sample.p2pqkh(isMainnet: isMainnet), 0x02, Sample.hash32),
+                (Sample.p2pqsh(isMainnet: isMainnet), 0x03, Sample.hash32)
+            ]
+            for (address, typeByte, hash) in table {
+                for text in [address, address.uppercased()] {
+                    let destination = try XCTUnwrap(
+                        PlatformAddressDestination(bech32mAddress: text, onMainnet: isMainnet), text)
+                    XCTAssertEqual(destination.storageBytes, Data([typeByte]) + hash, text)
+                }
+                XCTAssertEqual(try PlatformAddressText.storageBytes(fromBech32m: address), Data([typeByte]) + hash,
+                               "the SDK reads the same bytes")
+                XCTAssertNil(PlatformAddressDestination(bech32mAddress: address, onMainnet: !isMainnet), address)
+            }
+        }
+        let shielded = Sample.address(0x10, Data(repeating: 7, count: 43), isMainnet: false)
+        XCTAssertNil(PlatformAddressDestination(bech32mAddress: shielded, onMainnet: false))
+        XCTAssertNil(DashAddressClassifier.decodeBech32m(shielded)?.platformGeneration)
     }
 
     func testATypeByteWithTheOtherFamilysLengthIsNoAddress() {

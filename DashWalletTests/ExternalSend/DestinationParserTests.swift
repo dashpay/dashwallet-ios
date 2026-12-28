@@ -185,6 +185,28 @@ final class DestinationParserTests: XCTestCase {
         }
     }
 
+    /// Every type of Platform address is one destination type; its family decides whether the network credits it.
+    func testAPlatformAddressOfEitherFamilyParsesAloneAndInALink() throws {
+        for network in [Network.mainnet, .testnet] {
+            let isMainnet = network == .mainnet
+            let table: [(String, script: Bool, DashAddressClassifier.PlatformGeneration)] = [
+                (PlatformAddressSample.p2pkh(isMainnet: isMainnet), false, .classical),
+                (PlatformAddressSample.p2sh(isMainnet: isMainnet), true, .classical),
+                (PlatformAddressSample.p2pqkh(isMainnet: isMainnet), false, .postQuantum),
+                (PlatformAddressSample.p2pqsh(isMainnet: isMainnet), true, .postQuantum)
+            ]
+            for (address, script, generation) in table {
+                for text in [address, address.uppercased(), "dash:\(address)?amount=1&label=Shop"] {
+                    let parsed = assertParses(text, network, as: .platformAddress, script: script)
+                    XCTAssertEqual(parsed?.platformGeneration, generation, text)
+                }
+                assertFails(address, isMainnet ? .testnet : .mainnet, with: .wrongNetwork)
+            }
+        }
+        XCTAssertNil(try parse(core(.testnet), .testnet).get().platformGeneration)
+        XCTAssertNil(try parse(shielded(.testnet), .testnet).get().platformGeneration)
+    }
+
     // MARK: - Another network, a broken checksum, garbage (AC-02)
 
     func testAnotherNetworksAddressIsWrongNetwork() {

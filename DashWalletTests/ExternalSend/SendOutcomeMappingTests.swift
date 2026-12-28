@@ -668,6 +668,26 @@ final class SendOutcomeMappingTests: XCTestCase {
             SendDecision.errorName(error), "PlatformPaymentIdentityFundingPolicy.PlanningError.insufficient")
     }
 
+    /// The refusal of a Platform recipient by the network's version (ADR-0102) is not sent, in its own words, bare or
+    /// in the coordinator's wrapper; a lock whose own remainder address needs the unknown version is the same refusal.
+    func testARefusedPlatformRecipientIsNotSentWithItsReason() {
+        typealias Refusal = PlatformRecipientPolicy.Refusal
+        let table: [(Error, Refusal)] = [
+            (Refusal.retired, .retired), (Refusal.notActiveYet, .notActiveYet), (Refusal.versionUnknown, .versionUnknown),
+            (PlatformRecipientPolicy.OwnFundingRefusal.versionUnknown, .versionUnknown)
+        ]
+        for (error, refusal) in table {
+            for thrown in [error, CoordinatorError.transferFailed(error)] {
+                guard case .platformRecipient(refusal)? = assertNotSent(thrown) else {
+                    return XCTFail("expected platformRecipient(\(refusal)) for \(thrown)")
+                }
+                XCTAssertTrue(SpendFailureProof.sentNothing(thrown, afterSpendCall: true), "\(thrown)")
+            }
+            XCTAssertEqual(NotSentReason.platformRecipient(refusal).localizedMessage, refusal.localizedDescription)
+        }
+        XCTAssertEqual(NotSentReason.platformRecipient(.retired).category, "platformRecipient.retired")
+    }
+
     func testTheLineOfAnOutcomeWithoutAnErrorHasNoCause() {
         XCTAssertEqual(
             SendDecision(.sent).logLine(route: .identityToIdentity, isMax: false),

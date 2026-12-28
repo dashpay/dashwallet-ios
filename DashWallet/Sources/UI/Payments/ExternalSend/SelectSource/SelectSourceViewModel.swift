@@ -102,20 +102,24 @@ final class SelectSourceViewModel: ObservableObject {
 
     private let destination: Destination
     private let currentIdentity: CurrentIdentityReading
+    private let protocolVersion: ProtocolVersionReading
     /// The Current identity as the last `load` read it: the rows were judged by it.
     private var facts = SendPairFacts(identity: nil)
 
     init(destination: Destination, selected: SendSource,
-         currentIdentity: CurrentIdentityReading = WalletCurrentIdentityReader()) {
+         currentIdentity: CurrentIdentityReading = WalletCurrentIdentityReader(),
+         protocolVersion: ProtocolVersionReading = LiveProtocolVersion()) {
         self.destination = destination
         self.selected = selected
         self.currentIdentity = currentIdentity
+        self.protocolVersion = protocolVersion
     }
 
     func load() async {
         isLoading = true
         defer { isLoading = false }
-        let facts = SendPairFacts(read: await currentIdentity.currentIdentityRead())
+        let facts = SendPairFacts(read: await currentIdentity.currentIdentityRead(),
+                                  verifiedProtocolVersion: protocolVersion.verifiedVersion)
         self.facts = facts
         var built: [Row] = []
         for source in SendSource.allCases {

@@ -22,7 +22,12 @@ this section describes the flow as it works once all three are in.
   opened by another app or the browser. The username row opens the existing send-to-username flow.
 - **Four sources, four destination types.** Core, Shielded, Platform and the Current identity pay
   to a Core address (or a dash: payment request), a Platform address, a Shielded address or an
-  Identity ID. The type is judged by the whole address, not its prefix. Every source and
+  Identity ID. The type is judged by the whole address, not its prefix. A Platform address is of one
+  of two families, classical (`dash1k…`, `dash1s…`) and post-quantum (`dash1q…`, `dash1m…`), and the
+  network credits one of them: the one its proved protocol version says
+  ([ADR-0102](../../adr/0102-judge-a-platform-recipients-address-type-by-the-proved-protocol-version.md)).
+  One the network does not credit stops on Address with the reason, before the amount, and is checked
+  again at Continue and before and after the PIN. Every source and
   destination pair is decided in one pure policy; a pair that cannot pay stays visible in Select
   source with its reason. [ADR-0062](../../adr/0062-decide-every-source-and-destination-pair-in-one-policy.md).
 - **A new module over the existing spend paths:** a ViewModel per screen and one executor that
@@ -96,10 +101,12 @@ this section describes the flow as it works once all three are in.
 
 | Source ↓ / Destination → | Core address | Platform address | Shielded address | Identity ID |
 |---|---|---|---|---|
-| Core | send (a payment request: Core only) | asset lock that records its recipients ([dashpay/platform#5930](https://github.com/dashpay/platform/pull/5930)); key-form addresses only, a script-form one is unavailable | shield | own Current identity: top-up; someone else's: top-up through a lock that records the identity ([dashpay/platform#5931](https://github.com/dashpay/platform/pull/5931)) |
+| Core | send (a payment request: Core only) | asset lock that records its recipients ([dashpay/platform#5930](https://github.com/dashpay/platform/pull/5930)); key-form addresses only (`…1k`, `…1q`), a script-form one is unavailable | shield | own Current identity: top-up; someone else's: top-up through a lock that records the identity ([dashpay/platform#5931](https://github.com/dashpay/platform/pull/5931)) |
 | Shielded | unshield to Core (withdrawal) | unshield | shielded transfer | top-up in one step ([ADR-0044](../../adr/0044-top-up-an-identity-from-shielded-in-one-step.md)) |
-| Platform | withdrawal | transfer; script form unavailable | shield | top-up of any existing identity ([ADR-0045](../../adr/0045-add-an-external-identity-top-up-and-a-non-blocking-identity-read-to-the-sdk.md)) |
+| Platform | withdrawal | transfer; the classical script form (`…1s`) unavailable | shield | top-up of any existing identity ([ADR-0045](../../adr/0045-add-an-external-identity-top-up-and-a-non-blocking-identity-read-to-the-sdk.md)) |
 | Identity | withdrawal | credit transfer | unavailable (ADR-0041) | credit transfer; own Current identity unavailable |
+
+A Platform address of the family the network does not credit is unavailable from every source.
 
 ## Acceptance criteria
 
@@ -107,6 +114,10 @@ this section describes the flow as it works once all three are in.
   after Confirm the send shows in progress.
 - **AC-01b** When the fee cannot be worked out, Confirm is blocked with a retry, for every source.
 - **AC-02** An address that fails its format check or belongs to another network cannot continue.
+- **AC-02b** A Platform address the network does not credit cannot continue, typed, pasted, scanned or
+  linked: Address says that the network does not support it yet, or no longer accepts it, and which
+  prefix to ask for. A post-quantum address while the network's version cannot be read says so and
+  offers a retry.
 - **AC-03** The clipboard is read only after the holder taps to show it.
 - **AC-04** Platform and Shielded addresses (same prefix) are told apart by the whole address.
 - **AC-05** Select source lists every source by its icon and name, without balances; picking one
@@ -174,10 +185,17 @@ Code comments name the screens by these ids.
 - **The "still confirming" line stays until the next try**: like "Balance not enough", the line under a
   typed Core lock amount stays until the amount or the source changes or Continue is tapped again,
   even once the coins confirm; Continue stays on and checks again.
-- **Protocol version 16 and classical Platform addresses**: from protocol 16 Platform credits no
-  P2PKH address, which the Core routes to a Platform address pay, and a lock held for one has no
-  refund in the SDK at this pin. Handled with the post-quantum addresses in feature/pv16
+- **Without the network's protocol version a Core payment to a Platform address is refused before the
+  PIN**, also to a classical one: the rest of the lock goes to the wallet's own address, whose family
+  follows from the version. The other sources send to a classical address without it, and a network past
+  protocol 16 refuses the payment.
+- **A lock held for a classical address when the network reaches protocol 16 cannot be finished**: the
+  network credits the address no more. The SDK can credit such a lock back to the wallet
+  (`refundUnpayableExternalFunding`), and the app has no screen for that yet
   ([#1844](https://github.com/dashpay/dashwallet-ios/issues/1844)).
+- **A Platform source on protocol 16**: the checks and the Max of a send from the Platform balance still
+  read only the wallet's classical addresses, so what sits on its post-quantum ones cannot be sent from
+  here yet ([#1844](https://github.com/dashpay/dashwallet-ios/issues/1844)).
 - **A Core payment to someone else's identity whose lock records no identity** (a lock rebuilt from
   the chain after a restore) cannot be finished from the app yet: the SDK needs a recipient assigned
   first (`assignTopUpRecipient`), and the app has no screen for that.

@@ -418,7 +418,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = SendAmountViewModel(destination: destination ?? self.destination(), pinnedSource: pinned,
                                      recipient: recipient,
                                      balances: balances, feeEstimator: estimator, maxPlanner: planner,
-                                     converter: converter, currentIdentity: identity,
+                                     converter: converter, currentIdentity: identity, protocolVersion: protocolVersion,
                                      initialRestoreSync: restoreSync(startingAt: restoreSyncBlocks),
                                      chainSynced: chainSyncGate.eraseToAnyPublisher(),
                                      decimalSeparator: decimalSeparator)
@@ -427,6 +427,9 @@ final class SendAmountViewModelTests: XCTestCase {
         if load { await vm.load() }
         return vm
     }
+
+    /// The protocol version the network proved, for every view model `makeVM` makes; unknown until a test sets it.
+    private let protocolVersion = FakeProtocolVersion()
 
     /// Whether the chain is synced, for every view model `makeVM` makes; `send` moves it.
     private let chainSyncGate = CurrentValueSubject<Bool, Never>(true)
@@ -4292,6 +4295,45 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = await makeVM(pinned: .shielded)
         await vm.pickSource(.platform, facts: currentFacts)
         XCTAssertEqual(vm.source, .platform)
+    }
+
+    // MARK: - A Platform address the network does not credit (ADR-0102)
+
+    /// The version, unknown on Address, is known when Send opens: every source is refused, so Send says why under the
+    /// amount, on the source it was opened for, with nothing to try again and no "source was changed".
+    func testARecipientRefusedOnSendSaysWhyAndCannotContinue() async {
+        protocolVersion.verifiedVersion = 16
+        let retired = Destination(type: .platformAddress, text: PlatformAddressSample.p2pkh(isMainnet: false))
+        for pinned in [nil, .platform] as [SendSource?] {
+            let vm = await makeVM(retired, pinned: pinned)
+            await vm.setAmountText("1")
+            XCTAssertEqual(vm.state, .recipientRefused)
+            XCTAssertEqual(vm.amountErrorMessage, PlatformRecipientPolicy.Refusal.retired.localizedDescription)
+            XCTAssertEqual(vm.source, pinned ?? .core)
+            XCTAssertNil(vm.sourceChangedNotice)
+            XCTAssertFalse(vm.isContinueEnabled)
+            XCTAssertFalse(vm.isContinueLoading)
+            XCTAssertFalse(vm.isMaxEnabled)
+            XCTAssertFalse(vm.isFeeRetryOffered)
+            XCTAssertFalse(vm.isFeeFailureDialogPresented)
+            await vm.proceed()
+        }
+        XCTAssertTrue(continued.isEmpty)
+    }
+
+    /// A refusal reported by Confirm reads the version again; one that no longer refuses leaves the amount as it was.
+    func testAReportedRecipientRefusalReadsTheVersionAgain() async {
+        protocolVersion.verifiedVersion = 15
+        estimator.results[.coreToPlatform] = .fee(1_000)
+        let vm = await makeVM(Destination(type: .platformAddress, text: PlatformAddressSample.p2pkh(isMainnet: false)))
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready)
+        await vm.confirmReportedRecipientRefused()
+        XCTAssertEqual(vm.state, .ready)
+        protocolVersion.verifiedVersion = 16
+        await vm.confirmReportedRecipientRefused()
+        XCTAssertEqual(vm.state, .recipientRefused)
+        XCTAssertEqual(vm.amountDuffs, 100_000_000)
     }
 }
 

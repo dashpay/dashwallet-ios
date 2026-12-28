@@ -90,10 +90,12 @@ final class AddressViewModelTests: XCTestCase {
 
     private let pasteboard = FakePasteboard()
     private let lookup = FakeLookup()
+    private let protocolVersion = FakeProtocolVersion()
     private var handed: [(Destination, IdentityRecipient?)] = []
 
     private func makeVM(network: Network? = nil) -> AddressViewModel {
-        let vm = AddressViewModel(network: network ?? self.network, identityLookup: lookup, pasteboard: pasteboard)
+        let vm = AddressViewModel(network: network ?? self.network, identityLookup: lookup, pasteboard: pasteboard,
+                                  protocolVersion: protocolVersion)
         vm.onResolved = { [unowned self] destination, recipient in handed.append((destination, recipient)) }
         return vm
     }
@@ -1043,5 +1045,104 @@ final class AddressViewModelTests: XCTestCase {
         vm.setText(id)
         await vm.continueTapped()
         XCTAssertNil(handed.first?.0.amountDuffs, "the field is what the user typed now")
+    }
+
+    // MARK: - A Platform address the network does not credit (ADR-0102)
+
+    private let classical = PlatformAddressSample.p2pkh(isMainnet: false)
+    private let postQuantum = PlatformAddressSample.p2pqkh(isMainnet: false)
+
+    func testAPlatformAddressTheNetworkCreditsGoesOnWithoutAskingIt() async {
+        for (address, version) in [(classical, nil), (classical, 15), (postQuantum, 16)] as [(String, UInt32?)] {
+            protocolVersion.verifiedVersion = version
+            handed = []
+            let vm = makeVM()
+            vm.setText(address)
+            await vm.continueTapped()
+            XCTAssertEqual(handed.first?.0.text, address)
+            XCTAssertEqual(protocolVersion.refreshes, 0, "\(address) at \(String(describing: version))")
+        }
+    }
+
+    /// From protocol 16 a classical address is refused on the field, before the amount, typed or scanned; an edit
+    /// lifts the refusal.
+    func testARetiredAddressStopsOnAddress() async throws {
+        protocolVersion.verifiedVersion = 16
+        let typed = makeVM()
+        typed.setText(classical)
+        await typed.continueTapped()
+        let linked = makeVM()
+        await linked.handleScanned(try XCTUnwrap(scanned("dash:\(classical)?amount=0.1")))
+        for vm in [typed, linked] {
+            XCTAssertEqual(vm.state, .refused(.retired))
+            XCTAssertFalse(vm.canContinue)
+            XCTAssertFalse(vm.canRetry, "the network does not go back")
+            XCTAssertFalse(vm.isFieldReadOnly)
+            vm.setText(postQuantum)
+            XCTAssertEqual(vm.state, .entered)
+        }
+        XCTAssertTrue(handed.isEmpty)
+        XCTAssertEqual(protocolVersion.refreshes, 0)
+    }
+
+    /// A post-quantum address with a version that does not allow it yet is judged by a fresh answer of the network.
+    func testAPostQuantumAddressAsksTheNetworkBeforeItIsRefused() async {
+        let table: [(before: UInt32?, after: UInt32?, AddressViewModel.State?)] = [
+            (nil, nil, .refused(.versionUnknown)), (nil, 15, .refused(.notActiveYet)), (15, 15, .refused(.notActiveYet)),
+            (nil, 16, nil), (15, 16, nil)
+        ]
+        for (before, after, refused) in table {
+            protocolVersion.verifiedVersion = before
+            protocolVersion.afterRefresh = [after]
+            handed = []
+            let asked = protocolVersion.refreshes
+            let vm = makeVM()
+            vm.setText(postQuantum)
+            await vm.continueTapped()
+            let name = "\(String(describing: before)) then \(String(describing: after))"
+            XCTAssertEqual(protocolVersion.refreshes, asked + 1, name)
+            if let refused { XCTAssertEqual(vm.state, refused, name) }
+            XCTAssertEqual(handed.count, refused == nil ? 1 : 0, name)
+        }
+    }
+
+    /// Only a version the network did not give offers Try again, which asks it once more.
+    func testAnUnknownVersionOffersTryAgainThatGoesOnWithTheWholeLink() async throws {
+        protocolVersion.afterRefresh = [nil, 16]
+        let vm = makeVM()
+        await vm.handleScanned(try XCTUnwrap(scanned("dash:\(postQuantum)?amount=0.1")))
+        XCTAssertEqual(vm.state, .refused(.versionUnknown))
+        XCTAssertTrue(vm.canRetry)
+        XCTAssertTrue(handed.isEmpty)
+        await vm.retry()
+        XCTAssertEqual(handed.first?.0.text, postQuantum)
+        XCTAssertEqual(handed.first?.0.amountDuffs, 10_000_000, "the link's amount is kept")
+        XCTAssertFalse(vm.canRetry)
+    }
+
+    /// The field is held while the network is asked; an answer for contents that are gone reports nothing.
+    func testAnAnswerForAnEarlierAddressReportsNothing() async {
+        protocolVersion.suspends = true
+        protocolVersion.afterRefresh = [16]
+        let vm = makeVM()
+        vm.setText(postQuantum)
+        let asking = Task { await vm.continueTapped() }
+        for _ in 0 ..< 1000 where !protocolVersion.isWaiting { await Task.yield() }
+        XCTAssertEqual(vm.state, .checking)
+        XCTAssertTrue(vm.isFieldReadOnly)
+        vm.clear()
+        protocolVersion.release()
+        await asking.value
+        XCTAssertEqual(vm.state, .initial)
+        XCTAssertTrue(handed.isEmpty)
+    }
+
+    /// A payment request is paid to the address it carries: the link's own address is not judged.
+    func testALinkWithAPaymentRequestIsNotJudgedByItsAddress() async throws {
+        protocolVersion.verifiedVersion = 16
+        let vm = makeVM()
+        await vm.handleScanned(Destination(type: .platformAddress, text: classical,
+                                           paymentRequestURL: URL(string: "https://merchant.example/pr")))
+        XCTAssertEqual(handed.count, 1)
     }
 }

@@ -107,6 +107,93 @@ final class SendPairPolicyTests: XCTestCase {
         XCTAssertEqual(decide(.identity, script), .route(.identityToPlatform))
     }
 
+    // MARK: - The address families by protocol version (ADR-0102)
+
+    private func platformDestinations(
+    ) -> (key: Destination, script: Destination, pqKey: Destination, pqScript: Destination) {
+        func platform(_ text: String, script: Bool) -> Destination {
+            destination(.platformAddress, text: text, script: script)
+        }
+        return (platform(PlatformAddressSample.p2pkh(isMainnet: false), script: false),
+                platform(PlatformAddressSample.p2sh(isMainnet: false), script: true),
+                platform(PlatformAddressSample.p2pqkh(isMainnet: false), script: false),
+                platform(PlatformAddressSample.p2pqsh(isMainnet: false), script: true))
+    }
+
+    private func facts(version: UInt32?) -> SendPairFacts {
+        SendPairFacts(ownIdentityID: ownID, ownIdentityHasUsername: true, verifiedProtocolVersion: version)
+    }
+
+    /// An address of the family the network does not credit is refused from every source, with the one reason.
+    func testAPlatformAddressTheNetworkDoesNotCreditIsRefusedFromEverySource() {
+        let (key, script, pqKey, pqScript) = platformDestinations()
+        let table: [(Destination, UInt32?, PlatformRecipientPolicy.Refusal)] = [
+            (pqKey, nil, .versionUnknown), (pqKey, 15, .notActiveYet), (pqScript, nil, .versionUnknown),
+            (pqScript, 15, .notActiveYet), (key, 16, .retired), (key, 17, .retired), (script, 16, .retired)
+        ]
+        for (destination, version, refusal) in table {
+            for source in SendSource.allCases {
+                XCTAssertEqual(
+                    SendPairPolicy.decide(source: source, destination: destination, facts: facts(version: version)),
+                    .unavailable(.platformRecipient(refusal)),
+                    "\(source) \(destination.text) at \(String(describing: version))")
+            }
+            XCTAssertEqual(UnavailableReason.platformRecipient(refusal).localizedMessage, refusal.localizedDescription)
+        }
+    }
+
+    /// The routes of an address the network credits: Core pays the key forms only, Platform every form but P2SH.
+    func testAPlatformAddressTheNetworkCreditsIsPaidByTheRoutesThatTakeItsForm() {
+        let (key, script, pqKey, pqScript) = platformDestinations()
+        let table: [(Destination, UInt32?, core: SendPairDecision, platform: SendPairDecision)] = [
+            (key, nil, .route(.coreToPlatform), .route(.platformToPlatform)),
+            (key, 15, .route(.coreToPlatform), .route(.platformToPlatform)),
+            (script, 15, .unavailable(.coreToPlatformAddress), .unavailable(.platformToScriptFormPlatformAddress)),
+            (pqKey, 16, .route(.coreToPlatform), .route(.platformToPlatform)),
+            (pqScript, 16, .unavailable(.coreToPlatformAddress), .route(.platformToPlatform))
+        ]
+        for (destination, version, core, platform) in table {
+            func decide(_ source: SendSource) -> SendPairDecision {
+                SendPairPolicy.decide(source: source, destination: destination, facts: facts(version: version))
+            }
+            XCTAssertEqual(decide(.core), core, destination.text)
+            XCTAssertEqual(decide(.platform), platform, destination.text)
+            XCTAssertEqual(decide(.shielded), .route(.shieldedToPlatform), destination.text)
+            XCTAssertEqual(decide(.identity), .route(.identityToPlatform), destination.text)
+        }
+    }
+
+    /// The version never touches the other destinations.
+    func testTheProtocolVersionDecidesNothingForTheOtherDestinations() {
+        for kind in [Destination.Kind.coreAddress, .shieldedAddress, .identityID] {
+            for version in [nil, 15, 16] as [UInt32?] {
+                XCTAssertNil(SendPairPolicy.recipientRefusal(destination(kind), verifiedVersion: version))
+            }
+        }
+    }
+
+    /// With no source that can pay, Send starts on the pinned source or Core and says nothing changed.
+    func testARefusedRecipientStartsWithoutAChangeOfSource() {
+        let refused = platformDestinations().key
+        for pinned in [nil, .core, .platform, .identity] as [SendSource?] {
+            let starting = SendPairPolicy.startingSource(
+                destination: refused, balances: balances(1, 2, 3), pinned: pinned, facts: facts(version: 16))
+            XCTAssertEqual(starting, StartingSource(source: pinned ?? .core, sourceChanged: false))
+        }
+    }
+
+    /// A read keeps the facts it does not know: the version and the Current identity are kept apart.
+    func testAReadReplacesOnlyTheFactsItKnows() {
+        let known = facts(version: 15)
+        let newVersion = known.adopted(SendPairFacts(read: .unknown, verifiedProtocolVersion: 16))
+        XCTAssertEqual(newVersion.verifiedProtocolVersion, 16)
+        XCTAssertEqual(newVersion.ownIdentityID, ownID)
+        XCTAssertTrue(newVersion.isIdentityKnown)
+        let newIdentity = known.adopted(SendPairFacts(read: .known(nil)))
+        XCTAssertEqual(newIdentity.verifiedProtocolVersion, 15)
+        XCTAssertNil(newIdentity.ownIdentityID)
+    }
+
     // MARK: - Payment requests are Core-only (BIP70 hands the signed Core transaction to the merchant)
 
     private var paymentRequestDestinations: [(String, Destination)] {

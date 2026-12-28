@@ -34,6 +34,12 @@ enum NotSentReason {
     case earlierPaymentPending
     var localizedMessage: String { "earlier payment pending" }
 }
+/// The refusals of a Platform address `SpendFailureProof` names (PlatformRecipientPolicy.swift, not copied): a top-up pays
+/// no Platform address, so no error of this harness is one.
+enum PlatformRecipientPolicy {
+    enum Refusal: Error {}
+    enum OwnFundingRefusal: Error {}
+}
 enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent, lockHeld }
 struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
 

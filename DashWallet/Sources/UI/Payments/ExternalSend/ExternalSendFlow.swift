@@ -110,6 +110,7 @@ final class ExternalSendFlow: ObservableObject {
     private let maxPlanner: SendMaxPlanning
     private let converter: SendAmountConverting
     private let currentIdentity: CurrentIdentityReading
+    private let protocolVersion: ProtocolVersionReading
     private let paymentRequests: PaymentRequestFetching
     private let clipboard: ClipboardReading
     private let initialRestoreSync: AnyPublisher<Bool, Never>
@@ -168,6 +169,7 @@ final class ExternalSendFlow: ObservableObject {
         maxPlanner: SendMaxPlanning = LiveSendMaxPlanner(),
         converter: SendAmountConverting = LiveSendAmountConverter(),
         currentIdentity: CurrentIdentityReading = WalletCurrentIdentityReader(),
+        protocolVersion: ProtocolVersionReading = LiveProtocolVersion(),
         paymentRequests: PaymentRequestFetching? = nil,
         clipboard: ClipboardReading = LiveClipboard(),
         initialRestoreSync: AnyPublisher<Bool, Never> = WalletSendService.coreSpendBlockedByInitialRestoreSync,
@@ -183,6 +185,7 @@ final class ExternalSendFlow: ObservableObject {
         self.maxPlanner = maxPlanner
         self.converter = converter
         self.currentIdentity = currentIdentity
+        self.protocolVersion = protocolVersion
         self.paymentRequests = paymentRequests ?? LivePaymentRequestFetcher()
         self.clipboard = clipboard
         self.initialRestoreSync = initialRestoreSync
@@ -196,7 +199,8 @@ final class ExternalSendFlow: ObservableObject {
     /// Opens the Address screen, and starts building the Shielded prover's key when Shielded holds money.
     func start() {
         guard !isEnded else { return }
-        let address = AddressViewModel(network: network, identityLookup: identityLookup, pasteboard: clipboard)
+        let address = AddressViewModel(network: network, identityLookup: identityLookup, pasteboard: clipboard,
+                                       protocolVersion: protocolVersion)
         address.onResolved = { [weak self] destination, recipient in self?.resolved(destination, recipient) }
         addressViewModel = address
         step = .address
@@ -209,7 +213,8 @@ final class ExternalSendFlow: ObservableObject {
         start()
     }
 
-    /// Opens Send for a destination that is already known. An Identity ID is checked on Address first.
+    /// Opens Send for a destination that is already known. An Identity ID is looked up on Address first, and a Platform
+    /// address judged there by the network's version, so a refused one never opens Send.
     func start(destination: Destination, recipient: IdentityRecipient? = nil,
                prefetched: PaymentRequestDetails? = nil) async {
         guard !isEnded else { return }
@@ -218,7 +223,8 @@ final class ExternalSendFlow: ObservableObject {
         // nothing.
         openTask?.cancel()
         let task = Task<Void, Never> {
-            if destination.type == .identityID, recipient == nil {
+            if destination.type == .identityID && recipient == nil
+                || destination.type == .platformAddress && !Self.needsFetch(destination) {
                 await addressViewModel?.handleScanned(destination)
             } else {
                 // Address shows what opened Send, so Back returns to it.
@@ -279,7 +285,8 @@ final class ExternalSendFlow: ObservableObject {
         guard !isEnded, let sendViewModel, let destination else { return }
         abandonPreparation()
         let select = SelectSourceViewModel(
-            destination: destination, selected: sendViewModel.source, currentIdentity: currentIdentity)
+            destination: destination, selected: sendViewModel.source, currentIdentity: currentIdentity,
+            protocolVersion: protocolVersion)
         select.onPick = { [weak self] source, facts in
             guard let self, !isEnded else { return }
             step = .send
@@ -473,6 +480,7 @@ final class ExternalSendFlow: ObservableObject {
         let send = SendAmountViewModel(
             destination: destination, pinnedSource: pinnedSource ?? pinned, recipient: recipient, balances: balances,
             feeEstimator: feeEstimator, maxPlanner: maxPlanner, converter: converter, currentIdentity: currentIdentity,
+            protocolVersion: protocolVersion,
             initialRestoreSync: initialRestoreSync, initialRestoreSyncNow: initialRestoreSyncNow)
         send.onContinue = { [weak self] request in await self?.openConfirm(request) }
         // A Send this one replaces (a Retry's request fetched again) stops its reads and plans.
@@ -576,6 +584,10 @@ final class ExternalSendFlow: ObservableObject {
             // line, whose Try again reads the Current identity again.
             if case .notSent(.identityUnverified) = outcome, let sendViewModel {
                 sendViewModel.confirmReportedIdentityUnverified()
+            }
+            // The network moved past the recipient's type of address since Address: Retry lands on Send saying so.
+            if case .notSent(.platformRecipient) = outcome, let sendViewModel {
+                Task { await sendViewModel.confirmReportedRecipientRefused() }
             }
         case .lockHeld(let lock):
             // The host left while the send ran: the holder finishes the lock from its transaction details.

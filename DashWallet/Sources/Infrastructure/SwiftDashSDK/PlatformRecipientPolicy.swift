@@ -20,6 +20,50 @@
 import Foundation
 import SwiftDashSDK
 
+/// The protocol version the running network proved, for the screens that judge a Platform recipient by it
+/// (docs/adr/0102). Faked in tests.
+@MainActor
+protocol ProtocolVersionReading {
+    /// What the SDK has already proved, read locally; nil until the network has answered.
+    var verifiedVersion: UInt32? { get }
+    /// Asks the network again and returns once it answered, the query failed, or it took too long. `verifiedVersion`
+    /// then holds what is known.
+    func refresh() async
+}
+
+/// Reads the version from the running SDK and asks the network through `WalletProtocolCompatibilityController`, so a
+/// query already running is shared.
+struct LiveProtocolVersion: ProtocolVersionReading {
+    /// How long `refresh` waits: the holder waits for it on the Address step.
+    private static let refreshDeadline: Duration = .seconds(10)
+
+    /// Holds nothing, so it can be a default argument outside the main actor.
+    nonisolated init() {}
+
+    var verifiedVersion: UInt32? { (try? SwiftDashSDKHost.shared.sdk?.protocolVersionInfo())?.verifiedVersion }
+
+    func refresh() async {
+        let query = SwiftDashSDKHost.shared.protocolCompatibility.refresh()
+        // The query is not cancelled at the deadline: other screens share it, and its answer still lands.
+        let ends = AsyncStream<Void> { stream in
+            let answer = Task { await query.value; stream.finish() }
+            let deadline = Task { try? await Task.sleep(for: Self.refreshDeadline); stream.finish() }
+            stream.onTermination = { _ in answer.cancel(); deadline.cancel() }
+        }
+        for await _ in ends {}
+    }
+}
+
+extension PlatformAddressDestination {
+    /// A Platform address in bech32m, of any type, as the storage bytes the SDK takes. Nil when the text is not such an
+    /// address, or when its network is not the running one (`onMainnet`).
+    init?(bech32mAddress: String, onMainnet: Bool) {
+        guard let decoded = DashAddressClassifier.decodeBech32m(bech32mAddress), decoded.isMainnet == onMainnet,
+              let storageBytes = decoded.platformStorageBytes else { return nil }
+        self.init(storageBytes: storageBytes)
+    }
+}
+
 /// Which type of Platform address an outside payment may credit on the
 /// network the wallet runs on (docs/adr/0102).
 ///
@@ -39,6 +83,18 @@ enum PlatformRecipientPolicy {
         case retired
         /// A post-quantum address while the network's version is not known.
         case versionUnknown
+
+        /// The refusal a failed payment to an outside address carries, through the coordinator's wrapper: this rule's
+        /// own, raised before the payment, or the network's of a retired type as `outsideRecipientError` reads it. The
+        /// wallet's own address with the version unknown (`OwnFundingRefusal`), which a Core payment's remainder needs,
+        /// is the version the recipient cannot be judged by either. nil for every other error.
+        init?(refusing error: Error) {
+            switch AssetLockInputLimit.innermost(error) {
+            case let refusal as Refusal: self = refusal
+            case OwnFundingRefusal.versionUnknown: self = .versionUnknown
+            default: return nil
+            }
+        }
 
         var errorDescription: String? { message(isMainnet: WalletEnvironment.isMainnet) }
 
