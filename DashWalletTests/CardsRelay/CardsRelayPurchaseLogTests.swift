@@ -81,6 +81,7 @@ final class CardsRelayPurchaseLogTests: XCTestCase {
             (.quoteNotCovered, "quoteNotCovered"), (.quoteExpired, "quoteExpired"),
             (.notSaved, "notSaved"), (.txIdNotWritten, "txIdNotWritten"),
             (.paymentNotSent, "paymentNotSent"), (.notPayable(.twoAmounts), "notPayable.twoAmounts"),
+            (.notPayable(.unpayableLink), "notPayable.unpayableLink"),
         ]
         for (reason, name) in failures {
             assertLine(.stopped(reason, order: nil), "purchase=stopped reason=\(name)", .error)

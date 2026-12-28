@@ -92,6 +92,7 @@ final class AddCardsRelayOrdersTableTests: XCTestCase {
     func testTheAppRunsTheMigrationAndEveryVersionIsUnique() {
         let migrations = DatabaseConnection.migrations()
         XCTAssertTrue(migrations.contains { $0 is AddCardsRelayOrdersTable })
+        XCTAssertTrue(migrations.contains { $0 is AddCreditSendActivityTable }, "develop's migration stays in the list")
         let versions = migrations.map(\.version)
         XCTAssertEqual(Set(versions).count, versions.count)
         XCTAssertGreaterThan(AddCardsRelayOrdersTable().version, 20261127120000, "#1542 and #1544 use that version")
