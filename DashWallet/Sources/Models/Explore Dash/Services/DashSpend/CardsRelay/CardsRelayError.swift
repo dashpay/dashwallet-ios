@@ -65,6 +65,8 @@ enum CardsRelayError: Error, Equatable {
     case cryptoUnavailable
     case merchantDisabled
     case orderRefused
+    /// CardsRelay takes no new orders from this email because earlier ones were not paid.
+    case unpaidOrdersPaused
     case idempotencyConflict
 
     // Request-level refusals
@@ -77,13 +79,15 @@ enum CardsRelayError: Error, Equatable {
     case notAvailableOnNetwork
 
     // Open end
-    case unrecognised(code: String, httpStatus: Int, inputs: [String])
+    /// `retryAfter`: the wait CardsRelay asked for, kept for a 429 (`kind` is then a wait).
+    case unrecognised(code: String, httpStatus: Int, inputs: [String], retryAfter: Int? = nil)
     case unexpectedResponse(httpStatus: Int)
 
     /// A `placeOrder` whose order may already exist: a send's outcome is unknown (connection lost, unreadable
-    /// success, server error, unknown or conflict answer, still processing), or the call failed or was cancelled
-    /// after a still-processing answer. Screens check this case before `kind` and offer no new attempt (the same
-    /// request may be sent again). Carries the failure that ended the call; the kind is that failure's.
+    /// success, server error, unknown or conflict answer, still processing), or after a still-processing answer the
+    /// call was cancelled or failed with anything but a refusal of the order itself (`isRefusalOfTheOrder`). Callers
+    /// check this case before `kind`; the same request may be sent again. Carries the failure that ended the call;
+    /// the kind is that failure's.
     indirect case orderMayExist(after: CardsRelayError)
 
     var kind: CardsRelayErrorKind {
@@ -94,26 +98,47 @@ enum CardsRelayError: Error, Equatable {
             return .temporary
         case .rateLimited(let retryAfter):
             return .wait(seconds: retryAfter)
-        case .unrecognised(_, let httpStatus, _):
-            return Self.kind(forOpenEndStatus: httpStatus)
+        case let .unrecognised(_, httpStatus, _, retryAfter):
+            return Self.kind(forOpenEndStatus: httpStatus, retryAfter: retryAfter)
         case .orderMayExist(let after):
             return after.kind
         case .unexpectedResponse(let httpStatus):
             // A 401 without a readable body still says the session is refused, as for an unknown code.
-            return Self.kind(forOpenEndStatus: httpStatus)
+            return Self.kind(forOpenEndStatus: httpStatus, retryAfter: nil)
         case .codeInvalid, .codeExpired, .tooManyAttempts,
              .merchantNotFound, .orderNotFound, .endpointNotFound,
              .invalidInput, .amountBelowLimit, .amountAboveLimit, .denominationNotOffered,
              .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
-             .cryptoUnavailable, .merchantDisabled, .orderRefused, .idempotencyConflict,
+             .cryptoUnavailable, .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .idempotencyConflict,
              .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
              .notAvailableOnNetwork:
             return .refusal
         }
     }
 
-    private static func kind(forOpenEndStatus httpStatus: Int) -> CardsRelayErrorKind {
+    /// Whether CardsRelay definitely refused the order itself. It returns an existing order for the same attempt key,
+    /// so after one of these there is none, also when an earlier send of the attempt was left unknown. A refusal of
+    /// the request (a limit, the session, the client) says nothing about an order of that key. One arm per case, no
+    /// wildcard: a new error must decide.
+    var isRefusalOfTheOrder: Bool {
+        switch self {
+        case .merchantNotFound, .invalidInput, .amountBelowLimit, .amountAboveLimit, .denominationNotOffered,
+             .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable,
+             .merchantDisabled, .orderRefused, .unpaidOrdersPaused:
+            return true
+        case .authInvalid, .noSession, .renewalAbandoned, .serviceUnavailable, .connectionFailed, .stillProcessing,
+             .sessionStoreFailed, .rateLimited, .codeInvalid, .codeExpired, .tooManyAttempts, .orderNotFound,
+             .endpointNotFound, .idempotencyConflict, .clientUnknown, .methodNotAllowed, .payloadTooLarge,
+             .regionNotAllowed, .notAvailableOnNetwork, .unrecognised, .unexpectedResponse, .orderMayExist:
+            return false
+        }
+    }
+
+    /// The kind an answer's HTTP status gives when its code does not: 401 signs in again, 429 waits (the time asked,
+    /// at least 1 s, as `rateLimited`), a server error is temporary, anything else a refusal.
+    private static func kind(forOpenEndStatus httpStatus: Int, retryAfter: Int?) -> CardsRelayErrorKind {
         if httpStatus == 401 { return .signInAgain }
+        if httpStatus == 429 { return .wait(seconds: max(1, retryAfter ?? 1)) }
         return httpStatus >= 500 ? .temporary : .refusal
     }
 }
@@ -125,26 +150,56 @@ enum CardsRelayErrorDecoding: Equatable {
 }
 
 extension CardsRelayError {
-    /// Codes whose error carries no payload.
-    private static let plainCodes: [String: CardsRelayError] = [
-        "AUTH_INVALID": .authInvalid,
-        "SERVICE_UNAVAILABLE": .serviceUnavailable,
-        "CODE_EXPIRED": .codeExpired,
-        "TOO_MANY_ATTEMPTS": .tooManyAttempts,
-        "MERCHANT_NOT_FOUND": .merchantNotFound,
-        "ORDER_NOT_FOUND": .orderNotFound,
-        "NOT_FOUND": .endpointNotFound,
-        "MIXED_CART_NOT_SUPPORTED": .mixedCartNotSupported,
-        "DAILY_LIMIT_REACHED": .dailyLimitReached,
-        "CRYPTO_UNAVAILABLE": .cryptoUnavailable,
-        "MERCHANT_DISABLED": .merchantDisabled,
-        "ORDER_REFUSED": .orderRefused,
-        "IDEMPOTENCY_CONFLICT": .idempotencyConflict,
-        "CLIENT_UNKNOWN": .clientUnknown,
-        "METHOD_NOT_ALLOWED": .methodNotAllowed,
-        "PAYLOAD_TOO_LARGE": .payloadTooLarge,
-        "REGION_NOT_ALLOWED": .regionNotAllowed,
-    ]
+    /// Errors without a payload that CardsRelay sends, by their code.
+    private static let plainCodes: [String: CardsRelayError] = {
+        let plain: [CardsRelayError] = [
+            .authInvalid, .serviceUnavailable, .codeExpired, .tooManyAttempts, .merchantNotFound, .orderNotFound,
+            .endpointNotFound, .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable, .merchantDisabled,
+            .orderRefused, .unpaidOrdersPaused, .idempotencyConflict, .clientUnknown, .methodNotAllowed,
+            .payloadTooLarge, .regionNotAllowed,
+        ]
+        return Dictionary(uniqueKeysWithValues: plain.compactMap { error in error.wireCode.map { ($0, error) } })
+    }()
+
+    /// CardsRelay's stable code for this error, for the log and a support draft; `nil` for a failure no code of
+    /// CardsRelay stands for. A code the client does not know is passed through `CardsRelayLog.cleanCode`.
+    /// One arm per case, no wildcard: a new error must name its code.
+    var wireCode: String? {
+        switch self {
+        case .authInvalid: return "AUTH_INVALID"
+        case .serviceUnavailable: return "SERVICE_UNAVAILABLE"
+        case .stillProcessing: return "REQUEST_IN_PROGRESS"
+        case .rateLimited: return "RATE_LIMITED"
+        case .codeInvalid: return "CODE_INVALID"
+        case .codeExpired: return "CODE_EXPIRED"
+        case .tooManyAttempts: return "TOO_MANY_ATTEMPTS"
+        case .merchantNotFound: return "MERCHANT_NOT_FOUND"
+        case .orderNotFound: return "ORDER_NOT_FOUND"
+        case .endpointNotFound: return "NOT_FOUND"
+        case .invalidInput: return "VALIDATION_ERROR"
+        case .amountBelowLimit: return "AMOUNT_BELOW_LIMIT"
+        case .amountAboveLimit: return "AMOUNT_ABOVE_LIMIT"
+        case .denominationNotOffered: return "DENOMINATION_NOT_OFFERED"
+        case .outOfStock: return "OUT_OF_STOCK"
+        case .quantityAboveLimit: return "QUANTITY_ABOVE_LIMIT"
+        case .mixedCartNotSupported: return "MIXED_CART_NOT_SUPPORTED"
+        case .dailyLimitReached: return "DAILY_LIMIT_REACHED"
+        case .cryptoUnavailable: return "CRYPTO_UNAVAILABLE"
+        case .merchantDisabled: return "MERCHANT_DISABLED"
+        case .orderRefused: return "ORDER_REFUSED"
+        case .unpaidOrdersPaused: return "UNPAID_ORDERS_BLOCK"
+        case .idempotencyConflict: return "IDEMPOTENCY_CONFLICT"
+        case .clientUnknown: return "CLIENT_UNKNOWN"
+        case .methodNotAllowed: return "METHOD_NOT_ALLOWED"
+        case .payloadTooLarge: return "PAYLOAD_TOO_LARGE"
+        case .regionNotAllowed: return "REGION_NOT_ALLOWED"
+        case .unrecognised(let code, _, _, _): return CardsRelayLog.cleanCode(code)
+        case .orderMayExist(let after): return after.wireCode
+        case .noSession, .renewalAbandoned, .connectionFailed, .sessionStoreFailed, .notAvailableOnNetwork,
+             .unexpectedResponse:
+            return nil
+        }
+    }
 
     private static let hintKeys: Set<String> = ["min", "max", "max_quantity", "available"]
 
@@ -166,6 +221,12 @@ extension CardsRelayError {
         let inputs = fields.keys.filter { !hintKeys.contains($0) }.sorted()
         let retryAfter = object["retryAfter"] as? Int
 
+        // Every 401 refuses the session and every 429 asks to wait, whatever the code says besides: an answer whose
+        // code is not the status's own (AUTH_INVALID, RATE_LIMITED) is read as an unknown code on that status (sign in
+        // again, so the call renews; or wait), keeping the code.
+        if (httpStatus == 401 && code != "AUTH_INVALID") || (httpStatus == 429 && code != "RATE_LIMITED") {
+            return .error(.unrecognised(code: code, httpStatus: httpStatus, inputs: inputs, retryAfter: retryAfter))
+        }
         if let refusal = orderRefusal(code: code, inputs: inputs, fields: fields) { return .error(refusal) }
         if let plain = plainCodes[code] { return .error(plain) }
 
@@ -174,7 +235,8 @@ extension CardsRelayError {
         case "RATE_LIMITED": return .error(.rateLimited(retryAfter: max(1, retryAfter ?? 1)))
         case "CODE_INVALID": return .error(.codeInvalid(attemptsLeft: object["attemptsLeft"] as? Int))
         case "VALIDATION_ERROR": return .error(.invalidInput(inputs: inputs))
-        default: return .error(.unrecognised(code: code, httpStatus: httpStatus, inputs: inputs))
+        default:
+            return .error(.unrecognised(code: code, httpStatus: httpStatus, inputs: inputs, retryAfter: retryAfter))
         }
     }
 

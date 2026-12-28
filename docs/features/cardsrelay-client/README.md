@@ -19,29 +19,36 @@ screens build none of their own.
 - **Server by network:** testnet calls go to `https://api-staging1.cardsrelay.com` and send
   `X-Client-Id: dcg_ios`. Mainnet calls are refused locally until CardsRelay gives a production
   server; adding it is one line in `CardsRelayConstants.baseURL(for:)`.
-- **Session renewal in one actor per network** (ADR-0094): at most one renewal per sign-in of a
-  wallet, a temporarily failed renewal retried once within 60 s with the same credential, and the
-  session ended locally rather than present a credential a third time. A session belongs to one wallet on
+- **Session renewal in one actor per network** (ADR-0094): at most one renewal in flight per sign-in
+  of a wallet, a temporarily failed renewal retried once within 60 s with the same credential (a
+  renewal that never left the device, no connection or no host, is not counted), and the session
+  ended locally rather than present a credential a third time. A session belongs to one wallet on
   one network. The client reads and writes it only through a `CardsRelaySessionStore` it is given
   (the sign-in screen supplies the secure store), and `signOut(walletId:network:)` ends it.
 - **Orders:** every send of one purchase attempt carries the caller's `Idempotency-Key` and the same
-  details. An order CardsRelay is still processing is sent again after the wait it asks for (held
-  to 1–10 s, at most 3 times). A send whose outcome is unknown (connection lost, unreadable answer,
-  server error, unknown answer, idempotency conflict), and any failure after a "still processing"
-  answer, is reported as "the order may exist".
+  details. The merchant id, the amount, the attempt key and the refund address (an address of the
+  call's network) are checked before anything is sent. An order CardsRelay is still processing is
+  sent again after the wait it asks for (held to 1–10 s, at most 3 times). A send whose outcome is
+  unknown (connection lost, unreadable answer, server error, unknown answer, idempotency conflict)
+  is reported as "the order may exist". After a "still processing" answer so is every failure except
+  a refusal of the order itself (sold out, a limit, refused and the like): CardsRelay returns an
+  existing order for the same key, so such a refusal means that there is none. An order is sent only
+  while the wallet and network its refund address belongs to are active.
 - **Parsing:** every order state, reason, card kind, refund and multi-card field of CardsRelay's
   client API guide of 10 December 2026 is read. An unknown status or reason is kept as
   unrecognised and never fails the order; amounts keep CardsRelay's exact decimal text.
 - **Errors as their own type** (ADR-0095): `CardsRelayError` has one case per documented code with
   its hints (wait time, tries left, limits, stock), and a `kind` that says sign in again,
   temporary, wait or refusal. Check `orderMayExist` before `kind`: it answers the wrapped failure's
-  kind, and no new purchase attempt is offered while the order may exist. `DashSpendError` and the
+  kind. While the order may exist, the same attempt can be sent again under its key; the purchase also
+  allows a new attempt, because nothing was paid for the first order and it expires by itself in 30
+  minutes. `DashSpendError` and the
   CTX and PiggyCards code are unchanged.
 - **Logs:** one `DWLogger` line per call, so it reaches the exported log: the call, network,
   outcome, refusal code and message length. Never credentials, login codes, card secrets, email or
   refund address.
 
-Nothing calls the client yet, so a wallet user sees no change.
+The orders are placed by [cardsrelay-purchase](../cardsrelay-purchase/README.md).
 
 ## Acceptance criteria
 

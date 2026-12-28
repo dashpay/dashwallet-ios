@@ -174,8 +174,9 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         }
         switch provider {
         case .cardsRelay:
-            // Buying from CardsRelay is not offered yet: a signed-in or still-held session leaves Buy disabled.
-            return isUserSignedIn || isRemovalPending ? .none : .signIn(provider)
+            // A session whose removal did not finish leaves Buy disabled until the log-out completes.
+            if isRemovalPending { return .none }
+            return isUserSignedIn ? .buyGiftCard(provider) : .signIn(provider)
         case .ctx:
             return isUserSignedIn ? .buyGiftCard(provider) : .signIn(provider)
         #if PIGGYCARDS_ENABLED
@@ -211,13 +212,13 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
     var loginRowText: String? {
         guard showsLoginRow, let provider = selectedProvider else { return nil }
         if isRemovalPending {
-            return "\(provider.displayName): " + String(localized: "Logging out didn't finish", comment: "DashSpend")
+            return "\(provider.displayName): " + String(localized: "Logging out didn't finish", comment: "Note after the provider name on the merchant details row when a log out failed and is still pending")
         }
         if let email = userEmail, !email.isEmpty {
             let maskedEmail = maskEmail(email)
-            return "\(provider.displayName): " + String(localized: "Logged in as \(maskedEmail)", comment: "")
+            return "\(provider.displayName): " + String(localized: "Logged in as \(maskedEmail)", comment: "Explore › Where to Spend › Merchant details: status after the gift card provider's name and a colon. %@ = the user's email, partly hidden.")
         }
-        return "\(provider.displayName): " + String(localized: "Logged in", comment: "")
+        return "\(provider.displayName): " + String(localized: "Logged in", comment: "Explore › Where to Spend › Merchant details: status after the gift card provider's name and a colon, the user is signed in.")
     }
 
     /// Whether the chosen provider's own status allows Buy. `merchantEnabled` is CTX's answer about this merchant,
@@ -248,7 +249,7 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
     func destinationAfterSignIn(provider: GiftCardProvider) -> SignInDestination {
         switch provider {
         case .cardsRelay:
-            return .merchantDetails
+            return .payment
         case .ctx:
             return .payment
         #if PIGGYCARDS_ENABLED
@@ -382,12 +383,12 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         return providerRowState(for: provider)
     }
 
-    private static var unavailableText: String { String(localized: "Temporarily unavailable", comment: "DashSpend") }
+    private static var unavailableText: String { String(localized: "Temporarily unavailable", comment: "Explore › Where to Spend › Merchant details: status of a gift card provider that cannot sell cards right now.") }
 
     private static func denominationText(isFixed: Bool) -> String {
         isFixed
-            ? String(localized: "Fixed amounts", comment: "DashSpend")
-            : String(localized: "Flexible amounts", comment: "DashSpend")
+            ? String(localized: "Fixed amounts", comment: "Explore › Where to Spend › Merchant details: status of a gift card provider, it sells cards of set values only (e.g. $25, $50).")
+            : String(localized: "Flexible amounts", comment: "Explore › Where to Spend › Merchant details: status of a gift card provider, it sells cards of any amount.")
     }
 
     /// The only writer of `selectedProvider`; a provider that cannot be chosen is refused.
@@ -454,7 +455,7 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
             // Its text asks to tap Log Out again: that Log Out acts on CardsRelay only while CardsRelay is the chosen
             // provider and this wallet's session is the one whose removal is pending.
             return selectedProvider == .cardsRelay && isRemovalPending
-        case .connectionError:
+        case .purchaseSessionEnded, .connectionError:
             return true
         }
     }

@@ -254,8 +254,8 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try add("unknown", "SomeoneElse", savings: 100)
         try add("unknown", "CTX", savings: 500, active: false)
 
-        XCTAssertEqual(try listed(nil).map { MerchantItemCell.listSavingsText(for: $0) },
-                       [MerchantItemCell.listSavingsText(basisPoints: 700)])
+        XCTAssertEqual(try listed(nil).map { MerchantListSavings.text(for: $0) },
+                       [MerchantListSavings.text(basisPoints: 700)])
     }
 
     func testCardsRelayMajorRangeEntryIsShownBeforeAFixedOne() throws {
@@ -263,8 +263,8 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try add("cr", "CardsRelay", savings: 100, denominations: "fixed")
         try add("cr", "CardsRelay", savings: 900, denominations: "min-max-major")
 
-        XCTAssertEqual(try listed([.cardsRelay], type: .flexible).map { MerchantItemCell.listSavingsText(for: $0) },
-                       [MerchantItemCell.listSavingsText(basisPoints: 900)])
+        XCTAssertEqual(try listed([.cardsRelay], type: .flexible).map { MerchantListSavings.text(for: $0) },
+                       [MerchantListSavings.text(basisPoints: 900)])
         XCTAssertEqual(try listed([.cardsRelay], type: .fixed).map { $0.merchantId }, [])
     }
 
@@ -302,14 +302,14 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try add("mixed", "PiggyCards", savings: 100, denominations: "min-max")
         try addMerchant("range")
         try add("range", "CTX", savings: 300, denominations: "min-max-major")
-        let label = MerchantItemCell.listSavingsText(basisPoints:)
+        let label = MerchantListSavings.text(basisPoints:)
 
         let flexible = try listed(nil, sortBy: .discount, type: .flexible)
         XCTAssertEqual(flexible.map { $0.merchantId }, ["range", "mixed"])
-        XCTAssertEqual(flexible.map { MerchantItemCell.listSavingsText(for: $0) }, [label(300), label(100)])
+        XCTAssertEqual(flexible.map { MerchantListSavings.text(for: $0) }, [label(300), label(100)])
 
         let fixed = try listed(nil, sortBy: .discount, type: .fixed)
-        XCTAssertEqual(fixed.map { MerchantItemCell.listSavingsText(for: $0) }, [label(500)])
+        XCTAssertEqual(fixed.map { MerchantListSavings.text(for: $0) }, [label(500)])
 
         let both = try listed(nil, sortBy: .discount)
         XCTAssertEqual(both.map { $0.merchantId }, ["mixed", "range"])
@@ -322,8 +322,8 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try add("two-rows", "CTX", savings: 100, denominations: "min-max")
         try add("two-rows", "PiggyCards", savings: 200, denominations: "min-max")
 
-        XCTAssertEqual(try listed(nil, type: .flexible).map { MerchantItemCell.listSavingsText(for: $0) },
-                       [MerchantItemCell.listSavingsText(basisPoints: 200)])
+        XCTAssertEqual(try listed(nil, type: .flexible).map { MerchantListSavings.text(for: $0) },
+                       [MerchantListSavings.text(basisPoints: 200)])
     }
 
     /// Dash payment needs no provider, so disabled rows do not hide a Dash merchant.
@@ -345,12 +345,12 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
 
         let ctx = try listed([.ctx], sortBy: .discount)
         XCTAssertEqual(ctx.map { $0.merchantId }, ["b", "a"])
-        XCTAssertEqual(ctx.map { MerchantItemCell.listSavingsText(for: $0) },
-                       [500, 100].map { MerchantItemCell.listSavingsText(basisPoints: $0) })
+        XCTAssertEqual(ctx.map { MerchantListSavings.text(for: $0) },
+                       [500, 100].map { MerchantListSavings.text(basisPoints: $0) })
         let all = try listed(nil, sortBy: .discount)
         XCTAssertEqual(all.map { $0.merchantId }, ["a", "b"])
-        XCTAssertEqual(all.map { MerchantItemCell.listSavingsText(for: $0) },
-                       [900, 500].map { MerchantItemCell.listSavingsText(basisPoints: $0) })
+        XCTAssertEqual(all.map { MerchantListSavings.text(for: $0) },
+                       [900, 500].map { MerchantListSavings.text(basisPoints: $0) })
     }
 
     func testCardTypeAndDiscountSortReadTheShownEntryOfSeveral() throws {
@@ -408,7 +408,9 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         XCTAssertEqual(providerIds(merchant), ["CTX"])
     }
 
-    func testUrlRedeemedMerchantIsHiddenForEveryProvider() throws {
+    /// develop shows url-redeemed merchants (they open in an in-app browser, #1541), so only the
+    /// offered-provider rule hides one.
+    func testUrlRedeemedMerchantIsNotHiddenForItsRedeemType() throws {
         try addMerchant("url-ctx", redeemType: "url")
         try add("url-ctx", "CTX", savings: 500)
         try addMerchant("url-piggy", redeemType: "url")
@@ -416,12 +418,14 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try addMerchant("url-cr", redeemType: "url")
         try add("url-cr", "CardsRelay", savings: 400)
 
-        for network in [WalletEnvironment.NetworkKind.testnet, .mainnet] {
-            let listed = try merchants(dao(network))
-            XCTAssertNil(listed["url-ctx"], "\(network)")
-            XCTAssertNil(listed["url-piggy"], "\(network)")
-            XCTAssertNil(listed["url-cr"], "\(network)")
-        }
+        let testnet = try merchants(dao(.testnet))
+        XCTAssertNotNil(testnet["url-ctx"])
+        XCTAssertNotNil(testnet["url-piggy"])
+        XCTAssertNotNil(testnet["url-cr"])
+
+        let mainnet = try merchants(dao(.mainnet))
+        XCTAssertNotNil(mainnet["url-ctx"])
+        XCTAssertNil(mainnet["url-cr"], "CardsRelay is not offered on mainnet")
     }
 
     // MARK: Enrichment (enabled mark, row-id order)

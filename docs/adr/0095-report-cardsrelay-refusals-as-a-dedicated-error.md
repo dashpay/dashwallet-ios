@@ -28,7 +28,7 @@ CardsRelay answers a refusal with a stable code, a message, the inputs concerned
 
 **Positive**
 - Screens get exact codes and hints and branch on `kind` for the common paths (sign in again, wait, retry).
-- A screen handles `orderMayExist` before it reads `kind`: that case answers the `kind` of the failure it wraps (a lost connection reads «temporary»), yet a new purchase attempt must not be offered while the order may exist; `kind` then only explains the underlying failure.
+- A screen handles `orderMayExist` before it reads `kind`: that case answers the `kind` of the failure it wraps (a lost connection reads «temporary»), yet the order may exist; `kind` then only explains the underlying failure. The same attempt can be sent again under its key. A new attempt is allowed too: nothing was paid for the possible first order, and it expires by itself in 30 minutes (cardsrelay-purchase, 2026-12-21).
 - CTX and PiggyCards code is untouched; nothing outside the CardsRelay folder recompiles against new cases.
 - A new CardsRelay code is added in one place and fails to compile in every screen that has not decided it.
 

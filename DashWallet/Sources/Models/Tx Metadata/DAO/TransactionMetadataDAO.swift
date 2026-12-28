@@ -34,6 +34,7 @@ enum TransactionMetadataChange {
 
 protocol TransactionMetadataDAO {
     func create(dto: TransactionMetadata)
+    func createIfMissing(dto: TransactionMetadata)
     func get(by hash: Data, ignoreCache: Bool) -> TransactionMetadata?
     func update(dto: TransactionMetadata)
     func delete(dto: TransactionMetadata)
@@ -49,26 +50,23 @@ extension TransactionMetadataDAO {
 // MARK: - TransactionMetadataDAOImpl
 
 class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableObject {
-    private var db: Connection { DatabaseConnection.shared.db }
+    private var db: Connection { connection() }
+    private let connection: () -> Connection
     private var cache: [Data: TransactionMetadata] = [:]
 
     private let queue = DispatchQueue(label: "org.dash.infrastructure.queue.transaction-metadata-dao", attributes: .concurrent)
     
     @Published private(set) var lastChange: TransactionMetadataChange?
+
+    /// - Parameter connection: the database read on each call; by default the app's own.
+    init(connection: @escaping () -> Connection = { DatabaseConnection.shared.db }) {
+        self.connection = connection
+        super.init()
+    }
     
     func create(dto: TransactionMetadata) {
         do {
-            let transactionMetadata = TransactionMetadata.table.insert(or: .replace,
-                                                     TransactionMetadata.txHashColumn <- dto.txHash,
-                                                     TransactionMetadata.txCategoryColumn <- dto.taxCategory.rawValue,
-                                                     TransactionMetadata.txRateColumn <- dto.rate,
-                                                     TransactionMetadata.txRateCurrencyCodeColumn <- dto.rateCurrency,
-                                                     TransactionMetadata.txRateMaximumFractionDigitsColumn <- dto.rateMaximumFractionDigits,
-                                                     TransactionMetadata.timestamp <- dto.timestamp,
-                                                     TransactionMetadata.memo <- dto.memo,
-                                                     TransactionMetadata.service <- dto.service,
-                                                     TransactionMetadata.customIconId <- dto.customIconId)
-            try db.run(transactionMetadata)
+            try db.run(Self.insertion(of: dto, or: .replace))
 
         } catch {
             logger.error("TransactionMetadataDAO: create failed: \(error)")
@@ -81,6 +79,31 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 self?.lastChange = .created(dto)
             }
         }
+    }
+
+    /// For a caller that found no row: a read that failed looks the same, and a row that is there after all is kept.
+    func createIfMissing(dto: TransactionMetadata) {
+        do {
+            try db.run(Self.insertion(of: dto, or: .ignore))
+        } catch {
+            logger.error("TransactionMetadataDAO: create failed: \(error)")
+        }
+        guard let stored = get(by: dto.txHash, ignoreCache: true) else { return }
+        DispatchQueue.main.async { [weak self] in self?.lastChange = .created(stored) }
+    }
+
+    private static func insertion(of dto: TransactionMetadata, or conflict: OnConflict) -> Insert {
+        TransactionMetadata.table.insert(
+            or: conflict,
+            TransactionMetadata.txHashColumn <- dto.txHash,
+            TransactionMetadata.txCategoryColumn <- dto.taxCategory.rawValue,
+            TransactionMetadata.txRateColumn <- dto.rate,
+            TransactionMetadata.txRateCurrencyCodeColumn <- dto.rateCurrency,
+            TransactionMetadata.txRateMaximumFractionDigitsColumn <- dto.rateMaximumFractionDigits,
+            TransactionMetadata.timestamp <- dto.timestamp,
+            TransactionMetadata.memo <- dto.memo,
+            TransactionMetadata.service <- dto.service,
+            TransactionMetadata.customIconId <- dto.customIconId)
     }
 
     func all() -> [TransactionMetadata] {

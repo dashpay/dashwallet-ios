@@ -297,18 +297,26 @@ NS_ASSUME_NONNULL_BEGIN
         return;
     }
     
+    // While a send waits for the network every link is dropped, unsupported ones included: an
+    // alert would cover the screen its outcome shows on.
+    if (DWSendInFlight.isActive) {
+        DWLog(@"URL: dropped, a send is waiting for the network (scheme %@)", url.scheme);
+        return;
+    }
+
     if (![DWURLParser canHandleURL:url]) {
         // A dashpay:// verb this version does not know (e.g. sign) is a link from
         // a newer app, not a malformed one.
         BOOL needsNewerWallet = [DWDashConnectDeepLink isUnsupportedDashpayVerbURL:url];
         UIAlertController * alert = [UIAlertController
                                      alertControllerWithTitle:needsNewerWallet
-                                         ? NSLocalizedString(@"This link needs a newer version of the wallet.", nil)
-                                         : NSLocalizedString(@"Not a Dash URL", nil)
+                                         ? NSLocalizedString(@"This link needs a newer version of the wallet.",
+                                             @"Alert or error when a link or QR code needs a newer app version than this one.")
+                                         : NSLocalizedString(@"Not a Dash URL", @"Alert title when the app is opened with a link it cannot use. URL = a web link.")
                                      message:needsNewerWallet ? nil : url.absoluteString
                                      preferredStyle:UIAlertControllerStyleAlert];
         UIAlertAction* okAction = [UIAlertAction
-                                       actionWithTitle:NSLocalizedString(@"OK", nil)
+                                       actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                                        style:UIAlertActionStyleCancel
                                        handler:nil];
 

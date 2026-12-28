@@ -170,7 +170,8 @@ final class CardsRelayGuideSweepTests: XCTestCase {
     private let wallet = Data(repeating: 0xA1, count: 32)
     private let email = "reader@example.invalid"
     private let loginCode = "654321"
-    private let neverLoggedAddress = "yFakeRequestAddress0000000000000000"
+    /// A testnet address (public test fixture of the payment tests): the order checks it before sending.
+    private let neverLoggedAddress = "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr"
     private let neverLoggedAttempt = "attempt-HIDDEN-7342"
     private let orderId = "0b8f4a52-0000-4000-8000-000000000001"
     private let paidTxId = String(repeating: "ab", count: 32)
@@ -442,6 +443,7 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             refused("CRYPTO_UNAVAILABLE", 422, Fixtures.errorCryptoUnavailable, .cryptoUnavailable),
             refused("MERCHANT_DISABLED", 422, Fixtures.errorMerchantDisabled, .merchantDisabled),
             refused("ORDER_REFUSED", 403, Fixtures.errorOrderRefused, .orderRefused),
+            refused("UNPAID_ORDERS_BLOCK", 403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused),
             refused("IDEMPOTENCY_CONFLICT", 409, Fixtures.errorIdempotencyConflict, .idempotencyConflict),
             refused("CLIENT_UNKNOWN", 400, Fixtures.errorClientUnknown, .clientUnknown),
             refused("METHOD_NOT_ALLOWED", 405, Fixtures.errorMethodNotAllowed, .methodNotAllowed),
@@ -470,17 +472,18 @@ final class CardsRelayGuideSweepTests: XCTestCase {
                                refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt)
     }
 
-    private func stubPath(for call: SweepCall) -> String {
+    private func stubPath(for call: SweepCall, cardId: String) -> String {
         switch call {
         case .sendLoginCode: return "/login"
         case .verifyLoginCode: return "/verify-email"
-        case .merchant: return "/merchants/\(merchantId)"
+        case .merchant: return "/merchants/\(cardId)"
         case .placeOrder, .orderByTransaction: return "/gift-cards"
         case .orderById: return "/gift-cards/\(orderId)"
         }
     }
 
-    private func perform(_ call: SweepCall, api: CardsRelayAPI, code: String, txid: String) async -> SweepOutcome {
+    private func perform(_ call: SweepCall, api: CardsRelayAPI, code: String, txid: String,
+                         cardId: String) async -> SweepOutcome {
         do {
             switch call {
             case .sendLoginCode:
@@ -490,9 +493,10 @@ final class CardsRelayGuideSweepTests: XCTestCase {
                 try await api.verifyLoginCode(code, email: email, expecting: expected)
                 return .verified
             case .merchant:
-                return .merchant(try await api.merchant(id: merchantId))
+                return .merchant(try await api.merchant(id: cardId))
             case .placeOrder:
-                return .order(OrderSummary(try await api.placeOrder(orderRequest)))
+                let session = CardsRelaySessionKey(walletId: wallet, network: .testnet)
+                return .order(OrderSummary(try await api.placeOrder(orderRequest, expecting: session)))
             case .orderById:
                 return .order(OrderSummary(try await api.order(id: orderId)))
             case .orderByTransaction:
@@ -525,14 +529,17 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             if call.needsSession {
                 try? await store.save(sessionPair, for: CardsRelaySessionKey(walletId: wallet, network: .testnet))
             }
-            let path = stubPath(for: call)
+            // A merchant example is asked for by its own id: an answer for another card is refused.
+            var cardId = merchantId
+            if case .merchant(let merchant) = example.expected { cardId = merchant.id }
+            let path = stubPath(for: call, cardId: cardId)
             if let failure = example.failure {
                 CardsRelayStubURLProtocol.stub(path: path, answer: .failure(failure))
             } else {
                 CardsRelayStubURLProtocol.stub(path: path, status: example.status, body: example.body)
             }
             let api = makeAPI(network: .testnet, walletId: wallet, store: store, recorder: recorder)
-            let outcome = await perform(call, api: api, code: loginCode, txid: paidTxId)
+            let outcome = await perform(call, api: api, code: loginCode, txid: paidTxId, cardId: cardId)
             XCTAssertEqual(outcome, example.expected, "[\(label)] wrong result", file: file, line: line)
             // No automatic repeat (AC-04): one send per example; a placeOrder that is still in progress is the one
             // call that sends again, 3 times at most.
@@ -554,7 +561,7 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             try? await store.save(sessionPair, for: CardsRelaySessionKey(walletId: walletId, network: network))
         }
         let api = makeAPI(network: network, walletId: walletId, store: store, recorder: recorder)
-        let outcome = await perform(call, api: api, code: code, txid: txid ?? paidTxId)
+        let outcome = await perform(call, api: api, code: code, txid: txid ?? paidTxId, cardId: merchantId)
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0, "\(call.logName): a local refusal sent a request")
         return (outcome, recorder.lines)
     }

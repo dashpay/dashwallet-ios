@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+typealias NewAssetLockCapture = OSAllocatedUnfairLock<ShieldedAssetLocksInFlight.OutPoint?>
 
 enum WalletEnvironment {
     static var activeWalletIdHex: String?
@@ -14,6 +17,8 @@ enum PlatformWalletError: Error {
     case transactionBroadcastUnconfirmed(String)
     case walletOperation(String)
     case assetLockRecipientMismatch(String)
+    case transactionBroadcastRejected(String)
+    var isRetryable: Bool { false }
 }
 /// Stands in for `PlatformRefusal`'s extractor the copied
 /// `AssetLockFailureStore` calls.
@@ -105,9 +110,15 @@ extension Notification.Name {
 }
 @MainActor
 final class ShieldedTransferCoordinator {
+    /// Not copied (it reads the block reading, which names every SDK case): these fixtures carry no refusal another
+    /// payment causes.
+    /// What the production reading returns, set by a test; nil by default.
+    nonisolated(unsafe) static var blockedReading: Error?
+    static func blockedBeforeSpend(_ error: Error, spendCalled: Bool, lockHeld: Bool) -> Error? { blockedReading }
     enum CoordinatorError: Error {
-        case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
+        case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, assetLockRowMissing, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
         case assetLockFeeRose(feeDuffs: UInt64)
+        case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
         var errorDescription: String? { "Authentication cancelled" }
     }
     enum Phase: Equatable {
@@ -125,14 +136,42 @@ final class ShieldedTransferCoordinator {
     struct ResumeRow {
         let identity: CoreShieldedDrainRowIdentity
         let recordedRecipientRaw43: Data?
+
+        func recipient(
+            marker: () -> CoreShieldedDrainMarkerLookup,
+            callerRaw43: Data?,
+            ownRaw43: Data
+        ) -> ShieldedResumeRecipient {
+            ShieldedResumeRecipient.resolve(
+                recordedRaw43: recordedRecipientRaw43,
+                row: identity,
+                marker: marker,
+                callerRaw43: callerRaw43,
+                ownRaw43: ownRaw43)
+        }
     }
     static var rowLookup: (() -> CoreShieldedDrainRowIdentity?)?
     /// The recipient the SDK recorded on the row; `nil` for a row tracked
     /// before the SDK recorded recipients.
     static var recordedRecipient: Data?
     static func resumeRow(outPointTxidWire: Data, vout: UInt32, walletId: Data, in container: Void) -> ResumeRow? {
+        guard case .found(let row) = resumeRowLookup(
+            outPointTxidWire: outPointTxidWire, vout: vout, walletId: walletId, in: container)
+        else { return nil }
+        return row
+    }
+    enum ResumeRowLookup {
+        case found(ResumeRow)
+        case missing
+        case unreadable
+    }
+    /// The configured row, or missing; the store's own read stays out of the harness.
+    static func resumeRowLookup(
+        outPointTxidWire: Data, vout: UInt32, walletId: Data, in container: Void
+    ) -> ResumeRowLookup {
         guard let rowLookup else { preconditionFailure("Test must configure the asset-lock row") }
-        return rowLookup().map { ResumeRow(identity: $0, recordedRecipientRaw43: recordedRecipient) }
+        guard let identity = rowLookup() else { return .missing }
+        return .found(ResumeRow(identity: identity, recordedRecipientRaw43: recordedRecipient))
     }
     typealias BasicEnvironment = Environment
     var basicEnvironmentOverride: Environment?
@@ -148,12 +187,15 @@ final class ShieldedTransferCoordinator {
         }
     }
     var onPhaseChange: ((Phase) -> Void)?
-    var inputLimitCheck: AssetLockInputLimit.Check? { nil }
     var inFlightOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     static let drainSettleTimeout: TimeInterval = 30
     var lastResumeReport: ResumeReport?
     var lastResumeRecipientSource: ShieldedResumeRecipient.Source?
     var lastFailure: Error?
+    var lastFailureSentNothing = false
+    var lastFailureMaySendAgain = false
+    var spendCalled = false
+    var lockHeld = false
     var lastAssetLockContext: CoreShieldedDrainContext?
     var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     let environment: Environment
@@ -168,9 +210,12 @@ final class ShieldedTransferCoordinator {
         if let authorizationError { throw authorizationError }
     }
     func stopAssetLockPolling() {}
-    func handleFailure(_ error: Error) {
-        lastFailure = error
-        phase = .failed(error is CancellationError ? CoordinatorError.authCancelled.errorDescription! : "test failure")
+    // `handleFailure` is production's (PRODUCTION_METHODS); only its text is the harness's.
+    static func failureMessage(for error: Error, sentNothing: Bool) -> String {
+        if error is CancellationError { return CoordinatorError.authCancelled.errorDescription! }
+        // Production's input-limit branch, so a test sees which proof `handleFailure` passed.
+        if AssetLockInputLimit.check(for: error) != nil, !sentNothing { return PossibleSendText.message }
+        return "test failure"
     }
     enum Funding { case coinJoinDrain }
     var newAssetLockCalls = 0
@@ -232,6 +277,7 @@ final class ShieldedTransferCoordinator {
     var destinationRaw43: Data?
     let coordinator: ShieldedTransferCoordinator
     var cancellations = 0
+    var completions = 0
     /// The fee confirmed at Continue, and the fee a refusal raised it to.
     var confirmedLockMinerFeeDuffs: UInt64?
     var raisedLockMinerFeeDuffs: UInt64?
@@ -240,6 +286,7 @@ final class ShieldedTransferCoordinator {
     var confirmations: Int { submittedCeilings.count }
     init(_ coordinator: ShieldedTransferCoordinator) { self.coordinator = coordinator }
     func onCancel() { cancellations += 1 }
+    func onCompleted() { completions += 1 }
     func submit(lockMinerFeeDuffs: UInt64?) { submittedCeilings.append(lockMinerFeeDuffs) }
     // SEND_RETRY
 }
@@ -250,6 +297,7 @@ struct InternalTransferRequest {
     enum Kind { case route(Int) }
     let kind: Kind
     var coreShieldedDrain: Int?
+    var platformShieldAmountWasMax = false
 }
 @MainActor final class RunnerAuthorizer {
     var authorizations = 0
@@ -270,14 +318,43 @@ enum DWIdentityAuthorizer {
         self.coordinator = coordinator
         coordinator.onPhaseChange = { [weak self] in self?.apply($0) }
     }
-    func notePlatformShieldCapacityChange() {}
+    var platformShieldCapacityChange: PlatformShieldCapacityChange?
+    var settlements: [Bool] = []
+    func settle(sentNothing: Bool) { settlements.append(sentNothing) }
     // RUNNER_RESUME
 }
 
 // Input-limit edge: no recovery test exceeds it, and the coordinator's only
 // envelope is `transferFailed`.
+/// Stands in for an SDK refusal Rust classed `.notSent`; with `feeDuffs`, the
+/// SDK's refusal of a lock over its confirmed fee; with `inputLimit`, the
+/// asset-lock input limit.
+struct NotSentRefusal: Error { var feeDuffs: UInt64? = nil; var inputLimit = false }
+/// The input limit, with no class from Rust.
+struct UnclassifiedInputLimit: Error {}
+/// An SDK refusal of a lock over its confirmed fee that Rust did not class.
+struct UnclassifiedFeeRefusal: Error { let feeDuffs: UInt64 }
+enum AssetLockFeeQuote {
+    static func refusedFeeDuffs(_ error: Error) -> UInt64? {
+        (error as? NotSentRefusal)?.feeDuffs ?? (error as? UnclassifiedFeeRefusal)?.feeDuffs
+    }
+    static func recordRefusal(lockDuffs: UInt64, feeDuffs: UInt64) {}
+}
+/// The production proof reads Rust's class; here only `NotSentRefusal` has one.
+enum SpendFailureProof {
+    static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
+        !afterSpendCall || AssetLockInputLimit.innermost(error) is NotSentRefusal
+    }
+}
 enum AssetLockInputLimit {
     struct Check: Equatable {}
+    static func check(for error: Error) -> Check? {
+        switch innermost(error) {
+        case let refusal as NotSentRefusal: return refusal.inputLimit ? Check() : nil
+        case is UnclassifiedInputLimit: return Check()
+        default: return nil
+        }
+    }
     static func innermost(_ error: Error) -> Error {
         if case ShieldedTransferCoordinator.CoordinatorError.transferFailed(let underlying) = error {
             return innermost(underlying)
@@ -318,9 +395,10 @@ enum DWLogger {
 }
 
 @MainActor final class PlatformAddressSyncCoordinator {
+    enum SendError: Error { var isRaisedBeforeItsSDKCall: Bool { switch self {} } }
     static let shared = PlatformAddressSyncCoordinator()
-    var resume: ((Data, UInt32, UInt64) async throws -> Void)?
-    func resumeFundFromCore(outPointTxid: Data, outPointVout: UInt32, recipientAmountDuffs: UInt64) async throws {
+    var resume: ((Data, UInt32, UInt64?) async throws -> Void)?
+    func resumeFundFromCore(outPointTxid: Data, outPointVout: UInt32, recipientAmountDuffs: UInt64?) async throws {
         guard let resume else { preconditionFailure("Test must supply the native resume outcome") }
         try await resume(outPointTxid, outPointVout, recipientAmountDuffs)
     }

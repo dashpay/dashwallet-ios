@@ -145,6 +145,10 @@ final class CardsRelayErrorTests: XCTestCase {
 
     func testOrderRefused() { assertError(403, Fixtures.errorOrderRefused, .orderRefused, .refusal) }
 
+    func testUnpaidOrdersBlock() {
+        assertError(403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused, .refusal)
+    }
+
     func testIdempotencyConflict() {
         assertError(409, Fixtures.errorIdempotencyConflict, .idempotencyConflict, .refusal)
     }
@@ -156,6 +160,39 @@ final class CardsRelayErrorTests: XCTestCase {
     func testPayloadTooLarge() { assertError(413, Fixtures.errorPayloadTooLarge, .payloadTooLarge, .refusal) }
 
     func testRegionNotAllowed() { assertError(403, Fixtures.errorRegionNotAllowed, .regionNotAllowed, .refusal) }
+
+    // MARK: - The wire code of an error
+
+    /// Every code the client knows is given back by the error it was read into.
+    func testWireCodeIsTheCodeTheErrorWasReadFrom() {
+        let codes = [
+            "AUTH_INVALID", "SERVICE_UNAVAILABLE", "RATE_LIMITED", "CODE_INVALID", "CODE_EXPIRED", "TOO_MANY_ATTEMPTS",
+            "MERCHANT_NOT_FOUND", "ORDER_NOT_FOUND", "NOT_FOUND", "VALIDATION_ERROR", "AMOUNT_BELOW_LIMIT",
+            "AMOUNT_ABOVE_LIMIT", "DENOMINATION_NOT_OFFERED", "OUT_OF_STOCK", "QUANTITY_ABOVE_LIMIT",
+            "MIXED_CART_NOT_SUPPORTED", "DAILY_LIMIT_REACHED", "CRYPTO_UNAVAILABLE", "MERCHANT_DISABLED",
+            "ORDER_REFUSED", "UNPAID_ORDERS_BLOCK", "IDEMPOTENCY_CONFLICT", "CLIENT_UNKNOWN", "METHOD_NOT_ALLOWED",
+            "PAYLOAD_TOO_LARGE", "REGION_NOT_ALLOWED", "BRAND_NEW_REFUSAL",
+        ]
+        for code in codes {
+            guard case .error(let error) = decode(422, "{\"code\": \"\(code)\"}") else {
+                XCTFail("\(code) does not read as an error")
+                continue
+            }
+            XCTAssertEqual(error.wireCode, code)
+            XCTAssertEqual(CardsRelayError.orderMayExist(after: error).wireCode, code)
+        }
+    }
+
+    func testAnUnrecognisedCodeWithFreeTextIsUnreadable() {
+        let error = CardsRelayError.unrecognised(code: "Dear user,\nyour email", httpStatus: 422, inputs: [])
+        XCTAssertEqual(error.wireCode, CardsRelayLog.unreadable)
+    }
+
+    func testAnErrorNoAnswerProducedHasNoWireCode() {
+        let local: [CardsRelayError] = [.noSession, .renewalAbandoned, .connectionFailed, .sessionStoreFailed,
+                                        .notAvailableOnNetwork, .unexpectedResponse(httpStatus: 502)]
+        for error in local { XCTAssertNil(error.wireCode, "\(error)") }
+    }
 
     // MARK: - REQUEST_IN_PROGRESS is a decode result of its own
 
@@ -173,6 +210,49 @@ final class CardsRelayErrorTests: XCTestCase {
     func testUnknownCodeOn401IsSignInAgain() {
         assertError(401, Fixtures.errorUnknownCode,
                     .unrecognised(code: "BRAND_NEW_REFUSAL", httpStatus: 401, inputs: ["widget"]), .signInAgain)
+    }
+
+    /// Every 401 refuses the session: a known code that is not AUTH_INVALID is read as an unknown code on 401, so
+    /// the call renews (review T1).
+    func testEveryKnownCodeOn401OtherThanAuthInvalidIsSignInAgain() {
+        assertError(401, Fixtures.errorValidation,
+                    .unrecognised(code: "VALIDATION_ERROR", httpStatus: 401, inputs: ["code", "email"]), .signInAgain)
+        assertError(401, Fixtures.errorRateLimited,
+                    .unrecognised(code: "RATE_LIMITED", httpStatus: 401, inputs: [], retryAfter: 30), .signInAgain)
+        assertError(401, Fixtures.errorOrderRefused,
+                    .unrecognised(code: "ORDER_REFUSED", httpStatus: 401, inputs: []), .signInAgain)
+        assertError(401, Fixtures.errorAmountBelowLimit,
+                    .unrecognised(code: "AMOUNT_BELOW_LIMIT", httpStatus: 401, inputs: ["fiatAmount"]), .signInAgain)
+        XCTAssertEqual(decode(401, Fixtures.errorRequestInProgress),
+                       .error(.unrecognised(code: "REQUEST_IN_PROGRESS", httpStatus: 401, inputs: [],
+                                            retryAfter: 2)))
+        assertError(401, Fixtures.errorAuthInvalid, .authInvalid, .signInAgain)
+    }
+
+    /// A 429 waits whatever its body: the time asked, at least 1 s (review T2).
+    func testA429WithoutTheRateLimitedCodeWaits() {
+        assertError(429, nil, .unexpectedResponse(httpStatus: 429), .wait(seconds: 1))
+        assertError(429, Fixtures.htmlErrorPage, .unexpectedResponse(httpStatus: 429), .wait(seconds: 1))
+        assertError(429, Fixtures.errorUnknownCode,
+                    .unrecognised(code: "BRAND_NEW_REFUSAL", httpStatus: 429, inputs: ["widget"]), .wait(seconds: 1))
+        let asked = #"{"code": "BRAND_NEW_LIMIT", "retryAfter": 45}"#
+        assertError(429, asked, .unrecognised(code: "BRAND_NEW_LIMIT", httpStatus: 429, inputs: [], retryAfter: 45),
+                    .wait(seconds: 45))
+        let zero = #"{"code": "BRAND_NEW_LIMIT", "retryAfter": 0}"#
+        assertError(429, zero, .unrecognised(code: "BRAND_NEW_LIMIT", httpStatus: 429, inputs: [], retryAfter: 0),
+                    .wait(seconds: 1))
+        // A code that is not RATE_LIMITED is read as an unknown code on 429, whatever it would mean elsewhere.
+        let otherCodes = ["SERVICE_UNAVAILABLE", "VALIDATION_ERROR", "REQUEST_IN_PROGRESS", "AUTH_INVALID",
+                          "ORDER_REFUSED"]
+        for code in otherCodes {
+            let body = #"{"code": ""# + code + #"", "retryAfter": 9}"#
+            assertError(429, body, .unrecognised(code: code, httpStatus: 429, inputs: [], retryAfter: 9),
+                        .wait(seconds: 9))
+        }
+        assertError(429, Fixtures.errorRateLimited, .rateLimited(retryAfter: 30), .wait(seconds: 30))
+        // On another status the wait asked changes nothing.
+        XCTAssertEqual(CardsRelayError.unrecognised(code: "X", httpStatus: 422, inputs: [], retryAfter: 45).kind,
+                       .refusal)
     }
 
     func testUnknownCodeOn503IsTemporary() {

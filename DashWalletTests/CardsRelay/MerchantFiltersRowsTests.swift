@@ -32,7 +32,7 @@ final class MerchantFiltersRowsTests: XCTestCase {
         XCTAssertEqual(rows.map(\.option), [.ctx, .piggyCards, .cardsRelay])
         XCTAssertEqual(rows.map(\.title), ["CTX", "Piggy Cards", "CardsRelay"])
         // Every provider row says what it sells under its name (MO-1183 design).
-        let giftCard = String(localized: "Gift card", comment: "DashSpend")
+        let giftCard = String(localized: "Gift card", comment: "Explore › Where to Spend › Filters › Spending options: subtitle under a gift card provider name, saying the provider sells gift cards.")
         XCTAssertEqual(rows.map(\.subtitle), [giftCard, giftCard, giftCard])
         // The filter row's 30x30 icon slot gets the provider's card icon from the design.
         XCTAssertEqual(rows.map(\.iconName), ["filters.card.ctx", "filters.card.piggycards", "filters.card.cardsrelay"])

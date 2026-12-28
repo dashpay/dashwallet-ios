@@ -65,7 +65,7 @@ static UIViewAnimationOptions const ANIMATION_OPTIONS = UIViewAnimationOptionCur
     DWPinInputStepView *setPinView = [[DWPinInputStepView alloc] initWithFrame:CGRectZero];
     setPinView.translatesAutoresizingMaskIntoConstraints = NO;
     setPinView.backgroundColor = [UIColor dw_secondaryBackgroundColor];
-    setPinView.titleText = NSLocalizedString(@"Set PIN", nil);
+    setPinView.titleText = NSLocalizedString(@"Set PIN", @"Set PIN screen: title, a verb phrase: choose the app PIN.");
     setPinView.accessibilityIdentifier = @"pin_set_step";
     setPinView.pinField.delegate = self;
     [self addSubview:setPinView];
@@ -73,7 +73,7 @@ static UIViewAnimationOptions const ANIMATION_OPTIONS = UIViewAnimationOptionCur
 
     DWPinInputStepView *confirmPinView = [[DWPinInputStepView alloc] initWithFrame:CGRectZero];
     confirmPinView.translatesAutoresizingMaskIntoConstraints = NO;
-    confirmPinView.titleText = NSLocalizedString(@"Confirm PIN", nil);
+    confirmPinView.titleText = NSLocalizedString(@"Confirm PIN", @"Set PIN screen: title of the second step, a verb phrase: enter the new PIN again to confirm it.");
     confirmPinView.accessibilityIdentifier = @"pin_confirm_step";
     confirmPinView.pinField.delegate = self;
     confirmPinView.hidden = YES;
@@ -102,7 +102,7 @@ static UIViewAnimationOptions const ANIMATION_OPTIONS = UIViewAnimationOptionCur
     self.keyboard = keyboard;
     self.keyboard.textInput = self.setPinView.pinField;
     self.keyboard.delegate = self;
-    [self.keyboard configureWithCustomFunctionButtonTitle:NSLocalizedString(@"Cancel", nil)];
+    [self.keyboard configureWithCustomFunctionButtonTitle:NSLocalizedString(@"Cancel", @"Button, a verb: cancel the action and close the alert, sheet or screen.")];
 }
 
 - (void)activatePinView {

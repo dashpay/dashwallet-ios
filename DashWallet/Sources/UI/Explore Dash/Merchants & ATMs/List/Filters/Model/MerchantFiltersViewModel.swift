@@ -73,21 +73,21 @@ class MerchantFiltersViewModel: ObservableObject {
         return providerOptions.compactMap { option in
             let title: String
             let iconName: String
-            let subtitle = String(localized: "Gift card", comment: "DashSpend")
+            let subtitle = String(localized: "Gift card", comment: "Explore › Where to Spend › Filters › Spending options: subtitle under a gift card provider name, saying the provider sells gift cards.")
             switch option {
             case .dash:
                 return nil
             case .ctx:
-                title = String(localized: "CTX", comment: "Explore Dash: Filters")
+                title = String(localized: "CTX", comment: "Explore › Where to Spend › Filters › Spending options: option title, a gift card provider name, shown with the subtitle Gift card.")
                 iconName = "filters.card.ctx"
             #if PIGGYCARDS_ENABLED
             case .piggyCards:
                 guard isPiggyCardsAvailable else { return nil }
-                title = String(localized: "Piggy Cards", comment: "Explore Dash: Filters")
+                title = String(localized: "Piggy Cards", comment: "Explore › Where to Spend › Filters › Spending options: option title, a gift card provider name, shown with the subtitle Gift card.")
                 iconName = "filters.card.piggycards"
             #endif
             case .cardsRelay:
-                title = String(localized: "CardsRelay", comment: "Explore Dash: Filters")
+                title = String(localized: "CardsRelay", comment: "Explore › Where to Spend › Filters › Spending options: option title, a gift card provider name, shown with the subtitle Gift card.")
                 iconName = "filters.card.cardsrelay"
             }
             return ProviderRow(option: option, title: title, subtitle: subtitle, iconName: iconName,

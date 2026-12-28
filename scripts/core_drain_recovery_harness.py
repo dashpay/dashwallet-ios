@@ -73,6 +73,15 @@ struct CoreShieldedDrainConfirmation: Equatable {
     let poolFeeCredits: UInt64
     var estimatedLockDuffs: UInt64? = nil
 }
+extension CoreShieldedDrainConfirmation {
+    init(context: CoreShieldedDrainContext, quote: WalletDrainPreview) {
+        self.init(
+            context: context, candidateBalanceDuffs: quote.candidateBalanceDuffs,
+            estimatedRecipientCredits: quote.estimatedRecipientCredits,
+            estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits,
+            estimatedLockDuffs: quote.estimatedLockDuffs)
+    }
+}
 @MainActor struct CoreShieldedDrainService {
     static var context = CoreShieldedDrainContext(walletId: Data([1]), networkScope: "testnet")
     static var recorded: CoreShieldedDrainOperation?
@@ -84,6 +93,8 @@ struct CoreShieldedDrainConfirmation: Equatable {
     static var lookups: [UUID] = []
     static var suspendNextStatus = false
     static var unavailable = false
+    static var newDrainOffered = true
+    static var isNewDrainOfferedNow: Bool { newDrainOffered }
     static var statusGate: CheckedContinuation<Void, Never>?
     static var didRemoveMarker: (() -> Void)?
     var store: Self { self }
@@ -111,8 +122,14 @@ struct CoreShieldedDrainConfirmation: Equatable {
         return Self.preview
     }
     enum ServiceError: LocalizedError {
-        case contextChanged, unavailable
-        var errorDescription: String? { self == .unavailable ? "Wallet unavailable" : "Context changed" }
+        case contextChanged, unavailable, startNotOffered
+        var errorDescription: String? {
+            switch self {
+            case .contextChanged: return "Context changed"
+            case .unavailable: return "Wallet unavailable"
+            case .startNotOffered: return "Not offered"
+            }
+        }
     }
 }
 @MainActor final class InternalTransferRunner {
@@ -166,9 +183,43 @@ final class RecoveryFormTests: XCTestCase {
         CoreShieldedDrainService.lookups = []
         CoreShieldedDrainService.suspendNextStatus = false
         CoreShieldedDrainService.unavailable = false
+        CoreShieldedDrainService.newDrainOffered = true
         CoreShieldedDrainService.statusGate = nil
         CoreShieldedDrainService.didRemoveMarker = nil
         return operation
+    }
+    @MainActor func testNewDrainNotOfferedEndsMaxAndKeepsTypedAmount() async {
+        _ = reset()
+        CoreShieldedDrainService.recorded = nil
+        CoreShieldedDrainService.newDrainOffered = false
+        let form = RecoveryForm()
+        form.amountText = "1"
+        let controller = form.controller!
+        controller.select()
+        await controller.task?.value
+        // The selection ends, so the owner shows its typed amount again, untouched; no Try again.
+        XCTAssertEqual(form.amountText, "1")
+        XCTAssertFalse(controller.isActive)
+        XCTAssertNil(controller.actionTitle)
+        XCTAssertEqual(controller.notice, "Not offered")
+        XCTAssertEqual(CoreShieldedDrainService.quotes, 0)
+    }
+    @MainActor func testNewDrainNotOfferedStillRecoversPendingOperation() async {
+        let operation = reset()
+        CoreShieldedDrainService.newDrainOffered = false
+        CoreShieldedDrainService.outcome = .init(state: .pending, outpoint: .init(txidWire: Data(), vout: 0))
+        let controller = RecoveryForm().controller!
+        controller.select()
+        await controller.task?.value
+        XCTAssertTrue(controller.isActive)
+        XCTAssertTrue(controller.isPending)
+        XCTAssertEqual(controller.pendingRecipient, operation.recipient)
+        XCTAssertEqual(CoreShieldedDrainService.quotes, 0)
+        await controller.performAction()?.value
+        XCTAssertTrue(controller.isCompleted)
+        XCTAssertNil(controller.notice)
+        XCTAssertNil(controller.actionTitle, "no New transfer where no new drain is offered")
+        XCTAssertEqual(CoreShieldedDrainService.quotes, 0)
     }
     @MainActor func testCompletedStatusShowsSuccessWithZeroCoreWithoutRequestingNewQuote() async {
         _ = reset()
@@ -405,7 +456,7 @@ import Foundation
 import OSLog
 // Only unrelated app state and SDK deletion are substituted. Tests inject
 // deletion success/failure and use the real drain store on temporary files.
-enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable }
+enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable, walletDeletionIncomplete }
 @MainActor final class SwiftDashSDKHost {
     static let shared = SwiftDashSDKHost()
     var manager: Manager? { nil }
@@ -424,6 +475,12 @@ typealias AssetLockProbeStore = UnrelatedPerWalletState
 enum GeneratedWalletIdentityMarker { static func clear(walletId: Data) {} }
 enum DashConnectStores { static func removeAll(walletIdHex: String, in defaults: UserDefaults) {} }
 enum SPVChainStoreRebuild { static func finish(walletIds: [Data], scope: String) {} }
+enum DWLogger { static func log(_ message: String) {} }
+enum AppLogMessage { static func errorSummary(_ error: Error) -> String { "" } }
+final class CreditSendActivityDAO {
+    static let shared = CreditSendActivityDAO()
+    func delete(walletId: Data, scope: String) throws {}
+}
 @MainActor enum SwiftDashSDKWalletWiper {
     static let logger = Logger(subsystem: "core-drain-tests", category: "deletion")
 ''' + deletion + "\n}\n")

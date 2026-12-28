@@ -293,6 +293,11 @@ enum CardsRelayGuideFixtures {
     {"code": "ORDER_REFUSED", "message": "Fixture refusal text 7f3a"}
     """
 
+    /// Not in the guide of 10 December 2026; read by the Android wallet.
+    static let errorUnpaidOrdersBlock = """
+    {"code": "UNPAID_ORDERS_BLOCK", "message": "Fixture refusal text 7f3a"}
+    """
+
     static let errorIdempotencyConflict = """
     {"code": "IDEMPOTENCY_CONFLICT", "message": "Fixture refusal text 7f3a"}
     """

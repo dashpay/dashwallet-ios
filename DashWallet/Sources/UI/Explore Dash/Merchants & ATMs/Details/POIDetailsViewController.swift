@@ -210,13 +210,25 @@ class POIDetailsViewController: UIViewController {
                 It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.
 
                 Please sign in again to continue exploring where to spend your Dash.
-                """, comment: "DashSpend")
+                """, comment: "Explore › Where to Spend › Merchant details: message of the Your session expired dialog. DashSpend is a feature name.")
             return await presenter.showModalDialog(style: .warning,
                                                    icon: .system("exclamationmark.triangle.fill"),
                                                    heading: String(localized: "Your session expired",
-                                                                   comment: "DashSpend"),
+                                                       comment: "DashSpend: error message or dialog title when the sign-in to the gift card provider is no longer valid."),
                                                    textBlock1: text,
-                                                   positiveButtonText: String(localized: "Dismiss", comment: ""),
+                                                   positiveButtonText: String(localized: "Dismiss", comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog."),
+                                                   onAnswer: onAnswer) != nil
+        case .purchaseSessionEnded:
+            let text = String(localized: """
+                Your CardsRelay session ended before the purchase was finished. Nothing was sent. Please sign in again \
+                to buy this card.
+                """, comment: "DashSpend › Merchant details: dialog text when the CardsRelay sign-in ended before a purchase finished. Nothing was sent.")
+            return await presenter.showModalDialog(style: .warning,
+                                                   icon: .system("exclamationmark.triangle.fill"),
+                                                   heading: String(localized: "Your session expired",
+                                                                   comment: "DashSpend: error message or dialog title when the sign-in to the gift card provider is no longer valid."),
+                                                   textBlock1: text,
+                                                   positiveButtonText: String(localized: "Dismiss", comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog."),
                                                    onAnswer: onAnswer) != nil
         case .signOutProblem:
             return await presenter.presentModalDialog(onAnswer: onAnswer) {
@@ -225,11 +237,11 @@ class POIDetailsViewController: UIViewController {
         case .connectionError:
             return await presenter.showModalDialog(
                 style: .warning, icon: .system("exclamationmark.triangle.fill"),
-                heading: String(localized: "Connection Error", comment: "DashSpend"),
+                heading: String(localized: "Connection Error", comment: "Explore › Where to Spend › Merchant details: title of the dialog when the gift card provider sign-in could not be checked."),
                 textBlock1: String(
                     localized: "Unable to verify your session. Please check your internet connection and try again.",
-                    comment: "DashSpend"),
-                positiveButtonText: String(localized: "Dismiss", comment: ""),
+                    comment: "Explore › Where to Spend › Merchant details: message of the Connection Error dialog."),
+                positiveButtonText: String(localized: "Dismiss", comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog."),
                 onAnswer: onAnswer) != nil
         }
     }
@@ -499,12 +511,9 @@ extension POIDetailsViewController {
                 rootView: DashSpendTermsScreen(
                     provider: provider,
                     onClose: { [weak self] in
-                        self?.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
-                                                                        animated: true)
+                        self?.closeSignIn(animated: true)
                     },
                     onAuthSuccess: {
-                        self.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
-                                                                        animated: false)
                         self.continueAfterSignIn(provider: provider)
                     }
                 )
@@ -523,18 +532,10 @@ extension POIDetailsViewController {
                     authType: authType,
                     provider: provider,
                     onClose: { [weak self] in
-                        self?.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
-                                                                        animated: true)
+                        self?.closeSignIn(animated: true)
                     },
                     onAuthSuccess: {
-                        switch self.detailsViewModel.destinationAfterSignIn(provider: provider) {
-                        case .merchantDetails:
-                            self.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
-                                                                            animated: true)
-                        case .payment:
-                            self.navigationController?.popViewController(animated: false)
-                            self.showDashSpendPayScreen(provider: provider, justAuthenticated: true)
-                        }
+                        self.continueAfterSignIn(provider: provider)
                     }
                 )
             )
@@ -543,12 +544,19 @@ extension POIDetailsViewController {
         }
     }
     
-    /// After the terms screen's sign-in: the merchant details stay for CardsRelay, the payment screen opens for the others.
-    private func continueAfterSignIn(provider: GiftCardProvider) {
+    /// Leaves the sign-in screens for this details screen. By instance: the stack can hold another merchant's details.
+    func closeSignIn(animated: Bool) {
+        navigationController?.popToViewController(self, animated: animated)
+    }
+
+    /// After a sign-in on either route: the payment screen opens over these details, or they stay when the view model
+    /// says so.
+    func continueAfterSignIn(provider: GiftCardProvider) {
         switch detailsViewModel.destinationAfterSignIn(provider: provider) {
         case .merchantDetails:
-            break
+            closeSignIn(animated: true)
         case .payment:
+            closeSignIn(animated: false)
             showDashSpendPayScreen(provider: provider, justAuthenticated: true)
         }
     }
@@ -556,12 +564,15 @@ extension POIDetailsViewController {
     private func showDashSpendPayScreen(provider: GiftCardProvider, justAuthenticated: Bool = false) {
         performAfterDismissingDetailsSheetIfNeeded { [weak self] in
             guard let self = self else { return }
+            // Held by the screen, not read through `self`: these details can be gone when the purchase ends.
+            let showPurchased = self.onGiftCardPurchased
 
             let hostingController = UIHostingController(
-                rootView: DashSpendPayScreen(merchant: self.pointOfUse, provider: provider, justAuthenticated: justAuthenticated) { [weak self] txId in
+                rootView: DashSpendPayScreen(
+                    merchant: self.pointOfUse, provider: provider, justAuthenticated: justAuthenticated,
+                    onSessionEnded: { [weak self] in self?.requestDialog(.purchaseSessionEnded) },
                     // Navigate back to home and show gift card details
-                    self?.onGiftCardPurchased?(txId)
-                }
+                    onPurchaseSuccess: { txId in showPurchased?(txId) })
             )
 
             self.navigationController?.pushViewController(hostingController, animated: true)
@@ -666,11 +677,14 @@ extension ExplorePointOfUse {
         switch category {
         case .merchant(let m):
             if m.type == .online {
-                return String(localized: "Online Merchant", comment: "Online Merchant")
+                return String(localized: "Online Merchant",
+                    comment: "Explore › Where to Spend › Merchant details: subtitle, the merchant sells online only.")
             } else {
                 return m.type == .onlineAndPhysical
-                    ? String(localized: "Physical Merchant, Online", comment: "Explore Dash")
-                    : String(localized: "Physical Merchant", comment: "Explore Dash")
+                    ? String(localized: "Physical Merchant, Online",
+                        comment: "Explore › Where to Spend › Merchant details: subtitle, the merchant has shops and also sells online.")
+                    : String(localized: "Physical Merchant",
+                        comment: "Explore › Where to Spend › Merchant details: subtitle, the merchant has shops and does not sell online.")
             }
         case .atm:
             return nil
@@ -694,7 +708,7 @@ extension ExplorePointOfUse {
     func updatingMerchant(denominationsType: String?, denominations: [Int]) -> ExplorePointOfUse {
         guard case .merchant(let currentMerchant) = category else { return self }
         
-        let updatedMerchant = ExplorePointOfUse.Merchant(
+        var updatedMerchant = ExplorePointOfUse.Merchant(
             merchantId: currentMerchant.merchantId,
             paymentMethod: currentMerchant.paymentMethod,
             type: currentMerchant.type,
@@ -705,6 +719,7 @@ extension ExplorePointOfUse {
             redeemType: currentMerchant.redeemType,
             giftCardProviders: currentMerchant.giftCardProviders
         )
+        updatedMerchant.duplicateNote = currentMerchant.duplicateNote
         
         return ExplorePointOfUse(
             id: id,
@@ -747,6 +762,8 @@ private struct POIDetailsViewControllerRepresentable: UIViewControllerRepresenta
 enum DetailsDialog: Equatable {
     /// The providers whose session ended; one dialog names none of them.
     case sessionExpired(Set<GiftCardProvider>)
+    /// The CardsRelay session ended during a purchase, which closed its screen with nothing sent.
+    case purchaseSessionEnded
     case signOutProblem
     case connectionError
 }
@@ -765,7 +782,12 @@ final class DetailsDialogQueue {
 
     func request(_ dialog: DetailsDialog) {
         switch dialog {
-        case .sessionExpired(let providers):
+        case .sessionExpired(var providers):
+            if (!isShownAnswered && showing == .purchaseSessionEnded) || waiting.contains(.purchaseSessionEnded) {
+                // The purchase's dialog says it for CardsRelay.
+                providers.remove(.cardsRelay)
+                if providers.isEmpty { return }
+            }
             // The shown dialog's text names no provider: the user reads it for this one too, and a put-back keeps it.
             if !isShownAnswered, case .sessionExpired(let shown) = showing {
                 showing = .sessionExpired(shown.union(providers))
@@ -775,6 +797,20 @@ final class DetailsDialogQueue {
                case .sessionExpired(let queued) = waiting[index] {
                 waiting[index] = .sessionExpired(queued.union(providers))
                 return
+            }
+            waiting.append(.sessionExpired(providers))
+            return
+        case .purchaseSessionEnded:
+            if !isShownAnswered {
+                if showing == dialog { return }
+                if case .sessionExpired(let shown) = showing, shown.contains(.cardsRelay) { return }
+            }
+            if waiting.contains(dialog) { return }
+            // The purchase's text replaces the usual one for CardsRelay; another provider keeps its own dialog.
+            waiting = waiting.compactMap { queued in
+                guard case .sessionExpired(let providers) = queued else { return queued }
+                let others = providers.subtracting([.cardsRelay])
+                return others.isEmpty ? nil : .sessionExpired(others)
             }
         case .signOutProblem, .connectionError:
             if (!isShownAnswered && showing == dialog) || waiting.contains(dialog) { return }
@@ -825,11 +861,11 @@ final class DetailsDialogQueue {
 func cardsRelaySignOutProblemDialog(answer: @escaping (Bool) -> Void) -> ModalDialog {
     ModalDialog(
         icon: .warning,
-        heading: String(localized: "Couldn't log out", comment: "CardsRelay"),
+        heading: String(localized: "Couldn't log out", comment: "Heading of the dialog on the merchant details when logging out of CardsRelay failed"),
         paragraphs: [String(
             localized: "This is a temporary problem. Your CardsRelay session won't be used again. Tap Log Out to try again.",
-            comment: "CardsRelay")],
-        primaryAction: .init(title: String(localized: "Dismiss", comment: "")) { answer(true) })
+            comment: "Text of the dialog on the merchant details after a failed CardsRelay log out; Log Out can be tried again")],
+        primaryAction: .init(title: String(localized: "Dismiss", comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog.")) { answer(true) })
 }
 
 #Preview("Couldn't log out") {

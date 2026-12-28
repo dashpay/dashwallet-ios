@@ -121,7 +121,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
         guard remaining > 0 else { return nil }
         let time = Self.countdownText(seconds: Int(remaining.rounded(.up)))
         return String(localized: "Too many requests. Try again in \(time).",
-                      comment: "DashSpend sign-in, m:ss or h:mm:ss")
+                      comment: "Message on the DashSpend sign-in when CardsRelay asks the user to wait, %@ is the time left as m:ss or h:mm:ss")
     }
 
     func onContinue() {
@@ -149,9 +149,11 @@ class DashSpendUserAuthViewModel: ObservableObject {
                 showError = true
                 
                 if let dashSpendError = error as? DashSpendError {
-                    errorMessage = dashSpendError.errorDescription ?? String(localized: "An error occurred", comment: "")
+                    errorMessage = dashSpendError.errorDescription ?? String(localized: "An error occurred",
+                        comment: "DashSpend › Sign-in screen: error message when signing in failed for an unknown reason.")
                 } else {
-                    errorMessage = error.localizedDescription.isEmpty ? String(localized: "An error occurred", comment: "") : error.localizedDescription
+                    errorMessage = error.localizedDescription.isEmpty ? String(localized: "An error occurred",
+                        comment: "DashSpend › Sign-in screen: error message when signing in failed for an unknown reason.") : error.localizedDescription
                 }
             }
             
@@ -177,7 +179,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
                 }
                 input = ""
                 needsNewCode = false
-                let text = String(localized: "We sent a new code to your email.", comment: "DashSpend sign-in")
+                let text = String(localized: "We sent a new code to your email.", comment: "Confirmation on the DashSpend sign-in code step after a new code was emailed")
                 message = Message(kind: .info, text: text)
             } catch {
                 guard !shouldClose else { return }
@@ -207,7 +209,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
 
     private func isSixDigitCode(_ text: String) -> Bool {
         let digits = text.filter { $0 != " " }
-        return digits.count == 6 && digits.allSatisfy { $0 >= "0" && $0 <= "9" }
+        return digits.count == 6 && digits.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     private func continueCardsRelay() {
@@ -246,7 +248,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
                     needsNewCode = true
                     input = ""
                     let text = String(localized: "Signing in didn't finish on this device. Send a new code.",
-                                      comment: "DashSpend sign-in")
+                                      comment: "Message on the DashSpend sign-in code step when the code was accepted but the session could not be saved on this device")
                     message = Message(kind: .error, text: text)
                     return
                 }
@@ -258,7 +260,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
     private func show(_ error: Error) {
         if error is CancellationError { return }
         guard let relayError = error as? CardsRelayError else {
-            message = Message(kind: .error, text: String(localized: "An error occurred", comment: ""))
+            message = Message(kind: .error, text: String(localized: "An error occurred", comment: "Generic error shown on the DashSpend sign-in screens when nothing more specific is known"))
             return
         }
 
@@ -267,14 +269,14 @@ class DashSpendUserAuthViewModel: ObservableObject {
             shouldClose = true
         case .temporary:
             let text = String(localized: "A temporary problem occurred. Please try again.",
-                              comment: "DashSpend sign-in")
+                              comment: "Error on the DashSpend sign-in screens when CardsRelay is temporarily unavailable, the user can try again")
             message = Message(kind: .error, text: text)
         case .wait(let asked):
             let seconds = min(max(asked, 0), Self.longestWait)
             waitUntil = now().addingTimeInterval(TimeInterval(seconds))
             let time = Self.countdownText(seconds: seconds)
             let text = String(localized: "Too many requests. Try again in \(time).",
-                              comment: "DashSpend sign-in, m:ss or h:mm:ss")
+                              comment: "Message on the DashSpend sign-in when CardsRelay asks the user to wait, %@ is the time left as m:ss or h:mm:ss")
             message = Message(kind: .error, text: text)
             waitMessage = message
         case .refusal:
@@ -284,21 +286,21 @@ class DashSpendUserAuthViewModel: ObservableObject {
 
     private func refusalText(_ error: CardsRelayError) -> String {
         let noLongerWorks = String(localized: "This code no longer works. Send a new code.",
-                                   comment: "DashSpend sign-in")
-        let generic = String(localized: "An error occurred", comment: "")
+                                   comment: "Message on the DashSpend sign-in code step when the code expired or its attempts are used up")
+        let generic = String(localized: "An error occurred", comment: "Generic error shown on the DashSpend sign-in screens when nothing more specific is known")
 
         switch error {
         case .codeInvalid(let attemptsLeft):
             guard let attemptsLeft else {
-                return String(localized: "Wrong code. Please try again.", comment: "DashSpend sign-in")
+                return String(localized: "Wrong code. Please try again.", comment: "Error on the DashSpend sign-in code step when the typed code is wrong")
             }
             if attemptsLeft <= 0 { return noLongerWorks }
-            return String(localized: "Wrong code. \(attemptsLeft) attempts left.", comment: "DashSpend sign-in")
+            return String(localized: "Wrong code. \(attemptsLeft) attempts left.", comment: "Error on the DashSpend sign-in code step when the code is wrong, %lld is the number of attempts left")
         case .codeExpired, .tooManyAttempts:
             return noLongerWorks
         case .invalidInput(let inputs):
             if inputs.contains("email") {
-                return String(localized: "Enter a valid email address.", comment: "DashSpend sign-in")
+                return String(localized: "Enter a valid email address.", comment: "Error on the DashSpend sign-in when CardsRelay refused the typed email address")
             }
             return generic
         case .authInvalid, .noSession, .renewalAbandoned,
@@ -307,7 +309,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
              .merchantNotFound, .orderNotFound, .endpointNotFound,
              .amountBelowLimit, .amountAboveLimit, .denominationNotOffered,
              .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
-             .cryptoUnavailable, .merchantDisabled, .orderRefused, .idempotencyConflict,
+             .cryptoUnavailable, .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .idempotencyConflict,
              .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
              .notAvailableOnNetwork,
              .unrecognised, .unexpectedResponse, .orderMayExist:
@@ -315,7 +317,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
         }
     }
 
-    private static func countdownText(seconds: Int) -> String {
+    nonisolated static func countdownText(seconds: Int) -> String {
         let total = max(seconds, 0)
         let hours = total / 3600
         let minutes = (total % 3600) / 60

@@ -245,14 +245,16 @@ NS_ASSUME_NONNULL_END
 - (void)dpnsNameLabelTapped:(UITapGestureRecognizer *)gesture {
     UILabel *label = (UILabel *)gesture.view;
     UIPasteboard.generalPasteboard.string = label.text;
-    [self.view dw_showInfoHUDWithText:NSLocalizedString(@"Copied", @"") offsetForNavBar:YES];
+    [self.view dw_showInfoHUDWithText:NSLocalizedString(@"Copied",
+        @"Shown after something is copied to the clipboard. A past participle: it has been copied.") offsetForNavBar:YES];
 }
 
 - (void)setupItems {
     NSMutableArray<DWBaseFormCellModel *> *items = [NSMutableArray array];
 
     {
-        DWProfileDisplayNameCellModel *cellModel = [[DWProfileDisplayNameCellModel alloc] initWithTitle:NSLocalizedString(@"Display Name", nil)];
+        DWProfileDisplayNameCellModel *cellModel = [[DWProfileDisplayNameCellModel alloc] initWithTitle:NSLocalizedString(@"Display Name",
+            @"DashPay › Edit profile: title of the field for the display name, the name shown to contacts instead of the username.")];
         self.displayNameModel = cellModel;
         cellModel.autocorrectionType = UITextAutocorrectionTypeNo;
         cellModel.returnKeyType = UIReturnKeyNext;
@@ -271,7 +273,8 @@ NS_ASSUME_NONNULL_END
     }
 
     {
-        DWProfileAboutCellModel *cellModel = [[DWProfileAboutCellModel alloc] initWithTitle:NSLocalizedString(@"About me", nil)];
+        DWProfileAboutCellModel *cellModel = [[DWProfileAboutCellModel alloc] initWithTitle:NSLocalizedString(@"About me",
+            @"DashPay › Edit profile: title of the text field where the user writes a short description of themselves.")];
         self.aboutModel = cellModel;
         // Row #17 proper: prefill from SwiftDashSDK profile cache.
         cellModel.text = DWCurrentUserIdentityInfo.shared.publicMessage;
