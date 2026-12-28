@@ -40,10 +40,19 @@ final class ContactPaymentOutcomeTests: XCTestCase {
         XCTAssertEqual(ContactPaymentOutcome.map(.shieldedPlanChanged(text)), .backToSend)
     }
 
-    func testAnotherPaymentBeingSentNeedsASecondReviewAndItsReasonsDiffer() {
-        XCTAssertEqual(ContactPaymentOutcome.map(.shieldedTipPending(text)), .needsSecondReview)
-        XCTAssertTrue(NotSentReason.anotherPaymentSending.offersRetry)
+    /// AC-15: a pending earlier payment may be this same one, so it is never offered Retry, whatever the class the
+    /// SDK gives it; only the app's own busy door (`anotherPaymentSending`) offers Retry.
+    func testAPendingTipIsAnEarlierPaymentThatMayArriveWithoutRetry() {
+        XCTAssertEqual(ContactPaymentOutcome.map(.shieldedTipPending(text)), .notSent(.earlierPaymentMayArrive))
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+        let maybeSent = PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)
+        for error in [PlatformWalletError.shieldedTipPending(text), .shieldedTipPending(text, payment: notSent),
+                      .shieldedTipPending(text, payment: maybeSent)] {
+            XCTAssertEqual(ContactPaymentOutcome.outcome(ofTipError: error), .notSent(.earlierPaymentMayArrive),
+                           "\(error)")
+        }
         XCTAssertFalse(NotSentReason.earlierPaymentMayArrive.offersRetry)
+        XCTAssertTrue(NotSentReason.anotherPaymentSending.offersRetry)
     }
 
     func testANetworkRefusalIsNotSentWithRetry() {
@@ -167,7 +176,7 @@ final class ContactPaymentOutcomeTests: XCTestCase {
         XCTAssertEqual(NotSentReason.notActiveOnNetwork.localizedMessage,
                        "Private payments to contacts aren't available on this network. Trying again won't help.")
         XCTAssertEqual(NotSentReason.earlierPaymentMayArrive.localizedMessage,
-                       "An earlier payment to this contact may still arrive. Check History before paying again.")
+                       "An earlier payment from this wallet is still being sent. Check History before paying again.")
     }
 
     /// #1358's reasons keep their Retry.

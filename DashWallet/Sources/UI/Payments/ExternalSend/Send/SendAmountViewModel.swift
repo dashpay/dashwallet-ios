@@ -28,8 +28,7 @@ struct SendAmountRequest: Equatable {
     let amount: UInt64
     let isMax: Bool
     /// The exact credits of the Shielded sweep plan when the amount is its Max, nil otherwise. `amount` is those
-    /// credits rounded down to duffs; the coordinator checks the sweep against the credits. A contact route does not
-    /// use it: Continue plans the contact's sweep again (`.sweepAll`).
+    /// credits rounded down to duffs; the coordinator checks the sweep against the credits.
     let sweepCredits: UInt64?
     /// The destination is the holder's own Current identity, as Send decided the route from it: Confirm's name and
     /// top-up notice read this same fact (`recipientName(for:isOwn:)`, `recipientNotice(isOwnIdentity:)`).
@@ -50,12 +49,6 @@ struct SendAmountRequest: Equatable {
         self.sweepCredits = sweepCredits
         self.isOwnIdentityDestination = isOwnIdentityDestination
         self.ownIdentityWalletId = isOwnIdentityDestination ? ownIdentityWalletId : nil
-    }
-
-    /// A shielded payment to a DashPay contact.
-    var isContactPayment: Bool {
-        if case .dashPayContact = destination.type { return true }
-        return false
     }
 
     /// Whose the destination is for History's row of the send, on the read Confirm shows: an Identity ID is the
@@ -208,6 +201,12 @@ struct LiveContactSourcePlanChecks: ContactSourcePlanChecking {
     }
 }
 
+/// A shielded source's balance turning readable (`isReadable`) or not, as Send follows it (SCR-04 «source not read»).
+struct SourceReadability: Equatable {
+    let source: SendSource
+    let isReadable: Bool
+}
+
 /// SCR-04 Send: the source, the amount in DASH or local currency, Max and the fee estimate for the pair.
 /// The amount is always held in duffs; the typed text is only how it is shown.
 @MainActor
@@ -229,9 +228,8 @@ final class SendAmountViewModel: ObservableObject {
         /// Max found no amount on the other routes: `maxNotice` says why (an earlier payment still pending, a balance
         /// too low for the fee), and Try again plans it again. Not sent until a plan lands or the amount is edited.
         case maxUnavailable
-        /// Identity Shielded's balance, or a contact payment's Shielded balance, is not read yet (syncing or
-        /// unknown), or the source is held after a transfer on any route: nothing can be paid until it is read, and
-        /// it is not a failure to show. It is read again once it can be.
+        /// Identity Shielded's balance is not read yet (syncing or unknown), or the source is held after a transfer:
+        /// nothing can be paid until it is read, and it is not a failure to show. It is read again once it can be.
         case sourceNotRead
         /// Continue could not confirm whose the identity is (`ExternalSendError.identityUnverified`): Send says so,
         /// with Try again, which reads the Current identity again. Continue stays off until then or a source pick.
@@ -328,24 +326,6 @@ final class SendAmountViewModel: ObservableObject {
     private let maxPlanner: SendMaxPlanning
     private let converter: SendAmountConverting
     private let currentIdentity: CurrentIdentityReading
-    /// The smallest transfer fee in credits (`estimateShieldedFee(.transfer, 2)`), for a contact payment.
-    private let contactSmallestFee: @MainActor () -> UInt64?
-    private let contactPlanChecks: ContactSourcePlanChecking
-    /// The smallest transfer fee read when Send opened for a contact; nil when it could not be read (OD-38).
-    private var contactFeeCredits: UInt64?
-    /// Feature 1's refusal of the amount from the contact payment's source, Shielded or Identity Shielded (AC-08):
-    /// set by every contact check of an amount, cleared when the source is read again.
-    @Published private var contactPlanRefusal: String?
-    /// Continue's refusal for a contact, reported after the PIN: when Continue can help, shown until a new amount,
-    /// a planned Max, a source, the next Continue or a return to Send; for the rest of this screen when it cannot.
-    @Published private var contactContinueRefusal: ContactPrepareRefusal?
-    /// Send's own reason why a contact's Max has no plan, before any Continue (`.notActiveOnNetwork`, AC-17): set by a
-    /// contact check of a Max with no plan, cleared by the next check that answers and when the source is read again.
-    /// Read only through `sendMaxRefusal`.
-    @Published private var contactMaxRefusal: ContactPrepareRefusal?
-    /// Send's own Max reason, while the amount is still the Max with no plan it was given for: a typed amount, or a
-    /// Max planned, drops it at once, before that amount's checks answer (AC-17).
-    private var sendMaxRefusal: ContactPrepareRefusal? { facts.max == .unplanned ? contactMaxRefusal : nil }
     /// Send's read of the Current identity; not known until `load` reads it. Written only through `adopt`.
     private var pairFacts = SendPairFacts(read: .unknown)
     /// Source picks taken so far: a Try again's identity read that a pick overtook is dropped (`retryFee`).
@@ -383,12 +363,8 @@ final class SendAmountViewModel: ObservableObject {
          initialRestoreSyncNow: @escaping () -> Bool = { WalletSendService.isCoreSpendBlockedByInitialRestoreSync },
          chainSynced: AnyPublisher<Bool, Never> = SendAmountViewModel.chainSynced,
          decimalSeparator: String = Locale.current.decimalSeparator ?? ".",
-         contactSmallestFee: @escaping @MainActor () -> UInt64? = { IdentityShieldedTransferPlanner.liveSmallestFee() },
-         contactPlanChecks: ContactSourcePlanChecking = LiveContactSourcePlanChecks(),
-         sourceBecameReadable: AnyPublisher<SendSource, Never>? = nil) {
+         sourceReadability: AnyPublisher<SourceReadability, Never>? = nil) {
         self.destination = destination
-        self.contactSmallestFee = contactSmallestFee
-        self.contactPlanChecks = contactPlanChecks
         self.decimalSeparator = decimalSeparator
         self.pinnedSource = pinnedSource
         self.recipient = destination.type == .identityID ? recipient : nil
@@ -402,8 +378,14 @@ final class SendAmountViewModel: ObservableObject {
             .sink { [weak self] in self?.isInitialRestoreSyncRunning = $0 }
         chainSyncCancellable = chainSynced.sink { [weak self] in self?.isChainSynced = $0 }
         // nil: the live coordinator's, read here on the main actor.
-        sourceReadableCancellable = (sourceBecameReadable ?? Self.liveSourceBecameReadable)
-            .sink { [weak self] in self?.sourceBecameReadable($0) }
+        sourceReadableCancellable = (sourceReadability ?? Self.liveSourceReadability)
+            .sink { [weak self] change in
+                if change.isReadable {
+                    self?.sourceBecameReadable(change.source)
+                } else {
+                    self?.sourceBecameUnreadable(change.source)
+                }
+            }
     }
 
     /// Whether the chain is synced (`SyncingActivityMonitor` `.syncDone`) now, then after every sync state change.
@@ -427,6 +409,18 @@ final class SendAmountViewModel: ObservableObject {
             return
         }
         Task { await self.rereadSource() }
+    }
+
+    /// A balance Send read stopped being readable while Send is open (a hold began, or the store no longer has a
+    /// balance): the source on screen is read again, which cancels its amount work and, read held or unknown, shows
+    /// it not read with nothing to continue (SCR-04 «source not read»); its readable event reads it again and plans
+    /// again. A readable event kept for the source no longer holds. A read Send cannot start now waits as a sync's
+    /// does (`rereadWhenSyncEnds`).
+    private func sourceBecameUnreadable(_ unreadable: SendSource) {
+        readableDuringRead.remove(unreadable)
+        guard didLoad, unreadable == source, state != .sourceNotRead else { return }
+        DWLogger.log("External send: \(unreadable) became unreadable while Send is open, read again")
+        rereadWhenSyncEnds()
     }
 
     /// Answers a kept readable event of the source on screen when it is not read: after a read ended (`readSource`
@@ -454,17 +448,6 @@ final class SendAmountViewModel: ObservableObject {
 
     /// The address with its first six and last five characters; a payment request names its host.
     var shortAddress: String { Self.shortAddress(of: destination) }
-    /// The To card's line under its title: a contact's «@username», so the name and the username each get the
-    /// card's width (SCR-04); nil for every other destination.
-    var toCardSubtitle: String? {
-        if case .dashPayContact = destination.type { return shortAddress }
-        return nil
-    }
-    /// The To card's trailing text: the short address, or nil for a contact, whose username is the subtitle.
-    var toCardTrailingText: String? {
-        if case .dashPayContact = destination.type { return nil }
-        return shortAddress
-    }
     /// A link's label or a payment request's merchant; nil when there is none.
     var destinationLabel: String? { Self.label(of: destination) }
     /// A link's message or a payment request's memo; nil when there is none.
@@ -594,10 +577,6 @@ final class SendAmountViewModel: ObservableObject {
     var amountErrorMessage: String? {
         if isFeeFailureDialogPresented { return nil }
         if isDrainWaitingForSync { return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription }
-        // A contact payment's own reasons: Continue's refusal or Send's Max reason, the minimum, feature 1's refusal.
-        if let refusal = contactContinueRefusal ?? sendMaxRefusal { return refusal.message }
-        if let message = contactMinimumMessage { return message }
-        if let refusal = contactPlanRefusal { return refusal }
         if state == .feeFailed { return Self.feeFailureHeading }
         if state == .identityUnverified { return Self.identityUnverifiedText }
         if let maxNotice { return maxNotice }
@@ -638,51 +617,18 @@ final class SendAmountViewModel: ObservableObject {
             unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
     }
 
-    private var isContact: Bool {
-        if case .dashPayContact = destination.type { return true }
-        return false
-    }
-
-    /// A contact payment is more than its transfer fee: refused on Send, before any PIN, when the amount (a Max's
-    /// planned credits) is not more than the smallest transfer fee (AC-07). An unread fee refuses nothing (OD-38).
-    private var contactMinimumMessage: String? {
-        guard isContact, let fee = contactFeeCredits else { return nil }
-        let credits: UInt64
-        if case .planned(let planned?, _) = facts.max {
-            credits = planned
-        } else {
-            let (value, overflow) = amountDuffs.multipliedReportingOverflow(
-                by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
-            credits = overflow ? .max : value
-        }
-        guard credits > 0, !ContactPaymentMinimum.passes(amountCredits: credits, feeCredits: fee) else { return nil }
-        return ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: fee)
-    }
-
     /// From `facts` and the amount alone. An unread balance or fee is the fee failure (Try again), and so is an unknown
-    /// funding verdict, except for a typed amount the balance cannot pay with its fee, which is not enough. A source
-    /// held after a transfer, and Identity Shielded or a contact's Shielded not read, is not read (no failure).
+    /// funding verdict, except for a typed amount the balance cannot pay with its fee, which is not enough.
     var state: State {
         if isIdentityUnverified { return .identityUnverified }
         if facts.balance == .loading { return .estimating }
         if facts.balance == .held { return .sourceNotRead }
-        if source == .identityShielded || (source == .shielded && isContact), facts.balance == .unknown {
-            return .sourceNotRead
-        }
+        if source == .identityShielded, facts.balance == .unknown { return .sourceNotRead }
         if route?.isDecidedBySDKPreflight == true { return sdkDecidedState }
         // An empty source is not enough before any fee answer, but a Max that found nothing with a reason says it (Try again).
         if facts.balance == .known(0) { return facts.max == .unplanned && maxNotice != nil ? .maxUnavailable : .notEnough }
         if facts.fee == .pending { return .estimating }
         if facts.fee == .failed || facts.balance == .unknown { return .feeFailed }
-        // A contact's Max that could not be planned, with a reason of the contact payment's own: feature 1's, Send's
-        // own not-active reason, or a Continue refusal that cannot continue (AC-06, AC-08, AC-17). Checked before an
-        // empty amount, which such a Max leaves.
-        if isContact, facts.max == .unplanned {
-            if facts.funding == .pending { return .estimating }
-            let explained = contactPlanRefusal != nil || sendMaxRefusal != nil
-                || contactContinueRefusal?.canContinue == false
-            if explained { return .notEnough }
-        }
         // A Max that found nothing, on an empty field too: why, or the fee failure when nothing could be read.
         if facts.max == .unplanned { return maxNotice == nil ? .feeFailed : .maxUnavailable }
         // An unknown funding verdict fails too, but not a typed amount above the balance less the fee (a Max is sized).
@@ -747,8 +693,6 @@ final class SendAmountViewModel: ObservableObject {
     var isContinueEnabled: Bool {
         state == .ready && facts.funding != .pending && !isContinuing && !isBlockedBySync && !isPlanningMax
             && !isDrainWaitingForSync
-            && contactMinimumMessage == nil && contactPlanRefusal == nil && sendMaxRefusal == nil
-            && contactContinueRefusal?.canContinue ?? true
     }
     /// Progress on the payment request's Continue button, which has no keypad. The keypad's Continue shows progress
     /// only while Continue prepares (`isKeypadLocked`): DashUIKit's keypad locks its keys with the same flag, so a
@@ -787,10 +731,7 @@ final class SendAmountViewModel: ObservableObject {
             // A pick overtook this load: its read of the identity is newer than this one, which changes nothing.
             guard !Task.isCancelled else { return }
             adopt(SendPairFacts(read: identity))
-            // A contact's starting source reads the policy with the identity just read.
-            let contactStart = isContact ? await contactStartingSource() : nil
-            guard !Task.isCancelled else { return }
-            let starting = contactStart ?? SendPairPolicy.startingSource(
+            let starting = SendPairPolicy.startingSource(
                 destination: destination, balances: SendBalances(core: core, shielded: shielded, platform: platform),
                 pinned: pinnedSource, facts: pairFacts)
             await readSource(starting.source) {
@@ -809,32 +750,6 @@ final class SendAmountViewModel: ObservableObject {
         rereadIfReadableMeanwhile()
     }
 
-    /// A contact's starting source, decided once (AC-05, OD-04, OD-29): Identity Shielded when the policy lets it pay
-    /// (a Current identity is read) and its balance is read and more than the smallest transfer fee, otherwise
-    /// Shielded, also when neither is read.
-    /// Logged only when `load` will use it: a pick that cancelled the load has the screen.
-    private func contactStartingSource() async -> StartingSource {
-        let identityShielded = await balances.spendableBalance(of: .identityShielded)
-        let fee = contactSmallestFee()
-        contactFeeCredits = fee
-        let identityCredits = identityShielded.map {
-            $0.multipliedReportingOverflow(by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
-        }
-        // Whether Identity Shielded can pay at all is the policy's answer, as for every other reader of a source.
-        let identityShieldedPays = SendPairPolicy.decide(
-            source: .identityShielded, destination: destination, facts: pairFacts).route != nil
-        if identityShieldedPays, let identityCredits, !identityCredits.overflow, let fee,
-           identityCredits.partialValue > fee {
-            if !Task.isCancelled { DWLogger.log("Contact payment Send: starts on identityShielded") }
-            return StartingSource(source: .identityShielded, sourceChanged: false)
-        }
-        let reason = !identityShieldedPays ? "identityShielded does not pay this contact"
-            : identityCredits == nil ? "identityShielded not read"
-            : fee == nil ? "transfer fee not read" : "identityShielded not above the transfer fee"
-        if !Task.isCancelled { DWLogger.log("Contact payment Send: starts on shielded, \(reason)") }
-        return StartingSource(source: .shielded, sourceChanged: false)
-    }
-
     func setUnit(_ newUnit: InternalTransferUnit) {
         guard newUnit != unit, newUnit == .dash || isFiatAvailable else { return }
         unit = newUnit
@@ -848,7 +763,6 @@ final class SendAmountViewModel: ObservableObject {
     /// Ignored while Continue prepares (the keypad is disabled then too), so the amount stays the one being prepared.
     func setAmountText(_ text: String) async {
         guard !isAmountLocked, !isContinuing else { return }
-        clearContinuableContactRefusal()
         let value = amountValue(of: text)
         amountText = text
         // One mutation, before the amount changes: the SDK's verdict (and a fee that failed with its refusal) was
@@ -889,8 +803,6 @@ final class SendAmountViewModel: ObservableObject {
         guard isMaxEnabled else { return }
         maxNotice = nil
         preparationFailed = false
-        // A Max is a new amount: a refusal Continue could help was about the old one.
-        clearContinuableContactRefusal()
         let intent: SourceFacts.Max = isMaxAmount ? .replanning : .planning
         await readSource(source, max: intent) {
             if self.facts.max == intent { guard await self.replanMax() else { return } }
@@ -920,7 +832,6 @@ final class SendAmountViewModel: ObservableObject {
         let isSameSource = newSource == source
         sourceChangedNotice = nil
         maxNotice = nil
-        clearContinuableContactRefusal()
         if !isSameSource { preparationFailed = false }
         await readSource(newSource, max: isSameSource ? rereadIntent : isMaxAmount ? .replanning : nil,
                          confirmRefusal: isSameSource ? self.facts.confirmRefusal : nil) {
@@ -971,31 +882,6 @@ final class SendAmountViewModel: ObservableObject {
             if isStillMax { self.facts.confirmRefusal = kept?.blocksContinue == true && !self.isMax ? kept : nil }
             await self.runEstimate()
         }
-    }
-
-    /// A contact payment's plan no longer held at Confirm, with nothing sent (AC-14): the balance is read again and a
-    /// Max planned again, and the same amount is offered for a new review, with no text; the plan made at the next
-    /// Continue decides whether it fits.
-    func confirmReportedPlanChanged() async {
-        clearContinuableContactRefusal()
-        await rereadSource()
-    }
-
-    /// Continue's prepare found the source held after a transfer, with nothing planned (a hold that started while Send
-    /// was open): the source is read again, so Send says it is not read, and reads it once more when the hold ends.
-    func confirmReportedSourceHeld() async {
-        clearContinuableContactRefusal()
-        await rereadSource()
-    }
-
-    /// Continue for a contact was refused after the PIN: the refusal shows on the error line, with the contact, the
-    /// source and the amount kept (AC-06, AC-07, AC-20).
-    func confirmReportedContactRefusal(_ refusal: ContactPrepareRefusal) {
-        contactContinueRefusal = refusal
-    }
-
-    private func clearContinuableContactRefusal() {
-        if contactContinueRefusal?.canContinue == true { contactContinueRefusal = nil }
     }
 
     /// Only coins still confirming would fund the Core lock Continue prepared: a typed amount says so under it until an
@@ -1093,6 +979,12 @@ final class SendAmountViewModel: ObservableObject {
         return true
     }
 
+    /// Continue's prepare found the source held after a transfer, with nothing planned (a hold that started while Send
+    /// was open): the source is read again, so Send says it is not read.
+    func confirmReportedSourceHeld() async {
+        await rereadSource()
+    }
+
     /// Continue could not confirm whose the destination identity is: Send says so until Try again or a source pick.
     func confirmReportedIdentityUnverified() {
         guard !isClosed, route == .coreToIdentity else { return }
@@ -1115,8 +1007,6 @@ final class SendAmountViewModel: ObservableObject {
 
     func proceed() async {
         guard isContinueEnabled, !isClosed, let route else { return }
-        // A refusal Continue could help belongs to the last Continue; a later return to Send shows only its own.
-        clearContinuableContactRefusal()
         isContinuing = true
         // A reason the last Continue gave is replaced by this one's result.
         if facts.confirmRefusal?.blocksContinue != true { facts.confirmRefusal = nil }
@@ -1178,15 +1068,8 @@ final class SendAmountViewModel: ObservableObject {
         localized: "This leaves less than the DashPay reserve. DashPay actions, like contact requests and profile updates, may stop working.", comment: "Send › Enter amount: warning that the amount leaves less than the DashPay reserve, which DashPay actions need.")
     // swiftlint:enable line_length
 
-    /// A contact's title on the To card and Confirm's To row: its own name, or «Identity Shielded», the account it is
-    /// paid on, when it has none, so its username is not shown twice (SCR-04, SCR-07).
-    static func contactTitle(of target: ContactTarget) -> String {
-        target.ownName ?? SendSource.identityShielded.title
-    }
-
     /// The address with its first six and last five characters; a payment request names its host.
     static func shortAddress(of destination: Destination) -> String {
-        if case .dashPayContact(let target) = destination.type { return target.shownUsername }
         let text = destination.text.isEmpty ? (destination.paymentRequestURL?.host ?? "") : destination.text
         guard text.count > 12 else { return text }
         return text.prefix(6) + "…" + text.suffix(5)
@@ -1206,7 +1089,6 @@ final class SendAmountViewModel: ObservableObject {
     /// Send and Confirm and must not pass for one. Every non-ASCII character is spelled out. Never an Identity ID's: an
     /// identity is named only by Platform (its username) or by the wallet ("Your identity").
     static func label(of destination: Destination) -> String? {
-        if case .dashPayContact(let target) = destination.type { return contactTitle(of: target) }
         guard destination.type != .identityID else { return nil }
         if let request = destination.verifiedRequest {
             // A signed request's verified name stays whole; an unsigned one's is the issuer's text, cut like a label.
@@ -1243,10 +1125,8 @@ final class SendAmountViewModel: ObservableObject {
 
     /// A fetched payment request's note, and a link's `message=`, as every confirm screen shows a note
     /// (`BIP70InteractivePolicy.note`). A link's message is never signed (a verified merchant signs only its request's
-    /// name), so it is always labelled unverified, on one line and capped. A contact has none: Confirm says
-    /// the contact won't see who paid (SCR-07).
+    /// name), so it is always labelled unverified, on one line and capped.
     static func note(of destination: Destination) -> String? {
-        if case .dashPayContact = destination.type { return nil }
         if let request = destination.verifiedRequest { return request.note }
         guard let message = destination.message?.trimmingCharacters(in: .whitespacesAndNewlines),
               !message.isEmpty else { return nil }
@@ -1274,33 +1154,31 @@ final class SendAmountViewModel: ObservableObject {
         return String(localized: "This tops up your own Identity credits.", comment: "Send › Confirm sheet: note that the payment tops up the credits of the user's own identity.")
     }
 
-    /// Shielded's or Identity Shielded's balance turning readable, once per turn: Shielded once read and not held,
-    /// Identity Shielded once its store has a balance; so a hold's end makes either readable (SCR-04 «source not
-    /// read»).
-    static func sourceBecameReadable(
+    /// Shielded's or Identity Shielded's balance turning readable or unreadable, once per turn each way: Shielded is
+    /// readable once read and not held, Identity Shielded once its store has a balance; so a hold's start makes
+    /// either unreadable and its end readable (SCR-04 «source not read»).
+    static func sourceReadability(
         shielded: AnyPublisher<ShieldedBalanceState, Never>, holds: AnyPublisher<ShieldedHoldState, Never>,
         identityShielded: AnyPublisher<IdentityShieldedState, Never>
-    ) -> AnyPublisher<SendSource, Never> {
+    ) -> AnyPublisher<SourceReadability, Never> {
         let shieldedReadable = shielded.combineLatest(holds)
             .map { $1.spendableCredits(of: 0, read: $0.credits) != nil }
             .removeDuplicates()
-            .filter { $0 }
-            .map { _ in SendSource.shielded }
+            .map { SourceReadability(source: .shielded, isReadable: $0) }
         let identityShieldedReadable = identityShielded
             .map { state -> Bool in
                 if case .available = state { return true }
                 return false
             }
             .removeDuplicates()
-            .filter { $0 }
-            .map { _ in SendSource.identityShielded }
+            .map { SourceReadability(source: .identityShielded, isReadable: $0) }
         return shieldedReadable.merge(with: identityShieldedReadable).eraseToAnyPublisher()
     }
 
-    /// The live coordinator's `sourceBecameReadable`, delivered on the main queue.
-    static var liveSourceBecameReadable: AnyPublisher<SendSource, Never> {
+    /// The live coordinator's `sourceReadability`, delivered on the main queue.
+    static var liveSourceReadability: AnyPublisher<SourceReadability, Never> {
         let coordinator = PlatformAddressSyncCoordinator.shared
-        return sourceBecameReadable(
+        return sourceReadability(
             shielded: coordinator.$shieldedBalanceState.eraseToAnyPublisher(),
             holds: coordinator.$shieldedHolds.eraseToAnyPublisher(),
             identityShielded: coordinator.identityShielded.$state.eraseToAnyPublisher()
@@ -1389,9 +1267,6 @@ final class SendAmountViewModel: ObservableObject {
         let planner = maxPlanner
         fundingLimitRead?.cancel()
         fundingLimitRead = newRoute.map { route in Task { await planner.fundingLimit(route: route) } }
-        // Feature 1's answer and Send's own Max reason were for the snapshot just replaced (AC-08, AC-17).
-        contactPlanRefusal = nil
-        contactMaxRefusal = nil
         let reading = Task {
             let balance = await balances.sourceBalance(of: newSource)
             guard !Task.isCancelled else { return }
@@ -1466,7 +1341,8 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// A sync Send waited for ended: reads the source again, a Max on it planned again. Before the starting source is
+    /// A sync Send waited for ended, or the source on screen became unreadable: reads the source again, a Max on it
+    /// planned again. Before the starting source is
     /// applied there is no source to read again: `load` reads it once it is. While Continue prepares the amount on
     /// screen, nothing re-plans it: `proceed` reads it once it returns. Gates that end together start one reread; a
     /// closed Send reads nothing (`readSource`).
@@ -1541,8 +1417,7 @@ final class SendAmountViewModel: ObservableObject {
     /// (AC-01b, AC-08): its reason shows (`maxNotice`), or, when nothing could be read, the fee failure. Over a typed
     /// amount a reason only says why, and the typed amount stays and is checked as typed; on an empty field, over an
     /// earlier Max planned again, or with nothing read, it is `.unplanned`: not sent, with Try again planning it again,
-    /// until a plan lands or the amount is edited. For a contact, first plan or re-plan, the amount is cleared and the Max
-    /// stays `.unplanned`, so Send says why (AC-06). A plan that a source change or an amount edit overtook while it
+    /// until a plan lands or the amount is edited. A plan that a source change or an amount edit overtook while it
     /// ran is dropped: its amount is not for the route or the amount now on screen. Returns false when it was
     /// overtaken.
     @discardableResult
@@ -1592,9 +1467,6 @@ final class SendAmountViewModel: ObservableObject {
                 self.amountDuffs = plan.duffs
                 self.amountText = self.shownText(forDuffs: plan.duffs)
                 self.facts.max = .planned(sweepCredits: plan.sweepCredits, sweepFeeCredits: plan.sweepFeeCredits)
-                // A planned Max is a new amount: a refusal Continue could help was about the old one, whichever path
-                // planned it (Try again, a re-read, a return to Send).
-                if self.isContact { self.clearContinuableContactRefusal() }
                 return
             // A Max of 0 duffs leaves nothing to send: it says why, as a Max that found nothing does.
             case .planned(let plan):
@@ -1606,15 +1478,6 @@ final class SendAmountViewModel: ObservableObject {
             // when the hold ends plans it.
             guard !(await self.isSourceHeldNow(ifRefused: true, after: "Max plan")), !Task.isCancelled else { return }
             self.maxNotice = reason
-            if self.isContact {
-                DWLogger.log("Contact payment Send: Max not planned, \(reason == nil ? "unread" : "with a reason")")
-                // A contact's Max that finds no plan, first or again, stays a Max that is not sent, so Send says why;
-                // no number is left on screen that no plan backs (AC-06).
-                self.amountDuffs = 0
-                self.amountText = ""
-                self.facts.max = .unplanned
-                return
-            }
             let keepsTypedAmount = reason != nil && self.facts.max == .planning && self.amountDuffs > 0
             self.facts.max = keepsTypedAmount ? nil : .unplanned
             DWLogger.log("External send: no Max for route \(route), \(reason == nil ? "unread" : "with a reason")")
@@ -1653,7 +1516,7 @@ final class SendAmountViewModel: ObservableObject {
     @discardableResult
     private func runEstimate(reusingKnownFee: Bool = false) async -> Bool {
         guard let route else { return true }
-        // A held source is not read: no fee, funding or feature 1 check runs from it until the hold ends.
+        // A held source is not read: no fee or funding check runs from it until the hold ends.
         guard facts.balance != .held else { return true }
         return await runAmountOperation {
             let amount = self.amountDuffs
@@ -1665,8 +1528,6 @@ final class SendAmountViewModel: ObservableObject {
             let reused = reusingKnownFee && route.hasAmountIndependentFee ? self.facts.knownFee : nil
             if reused == nil { self.facts.fee = .pending }
             self.facts.funding = .pending
-            // An earlier amount's or source's answer from feature 1 is not this one's (AC-08).
-            self.contactPlanRefusal = nil
             let result: SendFeeEstimate
             if case .planned(_, let sweepFee?) = self.facts.max {
                 result = .fee(ExternalSendFeeEstimator.duffs(sweepFee))
@@ -1687,18 +1548,6 @@ final class SendAmountViewModel: ObservableObject {
             let refused = estimatedFee == nil || SourceFacts.Funding(fundable) != .ok
             guard !(await self.isSourceHeldNow(ifRefused: refused, after: "estimate")), !Task.isCancelled else {
                 return
-            }
-            if self.isContact {
-                // The fee shows; the funding stays pending, and Continue off, until feature 1 answered for this amount.
-                self.facts.fee = estimatedFee.map { .known($0) } ?? .failed
-                await self.checkContactSource(
-                    route: route, amount: amount, isMax: isMax || self.facts.max == .unplanned)
-                guard !Task.isCancelled else { return }
-                // Any Max with no plan is a refusal, whatever feature 1's check answered (nothing found, or no plan).
-                let refusedAfterCheck = self.contactPlanRefusal != nil || self.contactMaxRefusal != nil
-                    || self.facts.max == .unplanned
-                guard !(await self.isSourceHeldNow(ifRefused: refusedAfterCheck, after: "feature 1's check")),
-                      !Task.isCancelled else { return }
             }
             // One mutation: no state in between reads the new verdict with the old fee.
             var answered = self.facts
@@ -1726,17 +1575,15 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// Reads the hold of a shielded source again after one of its plans or estimates failed or refused: a hold that
-    /// started while it ran makes the source not read, with no fee failure, refusal or refused amount from it, and the
-    /// read when the hold ends estimates again. Returns true when the source is held now; false at once when nothing
-    /// was `refused`. `step` names the check for the log.
+    /// started while it ran makes the source not read, with no fee failure or refused amount from it, and the read
+    /// when the hold ends estimates again. Returns true when the source is held now; false at once when nothing was
+    /// `refused`. `step` names the check for the log.
     private func isSourceHeldNow(ifRefused refused: Bool, after step: String) async -> Bool {
         guard refused else { return false }
         switch source {
         case .shielded, .identityShielded:
             guard await balances.sourceBalance(of: source) == .held, !Task.isCancelled else { return false }
             DWLogger.log("External send: \(source) held after the \(step), not read until the hold ends")
-            contactPlanRefusal = nil
-            contactMaxRefusal = nil
             facts.balance = .held
             // The hold may have ended while it was read: that event, kept meanwhile, is answered now.
             rereadIfReadableMeanwhile()
@@ -1744,33 +1591,6 @@ final class SendAmountViewModel: ObservableObject {
         case .core, .platform, .identity:
             return false
         }
-    }
-
-    /// Feature 1's answer for the amount from the contact payment's source, read with every new amount (AC-08); a Max,
-    /// planned or not, is asked as the sweep. For a Max with no plan and no reason from feature 1 it also sets Send's
-    /// own Max reason (`contactMaxRefusal`, AC-17), and clears it on every other answer; a check a newer amount
-    /// cancelled leaves it, and `sendMaxRefusal` no longer shows it once the amount is no Max with no plan.
-    private func checkContactSource(route: SendRoute, amount: UInt64, isMax: Bool) async {
-        guard isContact, amount > 0 || isMax else {
-            contactPlanRefusal = nil
-            contactMaxRefusal = nil
-            return
-        }
-        let (credits, overflow) = amount.multipliedReportingOverflow(
-            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
-        let refusal = await contactPlanChecks.refusal(
-            route: route, amount: isMax ? .sweepAll : .exact(overflow ? .max : credits))
-        guard !Task.isCancelled else { return }
-        contactPlanRefusal = refusal
-        // A Max with no plan and no reason from feature 1: a payment not active on this network says so, with no
-        // retry, instead of a fee failure whose Try again cannot help (AC-17).
-        guard facts.max == .unplanned, refusal == nil else {
-            contactMaxRefusal = nil
-            return
-        }
-        let maxRefusal = await contactPlanChecks.maxRefusal(route: route)
-        guard !Task.isCancelled else { return }
-        contactMaxRefusal = maxRefusal
     }
 }
 

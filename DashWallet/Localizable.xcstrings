@@ -15674,9 +15674,6 @@
         }
       }
     },
-    "%@, cannot be moved" : {
-      "comment" : "Send › Confirm sheet, private payment to a contact: value of the Stays on row after Max. %@ = a Dash amount that stays and cannot be moved."
-    },
     "%@, so the source was changed to %@." : {
       "comment" : "Send › Enter amount: notice that the source was changed. First %@ = the reason the earlier source could not pay, second %@ = the name of the new source: Core, Shielded, Platform or Identity.",
       "localizations" : {
@@ -68782,11 +68779,11 @@
         }
       }
     },
+    "An earlier payment from this wallet is still being sent. Check History before paying again." : {
+      "comment" : "Send › Send failed sheet: message, nothing was sent now; an earlier payment from this wallet is still being sent and may take money."
+    },
     "An earlier payment is still being processed. Try again in a moment." : {
       "comment" : "Send › Send failed sheet: message when an earlier payment blocks this one."
-    },
-    "An earlier payment to this contact may still arrive. Check History before paying again." : {
-      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent now; an earlier payment to the same contact may still reach them."
     },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
       "comment" : "DashPay › Create username: text of the alert 'A top-up hasn't finished'. Top-up = adding credits to the identity; Platform = Dash Platform.",
@@ -114054,7 +114051,7 @@
       }
     },
     "Checked" : {
-      "comment" : "Pay contact: the changed-address caution was acknowledged\nSync Info › Shielded Sync Info › Current Pass: label of the progress bar of notes checked for this wallet. A past participle.",
+      "comment" : "Sync Info › Shielded Sync Info › Current Pass: label of the progress bar of notes checked for this wallet. A past participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -247692,9 +247689,6 @@
         }
       }
     },
-    "I checked the new address" : {
-      "comment" : "Send › Confirm sheet, private payment to a contact: button that confirms the user checked the contact's changed shielded address."
-    },
     "I got it" : {
       "comment" : "Coinbase › authorization limit info screen: button that closes the screen, meaning I understand.\nPayments › Internal transfer › Transfer times sheet: button that closes the sheet, meaning I understand.",
       "localizations" : {
@@ -359511,9 +359505,6 @@
           }
         }
       }
-    },
-    "Nothing was sent now" : {
-      "comment" : "Send › Send failed sheet: title, this attempt sent nothing; an earlier attempt of the same payment may still reach the recipient."
     },
     "Nothing was sent now. An earlier payment to this contact may still arrive. Check History before paying again." : {
       "comment" : "Send › Enter amount of a private payment to a contact: error under the amount, nothing was sent now; an earlier payment to the same contact may still reach them."

@@ -380,7 +380,7 @@ protocol ShieldedSpendPlanning {
     func plan(route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?) async throws -> PlannedShieldedSpend
 }
 
-/// A contact payment refused at Continue, after the PIN, with nothing held or recorded, or,
+/// A contact payment refused at Continue, which asks for no PIN, with nothing held or recorded, or,
 /// for `.notActiveOnNetwork`, on Send before any PIN when a Max cannot be planned (AC-17). The payer stays on Send with
 /// the contact and the source kept, and the amount kept at Continue; on Send that Max leaves no amount.
 enum ContactPrepareRefusal: Error, Equatable {
@@ -1221,6 +1221,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
              .identityToCore, .identityToPlatform, .identityToIdentity:
             return try await prepareRouted(
                 route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
+        // A contact payment asks for no PIN at Continue: Confirm's Send asks for the plan's whole debit
+        // (`authorize`, ADR-0093), Confirm's total.
         case .shieldedToContact, .identityShieldedToContact:
             return try await prepareContact(route: route, destination: destination, amount: amount, isMax: isMax)
         }
@@ -1379,8 +1381,14 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 }
                 return Self.refusalBeforeAnythingRan(refusal)
             }
+        // A contact payment's own refusals (scope, still established), then offline, as on every routed send.
         case .shieldedToContact, .identityShieldedToContact:
             if let refusal = contactRefusal(prepared) { return refusal }
+            do {
+                try ensureOnline()
+            } catch {
+                return Self.refusalBeforeAnythingRan(error)
+            }
         // `checkSendable` checked it.
         case .coreToCore:
             break
@@ -1798,13 +1806,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             throw ContactPrepareRefusal.belowPlanFee(feeCredits: plan.feeCredits)
         }
         DWLogger.log("\(line) prepared")
-        // Confirm's figures are the plan's: the total its debit rounded up, the amount what arrives rounded down, the
-        // fee their difference (SCR-07); a Max sweep need not be whole duffs.
-        let totalDuffs = IdentityShieldedCreditsDisplay.duffsRoundedUp(plan.totalDebitedCredits)
-        let shownAmount = min(IdentityShieldedCreditsDisplay.duffsRoundedDown(plan.recipientCredits), totalDuffs)
+        // Confirm shows the plan's own credits (`shieldedPlan`: amount, fee, total), exactly (MO-1240 AC-1). The duff
+        // fields are the send's checks', none of them shown: a Max's sweep in whole duffs, the fee as the planner
+        // charges duffs (`ExternalSendFeeEstimator.duffs`); Confirm's PIN asks for the plan's debit (`authorize`).
+        let sweepDuffs = plan.recipientCredits / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
         let prepared = PreparedExternalSend(
-            route: route, amount: isMax ? shownAmount : amount, recipientAmount: shownAmount,
-            fee: totalDuffs - shownAmount,
+            route: route, amount: isMax ? sweepDuffs : amount, fee: ExternalSendFeeEstimator.duffs(plan.feeCredits),
             isMax: isMax, shieldedPlan: plan, plan: .routed(destination: destination))
         let contactPlan = IdentityShieldedSpendPlan(plannedContactSpend: plan)
         prepared.contactPayment = ContactPaymentReview(
@@ -2324,7 +2331,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .refused(let refusal):
             return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld \(refusal)")
         case .failed(let error):
-            return await contactPaymentDecision(error, review: review)
+            return contactPaymentDecision(error)
         }
     }
 
@@ -2344,9 +2351,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         DWLogger.log("CONTACT-PAYMENT record written")
     }
 
-    private func contactPaymentDecision(
-        _ error: PlatformWalletError, review: ContactPaymentReview
-    ) async -> SendDecision {
+    private func contactPaymentDecision(_ error: PlatformWalletError) -> SendDecision {
         let cause = AppLogMessage.errorSummary(error)
         switch ContactPaymentOutcome.outcome(ofTipError: error) {
         case .sent: return SendDecision(.sent)
@@ -2354,17 +2359,6 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         // Nothing was reserved or sent: the payer reviews a new plan on Send.
         case .backToSend: return SendDecision(.notSent(.balanceChanged), cause: cause)
         case .notSent(let reason): return SendDecision(.notSent(reason), cause: cause)
-        case .needsSecondReview:
-            let answer = await recipients.read(
-                username: review.username, contactIdentityId: review.contactIdentityId, source: review.source)
-            let reason: NotSentReason
-            switch answer {
-            case .payable(let second) where !second.earlierPaymentMayArrive: reason = .anotherPaymentSending
-            case .payable, .usernameMoved, .notPublished, .nameGone, .couldNotBeChecked:
-                reason = .earlierPaymentMayArrive
-            }
-            DWLogger.log("Contact payment second review after a pending tip: \(reason.category)")
-            return SendDecision(.notSent(reason), cause: cause)
         }
     }
 

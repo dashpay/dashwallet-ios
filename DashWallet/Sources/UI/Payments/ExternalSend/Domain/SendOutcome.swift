@@ -474,7 +474,8 @@ enum NotSentReason {
     case contactNameGone
     /// The contact is no longer an established contact (AC-10).
     case contactNotEstablished
-    /// An earlier payment to the contact is unresolved and may still arrive (AC-15).
+    /// Another tip of this wallet is still being sent, whoever it pays, and it may be this same payment: nothing was
+    /// sent now, and no Retry (AC-15; `shieldedTipPending`).
     case earlierPaymentMayArrive
     /// The contact's address is the paying account's own, or the wallet refused an input (OD-39).
     case contactCannotBePaid
@@ -595,8 +596,9 @@ enum NotSentReason {
                 localized: "This contact can't be paid now. Trying again won't help.", comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the user is no longer an established contact.")
         case .earlierPaymentMayArrive:
             return String(
-                localized: "An earlier payment to this contact may still arrive. Check History before paying again.",
-                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent now; an earlier payment to the same contact may still reach them.")
+                localized:
+                    "An earlier payment from this wallet is still being sent. Check History before paying again.",
+                comment: "Send › Send failed sheet: message, nothing was sent now; an earlier payment from this wallet is still being sent and may take money.")
         case .contactCannotBePaid:
             return String(
                 localized: "This contact can't be paid privately now. Trying again won't help.",

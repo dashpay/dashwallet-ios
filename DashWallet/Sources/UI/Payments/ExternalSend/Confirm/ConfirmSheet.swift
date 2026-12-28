@@ -84,10 +84,6 @@ struct ConfirmSheet: View {
                                 value: viewModel.totalRowText)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(viewModel.totalAccessibilityValue)
-            if let stays = viewModel.staysRow, let value = viewModel.staysValueText {
-                DashUIKit.List1View(label: stays.title, value: value)
-                    .accessibilityElement(children: .combine)
-            }
         }
         .modifier(DashUIKit.MenuViewModifier())
         .accessibilityElement(children: .contain)
@@ -108,27 +104,13 @@ struct ConfirmSheet: View {
 
     // MARK: - Warnings
 
-    @ViewBuilder private var warningRows: some View {
+    private var warningRows: some View {
         ForEach(viewModel.warningItems) { warning in
             DashUIKit.SystemMessageView(
                 title: warning.title,
                 subtitle: warning.subtitle,
                 icon: Self.icon(of: warning.style),
                 backgroundColor: warning.style == .caution ? Color.dash.orangeAlpha10 : Color.dash.blueAlpha5)
-        }
-        if viewModel.hasAddressCaution {
-            DashUIKit.DashButton(
-                text: String(localized: "I checked the new address", comment: "Send › Confirm sheet, private payment to a contact: button that confirms the user checked the contact's changed shielded address."),
-                leadingIcon: viewModel.isCautionAcknowledged ? .system("checkmark") : nil,
-                isEnabled: !viewModel.isCautionAcknowledged,
-                fillsWidth: true,
-                size: .medium,
-                style: .tintedGray,
-                action: viewModel.acknowledgeAddressCaution)
-                .accessibilityValue(viewModel.isCautionAcknowledged
-                    ? String(localized: "Checked", comment: "Pay contact: the changed-address caution was acknowledged")
-                    : "")
-                .accessibilityIdentifier("send_confirm_address_checked")
         }
     }
 
@@ -444,7 +426,7 @@ private func previewSheet(
     route: SendRoute = .coreToCore, destination: Destination? = nil, recipient: IdentityRecipient? = nil,
     amount: UInt64 = 150_000_000, state: ConfirmViewModel.State = .ready, fee: UInt64? = 1_000,
     warnings: [ConfirmViewModel.Warning] = [], expanded: Bool = false, waitingForNetwork: Bool = false,
-    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil
+    amountRounded: Bool = false
 ) -> some View {
     let target = destination ?? Destination(type: .coreAddress, text: previewAddress)
     let vm = ConfirmViewModel(
@@ -453,7 +435,7 @@ private func previewSheet(
         recipient: recipient, executor: PreviewExecutor(), balances: PreviewBalances(),
         converter: PreviewConverter())
     vm.setPreview(state: state, feeDuffs: fee, warnings: warnings, waitingForNetwork: waitingForNetwork,
-                  amountRounded: amountRounded, stays: stays)
+                  amountRounded: amountRounded)
     if expanded { vm.toggleRecipient() }
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { ConfirmSheet(viewModel: vm) }
@@ -462,61 +444,6 @@ private func previewSheet(
 private let identityDestination = Destination(type: .identityID, text: previewIdentityID)
 
 #Preview("Ready, exact fee") { previewSheet() }
-
-/// A contact payment (pay-contact-shielded SCR-07).
-private func previewContactDestination(name: String? = "Alice Smith", username: String = "alice") -> Destination {
-    let contact = ContactItem(
-        contactIdentityId: Data(repeating: 0xC1, count: 32), relationship: .established, username: username,
-        profileDisplayName: name, alias: nil, note: nil, isHidden: false, paymentChannelBroken: false,
-        avatarURL: nil, publicMessage: nil, createdAt: Date(timeIntervalSince1970: 1_780_000_000),
-        incomingCreatedAt: nil, outgoingCreatedAt: nil)
-    guard let target = ContactTarget(contact: contact) else { return Destination(type: .coreAddress, text: "") }
-    return Destination(contact: target)
-}
-
-private let contactPrivacyLine = previewWarning(0, .info, "This contact won't see who sent the payment")
-
-#Preview("Contact") {
-    previewSheet(route: .identityShieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine])
-}
-
-#Preview("Contact, no display name") {
-    previewSheet(route: .identityShieldedToContact,
-                 destination: previewContactDestination(name: nil, username: "ross11123"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine])
-}
-
-#Preview("Contact, display name repeats the username") {
-    previewSheet(route: .identityShieldedToContact,
-                 destination: previewContactDestination(name: "Ross11123", username: "ross11123"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine])
-}
-
-#Preview("Contact, long name and username") {
-    previewSheet(route: .shieldedToContact,
-                 destination: previewContactDestination(name: "Private Contact Test Second",
-                                                        username: "privatecontacttest-2"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine])
-}
-
-#Preview("Contact, address changed") {
-    previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine, previewWarning(
-                    1, .caution,
-                    "This contact's address changed since you last paid them. Check with them before you send.")])
-        .dynamicTypeSize(.accessibility3)
-}
-
-#Preview("Contact, after Max, rest stays") {
-    previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 40_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine], stays: .movable(12_345_000_000))
-}
-
-#Preview("Contact, after Max, unmovable rest") {
-    previewSheet(route: .identityShieldedToContact, destination: previewContactDestination(), amount: 40_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine], stays: .unmovableRemainder(90_000_000))
-}
 
 /// "~" before fee and total, "about" for VoiceOver, no note under the fee.
 #Preview("Ready, estimated fee") { previewSheet(route: .platformToCore) }

@@ -26,19 +26,16 @@ enum ContactPaymentOutcome: Equatable {
     case inFlight
     /// The plan no longer holds: nothing was sent or held, and the payer reviews again on Send (AC-14).
     case backToSend
-    /// Another tip of the wallet is being sent, or an earlier payment to the recipient is unresolved: a second
-    /// review tells which (`anotherPaymentSending` or `earlierPaymentMayArrive`, AC-15).
-    case needsSecondReview
     case notSent(NotSentReason)
 
     /// What the payer is shown for a tip that threw `error` after its SDK call. Whether it sent nothing is the one
     /// sent-nothing proof (`SpendFailureProof`, Rust's class), never the case: an error the wallet does not class as
     /// not sent is in progress whatever `map` names, and an error it classes not sent is never in progress (AC-16,
-    /// AC-17). A pending tip is the exception the second review decides (`needsSecondReview`, AC-15): its case is one
-    /// another payment causes, which the proof never reads as sent nothing.
+    /// AC-17). A pending tip is the exception: its case is one another payment causes, which the proof never reads as
+    /// sent nothing, and it is never offered Retry, since the earlier payment may be this same one (AC-15).
     static func outcome(ofTipError error: PlatformWalletError) -> ContactPaymentOutcome {
         let table = map(error)
-        if table == .needsSecondReview { return table }
+        if case .shieldedTipPending = error { return table }
         guard SpendFailureProof.sentNothing(error, afterSpendCall: true) else { return .inFlight }
         return table == .inFlight ? .notSent(.failed) : table
     }
@@ -55,7 +52,9 @@ enum ContactPaymentOutcome: Equatable {
         case .shieldedTipRecipientMismatch: return .notSent(.contactUsernameMoved)
         case .shieldedTipNameNotFound: return .notSent(.contactNameGone)
         case .shieldedTipNoShieldedAddress: return .notSent(.contactNoAddress)
-        case .shieldedTipPending: return .needsSecondReview
+        // An earlier payment to the recipient is not settled; it may be this same one, so no Retry (AC-15). Whether
+        // it executed or failed, no later read tells (`shieldedTipPending`'s contract).
+        case .shieldedTipPending: return .notSent(.earlierPaymentMayArrive)
         case .shieldedPlanChanged: return .backToSend
         // The paying account's own address, or an input the wallet refuses (OD-39).
         case .invalidParameter: return .notSent(.contactCannotBePaid)

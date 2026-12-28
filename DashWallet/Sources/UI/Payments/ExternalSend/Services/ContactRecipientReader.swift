@@ -167,7 +167,7 @@ final class ContactRecipientReader: ContactRecipientReading {
              .notSent(.balanceChanged), .notSent(.failed), .notSent(.contactAddressChanged),
              .notSent(.anotherPaymentSending), .notSent(.contactNotEstablished),
              .notSent(.earlierPaymentMayArrive), .notSent(.contactCannotBePaid), .notSent(.notActiveOnNetwork),
-             .notSent(.contactScopeChanged), .notSent(.identityUnverified), .sent, .inFlight, .backToSend, .needsSecondReview:
+             .notSent(.contactScopeChanged), .notSent(.identityUnverified), .sent, .inFlight, .backToSend:
             return .couldNotBeChecked
         }
     }
