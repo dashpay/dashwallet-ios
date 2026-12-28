@@ -216,6 +216,9 @@ struct TxReclassifyWhereToChangeScreen: View {
     let onClose: () -> Void
     @StateObject private var preview: TxDetailViewModel
 
+    /// The least height the preview gets before the sheet scrolls instead.
+    private static let previewMinHeight: CGFloat = 320
+
     init(transaction: Transaction, onClose: @escaping () -> Void) {
         self.onClose = onClose
         _preview = StateObject(wrappedValue: TxDetailViewModel(model: TxDetailModel(transaction: transaction)))
@@ -227,57 +230,69 @@ struct TxReclassifyWhereToChangeScreen: View {
                 DashUIKit.NavigationBarElement.close.button(action: onClose)
             })
 
-            Text(String(localized: "Where can I change the tax category?", comment: "Reclassify transactions: where to change the tax category screen"))
-                .font(Font(UIFont.dw_font(forTextStyle: .title2)).weight(.bold))
-                .foregroundColor(Color(uiColor: .dw_label()))
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 20)
+            // The texts and the preview scroll together, so at a large text size
+            // or in a short window nothing is cut off. The preview keeps a height
+            // it can be read at and takes the rest of the sheet when there is room.
+            GeometryReader { sheet in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(String(localized: "Where can I change the tax category?", comment: "Reclassify transactions: where to change the tax category screen"))
+                            .font(Font(UIFont.dw_font(forTextStyle: .title2)).weight(.bold))
+                            .foregroundColor(Color(uiColor: .dw_label()))
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, 20)
 
-            Text(String(localized: "These classifications will be reflected on the CSV export that can be used for import into tax reporting services.",
-                                   comment: "Tax category help: explanation text. CSV export = the transaction history file the app exports."))
-                .font(Font(UIFont.dw_font(forTextStyle: .subheadline)))
-                .foregroundColor(Color(uiColor: .dw_secondaryText()))
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                        Text(String(localized: "These classifications will be reflected on the CSV export that can be used for import into tax reporting services.",
+                                               comment: "Tax category help: explanation text. CSV export = the transaction history file the app exports."))
+                            .font(Font(UIFont.dw_font(forTextStyle: .subheadline)))
+                            .foregroundColor(Color(uiColor: .dw_secondaryText()))
+                            .padding(.horizontal, 20)
+                            .padding(.top, 8)
 
-            // The preview below is decorative and hidden from VoiceOver, so
-            // the answer is also given in words.
-            Text(String(localized: "Open the transaction's details and tap Tax Category to change it.",
-                                   comment: "Reclassify transactions: where to change the tax category screen"))
-                .font(Font(UIFont.dw_font(forTextStyle: .subheadline)).weight(.semibold))
-                .foregroundColor(Color(uiColor: .dw_label()))
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                        // The preview below is decorative and hidden from VoiceOver, so
+                        // the answer is also given in words.
+                        Text(String(format: String(localized: "Open the transaction's details and tap %@ to change it.",
+                                                   comment: "Reclassify transactions: where to change the tax category screen. %@ is the title of the Tax Category row on the transaction details screen, already translated."),
+                                    TxDetailModel.taxCategoryRowTitle))
+                            .font(Font(UIFont.dw_font(forTextStyle: .subheadline)).weight(.semibold))
+                            .foregroundColor(Color(uiColor: .dw_label()))
+                            .padding(.horizontal, 20)
+                            .padding(.top, 8)
 
-            GeometryReader { geometry in
-                let width = max(0, geometry.size.width - 80)
-                let height = max(0, geometry.size.height - 40)
-                // Laid out at the full sheet width, as the screen itself is,
-                // then scaled down to fit, so nothing truncates.
-                let scale = width / (geometry.size.width + 40)
-                // With too little room (a small phone at an accessibility
-                // text size, where the texts above take the height) the
-                // preview is left out rather than given a negative frame.
-                if width >= 1, height >= 1, scale > 0 {
-                    TxDetailScreen(viewModel: preview, chrome: .none, onClose: {}, contactReturn: nil, openURL: { _ in })
-                        // Starts scrolled to the end, where the Tax Category row
-                        // sits above only the action rows, so a long address list
-                        // or a short sheet can't push it out of view. Content
-                        // shorter than the preview stays top-aligned.
-                        .defaultScrollAnchor(.bottom, for: .initialOffset)
-                        .frame(width: width / scale, height: height / scale)
-                        .scaleEffect(scale, anchor: .topLeading)
-                        .frame(width: width, height: height, alignment: .topLeading)
-                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
-                        .padding(.top, 40)
-                        .padding(.horizontal, 40)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                        GeometryReader { geometry in
+                            let width = max(0, geometry.size.width - 80)
+                            let height = max(0, geometry.size.height - 40)
+                            // Laid out at the full sheet width, as the screen itself is,
+                            // then scaled down to fit, so nothing truncates.
+                            let scale = width / (geometry.size.width + 40)
+                            // With too little room (a small phone at an accessibility
+                            // text size, where the texts above take the height) the
+                            // preview is left out rather than given a negative frame.
+                            if width >= 1, height >= 1, scale > 0 {
+                                TxDetailScreen(viewModel: preview, chrome: .none, onClose: {}, contactReturn: nil, openURL: { _ in })
+                                    // Starts scrolled to the end, where the Tax Category row
+                                    // sits above only the action rows, so a long address list
+                                    // or a short sheet can't push it out of view. Content
+                                    // shorter than the preview stays top-aligned.
+                                    .defaultScrollAnchor(.bottom, for: .initialOffset)
+                                    .frame(width: width / scale, height: height / scale)
+                                    .scaleEffect(scale, anchor: .topLeading)
+                                    .frame(width: width, height: height, alignment: .topLeading)
+                                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
+                                    .padding(.top, 40)
+                                    .padding(.horizontal, 40)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 30))
+                        .clipShape(RoundedRectangle(cornerRadius: 30))
+                        .padding(20)
+                        .frame(minHeight: Self.previewMinHeight, maxHeight: .infinity)
+                    }
+                    .frame(minHeight: sheet.size.height, alignment: .top)
                 }
             }
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 30))
-            .clipShape(RoundedRectangle(cornerRadius: 30))
-            .padding(20)
         }
         .background(Color(uiColor: .dw_secondaryBackground()).ignoresSafeArea())
     }

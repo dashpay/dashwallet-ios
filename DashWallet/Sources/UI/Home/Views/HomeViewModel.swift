@@ -252,9 +252,16 @@ class HomeViewModel: ObservableObject {
     /// and the privacy-preserving range scan.
     private let evonodeEpochBlocksMonitor: EvonodeEpochBlocksMonitor
     
-    /// Set once, the first time this version reads the activation date: from
-    /// then on the date is that moment, not the first launch of the app.
+    /// Set once, at the first launch of this version: from then on the date is
+    /// that moment, not the first launch of the app.
     private static let reclassifyRestartedForNewTransactionsKey = "DW_RECLASSIFY_RESTARTED_FOR_NEW_TRANSACTIONS"
+
+    private static func restartReclassifyClockOnce() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: reclassifyRestartedForNewTransactionsKey) else { return }
+        defaults.set(true, forKey: reclassifyRestartedForNewTransactionsKey)
+        DWGlobalOptions.sharedInstance().dateReclassifyYourTransactionsFlowActivated = Date()
+    }
 
     /// When the one-time reclassify sheet started watching for transactions.
     /// The sheet is for a transaction that arrives after the update, not for
@@ -266,13 +273,6 @@ class HomeViewModel: ObservableObject {
     /// transaction).
     private var reclassifyTransactionsActivatedAt: Date {
         let options = DWGlobalOptions.sharedInstance()
-        let defaults = UserDefaults.standard
-        if !defaults.bool(forKey: Self.reclassifyRestartedForNewTransactionsKey) {
-            defaults.set(true, forKey: Self.reclassifyRestartedForNewTransactionsKey)
-            let now = Date()
-            options.dateReclassifyYourTransactionsFlowActivated = now
-            return now
-        }
         if let date = options.dateReclassifyYourTransactionsFlowActivated {
             return date
         }
@@ -312,6 +312,14 @@ class HomeViewModel: ObservableObject {
         self.evonodeEpochBlocksMonitor = evonodeEpochBlocksMonitor
         syncModel.networkStatusDidChange = { status in
             self.recalculateHeight()
+        }
+
+        // The one-time restart of the reclassify clock happens here, before
+        // the first load below, so a payment that lands while the app starts
+        // is dated after it. Fixture sources leave the live wallet's flag and
+        // date alone.
+        if transactionSource.isLiveWalletSource {
+            Self.restartReclassifyClockOnce()
         }
 
         self.setupMetadataProviders()

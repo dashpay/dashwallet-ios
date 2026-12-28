@@ -1177,8 +1177,14 @@ extension TxDetailModel {
         return model
     }
 
+    /// The row's title. The reclassify help names this row in words, so both
+    /// read it here and always show the same, translated, label.
+    static var taxCategoryRowTitle: String {
+        String(localized: "Tax Category", comment: "Transaction details: row title of the category this transaction is counted as for taxes (e.g. income, expense).")
+    }
+
     var taxCategory: DWTitleDetailCellModel {
-        let title = String(localized: "Tax Category", comment: "Transaction details: row title of the category this transaction is counted as for taxes (e.g. income, expense).")
+        let title = Self.taxCategoryRowTitle
         let detail = txTaxCategory.stringValue
         let model = DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         return model
