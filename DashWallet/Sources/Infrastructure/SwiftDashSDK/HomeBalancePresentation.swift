@@ -3,10 +3,13 @@ struct HomeBalancePresentation {
     let transparentDuffs: UInt64?
     let platformState: PlatformBalanceState
     let shieldedCredits: UInt64?
+    /// Held by payments in progress: shown beside the Shielded balance, in no total.
+    var shieldedHeldCredits: UInt64 = 0
     let showsPlatformBalance: Bool
 
     var platformDuffs: UInt64? { platformState.credits.map { $0 / 1_000 } }
     var shieldedDuffs: UInt64? { shieldedCredits.map { $0 / 1_000 } }
+    var shieldedHeldText: String? { ShieldedHeldAmount.text(heldCredits: shieldedHeldCredits) }
     var isPartial: Bool {
         transparentDuffs == nil || shieldedDuffs == nil
             || (showsPlatformBalance && platformDuffs == nil)

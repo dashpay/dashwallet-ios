@@ -65,6 +65,7 @@ struct HomeBalanceView: View {
             transparentDuffs: viewModel.value,
             platformState: platformSync.platformBalanceState,
             shieldedCredits: platformSync.shieldedBalanceState.credits,
+            shieldedHeldCredits: platformSync.shieldedHeldCredits,
             showsPlatformBalance: showsPlatformBalance)
     }
 
@@ -246,6 +247,7 @@ struct HomeBalanceView: View {
                 title: ChainNetwork.shielded.balanceName,
                 duffs: balance.shieldedDuffs,
                 isSyncing: shieldedSync.isSyncing || platformSync.isShieldedBalanceReconciling,
+                note: balance.shieldedHeldText,
                 infoAction: { onInfo(.shielded) })
         }
         .padding(.horizontal, 12)
@@ -276,6 +278,7 @@ struct HomeBalanceView: View {
         title: String,
         duffs: UInt64?,
         isSyncing: Bool = false,
+        note: String? = nil,
         infoAction: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 8) {
@@ -310,6 +313,12 @@ struct HomeBalanceView: View {
                     )
                         .font(.caption2)
                         .foregroundColor(.white.opacity(0.7))
+                    if let note {
+                        Text(note)
+                            .font(.caption2)
+                            .foregroundColor(.white.opacity(0.7))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 8)
                 if let duffs {

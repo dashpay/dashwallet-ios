@@ -10328,6 +10328,9 @@
         }
       }
     },
+    "%@ DASH held by a payment in progress" : {
+      "comment" : "Home, Internal transfer and Sync Info: note under the Shielded balance. The amount is not in the balance and cannot be spent until the payment settles. %@ = the held amount, a number of Dash. Held = kept back, a past participle."
+    },
     "%@ DASH is still confirming." : {
       "comment" : "Send › Amount step: error when the amount fits only once incoming funds confirm. %@ = a Dash amount without its sign (e.g. 0.25).",
       "localizations" : {

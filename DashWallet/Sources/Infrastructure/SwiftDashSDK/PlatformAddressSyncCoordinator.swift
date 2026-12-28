@@ -143,6 +143,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     @Published public private(set) var platformBalance: UInt64 = 0
     @Published public private(set) var platformBalanceState: PlatformBalanceState = .unavailable
     @Published public private(set) var shieldedBalanceState: ShieldedBalanceState = .unavailable
+    /// Shielded credits that payments in progress hold, of the same reading as
+    /// `shieldedBalanceState`. They are not in the balance and cannot be spent.
+    @Published public private(set) var shieldedHeldCredits: UInt64 = 0
     @Published public private(set) var shieldedInitializationError: String?
     @Published public private(set) var shieldedRecoveryError: String?
     /// Numeric compatibility for amount calculations, gated by availability at
@@ -219,6 +222,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var syncEventCancellable: AnyCancellable?
     private var syncStateCancellable: AnyCancellable?
     private var shieldedEventCancellable: AnyCancellable?
+    private var shieldedReadingCancellable: AnyCancellable?
     private var shieldedFreshnessTask: Task<Void, Never>?
     /// Same-seed identity recovery left running by a start that did not await
     /// it (`identityRecoveryInBackground`), an awaited start's run, and asked
@@ -288,6 +292,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     self?.enableAdvancedModeIfFunded(balance: credits)
                 }
             }
+            .store(in: &balanceObservers)
+        shieldedBalances.$heldCredits
+            .sink { [weak self] held in self?.shieldedHeldCredits = held }
             .store(in: &balanceObservers)
         shieldedBalances.$state
             .sink { [weak self] state in
@@ -369,8 +376,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 }
                 switch account.source {
                 case .noHistory: return .unavailable
-                case .restored: return .restored(account.spendableCredits)
-                case .scannedThisSession: return .refreshed(account.spendableCredits)
+                case .restored: return .restored(account.spendableCredits, held: account.reservedCredits)
+                case .scannedThisSession: return .refreshed(account.spendableCredits, held: account.reservedCredits)
                 }
             }
         }
@@ -1551,6 +1558,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         detachPlatformSubscriptions()
         shieldedEventCancellable?.cancel()
         shieldedEventCancellable = nil
+        shieldedReadingCancellable?.cancel()
+        shieldedReadingCancellable = nil
         shieldedSyncStateCancellable?.cancel()
         shieldedSyncStateCancellable = nil
         shieldedFreshnessTask?.cancel()
@@ -2073,7 +2082,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
            result.success,
            !result.skipped,
            !result.cooldownSkip {
-            shieldedBalances.accept(credits: result.balance)
+            acceptShieldedBalance(syncedCredits: result.balance, manager: manager, walletId: walletId)
             latestObservedShieldedBalance = result.balance
             lastFullShieldedSyncAt = Date()
         }
@@ -2098,6 +2107,21 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 Task { @MainActor in
                     await ShieldedTxLookup.shared.refresh(reason: "shielded-sync-completed")
                 }
+            }
+
+        // Between the passes the SDK pushes a reading whenever a payment takes
+        // notes or gives them back.
+        shieldedReadingCancellable = manager.$shieldedBalances
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak manager] updates in
+                guard let self, let manager,
+                      self.walletManager === manager,
+                      let network = self.runningNetwork,
+                      self.isSelectedWalletScope(walletId: walletId, network: network),
+                      // The next pass with funds, or the end of the retries, ends it.
+                      !self.isShieldedBalanceReconciling,
+                      let reading = Self.shieldedReading(updates[walletId]) else { return }
+                self.shieldedBalances.acceptPushed(reading)
             }
 
         // Seed the shielded funding-tx → locked-amount map (for the home tx
@@ -2174,7 +2198,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
         if isShieldedBalanceReconciling {
             guard result.balance > 0 else { return }
-            finishShieldedBalanceReconciliation(with: result.balance)
+            finishShieldedBalanceReconciliation(with: result.balance, manager: manager, walletId: result.walletId)
             return
         }
 
@@ -2183,18 +2207,30 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // user's remaining funds appear to vanish. Hold the previous snapshot
         // only when this pass actually discovered newly-spent notes; ordinary
         // zero balances still publish immediately.
-        if result.balance == 0, result.newlySpent > 0, shieldedBalance > 0 {
+        if result.balance == 0, result.newlySpent > 0, shieldedBalances.holdsFunds {
             isShieldedBalanceReconciling = true
             Self.logger.info(
                 "🛡️ SHIELD :: holding transient zero after \(result.newlySpent, privacy: .public) newly-spent note(s)")
-            scheduleShieldedBalanceReconciliation(using: manager)
+            scheduleShieldedBalanceReconciliation(using: manager, walletId: result.walletId)
             return
         }
 
-        shieldedBalances.accept(credits: result.balance)
+        acceptShieldedBalance(syncedCredits: result.balance, manager: manager, walletId: result.walletId)
     }
 
-    private func scheduleShieldedBalanceReconciliation(using manager: PlatformWalletManager) {
+    private func acceptShieldedBalance(syncedCredits: UInt64, manager: PlatformWalletManager, walletId: Data) {
+        shieldedBalances.accept(.afterSync(
+            syncedCredits: syncedCredits, pushed: Self.shieldedReading(manager.shieldedBalances[walletId])))
+    }
+
+    /// The spendable and the held credits of one update; nil while the SDK
+    /// does not know the balance.
+    private static func shieldedReading(_ update: ShieldedBalanceUpdate?) -> ShieldedBalanceReading? {
+        guard let update, let credits = update.ordinaryBalance else { return nil }
+        return .refreshed(credits, held: update.ordinaryReservedCredits)
+    }
+
+    private func scheduleShieldedBalanceReconciliation(using manager: PlatformWalletManager, walletId: Data) {
         shieldedReconciliationTask?.cancel()
         shieldedReconciliationTask = Task { [weak self] in
             // The background loop sleeps for 60 seconds. These bounded kicks
@@ -2221,12 +2257,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             guard let self, self.isShieldedBalanceReconciling else { return }
             Self.logger.info("🛡️ SHIELD :: reconciliation window ended with zero balance")
             self.finishShieldedBalanceReconciliation(
-                with: self.latestObservedShieldedBalance)
+                with: self.latestObservedShieldedBalance, manager: manager, walletId: walletId)
         }
     }
 
-    private func finishShieldedBalanceReconciliation(with balance: UInt64) {
-        shieldedBalances.accept(credits: balance)
+    private func finishShieldedBalanceReconciliation(
+        with balance: UInt64, manager: PlatformWalletManager, walletId: Data
+    ) {
+        acceptShieldedBalance(syncedCredits: balance, manager: manager, walletId: walletId)
         isShieldedBalanceReconciling = false
         shieldedReconciliationTask?.cancel()
         shieldedReconciliationTask = nil
