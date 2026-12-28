@@ -318,19 +318,27 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         creditsRetries[RetryKey(scope), default: 0] < Self.creditsRetryLimit
     }
 
-    /// Reads the scope's identity credits from Platform, waiting at most the reader's time limit: the credits it
-    /// answered, nil when it failed or did not answer in time. A read that does not answer in time is left to finish on
-    /// its own, and what it answers later reaches the next decision.
+    /// Reads the scope's identity credits from Platform, waiting at most the reader's time limit counted from the
+    /// read's start: the credits it answered, nil when it failed or did not answer before that deadline. An answer
+    /// that arrives after the deadline is not used, even when the timer has not run yet. A read that does not answer in
+    /// time is left to finish on its own, and what it answers later reaches the next decision.
     @discardableResult
     private func readCreditsWithinLimit(_ scope: IdentityShieldedScope) async -> UInt64? {
+        let deadline = clock.now.addingTimeInterval(ProfileShieldedAddressReader.timeLimit)
         let ended = ReadEnd()
         return await withCheckedContinuation { (continuation: CheckedContinuation<UInt64?, Never>) in
             ended.continuation = continuation
-            Task { @MainActor [sources] in
-                ended.resume(with: await sources.readIdentityCredits(scope))
+            Task { @MainActor [sources, clock, log] in
+                let credits = await sources.readIdentityCredits(scope)
+                if clock.now < deadline {
+                    ended.resume(with: credits)
+                } else if ended.resume(with: nil) {
+                    log("creditsCheck read timedOut")
+                }
             }
             Task { @MainActor [clock, log] in
-                await clock.sleep(seconds: ProfileShieldedAddressReader.timeLimit)
+                let remaining = deadline.timeIntervalSince(clock.now)
+                if remaining > 0 { await clock.sleep(seconds: remaining) }
                 if ended.resume(with: nil) { log("creditsCheck read timedOut") }
             }
         }

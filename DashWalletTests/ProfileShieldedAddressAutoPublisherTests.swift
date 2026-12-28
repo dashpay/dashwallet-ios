@@ -755,6 +755,37 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         heldRead = nil
     }
 
+    func testACreditsAnswerAfterTheDeadlineIsNotUsedEvenBeforeTheTimerRuns() async {
+        _ = ready()
+        holdCreditsRead = true
+        await tick()
+        XCTAssertNotNil(heldRead, "the read before the write did not start")
+        // The limit passed while the timer had no chance to run: its sleep is still pending.
+        clock.now += ProfileShieldedAddressReader.timeLimit + 1
+        holdCreditsRead = false
+        heldRead?.resume()
+        heldRead = nil
+        await settle()
+        XCTAssertTrue(store.executions.isEmpty, "a credits answer after the deadline let the write go on")
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsCheck read timedOut"))
+    }
+
+    func testTheCreditsDeadlineCountsFromTheReadsStartNotFromTheTimersStart() async {
+        _ = ready()
+        holdCreditsRead = true
+        await tick()
+        // The timer task gets to run only after 20 s of the limit passed.
+        clock.now += 20
+        await settle()
+        XCTAssertFalse(lines.contains("AUTO-PUBLISH creditsCheck read timedOut"))
+        await pass(ProfileShieldedAddressReader.timeLimit - 20)
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsCheck read timedOut"),
+                      "the time limit restarted when the timer task ran")
+        holdCreditsRead = false
+        heldRead?.resume()
+        heldRead = nil
+    }
+
     /// Roman, 2026-12-28 (ledger #64): the baseline is Platform's answer right before the write, never a balance the
     /// app saw earlier.
     func testCreditsThatArrivedBeforeTheWriteAreTheBaselineAndGiveNoExtraWrite() async {
