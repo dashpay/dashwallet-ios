@@ -628,7 +628,8 @@ class Transaction: TransactionDataItem, Identifiable {
         }
         let isReadLive = dashPayPayment != nil || shieldedTransferAmountDuffs != nil || platformFundingAmountDuffs != nil || identityFundingAmountDuffs != nil
         let amount = isReadLive ? dashAmount : _dashAmount
-        return metadata?.fiatAmountString(from: amount) ?? String(localized: "Not available", comment: "")
+        return metadata?.fiatAmountString(from: amount) ?? String(localized: "Not available",
+            comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.")
     }
 
     var iconName: String {
