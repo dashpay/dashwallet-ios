@@ -13,14 +13,6 @@
 import Foundation
 import SwiftDashSDK
 
-extension String {
-    /// DPNS labels render without the implied ".dash" parent domain
-    /// (visual only — stored values keep the full name).
-    var withoutDashSuffix: String {
-        hasSuffix(".dash") ? String(dropLast(5)) : self
-    }
-}
-
 /// Relationship between the current user's identity and a contact
 /// identity, derived from the persisted contact-request rows:
 /// a `(owner, contact)` pair with BOTH direction rows is established;
