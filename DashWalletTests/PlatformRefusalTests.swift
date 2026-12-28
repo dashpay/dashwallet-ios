@@ -335,6 +335,14 @@ final class PlatformRefusalTests: XCTestCase {
             PlatformRefusal.userMessage(for: PlatformWalletError.keyExchangeReadNotSettled("raw", payment: notSent)))
     }
 
+    /// It names a request that did arrive, so the general "Nothing was sent." would contradict it.
+    func testShouldSayWhichRequestArrivedWhenAPublicOneWasDelivered() throws {
+        let message = try XCTUnwrap(PlatformRefusal.userMessage(
+            for: PlatformWalletError.publicContactRequestAlreadyDelivered("raw text", payment: notSent)))
+        XCTAssertFalse(message.contains("raw text"), message)
+        XCTAssertFalse(message.contains("Nothing was sent."), message)
+    }
+
     func testShouldWordAHeldShieldedBalanceAsEveryPaymentScreenDoes() {
         XCTAssertEqual(
             PlatformRefusal.userMessage(for: PlatformWalletError.shieldedBalanceHeld("raw", payment: notSent)),

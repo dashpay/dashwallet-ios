@@ -337,7 +337,8 @@ enum SendOutcome {
              .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
              .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
              .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged, .keyExchangeRequestsUsedUp,
-             .contactInfoNotFullyReadable, .shieldedBalanceHeld:
+             .contactInfoNotFullyReadable, .shieldedBalanceHeld, .publicContactRequestAlreadyDelivered,
+             .unfinishedAssetLocks:
             return .inFlight
         }
     }

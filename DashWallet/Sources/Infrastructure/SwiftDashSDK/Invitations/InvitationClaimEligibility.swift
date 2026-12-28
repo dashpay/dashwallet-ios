@@ -116,6 +116,9 @@ enum InvitationClaimEligibility {
 enum IdentityRegistrationLocks {
     /// The asset-lock funding type of an identity registration.
     static let registrationFundingType = 0
+    /// The slot of a registration lock rebuilt from the chain (Rust's `u32::MAX`), until a resume records the one it
+    /// takes (dashpay/platform#8003).
+    static let unknownIdentityIndexRaw: Int32 = -1
 
     /// Paid, not finished: every status but Consumed (4) and DrainCompleted
     /// (6). Built (0) counts: the launch catch-up re-broadcasts it, and its
@@ -130,18 +133,21 @@ enum IdentityRegistrationLocks {
         return !status.isComplete
     }
 
-    /// The oldest unfinished registration lock for `identityIndex`. The
+    /// The oldest unfinished registration lock for `identityIndex`, or for a
+    /// slot not known yet: the SDK resumes such a lock at any free slot, so it
+    /// is a payment for this one too, never a reason to pay again. The
     /// original payment is chosen on purpose: a wallet hit by a double
     /// registration may hold two, and resuming the newer one would strand
     /// the first payment again.
     @MainActor
     static func unfinished(walletId: Data, identityIndex: UInt32, in context: ModelContext) throws -> PersistentAssetLock? {
         let index = Int32(bitPattern: identityIndex)
+        let unknownIndex = unknownIdentityIndexRaw
         let fundingType = registrationFundingType
         let descriptor = FetchDescriptor<PersistentAssetLock>(
             predicate: #Predicate { row in
                 row.walletId == walletId
-                    && row.identityIndexRaw == index
+                    && (row.identityIndexRaw == index || row.identityIndexRaw == unknownIndex)
                     && row.fundingTypeRaw == fundingType
             },
             sortBy: [SortDescriptor(\.createdAt, order: .forward)])
