@@ -323,23 +323,20 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         /// The profile coordinator: its writes and pending saves are another write; a save never carries the address.
         let profileCoordinator: DWProfileUpdateCoordinator
         let hasRegisteredUsername: @MainActor (IdentityShieldedScope) -> Bool
-        /// The identity's credits as the app last saw them, and a read of them from Platform that answers the credits
-        /// it read, nil when it failed or did not run.
-        let identityCredits: @MainActor (IdentityShieldedScope) -> UInt64?
+        /// A read of the identity's credits from Platform that answers the credits it read, nil when it failed or did
+        /// not run.
         let readIdentityCredits: @MainActor (IdentityShieldedScope) async -> UInt64?
         let log: (String) -> Void
 
         init(reader: ProfileShieldedAddressStateReading, record: ProfileShieldedAddressPublishRecord,
              profileCoordinator: DWProfileUpdateCoordinator,
              hasRegisteredUsername: @escaping @MainActor (IdentityShieldedScope) -> Bool,
-             identityCredits: @escaping @MainActor (IdentityShieldedScope) -> UInt64? = { _ in nil },
              readIdentityCredits: @escaping @MainActor (IdentityShieldedScope) async -> UInt64? = { _ in nil },
              log: @escaping (String) -> Void = { DWLogger.log($0) }) {
             self.reader = reader
             self.record = record
             self.profileCoordinator = profileCoordinator
             self.hasRegisteredUsername = hasRegisteredUsername
-            self.identityCredits = identityCredits
             self.readIdentityCredits = readIdentityCredits
             self.log = log
         }
@@ -356,12 +353,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     let info = DWCurrentUserIdentityInfo.shared
                     return hasRegisteredUsername(scope: scope, snapshotIdentityId: info.identityId,
                                                  usernames: info.usernames)
-                },
-                // The one place the app holds the identity's credits, as Platform last answered them this session (no
-                // cache); a read that changes them posts `.DWDashPayRegistrationStatusUpdated`, which ticks the
-                // auto-publisher.
-                identityCredits: { scope in
-                    identityCredits(scope: scope, snapshot: DWCurrentUserIdentityInfo.shared.refreshedSnapshot())
                 },
                 readIdentityCredits: { scope in
                     let host = SwiftDashSDKHost.shared
@@ -408,14 +399,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 log("creditsRead failed error=\(type(of: error))")
                 return nil
             }
-        }
-
-        /// The credits Platform answered this session for the snapshot's identity (never its cached balance), which
-        /// count only when the snapshot is of the scope's identity: after a switch of wallet or identity the snapshot
-        /// may still hold the one before.
-        static func identityCredits(scope: IdentityShieldedScope,
-                                    snapshot: DWCurrentUserIdentityInfo.Snapshot) -> UInt64? {
-            snapshot.identityId == scope.identityId ? snapshot.networkReadCredits : nil
         }
 
         /// The identity snapshot's usernames count only when the snapshot is of the scope's identity: after a switch
@@ -482,7 +465,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 isOtherWriteInFlight: { [weak profileCoordinator] in
                     profileCoordinator?.isWriting == true || profileCoordinator?.savePending == true
                 },
-                identityCredits: autoPublish.identityCredits,
                 readIdentityCredits: autoPublish.readIdentityCredits),
             log: autoPublish.log)
         #endif

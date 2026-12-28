@@ -64,14 +64,13 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         autoPublish: .init(
             reader: reader, record: record, profileCoordinator: profileCoordinator,
             hasRegisteredUsername: { [unowned self] _ in self.hasUsername },
-            identityCredits: { [unowned self] _ in self.credits },
             readIdentityCredits: { [unowned self] _ in
                 self.creditsReads += 1
                 return self.credits
             },
             log: { [unowned self] in self.lines.append($0) }))
     private var creditsReads = 0
-    /// The identity's credits as the app sees them, and as a read from Platform answers them.
+    /// The identity's credits as a read from Platform answers them.
     private var credits: UInt64? = 1_000
 
     override func setUp() {
@@ -210,16 +209,19 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         XCTAssertTrue(record.hasCreditsMessage(scope))
         writer.error = nil
         reader.results = [reader.fallback, .reading(ShieldedAddressReading(address: .own, profileExists: true))]
-        // A read that changes the identity's credits posts the registration status; with no rise nothing is written.
-        center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
-        await settle()
-        XCTAssertEqual(writer.writes.count, 1, "a credits read with no rise led to a retry")
+        let topUp = IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
+                                             balanceAfter: 1_000, suppliedCredits: 1_000)
+        // Another screen's credits read posts the registration status: it only ticks.
         credits = 150
         center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
         await settle()
+        XCTAssertEqual(writer.writes.count, 1, "a rise the publisher did not read itself led to a retry")
+        // A completed top-up makes the publisher read the credits itself.
+        topUp.post(to: center)
+        await settle()
         XCTAssertEqual(writer.writes.count, 2, "the rise of the credits did not lead to a retry")
         credits = 400
-        center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
+        topUp.post(to: center)
         await settle()
         XCTAssertEqual(writer.writes.count, 2, "a rise after a written retry wrote again")
     }
@@ -240,25 +242,6 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         await settle()
         XCTAssertEqual(creditsReads, readsAfterRefusal + 2, "the foreground did not read the credits")
-    }
-
-    func testTheIdentityCreditsArePlatformsAnswerForTheScopesIdentityNeverTheCache() {
-        let scope = IdentityShieldedScope(walletId: walletId, network: "1", identityId: Data(repeating: 1, count: 32),
-                                          identityIndex: 0, managerInstance: ObjectIdentifier(manager))
-        func snapshot(identity: Data, cached: UInt64?, platform: UInt64?) -> DWCurrentUserIdentityInfo.Snapshot {
-            DWCurrentUserIdentityInfo.Snapshot(
-                balanceCredits: cached, networkReadCredits: platform, identityId: identity, identityIdHex: nil,
-                username: nil, usernames: [], displayName: nil, avatarURL: nil, publicMessage: nil)
-        }
-        typealias Dependencies = PlatformAddressSyncCoordinator.AutoPublishDependencies
-        XCTAssertEqual(Dependencies.identityCredits(scope: scope, snapshot: snapshot(identity: scope.identityId,
-                                                                                     cached: 500, platform: 0)), 0)
-        XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshot: snapshot(identity: scope.identityId,
-                                                                                   cached: 500, platform: nil)),
-                     "a cached balance counted with no Platform answer")
-        XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshot: snapshot(identity: Data(repeating: 2, count: 32),
-                                                                                   cached: nil, platform: 700)),
-                     "another identity's credits counted")
     }
 
     func testTheCreditsReadRunsOnlyForTheHostsWalletAndNetworkReadsTheScopesIdentityAndAnswersWhatItRead() async {

@@ -78,20 +78,21 @@ and that every write after an `await` checks against a wipe ticket.
   A mark (the profile was proved to name the own address, another one, or a value that is not an
   address) ends the automatic publish for that scope for good.
 - **A rise of the credits after a credits refusal.** After a write Platform refused for credits,
-  any rise of that identity's credits the app sees, in the refusal's wallet, allows one more
+  any rise of that identity's credits the publisher's own read answers, in the refusal's wallet, allows one more
   write in the run (MO-1236's credits criterion, Roman 2026-12-28). Whatever added the credits
   counts — the Top Up the credits banner opens, a Send, a top-up that ended «sent, not confirmed»
-  and landed later, a resumed lock — and the rule lives in one place, the publisher, over the
-  credits `DWCurrentUserIdentityInfo` holds for the identity as Platform last answered them in
-  the session (never a cache). Every write, the first and each retry, is preceded by a read of
+  and landed later, a resumed lock — and the rule lives in one place, the publisher, over only
+  what its own reads of the credits return within their 30 s (never a cache or another screen's
+  read: a rise another screen saw counts at the publisher's next own read), while the store's
+  scope is still the read's and no newer read decided the refusal. Every write, the first and each retry, is preceded by a read of
   the identity's credits from Platform (Roman 2026-12-28): with no answer within 30 s there is no
   write this time, the attempt (or the grant) is given back and the decision is taken again after
-  60 s, or at once when the store's scope changes. That answer is the baseline of a refusal, lowered to any lower credits seen since, so a
+  60 s, or at once when the store's scope changes. That answer is the baseline of a refusal, lowered to any lower credits read since, so a
   balance the app saw earlier never hides a top-up; a rise above it grants, so a top-up during the
   write counts. The
-  refusal waits from its outcome on, and the credits are read right then. The publisher checks on every tick (a read
-  that changes the credits posts the registration status, which ticks it), reads the credits
-  itself on a completed top-up and on the return to the foreground, and every 60 s five times,
+  refusal waits from its outcome on, and the credits are read right then. Each tick only ends a
+  refusal that no longer waits and keeps its reads scheduled; the publisher reads the credits
+  itself right after the refusal, on a completed top-up and on the return to the foreground, and every 60 s five times,
   then every five minutes (a top-up or the foreground starts the short reads again), while the
   refusal waits and its scope is the session's; each read waits at most 30 s. A refusal ends
   without a grant once the record or its wallet was cleared since its ticket, the scope is marked,

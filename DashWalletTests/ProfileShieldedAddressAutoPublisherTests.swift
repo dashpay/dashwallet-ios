@@ -79,8 +79,8 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
     /// When set, only this identity has a username.
     private var usernameIdentity: Data?
     private var otherWrite = false
-    /// The identity's credits as the app sees them; a read from Platform answers `creditsOnPlatform` when set, else
-    /// these, and makes its answer the seen value. A read fails while `creditsReadFails` is set.
+    /// The identity's credits; a read from Platform answers `creditsOnPlatform` when set, else
+    /// these, and makes its answer the value. A read fails while `creditsReadFails` is set.
     private var credits: UInt64? = 1_000
     private var creditsOnPlatform: UInt64?
     private var creditsReadFails = false
@@ -93,7 +93,6 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
                            self.hasUsername && (self.usernameIdentity.map { $0 == scope.identityId } ?? true)
                        },
                        isOtherWriteInFlight: { [unowned self] in self.otherWrite },
-                       identityCredits: { [unowned self] _ in self.credits },
                        readIdentityCredits: { [unowned self] _ in await self.readCredits() }),
         log: { [unowned self] in self.lines.append($0) })
 
@@ -101,12 +100,38 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
     private var holdCreditsRead = false
     private var heldRead: CheckedContinuation<Void, Never>?
 
-    /// Runs at the start of a credits read, before it waits.
-    private var onCreditsRead: (() -> Void)?
+    /// Run once at the start of the credits read of that number (from 1), before it waits, fails or answers.
+    private var atRead: [Int: () -> Void] = [:]
+
+    /// A completed top-up or the foreground: the publisher reads the credits now, and Platform answers `value`.
+    private func readNow(_ value: UInt64?, by publisher: ProfileShieldedAddressAutoPublisher? = nil) async {
+        credits = value
+        (publisher ?? autoPublisher).readCreditsIfARefusalWaits()
+        await settle()
+    }
+
+    /// A credits refusal of the active scope with Platform answering `value`; the store answers `outcomes` after it.
+    private func refused(at value: UInt64, then outcomes: [ProfileShieldedAddressAutomaticOutcome]) async
+        -> IdentityShieldedScope {
+        let active = ready()
+        credits = value
+        store.outcomes = [.refusedCredits] + outcomes
+        await tick()
+        return active
+    }
+
+    /// Starts an event read of the credits that answers only when the test resumes it.
+    private func heldEventRead() async -> CheckedContinuation<Void, Never>? {
+        holdCreditsRead = true
+        autoPublisher.readCreditsIfARefusalWaits()
+        await settle()
+        defer { (heldRead, holdCreditsRead) = (nil, false) }
+        return heldRead
+    }
 
     private func readCredits() async -> UInt64? {
         creditsReads += 1
-        onCreditsRead?()
+        atRead.removeValue(forKey: creditsReads)?()
         if holdCreditsRead { await withCheckedContinuation { heldRead = $0 } }
         guard !creditsReadFails else { return nil }
         if let creditsOnPlatform { credits = creditsOnPlatform }
@@ -283,9 +308,10 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.outcomes = [.refusedCredits]
         store.fallback = .refusedCredits
         await tick()
-        holdCreditsRead = true
-        credits = 150
-        await tick()
+        // The rise is read; the read before the granted write is held.
+        atRead[creditsReads + 2] = { [unowned self] in self.holdCreditsRead = true }
+        await readNow(150)
+        XCTAssertNotNil(heldRead, "the granted attempt did not read the credits before its write")
         otherWrite = true
         holdCreditsRead = false
         heldRead?.resume()
@@ -297,12 +323,10 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions, [active, active], "the grant was lost when the attempt yielded")
         // Two more rises spend the cap: the yielded attempt was not counted.
         for _ in 0..<2 {
-            credits = (credits ?? 0) + 10
-            await tick()
+            await readNow((credits ?? 0) + 10)
         }
         XCTAssertEqual(store.executions.count, 4)
-        credits = (credits ?? 0) + 10
-        await tick()
+        await readNow((credits ?? 0) + 10)
         XCTAssertEqual(store.executions.count, 4)
     }
 
@@ -563,7 +587,6 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
             store: store, reader: reader, record: record, clock: clock,
             sources: .init(hasRegisteredUsername: { [unowned self] _ in self.hasUsername },
                            isOtherWriteInFlight: { [unowned self] in self.otherWrite },
-                           identityCredits: { [unowned self] _ in self.credits },
                            readIdentityCredits: { [unowned self] _ in await self.readCredits() }),
             log: { [unowned self] in self.lines.append($0) })
     }
@@ -606,11 +629,10 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.outcomes = [.refusedCredits, .published]
         await tick()
         XCTAssertEqual(store.executions, [active])
-        credits = 150
-        await tick()
+        await readNow(150)
         XCTAssertEqual(store.executions, [active, active], "the rise did not lead to a retry")
         XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsRose attempt given back"))
-        credits = 300
+        await readNow(300)
         await tick(3)
         XCTAssertEqual(store.executions.count, 2, "a later rise after a written retry wrote again")
     }
@@ -624,8 +646,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
             await pass(60)
             await tick()
         }
-        credits = 90
-        await tick()
+        await readNow(90)
         XCTAssertEqual(store.executions, [active], "a retry without a rise of the credits")
     }
 
@@ -634,13 +655,12 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         credits = 100
         store.outcomes = [.refusedCredits, .refusedCredits, .published]
         await tick()
-        credits = 110
+        await readNow(110)
         await tick(3)
         XCTAssertEqual(store.executions.count, 2, "one rise gave more than one write")
         await tick()
         XCTAssertEqual(store.executions.count, 2)
-        credits = 120
-        await tick()
+        await readNow(120)
         XCTAssertEqual(store.executions, [active, active, active])
     }
 
@@ -779,9 +799,8 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         let sleepsBefore = clock.sleeps.count
         holdCreditsRead = true
         // The read takes 20 s before the timer task gets to run.
-        onCreditsRead = { [unowned self] in self.clock.now += 20 }
+        atRead[creditsReads + 1] = { [unowned self] in self.clock.now += 20 }
         await tick()
-        onCreditsRead = nil
         XCTAssertNotNil(heldRead, "the read before the write did not start")
         XCTAssertTrue(clock.sleeps.dropFirst(sleepsBefore).contains(ProfileShieldedAddressReader.timeLimit - 20),
                       "the timer slept the whole limit instead of what remained")
@@ -790,6 +809,81 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         holdCreditsRead = false
         heldRead?.resume()
         heldRead = nil
+    }
+
+    // MARK: - Only the publisher's own in-time reads decide a rise (Fable's failure matrix, ledger #90)
+
+    func testALateRiseAnswerGivesNoWriteWhateverTicksArriveAndTheNextInTimeReadDoes() async {
+        let active = await refused(at: 100, then: [.published])
+        // The first timer's read does not answer before its deadline.
+        holdCreditsRead = true
+        await pass(60)
+        XCTAssertNotNil(heldRead, "the timer did not read the credits")
+        await pass(ProfileShieldedAddressReader.timeLimit)
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsCheck read timedOut"))
+        // It answers a rise after the deadline; other screens' refreshes and the foreground tick meanwhile.
+        (holdCreditsRead, credits) = (false, 150)
+        heldRead?.resume()
+        await settle()
+        await tick(3)
+        XCTAssertEqual(store.executions, [active], "a credits answer after its deadline allowed a write")
+        await pass(60)
+        XCTAssertEqual(store.executions, [active, active], "the next read in time did not allow the write")
+    }
+
+    func testAnOlderReadThatAnswersHigherAfterANewerLowerOneGivesNoWrite() async {
+        let active = await refused(at: 100, then: [.published])
+        let older = await heldEventRead()
+        // A newer read answers less; the older one then answers more.
+        await readNow(90)
+        credits = 150
+        older?.resume()
+        await settle()
+        XCTAssertEqual(store.executions, [active], "an older read's answer overrode a newer one's")
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsCheck read dropped reason=older"), "\(lines)")
+        await readNow(150)
+        XCTAssertEqual(store.executions, [active, active], "a newer read's rise did not allow the write")
+    }
+
+    func testAReadOfTheEarlierRefusalThatAnswersAfterANewRefusalGivesNoWrite() async {
+        let active = await refused(at: 100, then: [.refusedCredits, .published])
+        let earlier = await heldEventRead()
+        XCTAssertNotNil(earlier, "the earlier refusal's read did not start")
+        // A newer read answers the rise; the retry is refused again, and the read after that refusal is held.
+        store.onExecute = { [unowned self] in self.holdCreditsRead = true }
+        await readNow(110)
+        store.onExecute = nil
+        XCTAssertEqual(store.executions.count, 2)
+        XCTAssertNotNil(heldRead, "the read after the second refusal did not start")
+        // The earlier refusal's read answers before the second refusal's own read does.
+        credits = 200
+        earlier?.resume()
+        await settle()
+        XCTAssertEqual(store.executions.count, 2, "a read started before the refused retry allowed another write")
+        (holdCreditsRead, credits) = (false, 110)
+        heldRead?.resume()
+        await settle()
+        XCTAssertEqual(store.executions.count, 2)
+        await readNow(200)
+        XCTAssertEqual(store.executions, [active, active, active], "a newer rise did not allow the write")
+    }
+
+    func testACreditsReadWhoseScopeChangedBeforeItAnsweredIsDroppedAndAReadAfterTheScopeReturnsCounts() async {
+        let active = await refused(at: 100, then: [.published])
+        // The other identity waits for a username: it writes nothing of its own here.
+        usernameIdentity = active.identityId
+        let read = await heldEventRead()
+        _ = ready(scope(identity: 6))
+        await tick()
+        credits = 150
+        read?.resume()
+        await settle()
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsCheck read dropped reason=scopeChanged"), "\(lines)")
+        _ = ready(active)
+        await tick()
+        XCTAssertEqual(store.executions, [active], "a read answered in another scope allowed a write")
+        await readNow(150)
+        XCTAssertEqual(store.executions, [active, active], "a read after the scope came back did not count")
     }
 
     /// Roman, 2026-12-28 (ledger #64): the baseline is Platform's answer right before the write, never a balance the
@@ -827,10 +921,9 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.onExecute = { [unowned self] in readsAtWrite.append(self.creditsReads) }
         store.outcomes = [.refusedCredits, .published]
         await tick()
-        credits = 150
-        await tick()
+        await readNow(150)
         XCTAssertEqual(store.executions, [active, active])
-        XCTAssertEqual(readsAtWrite, [1, 3], "a write, the retry included, was not preceded by its own credits read")
+        XCTAssertEqual(readsAtWrite, [1, 4], "a write, the retry included, was not preceded by its own credits read")
     }
 
     func testNoCreditsAnswerBeforeTheWriteMeansNoWriteAndATryAfterTheShortWait() async {
@@ -877,9 +970,8 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         credits = 100
         store.outcomes = [.refusedCredits, .published]
         await tick()
-        creditsReadFails = true
-        credits = 150
-        await tick()
+        atRead[creditsReads + 2] = { [unowned self] in self.creditsReadFails = true }
+        await readNow(150)
         XCTAssertEqual(store.executions, [active], "a retry wrote without Platform's answer for the credits")
         creditsReadFails = false
         await pass(60)
@@ -894,8 +986,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.fallback = .refusedCredits
         await tick()
         for _ in 0..<ProfileShieldedAddressAutoPublisher.creditsRetryLimit {
-            credits = (credits ?? 0) + 10
-            await tick()
+            await readNow((credits ?? 0) + 10)
         }
         XCTAssertEqual(store.executions.filter { $0 == active }.count, 1 + ProfileShieldedAddressAutoPublisher.creditsRetryLimit)
     }
@@ -905,7 +996,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         await spendTheRetries(active)
         XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsRefusal ended reason=retryLimit"), "\(lines)")
         let reads = creditsReads
-        credits = (credits ?? 0) + 1_000
+        await readNow((credits ?? 0) + 1_000)
         await tick()
         for _ in 0..<6 { await pass(60) }
         XCTAssertEqual(store.executions.count, 4, "a rise after the third refused retry wrote again")
@@ -926,8 +1017,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
             _ = ready(other)
             credits = 100
             await tick()
-            credits = 110
-            await tick()
+            await readNow(110)
             XCTAssertEqual(store.executions.filter { $0 == other }.count, 2,
                            "\(other.network): another identity or network had no retry left")
         }
@@ -939,17 +1029,14 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.outcomes = [.refusedCredits, .notSent(.notDelivered)]
         store.fallback = .refusedCredits
         await tick()
-        credits = 110
-        await tick()
+        await readNow(110)
         await pass(60)
         XCTAssertEqual(store.executions.count, 3)
         for _ in 0..<2 {
-            credits = (credits ?? 0) + 10
-            await tick()
+            await readNow((credits ?? 0) + 10)
         }
         XCTAssertEqual(store.executions.count, 5, "a write that never left the wallet was counted as a retry")
-        credits = (credits ?? 0) + 10
-        await tick()
+        await readNow((credits ?? 0) + 10)
         XCTAssertEqual(store.executions.filter { $0 == active }.count, 5)
     }
 
@@ -958,8 +1045,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         credits = 0
         store.outcomes = [.refusedCredits, .published]
         await tick()
-        credits = 1_000
-        await tick()
+        await readNow(1_000)
         XCTAssertEqual(store.executions, [active, active], "a top-up from zero gave no retry")
     }
 
@@ -968,10 +1054,8 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         credits = 100
         store.outcomes = [.refusedCredits, .published]
         await tick()
-        credits = 40
-        await tick()
-        credits = 90
-        await tick()
+        await readNow(40)
+        await readNow(90)
         XCTAssertEqual(store.executions, [active, active], "a rise from the lowest credits since gave no retry")
     }
 
@@ -1033,6 +1117,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         _ = ready(active)
         credits = 150
         await tick()
+        await pass(60)
         XCTAssertEqual(store.executions.filter { $0 == active }.count, 2, "the refusal did not go on when its scope came back")
     }
 
@@ -1045,7 +1130,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
             reader.results = [.notKnown]
             publisher.tick()
             await settle()
-            credits = 500
+            await readNow(500, by: publisher)
             publisher.tick()
             await settle()
             XCTAssertEqual(store.executions, [active], "\(outcome): a rise led to a second write")
@@ -1065,11 +1150,11 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
                                                 identityId: active.identityId, identityIndex: 0,
                                                 managerInstance: active.managerInstance)
         store.scope = otherWallet
-        credits = 200
-        await tick()
+        await readNow(200)
+        await pass(60)
         _ = ready(scope(identity: 6))
-        credits = 300
-        await tick()
+        await readNow(300)
+        await pass(60)
         XCTAssertEqual(store.executions.filter { $0 == active || $0 == otherWallet }, [active])
     }
 
@@ -1083,9 +1168,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
             await settle()
             let wiper = ProfileShieldedAddressPublishRecord(defaults: defaults)
             if wipeAll { wiper.clearAll() } else { wiper.clear(walletIdHex: active.walletId.hexEncodedString()) }
-            credits = 200
-            publisher.tick()
-            await settle()
+            await readNow(200, by: publisher)
             XCTAssertEqual(store.executions, [active], "wipeAll=\(wipeAll): a rise after a wipe wrote")
             store.reset()
         }
@@ -1098,8 +1181,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.outcomes = [.refusedCredits, .published]
         await tick()
         otherWrite = true
-        credits = 200
-        await tick()
+        await readNow(200)
         ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: active.walletId.hexEncodedString())
         otherWrite = false
         await tick()
@@ -1115,9 +1197,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
             store.outcomes = [.refusedCredits, found, .published]
             publisher.tick()
             await settle()
-            credits = 200
-            publisher.tick()
-            await settle()
+            await readNow(200, by: publisher)
             XCTAssertEqual(store.executions.count, 2, "\(found)")
             ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: active.walletId.hexEncodedString())
             clock.pass(60)
@@ -1134,8 +1214,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         credits = 100
         store.outcomes = [.refusedCredits, .notSent(.notDelivered), .published]
         await tick()
-        credits = 200
-        await tick()
+        await readNow(200)
         await pass(60)
         await tick()
         XCTAssertEqual(store.executions, [active, active, active], "a write that never left the wallet used the grant up")
@@ -1147,8 +1226,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.outcomes = [.refusedCredits, .refused]
         await tick()
         XCTAssertTrue(record.hasCreditsMessage(active))
-        credits = 200
-        await tick()
+        await readNow(200)
         XCTAssertEqual(store.executions.count, 2)
         XCTAssertFalse(record.hasCreditsMessage(active), "the message still promised a retry after the run's last write")
     }
@@ -1159,8 +1237,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.outcomes = [.refusedCredits, .published]
         await tick()
         record.clearCreditsMessage(active)
-        credits = 200
-        await tick()
+        await readNow(200)
         XCTAssertEqual(store.executions, [active, active], "closing the message cancelled the retry")
     }
 
