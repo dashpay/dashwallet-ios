@@ -51,6 +51,8 @@ final class ConfirmViewModel: ObservableObject {
         /// A typed Shielded amount was refused at planning: Send shows its reason under the amount and keeps Continue
         /// off only where the refusal says so (`ShieldedRefusal.blocksContinue`).
         case amountRefused(ShieldedRefusal)
+        /// The source is held after a transfer, with nothing planned: Send reads it again and says it is not read.
+        case sourceHeld
         /// A Core top-up's owner (the Current identity or someone else's) could not be confirmed: Send says it cannot
         /// check the identity now, with Try again, which reads the Current identity again.
         case identityUnverified
@@ -182,7 +184,7 @@ final class ConfirmViewModel: ObservableObject {
             return isMax
         case .coreToCore, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-             .identityToCore, .identityToPlatform, .identityToIdentity:
+             .identityToCore, .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
             // The amount shown is the recipient's, the fee paid apart: a withdrawal to Core carries its Core fee on top
             // (`WithdrawalCoreFee`). A Platform → Core Max submits the amount Confirm showed, or nothing when the
             // SDK's maximum moved (`platformMaxRefusal`); the transition fee is reserved on top of it.
@@ -439,6 +441,8 @@ final class ConfirmViewModel: ObservableObject {
             guard !isClosed else { return }
             isClosed = true
             onOutcome?(.notSent(reason))
+        case .sourceHeld:
+            backToSend(.sourceHeld)
         }
     }
 
@@ -453,7 +457,7 @@ final class ConfirmViewModel: ObservableObject {
         // wallet's own Platform addresses.
         case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-             .identityToCore, .identityToPlatform, .identityToIdentity:
+             .identityToCore, .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
             return nil
         }
     }
@@ -511,6 +515,12 @@ final class ConfirmViewModel: ObservableObject {
             return line(.delay, SendWarningText.processingTimeTitle, SendWarningText.platformWithdrawalBody)
         case .emptyingCoreBalance:
             return line(.info, SendWarningText.coreDrainTitle, SendWarningText.coreDrainBody)
+        case .contactWontSeePayer:
+            return line(.info, String(localized: "This contact won't see who sent the payment", comment: "Send › Confirm sheet, private payment to a contact: note that the payment is private, the recipient does not learn the sender."))
+        case .contactAddressChanged:
+            return line(.caution, String(
+                localized: "This contact's address changed since you last paid them. Check with them before you send.",
+                comment: "Send › Confirm sheet, private payment to a contact: caution, the contact's shielded address changed since the last payment to them."))
         }
     }
 

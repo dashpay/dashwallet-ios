@@ -128,7 +128,9 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
 
     func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
         switch route {
-        case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity:
+        // A contact's Max is the sweep of the paying account: Shielded's or the active identity's (AC-06).
+        case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity, .shieldedToContact,
+             .identityShieldedToContact:
             guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .unavailable(reason: nil) }
             return await sweepPlan(
                 route, feeKind: feeKind,
@@ -275,7 +277,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     private func sweepPlan(
         _ route: SendRoute, feeKind: PlatformWalletManager.ShieldedFeeKind, toCoreAddress: String?
     ) async -> SendMaxPlanResult {
-        switch await MainActor.run(body: { shieldedSpendWaiting() }) {
+        switch await ShieldedSpendWaiting.of(route, { await MainActor.run(body: { shieldedSpendWaiting() }) }) {
         case .clear:
             break
         case .waiting:
@@ -289,7 +291,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         do {
             planned = .success(try await shieldedPlans.plan(route: route, amount: .sweepAll, toCoreAddress: toCoreAddress))
         } catch {
-            let waiting = await MainActor.run(body: { shieldedSpendWaiting() })
+            let waiting = await ShieldedSpendWaiting.of(route, { await MainActor.run(body: { shieldedSpendWaiting() }) })
             let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: waiting)
             DWLogger.log("External send: no Shielded Max route=\(route) refusal=\(refusal)")
             planned = .failure(refusal)

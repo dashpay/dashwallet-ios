@@ -310,6 +310,7 @@ enum SendOutcome {
              .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
              .networkProtocolVersionUnsupported, .balanceHistoryInconsistentHeights,
              .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
+             .shieldedTipNameNotFound, .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged,
              .shieldedSpendUnconfirmed, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
              .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
              .shutdownIncomplete, .spvProcessRestartRequired, .reservationTokenConsumed, .reservationWalletMismatch,
@@ -462,6 +463,41 @@ enum NotSentReason {
     /// with its line and Try again.
     case identityUnverified
     case failed
+    // A contact payment's refusals (ADR-0007 of pay-contact-shielded).
+    /// The contact's shielded address changed after the review (AC-13).
+    case contactAddressChanged
+    /// Another contact payment of the wallet is being sent (AC-15).
+    case anotherPaymentSending
+    /// The contact's username now belongs to another identity (AC-13).
+    case contactUsernameMoved
+    /// The contact's username no longer exists.
+    case contactNameGone
+    /// The contact is no longer an established contact (AC-10).
+    case contactNotEstablished
+    /// Another tip of this wallet is still being sent, whoever it pays, and it may be this same payment: nothing was
+    /// sent now, and no Retry (AC-15; `shieldedTipPending`).
+    case earlierPaymentMayArrive
+    /// The contact's address is the paying account's own, or the wallet refused an input (OD-39).
+    case contactCannotBePaid
+    /// A shielded payment to a recipient is not active on the connected network (OD-18).
+    case notActiveOnNetwork
+    /// The contact removed its shielded address after Continue.
+    case contactNoAddress
+    /// The wallet, network or active identity changed since the review (AC-19).
+    case contactScopeChanged
+
+    /// Whether Retry is offered: only where a repeat can end differently (AC-17).
+    var offersRetry: Bool {
+        switch self {
+        case .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .identityNotFound, .belowMinimum,
+             .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged, .failed,
+             .contactAddressChanged, .anotherPaymentSending, .contactNoAddress, .identityUnverified:
+            return true
+        case .contactUsernameMoved, .contactNameGone, .contactNotEstablished, .earlierPaymentMayArrive,
+             .contactCannotBePaid, .notActiveOnNetwork, .contactScopeChanged:
+            return false
+        }
+    }
 
     var category: String {
         switch self {
@@ -478,6 +514,16 @@ enum NotSentReason {
         case .balanceChanged: return "balanceChanged"
         case .identityUnverified: return "identityUnverified"
         case .failed: return "failed"
+        case .contactAddressChanged: return "contactAddressChanged"
+        case .anotherPaymentSending: return "anotherPaymentSending"
+        case .contactUsernameMoved: return "contactUsernameMoved"
+        case .contactNameGone: return "contactNameGone"
+        case .contactNotEstablished: return "contactNotEstablished"
+        case .earlierPaymentMayArrive: return "earlierPaymentMayArrive"
+        case .contactCannotBePaid: return "contactCannotBePaid"
+        case .notActiveOnNetwork: return "notActiveOnNetwork"
+        case .contactNoAddress: return "contactNoAddress"
+        case .contactScopeChanged: return "contactScopeChanged"
         }
     }
 
@@ -533,6 +579,40 @@ enum NotSentReason {
             return String(
                 localized: "The payment failed. Your funds were not sent.",
                 comment: "Send › Send failed sheet: general message when the payment failed for another reason.")
+        case .contactAddressChanged:
+            return String(localized: "This contact's shielded address has changed.", comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's shielded address changed since Confirm.")
+        case .anotherPaymentSending:
+            return String(localized: "Another payment is still being sent.", comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because another private payment of the wallet is still being sent.")
+        case .contactUsernameMoved:
+            return String(
+                localized: "This contact's username now belongs to someone else. Trying again won't help.",
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username was moved to another DashPay user.")
+        case .contactNameGone:
+            return String(
+                localized: "This contact's username no longer exists. Trying again won't help.",
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username no longer exists.")
+        case .contactNotEstablished:
+            return String(
+                localized: "This contact can't be paid now. Trying again won't help.", comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the user is no longer an established contact.")
+        case .earlierPaymentMayArrive:
+            return String(
+                localized:
+                    "An earlier payment from this wallet is still being sent. Check History before paying again.",
+                comment: "Send › Send failed sheet: message, nothing was sent now; an earlier payment from this wallet is still being sent and may take money.")
+        case .contactCannotBePaid:
+            return String(
+                localized: "This contact can't be paid privately now. Trying again won't help.",
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact cannot receive a private payment now.")
+        case .notActiveOnNetwork:
+            return String(
+                localized: "Private payments to contacts aren't available on this network. Trying again won't help.",
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the connected network does not support private payments to contacts yet.")
+        case .contactNoAddress:
+            return String(localized: "This contact has not published a shielded address", comment: "Send › Enter amount of a private payment to a contact: error, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately.")
+        case .contactScopeChanged:
+            return String(
+                localized: "The wallet, network or identity changed. Start the payment again from the contact.",
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the wallet, network or identity changed after the payment was reviewed.")
         }
     }
 }

@@ -511,6 +511,7 @@ final class ExternalSendFlow: ObservableObject {
             case .feeFailed: sendViewModel.confirmReportedFeeFailure()
             case .initialRestoreSync: sendViewModel.confirmReportedRestoreSync()
             case .identityUnverified: sendViewModel.confirmReportedIdentityUnverified()
+            case .sourceHeld: Task { await sendViewModel.confirmReportedSourceHeld() }
             case .cancelled: break
             }
         }

@@ -20,6 +20,16 @@ import Foundation
 private let kCurrencySymbol = "¤"
 private var kDashSymbolAssetName = "icon_dash_currency"
 
+// MARK: DPNS names
+extension String {
+    /// DPNS labels render without the implied ".dash" parent domain
+    /// (visual only — stored values keep the full name). Here rather than with the DashPay contacts, so the shared
+    /// contact payment code compiles into the app without DashPay too.
+    var withoutDashSuffix: String {
+        hasSuffix(".dash") ? String(dropLast(5)) : self
+    }
+}
+
 // MARK: Formatted Amount
 extension String {
     func localizedAmount(locale: Locale = .current) -> String {
