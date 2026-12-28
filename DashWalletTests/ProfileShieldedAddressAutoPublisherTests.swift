@@ -581,7 +581,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(creditsReads, 2, "the credits were still read after the retry")
     }
 
-    func testTheCreditsAreReadEverySixtySecondsFiveTimesThenHourly() async {
+    func testTheCreditsAreReadEverySixtySecondsFiveTimesThenEveryFiveMinutes() async {
         _ = ready()
         credits = 100
         store.outcomes = [.refusedCredits]
@@ -590,7 +590,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(creditsReads, 7, "one read after the refusal, then one per timer")
         // The 30 s sleeps are each read's time limit.
         XCTAssertEqual(clock.sleeps.filter { $0 != ProfileShieldedAddressReader.timeLimit },
-                       [60, 60, 60, 60, 60, 3600, 3600], "the reads after the fifth did not wait an hour")
+                       [60, 60, 60, 60, 60, 300, 300], "the reads after the fifth did not wait five minutes")
     }
 
     func testATopUpDuringTheRefusedWriteCounts() async {
@@ -641,6 +641,19 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.release()
         await settle()
         XCTAssertEqual(store.executions, [active, active], "a top-up during the write with no earlier read gave no retry")
+    }
+
+    func testATopUpOrTheForegroundStartsTheShortReadsAgain() async {
+        _ = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits]
+        await tick()
+        for _ in 0..<6 { await pass(60) }
+        autoPublisher.readCreditsIfARefusalWaits()
+        await settle()
+        await pass(60)
+        let waits = clock.sleeps.filter { $0 != ProfileShieldedAddressReader.timeLimit }
+        XCTAssertEqual(Array(waits.suffix(2)), [60, 60], "the reads after a top-up did not start short again")
     }
 
     func testACreditsReadThatDoesNotAnswerEndsAtTheTimeLimitAndFreesThePublisher() async {

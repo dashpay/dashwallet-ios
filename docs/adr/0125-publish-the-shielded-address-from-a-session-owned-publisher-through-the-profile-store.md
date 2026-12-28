@@ -87,8 +87,9 @@ and that every write after an `await` checks against a wipe ticket.
   refusal waits from its outcome on, and the credits are read right then. The publisher checks on every tick (a read
   that changes the credits posts the registration status, which ticks it), reads the credits
   itself on a completed top-up and on the return to the foreground, and every 60 s five times,
-  then hourly, while the refusal waits and its scope is the session's. A refusal ends without a
-  grant once the record or its wallet was cleared since its ticket, or the scope is marked. The
+  then every five minutes (a top-up or the foreground starts the short reads again), while the
+  refusal waits and its scope is the session's; each read waits at most 30 s. A refusal ends
+  without a grant once the record or its wallet was cleared since its ticket, or the scope is marked. The
   grant is checked against that ticket again when the write is decided; only a signed write uses
   it up. At most one write per rise; never after a write whose outcome is not known or a refusal
   for another reason.

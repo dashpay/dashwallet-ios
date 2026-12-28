@@ -132,6 +132,9 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     static let longRetryInterval: TimeInterval = 60 * 60
     /// How many read backs after a write whose outcome is not known wait the short time before they wait the long one.
     static let shortReadBacks = 5
+    /// The wait between credits reads once the short ones are spent: a top-up the app hears of nothing about (a Send of
+    /// Shielded funds) is seen within it.
+    static let creditsCheckInterval: TimeInterval = 5 * 60
 
     /// Why a read has to be made again.
     enum RetryReason: Equatable {
@@ -155,7 +158,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         switch reason {
         case .readFailed, .notDelivered, .scopeChanged: retryInterval
         case .unsupported: longRetryInterval
-        case .readBack(let count), .creditsCheck(let count): count <= shortReadBacks ? retryInterval : longRetryInterval
+        case .readBack(let count): count <= shortReadBacks ? retryInterval : longRetryInterval
+        case .creditsCheck(let count): count <= shortReadBacks ? retryInterval : creditsCheckInterval
         }
     }
 
@@ -334,6 +338,11 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     /// identity's credits are read now rather than at the next timer.
     func readCreditsIfARefusalWaits() {
         guard let scope = store.scope, creditsRefusals[AttemptKey(scope)] != nil else { return }
+        // The short reads start again: a node a block behind may answer this read with the credits before the top-up.
+        let key = AttemptKey(scope)
+        creditsTimers[key]?.cancel()
+        creditsTimers[key] = nil
+        creditsChecks[key] = 0
         Task { @MainActor in
             log("creditsCheck read reason=event")
             await readCreditsWithinLimit(scope)
