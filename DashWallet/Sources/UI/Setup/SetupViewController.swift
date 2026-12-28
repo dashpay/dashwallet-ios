@@ -151,7 +151,8 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
                     // The next screen replaces the phrase screen under the
                     // cover, without a transition that could show it, and the
                     // cover goes once the screen is in place. With no next
-                    // step the cover leaves with the setup it covers.
+                    // step the cover leaves with the setup it covers:
+                    // `setupViewControllerDidFinish` replaces the root.
                     self.show(next, animated: false)
                     if next != nil { self.hideRestoreOverlay() }
                 } else {
@@ -160,6 +161,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
             case .failure:
                 // The cover stays up behind the alert: the recovery phrase is
                 // on the screen under it, and Try Again needs it covered.
+                self.showRestoreOverlay(on: interactionView)
                 self.restoreCover?.rootView = RestoreCoverView(isBusy: false)
                 self.showRestoreFailure()
             }
