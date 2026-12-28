@@ -769,7 +769,8 @@ struct AssetLockRecoveryService {
                lock.amountDuffs > 0 {
                 _ = try await IdentityTopUpDidComplete.announcing(
                     walletId: wallet.walletId, network: network, identityId: identityId,
-                    suppliedCredits: UInt64(lock.amountDuffs) * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
+                    suppliedCredits: UInt64(lock.amountDuffs) * PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
+                    origin: .recovery) {
                     try await wallet.resumeTopUpWithAssetLock(
                         identityId: identityId, outPointTxid: txidWire, outPointVout: vout)
                 }

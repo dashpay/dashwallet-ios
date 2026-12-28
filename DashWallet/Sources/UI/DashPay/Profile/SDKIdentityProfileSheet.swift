@@ -761,7 +761,7 @@ final class IdentityTopUpViewModel: ObservableObject {
                 walletId: wallet.walletId,
                 network: network,
                 identityId: identityId,
-                madeByHolder: true)
+                origin: .holderTopUp)
         }
         return balanceAfter
     }

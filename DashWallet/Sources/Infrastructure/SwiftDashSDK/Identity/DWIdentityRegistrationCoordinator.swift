@@ -1957,7 +1957,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 try AssetLockInputLimit.requireFits(inputCheck)
                 _ = try await IdentityTopUpDidComplete.announcing(
                     walletId: wallet.walletId, network: network, identityId: identityId,
-                    suppliedCredits: topUpDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
+                    suppliedCredits: topUpDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
+                    origin: .registration) {
                     try await AssetLockInputLimit.mappingRefusal(inputCheck) {
                         self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                         return try await wallet.topUpIdentityWithFunding(
@@ -1973,7 +1974,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     targetCredits: topUpDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
                 _ = try await IdentityTopUpDidComplete.announcing(
                     walletId: wallet.walletId, network: network, identityId: identityId,
-                    suppliedCredits: topUpDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
+                    suppliedCredits: topUpDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
+                    origin: .registration) {
                     self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                     return try await wallet.topUpIdentityFromAddresses(
                         identityId: identityId,
@@ -2504,7 +2506,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     Self.logger.info("🪪 IDENT-COORD :: purchase top-up shortfallDuffs=\(shortfallDuffs, privacy: .private)")
                     _ = try await IdentityTopUpDidComplete.announcing(
                         walletId: wallet.walletId, network: network, identityId: existingId,
-                        suppliedCredits: shortfallDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
+                        suppliedCredits: shortfallDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
+                        origin: .namePurchase) {
                         try await AssetLockInputLimit.mappingRefusal(Self.coreInputCheck(amountDuffs: shortfallDuffs)) {
                             self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                             return try await wallet.topUpIdentityWithFunding(

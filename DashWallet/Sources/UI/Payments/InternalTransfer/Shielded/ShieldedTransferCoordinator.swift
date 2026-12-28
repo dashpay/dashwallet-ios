@@ -2534,7 +2534,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         DWLogger.log("🛡️ SHIELD-TX :: shielded→identity top-up completed")
         if let network = env.liveScope?.network {
-            HolderIdentityTopUpDidComplete(walletId: env.sdk.walletId, network: network, identityId: identityId).post()
+            IdentityTopUpDidComplete.announceWithoutBalance(walletId: env.sdk.walletId, network: network,
+                                                            identityId: identityId, origin: .holderSend)
         }
         phase = .broadcasting
         phase = .success

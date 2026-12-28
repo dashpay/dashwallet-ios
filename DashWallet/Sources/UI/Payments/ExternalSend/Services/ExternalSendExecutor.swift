@@ -2704,7 +2704,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             _ = try await IdentityTopUpDidComplete.announcing(
                 walletId: wallet.walletId, network: network, identityId: identityId,
                 suppliedCredits: lockDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
-                madeByHolder: true) {
+                origin: .holderSend) {
                 try await AssetLockInputLimit.mappingRefusal(check) {
                     try await wallet.topUpIdentityWithFunding(
                         identityId: identityId, amountDuffs: lockDuffs, accountIndex: 0)
@@ -3216,7 +3216,7 @@ struct LiveIdentityTopUpFromCredits: IdentityTopUpFromCreditsSending {
         // someone else's identity nothing in the wallet reads it.
         _ = try await IdentityTopUpDidComplete.announcing(
             walletId: wallet.walletId, network: network, identityId: identityId,
-            suppliedCredits: amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff, madeByHolder: true) {
+            suppliedCredits: amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff, origin: .holderSend) {
             try await IdentityCreditsTopUp().fromPlatform(
                 identityId: identityId, amountDuffs: amountDuffs, wallet: wallet, modelContainer: modelContainer,
                 destinationOwner: owner)

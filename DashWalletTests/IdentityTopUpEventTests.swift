@@ -52,6 +52,7 @@ final class IdentityTopUpEventTests: XCTestCase {
             walletId: walletId,
             network: .testnet,
             identityId: identityId,
+            origin: .registration,
             center: center)
         return events
     }
@@ -59,7 +60,7 @@ final class IdentityTopUpEventTests: XCTestCase {
     private func announcing(_ topUp: () async throws -> UInt64) async rethrows -> UInt64 {
         try await IdentityTopUpDidComplete.announcing(
             walletId: walletId, network: .testnet, identityId: identityId,
-            suppliedCredits: 1_000_000_000, center: center, inFlight: inFlight, topUp)
+            suppliedCredits: 1_000_000_000, origin: .registration, center: center, inFlight: inFlight, topUp)
     }
 
     private var key: IdentityTopUpsInFlight.Key {
@@ -163,38 +164,66 @@ final class IdentityTopUpEventTests: XCTestCase {
         let expected = HolderIdentityTopUpDidComplete(walletId: walletId,
                                                       network: IdentityShieldedScope.networkKey(.testnet),
                                                       identityId: identityId)
-        IdentityTopUpDidComplete.announce(balanceAfter: 5, suppliedCredits: 5, walletId: walletId, network: .testnet,
-                                          identityId: identityId, madeByHolder: true, center: center)
-        XCTAssertEqual(holder, [expected])
-        // A failed or cancelled top-up, and one another operation made for itself, post no holder event.
+        let origins: [IdentityTopUpDidComplete.Origin] = [.holderTopUp, .holderSend, .registration, .namePurchase,
+                                                          .recovery]
+        for origin in origins {
+            holder.removeAll()
+            IdentityTopUpDidComplete.announce(balanceAfter: 5, suppliedCredits: 5, walletId: walletId,
+                                              network: .testnet, identityId: identityId, origin: origin, center: center)
+            XCTAssertEqual(holder, origin.isHolders ? [expected] : [], "\(origin)")
+            holder.removeAll()
+            IdentityTopUpDidComplete.announceWithoutBalance(walletId: walletId, network: expected.network,
+                                                            identityId: identityId, origin: origin, center: center)
+            XCTAssertEqual(holder, origin.isHolders ? [expected] : [], "\(origin), no balance")
+        }
+        XCTAssertEqual(origins.filter(\.isHolders), [.holderTopUp, .holderSend])
+        // A failed or cancelled top-up posts nothing.
+        holder.removeAll()
         IdentityTopUpDidComplete.announce(balanceAfter: nil, suppliedCredits: 5, walletId: walletId, network: .testnet,
-                                          identityId: identityId, madeByHolder: true, center: center)
-        IdentityTopUpDidComplete.announce(balanceAfter: 5, suppliedCredits: 5, walletId: walletId, network: .testnet,
-                                          identityId: identityId, center: center)
-        XCTAssertEqual(holder, [expected])
-        _ = try await IdentityTopUpDidComplete.announcing(
-            walletId: walletId, network: .testnet, identityId: identityId, suppliedCredits: 5, madeByHolder: true,
-            center: center, inFlight: inFlight) { 7 }
-        XCTAssertEqual(holder.count, 2, "announcing for the holder posted no holder event")
+                                          identityId: identityId, origin: .holderTopUp, center: center)
         _ = try? await IdentityTopUpDidComplete.announcing(
-            walletId: walletId, network: .testnet, identityId: identityId, suppliedCredits: 5, madeByHolder: true,
+            walletId: walletId, network: .testnet, identityId: identityId, suppliedCredits: 5, origin: .holderSend,
             center: center, inFlight: inFlight) { throw Refused.byPlatform }
-        XCTAssertEqual(holder.count, 2, "a failed top-up posted a holder event")
+        XCTAssertEqual(holder, [], "a failed top-up posted a holder event")
+        _ = try await IdentityTopUpDidComplete.announcing(
+            walletId: walletId, network: .testnet, identityId: identityId, suppliedCredits: 5, origin: .holderSend,
+            center: center, inFlight: inFlight) { 7 }
+        XCTAssertEqual(holder, [expected])
     }
 
-    func testTheHoldersTopUpAndSendsToAnIdentityAnnounceThemselvesAsTheHolders() throws {
-        // The holder's own top-up routes announce with `madeByHolder`; registration, purchase and recovery do not.
+    /// Every SDK call that raises an identity's credits runs inside `IdentityTopUpDidComplete.announcing` (which names
+    /// its origin), or is on this list with the reason it does not announce.
+    func testEveryTopUpCallOfTheAppAnnouncesItsOriginOrIsListed() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        func source(_ path: String) throws -> String {
-            try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+        let sources = root.appendingPathComponent("DashWallet/Sources")
+        let calls = ["topUpIdentityWithFunding(", "topUpIdentityFromAddresses(", "shieldedIdentityTopUpFromPool(",
+                     "resumeTopUpWithAssetLock("]
+        // file name → how many calls it makes outside an `announcing` closure, and why.
+        let unannounced: [String: Int] = [
+            // `IdentityTopUpViewModel.executeTopUp` runs inside `topUp`, which announces with `.holderTopUp`.
+            "SDKIdentityProfileSheet.swift": 2,
+            // The pool top-up announces with `announceWithoutBalance(.holderSend)` after the call; the SDK
+            // protocol forwarder only passes the call on.
+            "ShieldedTransferCoordinator.swift": 3,
+            // A resume of an interrupted top-up: the lock does not record who built it (recovery, never the holder's).
+            "AssetLockRecoveryService.swift": 1,
+        ]
+        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+        var found: [String: Int] = [:]
+        for case let url as URL in enumerator where url.pathExtension == "swift" {
+            let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
+            for (index, line) in lines.enumerated() {
+                let code = line.trimmingCharacters(in: .whitespaces)
+                guard !code.hasPrefix("//"), !code.hasPrefix("func "), calls.contains(where: code.contains) else {
+                    continue
+                }
+                // Inside an `announcing` closure: the call starts within the few lines after it.
+                let window = lines[max(0, index - 8)..<index].joined(separator: "\n")
+                if !window.contains("IdentityTopUpDidComplete.announcing(") {
+                    found[url.lastPathComponent, default: 0] += 1
+                }
+            }
         }
-        let topUp = try source("DashWallet/Sources/UI/DashPay/Profile/SDKIdentityProfileSheet.swift")
-        let send = try source("DashWallet/Sources/UI/Payments/ExternalSend/Services/ExternalSendExecutor.swift")
-        XCTAssertEqual(topUp.components(separatedBy: "madeByHolder: true").count - 1, 1)
-        XCTAssertEqual(send.components(separatedBy: "madeByHolder: true").count - 1, 2)
-        for path in ["DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift",
-                     "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockRecoveryService.swift"] {
-            XCTAssertFalse(try source(path).contains("madeByHolder"), "\(path) gives a retry for its own top-up")
-        }
+        XCTAssertEqual(found, unannounced, "a top-up call that neither announces its origin nor is listed")
     }
 }
