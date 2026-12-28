@@ -723,7 +723,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 let fee = PlatformWithdrawalAmountPolicy.minimumDuffs(feeCredits).formattedDashAmountWithoutCurrencySymbol
                 return String(
                     localized: "The Platform fee for this transfer is now up to \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
-                    comment: "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount")
+                    comment: "Send or Internal transfer from Platform: error when the fee rose above the limit the user confirmed, so nothing was sent. %@ = the new highest fee, a number of Dash.")
             case .shieldedFeeChanged(let quote):
                 let fee = PlatformWithdrawalAmountPolicy.minimumDuffs(quote.feeCredits).formattedDashAmountWithoutCurrencySymbol
                 return String(

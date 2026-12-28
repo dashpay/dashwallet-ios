@@ -282,7 +282,7 @@ enum PlatformWithdrawalAmountPolicy {
                 case .transfer:
                     return String(
                         localized: "The most you can send is \(formatted).",
-                        comment: "Send from Platform: amount above the maximum the wallet reported")
+                        comment: "Send › Enter amount, from the Platform balance: error, the amount is above the largest one that can be sent. %@ = an amount with DASH (e.g. 12.5 DASH).")
                 }
             }
             if let reason = check.reason { return reason }

@@ -58947,7 +58947,7 @@
       }
     },
     "Address of the local network's quorum list service. The wallet reads the Core and Platform nodes from it. Leave it empty for the default." : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: help under the Quorum list URL field. Address = a web address. Core and Platform are names of the two Dash layers."
     },
     "Address Pool" : {
       "comment" : "Wallets › account details: title of the card about the account's address pool, the addresses the wallet has generated in advance.",
@@ -109415,7 +109415,7 @@
       }
     },
     "Chain label" : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: title of the field for a name the user gives the local network's blockchain. A noun."
     },
     "Chain Tip Height" : {
       "comment" : "Sync Info › Platform Sync Status: row title, the height of the newest block the network has. Chain tip = the newest block.",
@@ -156451,7 +156451,7 @@
       }
     },
     "Couldn't read your tracked masternodes." : {
-      "comment" : "Tracked masternodes"
+      "comment" : "Masternodes › Tracked section: error when the list of masternodes the user added to watch could not be read."
     },
     "Couldn't read your vote history." : {
       "comment" : "Username voting: error that the wallet's record of its own past votes could not be read; also a reason a vote was not cast.",
@@ -194428,7 +194428,7 @@
       }
     },
     "Each label keeps its own wallet data. After the local network is reset, enter a new label: the old data does not match the new chain." : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: help under the Chain label field. Reset = the network was started again from nothing; chain = its blockchain."
     },
     "Earlier" : {
       "comment" : "DashPay › Notifications: header of the section with older notifications already seen. Adverb.",
@@ -200220,7 +200220,7 @@
       "comment" : "Error on the DashSpend sign-in when CardsRelay refused the typed email address"
     },
     "Enter a web address, for example %@." : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: error under the Quorum list URL field when its text is not a web address. %@ = the default web address."
     },
     "Enter address" : {
       "comment" : "Dash DEX › Enter address: screen title; the user enters the address that receives the swapped coins.\nSend › Address step: placeholder of the address field, a verb: type or paste an address.",
@@ -244496,7 +244496,7 @@
       }
     },
     "Highest Used (Post-Quantum)" : {
-      "comment" : "Wallet accounts"
+      "comment" : "Wallets › account details › Address Pool: row title; the value is the index of the last post-quantum address that was used. Highest = largest number. Post-quantum = safe against quantum computers."
     },
     "History" : {
       "comment" : "Home: title of the transaction list section. Noun.",
@@ -293553,7 +293553,7 @@
       }
     },
     "Local Network Settings" : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: screen title; the screen sets up the connection to a private test network on the developer's own computer.\nSettings: row that opens the settings of the local network, a private test network on the developer's own computer (internal builds only)."
     },
     "Local network settings changed while the runtime was starting" : {
       "comment" : "Wallet setup error, shown when the wallet cannot start: the settings of the developer's local network were changed while the wallet was starting."
@@ -336579,7 +336579,7 @@
       }
     },
     "No nodes answered at %@. Start the local network or check the address." : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: error shown instead of the list of nodes (servers). %@ = the web address of the service that lists them."
     },
     "No notifications match your search" : {
       "comment" : "DashPay › Notifications: text shown when the search finds no notification.",
@@ -346313,7 +346313,7 @@
       }
     },
     "Nodes of the local network" : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: heading of the list of the network's nodes (servers) the app found."
     },
     "Nodes, epoch day %d, %@ blocks proposed this epoch" : {
       "comment" : "Home › Nodes shortcut: VoiceOver label. Epoch = a network reward period. %d = the day in the epoch, %@ = a number of blocks.",
@@ -388224,7 +388224,7 @@
       }
     },
     "Platform Addresses (%lld)" : {
-      "comment" : "Menu › Sync Info › Platform Sync Status: heading of the list of the wallet's Dash Platform addresses. %lld = how many addresses are listed.\nSync diagnostics - count of derived Platform addresses",
+      "comment" : "Menu › Sync Info › Platform Sync Status: heading of the list of the wallet's Dash Platform addresses. %lld = how many addresses are listed.\nWallets › account details: heading of the list of the account's Dash Platform addresses. %lld = how many addresses are listed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -400325,7 +400325,7 @@
       }
     },
     "Post-Quantum Addresses (%lld)" : {
-      "comment" : "Title of a list of the wallet's own post-quantum Platform addresses, with their count"
+      "comment" : "Wallets › account details, and Sync Info › Platform Sync Status: heading of the list of the wallet's Dash Platform addresses that are safe against quantum computers. %lld = how many addresses are listed."
     },
     "Powered by" : {
       "comment" : "DashSpend › Gift card details: text above the name of the company that provides the gift card.",
@@ -414640,10 +414640,10 @@
       }
     },
     "Quorum list URL" : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: title of the field for the web address of the service that lists the network's nodes. Quorum is a technical term."
     },
     "Quorum list URL and chain label" : {
-      "comment" : "Local network settings"
+      "comment" : "Settings: subtitle of the Local Network Settings row, the values it sets. Quorum list URL is a technical term; chain label = a name for the local network's blockchain."
     },
     "Quorum URL" : {
       "comment" : "Settings › Devnet Settings: title of the field for the URL of the devnet's node-list server. Devnet = a developer test network.",
@@ -454529,10 +454529,10 @@
       }
     },
     "Saved. The values apply when you switch to Local." : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: status after saving, when the app is on another network now. Local = the name of the local network in the Network menu."
     },
     "Saved. The wallet is reconnecting to the local network with the new settings." : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: status after saving while the app is on the local network and reconnects with the new values."
     },
     "Scan Dash QR" : {
       "comment" : "Payments › Send: menu row that opens the camera to scan a Dash payment QR code.",
@@ -526823,10 +526823,10 @@
       }
     },
     "The chain label cannot contain a slash." : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: error under the Chain label field. Slash = the character /. Chain label = the name the user gives the local network's blockchain."
     },
     "The chain label cannot contain spaces." : {
-      "comment" : "Local network settings"
+      "comment" : "Settings › Local Network Settings: error under the Chain label field. Chain label = the name the user gives the local network's blockchain."
     },
     "The chosen balance can't pay for this request. Check your balances and try again." : {
       "comment" : "Usernames: confirm the funding source",
@@ -541733,7 +541733,7 @@
       }
     },
     "The most you can send is %@." : {
-      "comment" : "Send from Platform: amount above the maximum the wallet reported"
+      "comment" : "Send › Enter amount, from the Platform balance: error, the amount is above the largest one that can be sent. %@ = an amount with DASH (e.g. 12.5 DASH)."
     },
     "The most you can withdraw is %@." : {
       "comment" : "Internal transfer, Platform to Core: error, amount above the largest allowed withdrawal. %@ = an amount with DASH (e.g. 12.5 DASH).",
@@ -542844,7 +542844,7 @@
       "comment" : "Platform refusal of a Shielded transfer"
     },
     "The network could not verify the wallet's signature. Please try again." : {
-      "comment" : "Platform refusal: invalid signature"
+      "comment" : "Error when the Dash Platform network refused a payment or a change because the signature made by the wallet did not pass its check."
     },
     "The network does not accept the keys or key limits this change would give your identity." : {
       "comment" : "Identity update: the network refuses an added key or its limits"
@@ -542862,7 +542862,7 @@
       "comment" : "Usernames: the identity was just created and the node asked does not know it yet"
     },
     "The network doesn't support this type of address yet. Ask the recipient for an address that starts with %@." : {
-      "comment" : "Send: post-quantum Platform address before the network accepts it; the placeholder is an address prefix such as dash1k"
+      "comment" : "Send › Address step: error for a Dash Platform address of a new type that the network does not accept yet. %@ = the first characters of an accepted address (e.g. dash1k)."
     },
     "The network fee for this payment is higher than shown. Nothing was sent." : {
       "comment" : "Send › Payment request: error when the network fee turned out higher than the one shown, so the payment was stopped.",
@@ -542971,7 +542971,7 @@
       }
     },
     "The network fee is %@ DASH, so %@ DASH leaves your Shielded balance." : {
-      "comment" : "Usernames: top-up of an existing identity from Shielded; both placeholders are DASH amounts",
+      "comment" : "DashPay › Create username › Top up alert, when the Shielded balance pays: text. First %@ = the network fee, second %@ = the top-up and the fee together, both numbers of Dash.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -543251,7 +543251,7 @@
       "comment" : "Platform refusal: an emergency switch is on"
     },
     "The network no longer accepts payments to this type of address. Ask the recipient for an address that starts with %@." : {
-      "comment" : "Send: old Platform address the network stopped accepting; the placeholder is an address prefix such as dash1q"
+      "comment" : "Send › Address step: error for a Dash Platform address of the old type, which the network stopped accepting. %@ = the first characters of an accepted address (e.g. dash1q)."
     },
     "The network no longer accepts payments to this type of Platform address." : {
       "comment" : "Platform refusal: the receiving address is of the old type"
@@ -548619,7 +548619,7 @@
       }
     },
     "The Platform fee for this transfer is now up to %@ DASH. Nothing was sent. Review the transfer and confirm it again." : {
-      "comment" : "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount"
+      "comment" : "Send or Internal transfer from Platform: error when the fee rose above the limit the user confirmed, so nothing was sent. %@ = the new highest fee, a number of Dash."
     },
     "The price is %@ higher than expected" : {
       "comment" : "DashSpend › Price updated dialog: title of the warning box. %@ = a percentage with its sign (e.g. 12%).",
@@ -549465,7 +549465,7 @@
       }
     },
     "The reason code is %@." : {
-      "comment" : "Shielded transfer refused for a reason the wallet has no words for"
+      "comment" : "Transfer from the Shielded balance refused by the network: second sentence of the error, when the app cannot explain the reason. %@ = the network's code of the reason, a number."
     },
     "The receive address changed. Enter the amount again." : {
       "comment" : "Receive — toast after an amount request was dropped because the address changed while the amount was typed",
@@ -621123,7 +621123,7 @@
       }
     },
     "Try again" : {
-      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nSend › Address step: button, a verb: repeat the check of the entered address or Identity ID that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.\nTracked masternodes",
+      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nMasternodes › Tracked section: button, a verb: read the list of watched masternodes again after it failed.\nSend › Address step: button, a verb: repeat the check of the entered address or Identity ID that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -634967,7 +634967,7 @@
       }
     },
     "Up to %@" : {
-      "comment" : "Send from Platform confirmation: the fee or the total is a limit; the placeholder is an amount with its currency"
+      "comment" : "Confirm sheet of a payment or transfer: the value of the fee or total row, the most the user can be charged. %@ = an amount with its currency."
     },
     "Up to 10 minutes to spend" : {
       "comment" : "Internal transfer › Shielded to Core: title of the info card; the received Dash can be spent only after up to 10 minutes.",

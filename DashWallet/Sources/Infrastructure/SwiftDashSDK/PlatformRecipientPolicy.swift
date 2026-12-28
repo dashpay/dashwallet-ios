@@ -105,12 +105,12 @@ enum PlatformRecipientPolicy {
                 let prefix = "\(hrp)1k"
                 return String(
                     localized: "The network doesn't support this type of address yet. Ask the recipient for an address that starts with \(prefix).",
-                    comment: "Send: post-quantum Platform address before the network accepts it; the placeholder is an address prefix such as dash1k")
+                    comment: "Send › Address step: error for a Dash Platform address of a new type that the network does not accept yet. %@ = the first characters of an accepted address (e.g. dash1k).")
             case .retired:
                 let prefix = "\(hrp)1q"
                 return String(
                     localized: "The network no longer accepts payments to this type of address. Ask the recipient for an address that starts with \(prefix).",
-                    comment: "Send: old Platform address the network stopped accepting; the placeholder is an address prefix such as dash1q")
+                    comment: "Send › Address step: error for a Dash Platform address of the old type, which the network stopped accepting. %@ = the first characters of an accepted address (e.g. dash1q).")
             case .versionUnknown:
                 return String(
                     localized: "We can't check yet whether the network supports this address. Check your connection and try again.",

@@ -237,8 +237,8 @@ class SettingsMenuViewModel: ObservableObject {
         #if DASH_LOCALNET
         items.append(
             MenuItemModel(
-                title: String(localized: "Local Network Settings", comment: "Local network settings"),
-                subtitle: String(localized: "Quorum list URL and chain label", comment: "Local network settings"),
+                title: String(localized: "Local Network Settings", comment: "Settings: row that opens the settings of the local network, a private test network on the developer's own computer (internal builds only)."),
+                subtitle: String(localized: "Quorum list URL and chain label", comment: "Settings: subtitle of the Local Network Settings row, the values it sets. Quorum list URL is a technical term; chain label = a name for the local network's blockchain."),
                 icon: .custom("image.network.monitor", maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .localNetworkSettings

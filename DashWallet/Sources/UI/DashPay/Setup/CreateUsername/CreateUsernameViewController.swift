@@ -1440,7 +1440,7 @@ struct CreateUsernameView: View {
         let total = price.totalDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
         return String(
             localized: "The network fee is \(fee) DASH, so \(total) DASH leaves your Shielded balance.",
-            comment: "Usernames: top-up of an existing identity from Shielded; both placeholders are DASH amounts")
+            comment: "DashPay › Create username › Top up alert, when the Shielded balance pays: text. First %@ = the network fee, second %@ = the top-up and the fee together, both numbers of Dash.")
     }
 
     /// Prices the top-up from Shielded and asks to confirm it. The spinner

@@ -257,7 +257,7 @@ extension PlatformRefusal {
             let fee = PlatformWithdrawalAmountPolicy.minimumDuffs(feeCredits).formattedDashAmountWithoutCurrencySymbol
             return String(
                 localized: "The Platform fee for this transfer is now up to \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
-                comment: "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount")
+                comment: "Send or Internal transfer from Platform: error when the fee rose above the limit the user confirmed, so nothing was sent. %@ = the new highest fee, a number of Dash.")
         case PlatformWalletError.documentTypeClosedToNewDocuments:
             return sentence(for: .documentTypeClosed).map { withDelivery($0, payment?.delivery) }
         case PlatformWalletError.identityKeysUpdateRefused:
@@ -309,7 +309,7 @@ extension PlatformRefusal {
         case .signatureInvalid:
             return String(
                 localized: "The network could not verify the wallet's signature. Please try again.",
-                comment: "Platform refusal: invalid signature")
+                comment: "Error when the Dash Platform network refused a payment or a change because the signature made by the wallet did not pass its check.")
         case .shieldedAnchorNotAccepted:
             return String(
                 localized: "The wallet's data about the shared privacy pool was out of date.",
@@ -347,7 +347,7 @@ extension PlatformRefusal {
             String(localized: "The network refused this transfer.", comment: "Shielded transfer refused; the reason follows"),
             sentence(for: PlatformRefusal(code: code)) ?? String(
                 localized: "The reason code is \(String(code)).",
-                comment: "Shielded transfer refused for a reason the wallet has no words for"),
+                comment: "Transfer from the Shielded balance refused by the network: second sentence of the error, when the app cannot explain the reason. %@ = the network's code of the reason, a number."),
             String(
                 localized: "The funds stay held for now, and the wallet frees them by itself later. The transfer can still go through until then, so check your history before you send it again.",
                 comment: "Shielded transfer refused; follows the reason"),

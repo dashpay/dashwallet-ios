@@ -184,7 +184,7 @@ struct WalletAccountDetailScreen: View {
                     detail.platformHighestUsed.map { "\($0)" } ?? "—")
                 if detail.hasPostQuantumAddresses {
                     infoRow(
-                        String(localized: "Highest Used (Post-Quantum)", comment: "Wallet accounts"),
+                        String(localized: "Highest Used (Post-Quantum)", comment: "Wallets › account details › Address Pool: row title; the value is the index of the last post-quantum address that was used. Highest = largest number. Post-quantum = safe against quantum computers."),
                         detail.postQuantumHighestUsed.map { "\($0)" } ?? "—")
                 }
             } else {

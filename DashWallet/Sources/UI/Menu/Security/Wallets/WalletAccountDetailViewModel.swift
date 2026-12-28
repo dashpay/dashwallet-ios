@@ -73,7 +73,7 @@ struct AccountAddressSection: Identifiable, Equatable {
 /// list them.
 enum PostQuantumAddressTexts {
     static func sectionTitle(count: Int) -> String {
-        String(localized: "Post-Quantum Addresses (\(count))", comment: "Title of a list of the wallet's own post-quantum Platform addresses, with their count")
+        String(localized: "Post-Quantum Addresses (\(count))", comment: "Wallets › account details, and Sync Info › Platform Sync Status: heading of the list of the wallet's Dash Platform addresses that are safe against quantum computers. %lld = how many addresses are listed.")
     }
 
     /// The bech32m text of every post-quantum address `wallet` holds, by
@@ -266,7 +266,7 @@ final class WalletAccountDetailViewModel: ObservableObject {
             sections = [
                 AccountAddressSection(
                     name: "Platform",
-                    title: String(localized: "Platform Addresses (\(items.count))", comment: "Sync diagnostics - count of derived Platform addresses"),
+                    title: String(localized: "Platform Addresses (\(items.count))", comment: "Wallets › account details: heading of the list of the account's Dash Platform addresses. %lld = how many addresses are listed."),
                     items: items),
                 AccountAddressSection(
                     name: "Post-Quantum",
