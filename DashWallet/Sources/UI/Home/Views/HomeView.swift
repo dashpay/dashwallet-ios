@@ -1025,7 +1025,7 @@ struct GiftCardDetailsSheet: View {
                         showBackButton = shouldShowBackButton
                     }
                 )
-            } else if let selectedCardIndex {
+            } else if let selectedCardIndex = shownCardIndex {
                 GiftCardDetailsView(
                     viewModel: viewModel,
                     selectedCardIndex: selectedCardIndex,
@@ -1129,6 +1129,12 @@ struct GiftCardDetailsSheet: View {
         let cappedListHeight = min(listHeight, 5 * rowHeight + 4 * dividerHeight)
 
         return baseHeight + cappedListHeight
+    }
+
+    /// The card whose details are shown; `nil` while the list of cards or the sheet of a card being prepared is.
+    /// A CardsRelay purchase with no card yet has its details at once: they hold the card value.
+    private var shownCardIndex: Int? {
+        selectedCardIndex ?? (viewModel.uiState.isOnItsWay ? 0 : nil)
     }
 
     private var shouldShowBackButton: Bool {

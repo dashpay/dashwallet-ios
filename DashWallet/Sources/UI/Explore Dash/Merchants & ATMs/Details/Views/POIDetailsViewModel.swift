@@ -455,7 +455,7 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
             // Its text asks to tap Log Out again: that Log Out acts on CardsRelay only while CardsRelay is the chosen
             // provider and this wallet's session is the one whose removal is pending.
             return selectedProvider == .cardsRelay && isRemovalPending
-        case .connectionError:
+        case .purchaseSessionEnded, .connectionError:
             return true
         }
     }

@@ -222,7 +222,8 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), cardsRelay: UnusedCTXRepository(),
             cardsRelayCatalogue: UnreadCardsRelayCatalogue(),
-            payments: payments, purchases: purchases)
+            payments: payments, purchases: purchases,
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
         let viewModel = DashSpendPayViewModel(
             merchant: testnetCardsRelayMerchant, provider: .cardsRelay, exchangeRate: { rate }, dependencies: dependencies)
         viewModel.sheetDismissalWait = 0.01
@@ -247,7 +248,8 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), cardsRelay: cardsRelay,
             cardsRelayCatalogue: UnreadCardsRelayCatalogue(),
-            payments: RecordingPayments(), purchases: RecordingPurchases())
+            payments: RecordingPayments(), purchases: RecordingPurchases(),
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
         return DashSpendPayViewModel(merchant: testnetCardsRelayMerchant, provider: provider, exchangeRate: { rate },
                                      dependencies: dependencies)
     }

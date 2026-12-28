@@ -32,6 +32,17 @@ final class DashSpendConfirmationDialogRowsTests: XCTestCase {
             onConfirm: {}, onCancel: {})
     }
 
+    func testTheConfirmButtonCountsDownDuringTheOrderWait() {
+        var rows = dialog(price: 25, discount: 0, youPay: 25)
+        XCTAssertEqual(rows.confirmText, "Confirm")
+        XCTAssertTrue(rows.isConfirmEnabled)
+        for (seconds, text) in [(10, "Confirm in 10 s"), (1, "Confirm in 1 s")] {
+            rows.confirmSecondsLeft = seconds
+            XCTAssertEqual(rows.confirmText, text)
+            XCTAssertFalse(rows.isConfirmEnabled)
+        }
+    }
+
     func testADiscountReadsDiscountWithTwoDecimals() {
         let rows = dialog(price: 40, discount: Decimal(string: "0.0475") ?? 0, youPay: Decimal(string: "38.10") ?? 0)
         XCTAssertEqual(rows.savingsRowTitle, "Discount")
