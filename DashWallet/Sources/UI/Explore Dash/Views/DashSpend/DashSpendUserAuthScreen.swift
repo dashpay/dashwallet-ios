@@ -27,31 +27,34 @@ enum DashSpendUserAuthType {
     var screenTitle: String {
         switch self {
         case .createAccount:
-            return String(localized: "Create account", comment: "DashSpend")
+            return String(localized: "Create account", comment: "DashSpend › Sign-in screen: screen title when the user creates an account with the gift card provider.")
         case .signIn:
-            return String(localized: "Log in to your account", comment: "DashSpend")
+            return String(localized: "Log in to your account", comment: "DashSpend › Sign-in screen: screen title when the user signs in to the gift card provider.")
         case .otp:
-            return String(localized: "Enter verification code", comment: "DashSpend")
+            return String(localized: "Enter verification code", comment: "DashSpend › Sign-in screen: screen title when the user types the one-time code sent by email.")
         }
     }
     
     var screenSubtitle: String {
         switch self {
         case .createAccount:
-            return String(localized: "Your email is only used to send a one-time password.", comment: "DashSpend")
+            return String(localized: "Your email is only used to send a one-time password.",
+                comment: "DashSpend › Sign-in screen: description under the title, about the email field.")
         case .signIn:
-            return String(localized: "Your email is only used to send a one-time password.", comment: "DashSpend")
+            return String(localized: "Your email is only used to send a one-time password.",
+                comment: "DashSpend › Sign-in screen: description under the title, about the email field.")
         case .otp:
-            return String(localized: "Check your email and enter the verification code.", comment: "DashSpend")
+            return String(localized: "Check your email and enter the verification code.",
+                comment: "DashSpend › Sign-in screen: description under the title of the verification code screen.")
         }
     }
     
     var textInputHint: String {
         switch self {
         case .createAccount, .signIn:
-            return String(localized: "Email", comment: "DashSpend")
+            return String(localized: "Email", comment: "DashSpend › sign in to the gift card provider: placeholder of the email address field.")
         case .otp:
-            return String(localized: "Password", comment: "DashSpend")
+            return String(localized: "Password", comment: "DashSpend › sign in to the gift card provider: placeholder of the field for the one-time code sent by email.")
         }
     }
 }
@@ -156,7 +159,7 @@ struct DashSpendUserAuthScreen: View {
                         value: $viewModel.input,
                         showDecimalSeparator: false,
                         locale: .autoupdatingCurrent,
-                        actionButtonText: String(localized: "Continue", comment: ""),
+                        actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                         actionEnabled: viewModel.isKeyboardActionEnabled(at: context.date),
                         inProgress: viewModel.isLoading,
                         actionHandler: {
@@ -168,7 +171,7 @@ struct DashSpendUserAuthScreen: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     ZStack(alignment: .center) {
                         DashButton(
-                            text: viewModel.isLoading ? "" : String(localized: "Continue", comment: "Continue"),
+                            text: viewModel.isLoading ? "" : String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                             isEnabled: viewModel.offersNewCode
                                 ? viewModel.isContinueEnabled(at: context.date)
                                 : viewModel.isInputValid(authType: authType)
@@ -245,7 +248,7 @@ struct DashSpendUserAuthScreen: View {
 
                 if authType == .otp {
                     DashUIKit.DashButton(
-                        text: String(localized: "Send a new code", comment: "DashSpend sign-in"),
+                        text: String(localized: "Send a new code", comment: "Button on the DashSpend sign-in code step that asks CardsRelay to email a new code"),
                         isEnabled: viewModel.canSendNewCode(at: context.date),
                         isLoading: viewModel.isSendingNewCode,
                         size: .small,

@@ -105,6 +105,25 @@ final class InternalTransferRunner: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle
+
+    /// What a started transfer came to, for a form that stays on screen after
+    /// handing it off.
+    enum Settlement: Equatable {
+        /// Nothing was spent: the executor declined, or refused the amount
+        /// before any spend call (the Platform shield capacity moved under
+        /// it, the lock needs more inputs than the network accepts).
+        case sentNothing
+        /// Sent, or it may have been: funds may have moved.
+        case mayHaveSent
+    }
+
+    /// The outcome of the transfer `start` last started; nil until it is
+    /// known. Set once the phase, the notice and the capacity change of that
+    /// outcome are all set, and kept until the next transfer starts, so a form
+    /// that subscribes after `start` returned still reads it.
+    @Published private(set) var lastSettlement: Settlement?
+    /// Set while the transfer `start` started has no settlement yet.
+    private var awaitsSettlement = false
     @Published private(set) var platformShieldCapacityChange: PlatformShieldCapacityChange?
     /// What to tell the user, for whoever is on screen when it happens.
     ///
@@ -271,6 +290,8 @@ final class InternalTransferRunner: ObservableObject {
         // guards and started a second transfer behind the first.
         phase = .inFlight
         notice = .started
+        lastSettlement = nil
+        awaitsSettlement = true
         run(request, endingFundingCall: holdsFundingCall)
         return .started
     }
@@ -476,12 +497,14 @@ final class InternalTransferRunner: ObservableObject {
         if let check = consume(&topUpExecutor.inputLimitCheck) {
             phase = .failed(AssetLockInputLimit.message)
             notice = .needsCoinConsolidation(check)
+            settle(sentNothing: topUpExecutor.failureSentNothing)
             return
         }
         let message = consume(&topUpExecutor.errorMessage)
         phase = topUpExecutor.submittedUnconfirmed ? .submittedUnconfirmed
             : outcome(succeeded: newBalance != nil, message: message)
         announce(phase)
+        settle(sentNothing: topUpExecutor.failureSentNothing)
     }
 
     private func runWithdrawal(
@@ -495,6 +518,36 @@ final class InternalTransferRunner: ObservableObject {
             target: withdrawal.target)
         phase = outcome(succeeded: succeeded, message: consume(&withdrawExecutor.errorMessage))
         announce(phase)
+        settle(sentNothing: withdrawExecutor.failureSentNothing)
+    }
+
+    /// Publishes the started transfer's settlement once its phase is terminal.
+    /// Called after the phase, the notice and the capacity change are set.
+    /// `sentNothing` is the executor's proof for its failure
+    /// (`SpendFailureProof`); it is read only for a failure.
+    private func settle(sentNothing: Bool) {
+        guard awaitsSettlement else { return }
+        guard let settlement = Self.settlement(of: phase, refusedBeforeSpending: sentNothing)
+        else { return }
+        awaitsSettlement = false
+        lastSettlement = settlement
+    }
+
+    /// A failure is taken as a possible send unless its executor proved that
+    /// nothing was sent: it came before the spend call, or Rust classed it
+    /// `.notSent`. An unproven failure clears the kept form rather than
+    /// offering the amount again.
+    nonisolated static func settlement(of phase: Phase, refusedBeforeSpending: Bool) -> Settlement? {
+        switch phase {
+        case .inFlight:
+            return nil
+        case .idle:
+            return .sentNothing
+        case .success, .submittedUnconfirmed:
+            return .mayHaveSent
+        case .failed:
+            return refusedBeforeSpending ? .sentNothing : .mayHaveSent
+        }
     }
 
     /// Identity transfers reach their terminal phase by returning rather than
@@ -545,23 +598,31 @@ final class InternalTransferRunner: ObservableObject {
         case .submittedUnconfirmed:
             phase = .submittedUnconfirmed
             notice = request?.coreShieldedDrain != nil || isCoreDrainRecovery ? .drainPending : .submitted
-        case .failed(let message):
+        case .failed(let failure):
+            // A route that may have sent says so. A drain recovery resumes a
+            // lock that already exists, and its own text says why it stopped.
+            let message = isCoreDrainRecovery
+                ? failure : PossibleSendText.failure(failure, sentNothing: coordinator.lastFailureSentNothing)
             phase = .failed(message)
-            if let check = coordinator.inputLimitCheck {
+            // Combining coins leads to another payment: only after a failure
+            // that proved nothing was sent.
+            if coordinator.lastFailureSentNothing, let check = coordinator.inputLimitCheck {
                 notice = .needsCoinConsolidation(check)
             } else {
                 notice = .failed(message)
             }
             notePlatformShieldCapacityChange()
-        default:
+        case .idle:
             phase = .idle
         }
+        settle(sentNothing: coordinator.lastFailureSentNothing)
     }
 
     /// Reported once — a retry against a stale figure would only fail the same
-    /// way.
+    /// way. Only after a failure that proved nothing was sent: the new figure
+    /// leads to another payment.
     private func notePlatformShieldCapacityChange() {
-        guard platformShieldCapacityChange == nil,
+        guard platformShieldCapacityChange == nil, coordinator.lastFailureSentNothing,
               let request,
               let error = coordinator.lastFailure as? ShieldedTransferCoordinator.CoordinatorError,
               case .platformShieldCapacityChanged(let maxShieldableCredits) = error

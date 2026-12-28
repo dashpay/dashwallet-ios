@@ -46,7 +46,8 @@ struct PlatformSyncStatusScreen: View {
 
             // Header
             HStack {
-                Text(String(localized: "Platform Sync Status", comment: "Sync diagnostics"))
+                Text(String(localized: "Platform Sync Status",
+                    comment: "Sync Info › Platform Sync Status: screen title; the screen shows how the sync of Dash Platform addresses is going."))
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundColor(.dash.primaryText)
@@ -87,7 +88,7 @@ struct PlatformSyncStatusScreen: View {
         HStack(spacing: 8) {
             if coordinator.isSyncing {
                 SwiftUI.ProgressView().scaleEffect(0.7)
-                Text(String(localized: "Syncing…", comment: "Sync diagnostics"))
+                Text(String(localized: "Syncing…", comment: "Sync Info › a sync status screen: status label next to a spinner while a sync is running."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
             } else if let lastSync = coordinator.lastSyncTime {
@@ -115,20 +116,23 @@ struct PlatformSyncStatusScreen: View {
 
     private var stateDescription: String {
         if coordinator.platformAccountAvailability == .unavailable {
-            return String(localized: "No Platform wallet on this account", comment: "Sync diagnostics")
+            return String(localized: "No Platform wallet on this account",
+                comment: "Sync Info › Platform Sync Status: status when this wallet has no Platform account to sync. Platform = Dash Platform.")
         }
         return coordinator.isRunning
-            ? String(localized: "Not synced yet", comment: "Sync diagnostics")
-            : String(localized: "Idle", comment: "Sync diagnostics")
+            ? String(localized: "Not synced yet",
+                comment: "Sync Info › a sync status screen: status shown when no sync has finished yet since the screen started tracking.")
+            : String(localized: "Idle", comment: "Menu › Sync Info › Platform Sync Status: state label, an adjective: the Platform sync is not running.")
     }
 
     private var balanceCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             row(
-                title: String(localized: "Platform Balance", comment: "Sync diagnostics"),
+                title: String(localized: "Platform Balance", comment: "Sync Info › Platform Sync Status: row title, the balance held on Dash Platform addresses. A noun."),
                 value: coordinator.platformBalanceState.credits.map(PlatformCreditsFormatter.dashString) ?? "—")
             row(
-                title: String(localized: "Active Addresses", comment: "Sync diagnostics"),
+                title: String(localized: "Active Addresses",
+                    comment: "Sync Info › Platform Sync Status: row title, the number of Platform addresses that hold funds or have been used."),
                 value: "\(coordinator.activeAddressCount)")
         }
         .padding(16)
@@ -139,13 +143,15 @@ struct PlatformSyncStatusScreen: View {
     private var addressesCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(String(localized: "Platform Addresses (\(coordinator.derivedAddresses.count))", comment: "Sync diagnostics - count of derived Platform addresses"))
+                Text(String(localized: "Platform Addresses (\(coordinator.derivedAddresses.count))",
+                    comment: "Menu › Sync Info › Platform Sync Status: heading of the list of the wallet's Dash Platform addresses. %lld = how many addresses are listed."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
             }
             if coordinator.derivedAddresses.isEmpty {
-                Text(String(localized: "No addresses derived yet", comment: "Sync diagnostics"))
+                Text(String(localized: "No addresses derived yet",
+                    comment: "Sync Info › Platform Sync Status: shown under the Platform Addresses header when the wallet has not generated any Platform address yet."))
                     .font(.system(size: 12))
                     .foregroundColor(Color.dash.secondaryText)
             } else {
@@ -202,23 +208,27 @@ struct PlatformSyncStatusScreen: View {
     private var heightsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             if coordinator.chainTipHeight > 0 {
-                row(title: String(localized: "Chain Tip Height", comment: "Sync diagnostics"),
+                row(title: String(localized: "Chain Tip Height",
+                    comment: "Sync Info › Platform Sync Status: row title, the height of the newest block the network has. Chain tip = the newest block."),
                     value: formattedHeight(coordinator.chainTipHeight))
             }
             if coordinator.checkpointHeight > 0 {
-                row(title: String(localized: "Sync Checkpoint", comment: "Sync diagnostics"),
+                row(title: String(localized: "Sync Checkpoint",
+                    comment: "Sync Info › Platform Sync Status: row title, the block height up to which the sync is complete and saved. A noun."),
                     value: formattedHeight(coordinator.checkpointHeight))
             }
             if coordinator.lastKnownRecentBlock > 0 {
-                row(title: String(localized: "Last Recent Block", comment: "Sync diagnostics"),
+                row(title: String(localized: "Last Recent Block",
+                    comment: "Sync Info › Platform Sync Status: row title, the height of the most recent block the sync has seen. Recent block is a technical term."),
                     value: formattedHeight(coordinator.lastKnownRecentBlock))
             } else {
-                row(title: String(localized: "Last Recent Block", comment: "Sync diagnostics"),
-                    value: String(localized: "None found", comment: "Sync diagnostics"))
+                row(title: String(localized: "Last Recent Block",
+                    comment: "Sync Info › Platform Sync Status: row title, the height of the most recent block the sync has seen. Recent block is a technical term."),
+                    value: String(localized: "None found", comment: "Sync Info › Platform Sync Status: value of the Last Recent Block row when no such block has been found yet."))
             }
             if let blockTime = coordinator.lastSyncBlockTime {
                 HStack {
-                    Text(String(localized: "Block Time", comment: "Sync diagnostics"))
+                    Text(String(localized: "Block Time", comment: "Sync Info › Platform Sync Status: row title, the date and time of the block the last sync reached. A noun."))
                         .font(.system(size: 13))
                         .foregroundColor(.dash.primaryText)
                     Spacer()
@@ -239,23 +249,29 @@ struct PlatformSyncStatusScreen: View {
     private var queriesCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(String(localized: "Queries Since Launch", comment: "Sync diagnostics"))
+                Text(String(localized: "Queries Since Launch",
+                    comment: "Sync Info › a sync status screen: title of the card that counts the network queries since the app started."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
-                Text(String(localized: "\(coordinator.syncCountSinceLaunch) syncs", comment: "Sync diagnostics - number of syncs since app launch"))
+                Text(String(localized: "\(coordinator.syncCountSinceLaunch) syncs",
+                    comment: "Sync Info › a sync status screen › Queries Since Launch: the number of syncs since the app started. %lld = the number of syncs."))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(Color.dash.secondaryText)
             }
             HStack(spacing: 8) {
-                queryBadge(label: String(localized: "Trunk", comment: "Sync diagnostics"),
+                queryBadge(label: String(localized: "Trunk",
+                    comment: "Sync Info › Platform Sync Status › Queries Since Launch: counter of trunk queries, a technical kind of sync query. Usually kept as a term."),
                            count: coordinator.totalTrunkQueries, detail: nil, color: .blue)
-                queryBadge(label: String(localized: "Branch", comment: "Sync diagnostics"),
+                queryBadge(label: String(localized: "Branch",
+                    comment: "Sync Info › Platform Sync Status › Queries Since Launch: counter of branch queries, a technical kind of sync query. A noun, not a bank branch."),
                            count: coordinator.totalBranchQueries, detail: nil, color: .indigo)
-                queryBadge(label: String(localized: "Compacted", comment: "Sync diagnostics"),
+                queryBadge(label: String(localized: "Compacted",
+                    comment: "Sync Info › Platform Sync Status › Queries Since Launch: counter of compacted queries, a technical kind of sync query. An adjective."),
                            count: coordinator.totalCompactedQueries,
                            detail: coordinator.totalCompactedEntries, color: .orange)
-                queryBadge(label: String(localized: "Recent", comment: "Sync diagnostics"),
+                queryBadge(label: String(localized: "Recent",
+                    comment: "Sync Info › Platform Sync Status › Queries Since Launch: counter of recent queries, a technical kind of sync query. An adjective."),
                            count: coordinator.totalRecentQueries,
                            detail: coordinator.totalRecentEntries, color: .green)
             }
@@ -267,7 +283,7 @@ struct PlatformSyncStatusScreen: View {
 
     private func errorCard(message: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(String(localized: "Last Error", comment: "Sync diagnostics"))
+            Text(String(localized: "Last Error", comment: "Sync Info › a sync status screen: title of the card with the last error message of the sync. A noun phrase."))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.red)
             Text(message)
@@ -281,55 +297,29 @@ struct PlatformSyncStatusScreen: View {
         .cornerRadius(12)
     }
 
+    /// The three buttons share one row while each title fits whole; a longer
+    /// translation moves Sync Now onto its own row, then all three into a
+    /// column, so no title breaks inside a word.
     private var controlsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Button(action: {
-                    Task { await coordinator.syncNow() }
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                        Text(String(localized: "Sync Now", comment: "Sync diagnostics"))
+            ViewThatFits(in: .horizontal) {
+                EvenOptionRow(spacing: 12) {
+                    syncNowButton
+                    clearButton
+                    stopButton
+                }
+                VStack(spacing: 12) {
+                    syncNowButton
+                    EvenOptionRow(spacing: 12) {
+                        clearButton
+                        stopButton
                     }
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(coordinator.isSyncing || coordinator.isClearing ? Color.dash.gray300.opacity(0.3) : Color.dash.blue.opacity(0.15))
-                    .foregroundColor(coordinator.isSyncing || coordinator.isClearing ? .secondary : .blue)
-                    .cornerRadius(8)
                 }
-                .disabled(coordinator.isSyncing || coordinator.isClearing)
-
-                Button(action: {
-                    // Full local wipe (Rust watermark + persisted balances +
-                    // display), so the next Sync Now does the complete
-                    // trunk/branch rescan — not just a display reset.
-                    Task { await coordinator.clearLocalState() }
-                }) {
-                    Text(String(
-                        localized: "Clear",
-                        comment: "Sync diagnostics - button that wipes the local Platform sync state"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.dash.gray300.opacity(0.3))
-                        .foregroundColor(coordinator.canClearLocalState ? .dash.primaryText : .secondary)
-                        .cornerRadius(8)
+                VStack(spacing: 12) {
+                    syncNowButton
+                    clearButton
+                    stopButton
                 }
-                .disabled(!coordinator.canClearLocalState)
-
-                Button(action: {
-                    PlatformAddressSyncCoordinator.stop()
-                }) {
-                    Text(String(localized: "Stop", comment: "Sync diagnostics"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(coordinator.isRunning ? Color.red.opacity(0.15) : Color.dash.gray300.opacity(0.3))
-                        .foregroundColor(coordinator.isRunning ? .red : .secondary)
-                        .cornerRadius(8)
-                }
-                .disabled(!coordinator.isRunning)
             }
             if !coordinator.canClearLocalState && !coordinator.isSyncing && !coordinator.isClearing {
                 Text(String(
@@ -339,6 +329,62 @@ struct PlatformSyncStatusScreen: View {
                     .foregroundColor(.secondary)
             }
         }
+    }
+
+    private var syncNowButton: some View {
+        Button(action: {
+            Task { await coordinator.syncNow() }
+        }) {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.clockwise")
+                Text(String(localized: "Sync Now", comment: "Sync Info › a sync status screen: button that starts a sync at once. A verb phrase: sync now."))
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(coordinator.isSyncing || coordinator.isClearing ? Color.dash.gray300.opacity(0.3) : Color.dash.blue.opacity(0.15))
+            .foregroundColor(coordinator.isSyncing || coordinator.isClearing ? .secondary : .blue)
+            .cornerRadius(8)
+        }
+        .disabled(coordinator.isSyncing || coordinator.isClearing)
+    }
+
+    private var clearButton: some View {
+        Button(action: {
+            // Full local wipe (Rust watermark + persisted balances +
+            // display), so the next Sync Now does the complete
+            // trunk/branch rescan — not just a display reset.
+            Task { await coordinator.clearLocalState() }
+        }) {
+            Text(String(
+                localized: "Clear",
+                comment: "Sync diagnostics - button that wipes the local Platform sync state"))
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Color.dash.gray300.opacity(0.3))
+                .foregroundColor(coordinator.canClearLocalState ? .dash.primaryText : .secondary)
+                .cornerRadius(8)
+        }
+        .disabled(!coordinator.canClearLocalState)
+    }
+
+    private var stopButton: some View {
+        Button(action: {
+            PlatformAddressSyncCoordinator.stop()
+        }) {
+            Text(String(localized: "Stop", comment: "Sync Info › Platform Sync Status: button that stops the sync of Dash Platform addresses. A verb."))
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(coordinator.isRunning ? Color.red.opacity(0.15) : Color.dash.gray300.opacity(0.3))
+                .foregroundColor(coordinator.isRunning ? .red : .secondary)
+                .cornerRadius(8)
+        }
+        .disabled(!coordinator.isRunning)
     }
 
     // MARK: - Row builders

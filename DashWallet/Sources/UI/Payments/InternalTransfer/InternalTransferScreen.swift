@@ -59,12 +59,6 @@ struct InternalTransferScreen: View {
     /// swappable transfer screen.
     var receiveInto: ChainNetwork? = nil
 
-    /// Send-sheet variant (the balance-row out arrows): fixes the source
-    /// card (the balance being sent from) at the top, turns the rows below
-    /// it into the destination picker, and hides the swap badge. Takes
-    /// precedence over `receiveInto`.
-    var sendFrom: ChainNetwork? = nil
-
     @State private var confirmation: InternalTransferConfirmation?
 
     /// Set when Confirm handed the transfer off, consumed by the sheet's
@@ -116,7 +110,6 @@ struct InternalTransferScreen: View {
 
                         TransferEndpointCards(
                             viewModel: viewModel,
-                            sendFrom: sendFrom,
                             receiveInto: receiveInto
                         )
                         .padding(.horizontal, 20)
@@ -177,7 +170,7 @@ struct InternalTransferScreen: View {
             style: .loading,
             message: String(
                 localized: "Wait until the chain is fully synced to make transfers",
-                comment: "Transfer blocked during a restored wallet's initial sync"))
+                comment: "Payments › Internal transfer: notice over the keypad while a restored wallet is still syncing; transfers are blocked until it finishes."))
         .sheet(item: $confirmation, onDismiss: {
             guard leavesAfterConfirmation else { return }
             leavesAfterConfirmation = false
@@ -199,7 +192,8 @@ struct InternalTransferScreen: View {
                 identityTopUp: submission.identityTopUp,
                 identityWithdrawal: submission.identityWithdrawal,
                 onCancel: { confirmation = nil },
-                onSubmitted: {
+                onSubmitted: { handedOff in
+                    if handedOff { viewModel.transferWasHandedOff() }
                     leavesAfterConfirmation = true
                     confirmation = nil
                 },
@@ -218,7 +212,7 @@ struct InternalTransferScreen: View {
     // MARK: - Header
 
     private var header: some View {
-        Text(String(localized: "Internal transfer", comment: ""))
+        Text(String(localized: "Internal transfer", comment: "Payments › Internal transfer: screen title, a transfer between the user's own balances."))
             .font(.system(size: 24, weight: .bold))
             .foregroundColor(.dash.primaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -259,7 +253,7 @@ struct InternalTransferScreen: View {
         HardwareNumericKeyboardView(
             value: keypadBinding,
             showDecimalSeparator: true,
-            actionButtonText: String(localized: "Continue", comment: ""),
+            actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             actionEnabled: viewModel.canContinue,
             inProgress: viewModel.isCoreDrainLoading,
             actionHandler: presentConfirmation
@@ -376,7 +370,6 @@ private func transferScreenSample(
     target: ChainNetwork = .platform,
     identityDestination: Bool = false,
     amountText: String = "0",
-    sendFrom: ChainNetwork? = nil,
     receiveInto: ChainNetwork? = nil,
     showsHeader: Bool = true,
     isChainSynced: Bool = true,
@@ -386,15 +379,13 @@ private func transferScreenSample(
         viewModel: .makeForPreview(
             source: source,
             target: target,
-            sendFrom: sendFrom,
             receiveInto: receiveInto,
             identityDestination: identityDestination,
             amountText: amountText,
             isChainSynced: isChainSynced,
             isResyncingWallet: isResyncingWallet),
         showsHeader: showsHeader,
-        receiveInto: receiveInto,
-        sendFrom: sendFrom)
+        receiveInto: receiveInto)
 }
 
 @available(iOS 17, *)
@@ -458,16 +449,6 @@ private func transferScreenSample(
         amountText: "0.1",
         isChainSynced: false,
         isResyncingWallet: true)
-}
-
-/// Send-sheet embedding: source pinned, host draws its own title.
-@available(iOS 17, *)
-#Preview("Send sheet · no header") {
-    transferScreenSample(
-        source: .core,
-        amountText: "0.5",
-        sendFrom: .core,
-        showsHeader: false)
 }
 
 /// Receive-sheet embedding: destination pinned at the bottom.

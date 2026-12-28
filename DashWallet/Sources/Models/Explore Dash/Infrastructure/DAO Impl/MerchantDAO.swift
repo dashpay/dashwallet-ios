@@ -188,7 +188,7 @@ class MerchantDAO: PointOfUseDAO {
     }
 
     /// Builds the shared WHERE clause for merchant queries: name search, merchant types,
-    /// payment/provider filters, redeemType/not-offered-provider exclusions, denomination type and
+    /// payment/provider filters, not-offered-provider exclusions, denomination type and
     /// the territory-or-bounds region filter.
     private func merchantQueryFilter(query: String?,
                                      bounds: ExploreMapBounds?,
@@ -242,10 +242,6 @@ class MerchantDAO: PointOfUseDAO {
                 queryFilter = queryFilter && Expression<Bool>(literal: "merchantId IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(providerString)))")
             }
         }
-
-        // Filter out URL-based redemption merchants (not supported)
-        // Using literal expression to handle cases where redeemType column might not exist
-        queryFilter = queryFilter && Expression<Bool>(literal: "(redeemType IS NULL OR redeemType != 'url')")
 
         // Hide a gift card merchant whose provider rows all name a known provider that is not offered here
         // (CardsRelay on mainnet, PiggyCards in a restricted region or in a build without it). A merchant with
@@ -632,7 +628,8 @@ extension MerchantDAO {
             guard let db = self.connection.db else {
                 self.connection.logNoConnection(operation: "merchant location count")
                 completion(.failure(NSError(domain: "MerchantDAO", code: 1, userInfo: [
-                    NSLocalizedDescriptionKey: String(localized: "Database connection is unavailable.", comment: "Explore: merchant list error"),
+                    NSLocalizedDescriptionKey: String(localized: "Database connection is unavailable.",
+                        comment: "Explore › Where to Spend and ATMs: error message when the local list of places cannot be read."),
                 ])))
                 return
             }

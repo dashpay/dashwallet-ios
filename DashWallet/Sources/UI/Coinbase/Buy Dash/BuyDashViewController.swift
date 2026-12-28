@@ -21,7 +21,7 @@ import UIKit
 // MARK: - BuyDashViewController
 
 final class BuyDashViewController: CoinbaseAmountViewController {
-    override var actionButtonTitle: String? { String(localized: "Continue", comment: "Buy Dash") }
+    override var actionButtonTitle: String? { String(localized: "Continue", comment: "Button, a verb: go on to the next step.") }
 
     override var amountInputStyle: AmountInputControl.Style { .oppositeAmount }
 
@@ -60,7 +60,8 @@ final class BuyDashViewController: CoinbaseAmountViewController {
         let titleLabel = UILabel()
         titleLabel.font = .dw_mediumFont(ofSize: 16)
         titleLabel.minimumScaleFactor = 0.5
-        titleLabel.text = String(localized: "Buy Dash", comment: "Coinbase/Buy Dash")
+        titleLabel.text = String(localized: "Buy Dash",
+            comment: "A verb phrase, buy Dash: a menu item and screen title on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore.")
         titleViewStackView.addArrangedSubview(titleLabel)
 
         let dashPriceLabel = UILabel()
@@ -140,19 +141,22 @@ extension BuyDashViewController {
         
         switch error {
         case .general(.noCashAccount), .general(.noPaymentMethods):
-            title = error.failureReason ?? String(localized: "Error", comment: "")
+            title = error.failureReason ?? String(localized: "Error", comment: "Title of an error alert. Noun.")
             message = error.localizedDescription
-            action = UIAlertAction(title: String(localized: "Add", comment: "Coinbase"), style: .default) { [weak self] _ in
+            action = UIAlertAction(title: String(localized: "Add",
+                comment: "Coinbase › Buy Dash: button in the 'no payment method' alert, a verb: add a payment method in Coinbase."), style: .default) { [weak self] _ in
                 self?.addPaymentMethod()
             }
         case .transactionFailed(.notEnoughFunds):
-            title = String(localized: "You don’t have enough balance", comment: "Coinbase")
-            message = String(localized: "Would you like to make a deposit for your purchase using a linked bank account?", comment: "Coinbase")
-            action = UIAlertAction(title: String(localized: "Confirm", comment: "Coinbase"), style: .default) { [weak self] _ in
+            title = String(localized: "You don’t have enough balance", comment: "Coinbase › Buy Dash: title of the alert when the Coinbase balance is too low for the purchase.")
+            message = String(localized: "Would you like to make a deposit for your purchase using a linked bank account?",
+                comment: "Coinbase › Buy Dash: message of the alert when the Coinbase balance is too low; it offers to pay from a linked bank account.")
+            action = UIAlertAction(title: String(localized: "Confirm",
+                comment: "Coinbase › Buy Dash: alert button, a verb: pay for the purchase with a deposit from the linked bank account."), style: .default) { [weak self] _ in
                 self?.handleBuy(retryWithDeposit: true)
             }
         default:
-            title = error.failureReason ?? String(localized: "Error", comment: "")
+            title = error.failureReason ?? String(localized: "Error", comment: "Title of an error alert. Noun.")
             message = error.localizedDescription
             action = nil
         }
@@ -162,7 +166,7 @@ extension BuyDashViewController {
             alert.addAction(action)
         }
 
-        let cancelAction = UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel)
+        let cancelAction = UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel)
         alert.addAction(cancelAction)
         present(alert, animated: true)
     }

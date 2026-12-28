@@ -32,7 +32,8 @@ struct DashStepper: View {
             stepperButton(
                 systemImage: "minus",
                 enabled: count > 0,
-                accessibilityLabel: String(localized: "Decrease quantity", comment: "DashSpend")
+                accessibilityLabel: String(localized: "Decrease quantity",
+                    comment: "DashSpend › gift card amount stepper: VoiceOver label of the minus button, lowers the number of gift cards.")
             ) {
                 if count > 0 { count -= 1 }
             }
@@ -46,7 +47,8 @@ struct DashStepper: View {
             stepperButton(
                 systemImage: "plus",
                 enabled: plusEnabled,
-                accessibilityLabel: String(localized: "Increase quantity", comment: "DashSpend")
+                accessibilityLabel: String(localized: "Increase quantity",
+                    comment: "DashSpend › gift card amount stepper: VoiceOver label of the plus button, raises the number of gift cards.")
             ) {
                 count += 1
             }
@@ -85,8 +87,9 @@ struct DashStepper: View {
             .accessibilityHint(
                 Text(
                     enabled
-                        ? String(localized: "Double tap to change quantity", comment: "DashSpend")
-                        : String(localized: "Unavailable at this limit", comment: "DashSpend")
+                        ? String(localized: "Double tap to change quantity", comment: "DashSpend › gift card amount stepper: VoiceOver hint of the quantity buttons.")
+                        : String(localized: "Unavailable at this limit",
+                            comment: "DashSpend › gift card amount stepper: VoiceOver hint when the quantity is at its minimum or maximum.")
                 )
             )
             .accessibilityAddTraits(.isButton)

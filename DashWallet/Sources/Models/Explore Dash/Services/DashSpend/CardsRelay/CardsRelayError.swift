@@ -79,7 +79,8 @@ enum CardsRelayError: Error, Equatable {
     case notAvailableOnNetwork
 
     // Open end
-    case unrecognised(code: String, httpStatus: Int, inputs: [String])
+    /// `retryAfter`: the wait CardsRelay asked for, kept for a 429 (`kind` is then a wait).
+    case unrecognised(code: String, httpStatus: Int, inputs: [String], retryAfter: Int? = nil)
     case unexpectedResponse(httpStatus: Int)
 
     /// A `placeOrder` whose order may already exist: a send's outcome is unknown (connection lost, unreadable
@@ -97,13 +98,13 @@ enum CardsRelayError: Error, Equatable {
             return .temporary
         case .rateLimited(let retryAfter):
             return .wait(seconds: retryAfter)
-        case .unrecognised(_, let httpStatus, _):
-            return Self.kind(forOpenEndStatus: httpStatus)
+        case let .unrecognised(_, httpStatus, _, retryAfter):
+            return Self.kind(forOpenEndStatus: httpStatus, retryAfter: retryAfter)
         case .orderMayExist(let after):
             return after.kind
         case .unexpectedResponse(let httpStatus):
             // A 401 without a readable body still says the session is refused, as for an unknown code.
-            return Self.kind(forOpenEndStatus: httpStatus)
+            return Self.kind(forOpenEndStatus: httpStatus, retryAfter: nil)
         case .codeInvalid, .codeExpired, .tooManyAttempts,
              .merchantNotFound, .orderNotFound, .endpointNotFound,
              .invalidInput, .amountBelowLimit, .amountAboveLimit, .denominationNotOffered,
@@ -133,8 +134,11 @@ enum CardsRelayError: Error, Equatable {
         }
     }
 
-    private static func kind(forOpenEndStatus httpStatus: Int) -> CardsRelayErrorKind {
+    /// The kind an answer's HTTP status gives when its code does not: 401 signs in again, 429 waits (the time asked,
+    /// at least 1 s, as `rateLimited`), a server error is temporary, anything else a refusal.
+    private static func kind(forOpenEndStatus httpStatus: Int, retryAfter: Int?) -> CardsRelayErrorKind {
         if httpStatus == 401 { return .signInAgain }
+        if httpStatus == 429 { return .wait(seconds: max(1, retryAfter ?? 1)) }
         return httpStatus >= 500 ? .temporary : .refusal
     }
 }
@@ -217,6 +221,12 @@ extension CardsRelayError {
         let inputs = fields.keys.filter { !hintKeys.contains($0) }.sorted()
         let retryAfter = object["retryAfter"] as? Int
 
+        // Every 401 refuses the session and every 429 asks to wait, whatever the code says besides: an answer whose
+        // code is not the status's own (AUTH_INVALID, RATE_LIMITED) is read as an unknown code on that status (sign in
+        // again, so the call renews; or wait), keeping the code.
+        if (httpStatus == 401 && code != "AUTH_INVALID") || (httpStatus == 429 && code != "RATE_LIMITED") {
+            return .error(.unrecognised(code: code, httpStatus: httpStatus, inputs: inputs, retryAfter: retryAfter))
+        }
         if let refusal = orderRefusal(code: code, inputs: inputs, fields: fields) { return .error(refusal) }
         if let plain = plainCodes[code] { return .error(plain) }
 
@@ -225,7 +235,8 @@ extension CardsRelayError {
         case "RATE_LIMITED": return .error(.rateLimited(retryAfter: max(1, retryAfter ?? 1)))
         case "CODE_INVALID": return .error(.codeInvalid(attemptsLeft: object["attemptsLeft"] as? Int))
         case "VALIDATION_ERROR": return .error(.invalidInput(inputs: inputs))
-        default: return .error(.unrecognised(code: code, httpStatus: httpStatus, inputs: inputs))
+        default:
+            return .error(.unrecognised(code: code, httpStatus: httpStatus, inputs: inputs, retryAfter: retryAfter))
         }
     }
 

@@ -25,7 +25,8 @@ struct DashAmount: View {
     
     var body: some View {
         if amount == Int64.max || amount == Int64.min {
-            Text(String(localized: "Not available", comment: ""))
+            Text(String(localized: "Not available",
+                comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase."))
                 .font(font)
                 .fontWeight(.medium)
         } else {
