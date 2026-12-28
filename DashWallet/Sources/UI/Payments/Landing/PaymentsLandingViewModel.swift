@@ -1044,18 +1044,18 @@ final class PaymentsLandingViewModel: ObservableObject {
 
             let received = items
                 .filter {
-                    $0.kind == .received &&
+                    $0.kind == .received && $0.amountDuffs != nil &&
                         !session.shieldedActivityIds.contains($0.id)
                 }
                 .min {
                     if $0.date == $1.date { return $0.id < $1.id }
                     return $0.date < $1.date
                 }
-            if let received {
+            if let received, let amountDuffs = received.amountDuffs {
                 self.acceptReceipt(ReceiveReceipt(
                     id: received.id,
                     rail: .shielded,
-                    amountDuffs: received.amountDuffs,
+                    amountDuffs: amountDuffs,
                     receivedAt: received.hasKnownDate ? received.date : Date(),
                     memo: received.memoText,
                     transactionId: nil,
