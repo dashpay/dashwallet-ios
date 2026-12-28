@@ -105,7 +105,7 @@ final class ProfileShieldedAddressPublishRecord {
         announceChange()
     }
 
-    /// Posted, with the record's `UserDefaults` as the object, after a last known state or a credits message was
+    /// Posted, with the record's `UserDefaults` as the object, after a mark, a last known state or a credits message
     /// changed or the record was cleared; possibly off the main thread (a wipe clears on its own queue).
     static let didChangeNotification = Notification.Name("ProfileShieldedAddressPublishRecordDidChange")
 
