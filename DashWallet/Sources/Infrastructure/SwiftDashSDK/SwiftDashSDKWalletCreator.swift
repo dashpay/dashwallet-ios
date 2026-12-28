@@ -169,6 +169,10 @@ final class SwiftDashSDKWalletCreator: NSObject {
             let walletPrefix = walletId.prefix(4).map { String(format: "%02x", $0) }.joined()
             logger.info("\(label, privacy: .public) completed on \(appNetwork.rawValue, privacy: .public), wallet=\(walletPrefix, privacy: .public)…")
 
+            if isImported {
+                recordBackupNotNeeded(mnemonic: mnemonic, network: appNetwork)
+            }
+
             // Refresh the app-owned runtime now that wallet material is ready.
             SwiftDashSDKWalletRuntime.handleWalletMaterialChanged()
             return nil
@@ -209,6 +213,31 @@ final class SwiftDashSDKWalletCreator: NSObject {
             throw CreateError.hostCreateDidNotReturn
         }
         return try result.get()
+    }
+
+    /// Lowercase hex ids of the wallets a create or import on `network` makes
+    /// from this phrase, one per provisioned network.
+    static func provisionedWalletIdHexes(mnemonic: String, network: Network) throws -> [String] {
+        let ids = try SwiftDashSDKStoredWalletNetworkResolver.walletIds(for: mnemonic)
+        return try SwiftDashSDKHost.provisionedNetworks(startingFrom: network).compactMap { provisioned in
+            ids[provisioned]?.map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    /// An imported phrase is already backed up: every wallet the import made
+    /// from it says so, not only the one on the active network, or the other
+    /// network's wallet asks for a backup of the phrase just entered.
+    private static func recordBackupNotNeeded(mnemonic: String, network: Network) {
+        do {
+            let hexes = try provisionedWalletIdHexes(mnemonic: mnemonic, network: network)
+            DispatchQueue.main.async {
+                for hex in hexes {
+                    DWGlobalOptions.sharedInstance().setWalletNeedsBackup(false, forWalletIdHex: hex)
+                }
+            }
+        } catch {
+            logger.error("Could not record the backup state of the imported wallets: \(error)")
+        }
     }
 
     private enum CreateError: LocalizedError {

@@ -447365,6 +447365,9 @@
         }
       }
     },
+    "Restoring your wallet…" : {
+      "comment" : "Wallet setup screen: progress text shown under a spinner while the wallet is restored from the recovery phrase."
+    },
     "Restricted" : {
       "comment" : "Explore › Where to Spend › Filters: status of the location permission, an adjective: blocked by device limits such as parental controls.",
       "localizations" : {

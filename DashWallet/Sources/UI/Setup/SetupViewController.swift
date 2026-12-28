@@ -32,6 +32,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
     private let flow = SetupFlowModel()
     private var launchingWasDeferred = false
     private var isRestoring = false
+    private var restoreOverlay: UIView?
 
     @objc
     static func controller() -> SetupViewController {
@@ -126,6 +127,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
         isRestoring = true
         let interactionView = navigationController?.view ?? view
         interactionView?.isUserInteractionEnabled = false
+        showRestoreOverlay(on: interactionView)
 
         Task { @MainActor [weak self] in
             let result: Result<SetupFlowModel.Step?, Error>
@@ -140,11 +142,62 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
 
             switch result {
             case .success(let next):
+                self.hideRestoreOverlay()
                 self.show(next)
             case .failure:
+                // The overlay stays up behind the alert: the recovery phrase
+                // is on the screen under it, and Try Again needs it covered.
                 self.showRestoreFailure()
             }
         }
+    }
+
+    /// An opaque cover with a spinner, so a long restore does not look frozen
+    /// and the recovery phrase typed on the screen under it is not readable.
+    private func showRestoreOverlay(on host: UIView?) {
+        guard restoreOverlay == nil, let host else { return }
+        let overlay = UIView(frame: host.bounds)
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        overlay.backgroundColor = .black
+
+        let spinner = UIActivityIndicatorView(style: .large)
+        spinner.color = .white
+        spinner.startAnimating()
+
+        let label = UILabel()
+        label.text = String(localized: "Restoring your wallet…",
+                            comment: "Wallet setup screen: progress text shown under a spinner while the wallet is restored from the recovery phrase.")
+        label.textColor = .white
+        label.font = .preferredFont(forTextStyle: .body)
+        label.adjustsFontForContentSizeCategory = true
+        label.textAlignment = .center
+        label.numberOfLines = 0
+
+        let stack = UIStackView(arrangedSubviews: [spinner, label])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 16
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: overlay.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: overlay.trailingAnchor, constant: -24),
+        ])
+
+        overlay.isAccessibilityElement = true
+        overlay.accessibilityLabel = label.text
+        overlay.accessibilityTraits = .updatesFrequently
+
+        host.addSubview(overlay)
+        restoreOverlay = overlay
+        UIAccessibility.post(notification: .screenChanged, argument: overlay)
+    }
+
+    private func hideRestoreOverlay() {
+        restoreOverlay?.removeFromSuperview()
+        restoreOverlay = nil
     }
 
     /// The alert keeps the cause, which can name SDK internals, off screen.
@@ -166,6 +219,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
     /// Set PIN replaced the recovery phrase screen, so giving up there returns
     /// to the start of setup; with a PIN already set, the phrase screen stays.
     private func cancelRestore() {
+        hideRestoreOverlay()
         flow.cancelRecovery()
         if navigationController?.topViewController is SetPinViewController {
             navigationController?.popViewController(animated: true)
