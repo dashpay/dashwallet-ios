@@ -34,6 +34,11 @@ final class PlatformRefusalTests: XCTestCase {
             (40_306, .incorrectVoterIdentityId),
             (40_601, .addressBalanceTooLow),
             (40_602, .combinedAddressBalanceTooLow),
+            (40_900, .shieldedAnchorNotAccepted),
+            (40_901, .shieldedNoteAlreadySpent),
+            (40_902, .shieldedProofInvalid),
+            (40_903, .shieldedPoolTooSmall),
+            (40_904, .shieldedFeeTooLow),
             (41_400, .switchedOff)
         ]
         for (code, expected) in table {
@@ -92,6 +97,130 @@ final class PlatformRefusalTests: XCTestCase {
         XCTAssertTrue(PlatformRefusal.isUnconfirmedOutcome(error))
         XCTAssertFalse(PlatformRefusal.textMayNameRefusal(error))
         XCTAssertNil(PlatformDashConnectDataSource.consensusRefusal(from: error, at: Date()))
+    }
+
+    // MARK: - A spend from Shielded the network refused while its notes stay held
+
+    private func unconfirmedSpend(code: UInt32?, isPlatformRefusal: Bool) -> PlatformWalletError {
+        .shieldedSpendUnconfirmed(
+            "x", consensus: code.map { consensus($0) },
+            payment: PlatformPaymentClass(
+                delivery: .maybeSent, isRetryable: false, isPlatformRefusal: isPlatformRefusal))
+    }
+
+    func testOnlyAMarkedRefusalWithACodeIsReadBehindAnUnconfirmedSpend() {
+        let read = PlatformRefusal.codeBehindUnconfirmedSpend
+        XCTAssertEqual(read(unconfirmedSpend(code: 40_903, isPlatformRefusal: true)), 40_903)
+        XCTAssertNil(read(unconfirmedSpend(code: 40_903, isPlatformRefusal: false)))
+        XCTAssertNil(read(unconfirmedSpend(code: nil, isPlatformRefusal: true)))
+        XCTAssertNil(read(unconfirmedSpend(code: nil, isPlatformRefusal: false)))
+        XCTAssertNil(read(PlatformWalletError.consensusRejection(consensus(40_903), "x", payment: .maybeSent)))
+    }
+
+    /// What App Connect records as refused for good does not change (ADR-0021).
+    func testAMarkedRefusalOfAnUnconfirmedSpendIsStillNoRefusalElsewhere() {
+        let error = unconfirmedSpend(code: 40_903, isPlatformRefusal: true)
+        XCTAssertNil(PlatformRefusal.of(error))
+        XCTAssertNil(PlatformRefusal.userMessage(for: error))
+        XCTAssertTrue(PlatformRefusal.isUnconfirmedOutcome(error))
+        XCTAssertNil(PlatformDashConnectDataSource.consensusRefusal(from: error, at: Date()))
+    }
+
+    func testARefusedSpendGivesItsReasonInWordsAndElseItsCode() throws {
+        for code: UInt32 in [40_900, 40_901, 40_902, 40_903, 40_904, 41_400] {
+            let reason = try XCTUnwrap(PlatformRefusal.sentence(for: PlatformRefusal(code: code)), "\(code)")
+            XCTAssertTrue(PlatformRefusal.heldSpendMessage(code: code).contains(reason), "\(code)")
+        }
+        XCTAssertTrue(PlatformRefusal.heldSpendMessage(code: 49_999).contains("49999"))
+    }
+
+    @MainActor
+    func testARefusedSpendFromShieldedEndsRefusedAndOffersNoOther() throws {
+        let coordinator = ShieldedTransferCoordinator()
+        XCTAssertTrue(coordinator.handleHeldRefusal(unconfirmedSpend(code: 40_902, isPlatformRefusal: true)))
+
+        guard case .failed(let text) = coordinator.phase else { return XCTFail("\(coordinator.phase)") }
+        XCTAssertEqual(text, PlatformRefusal.heldSpendMessage(code: 40_902))
+        XCTAssertTrue(coordinator.lastFailureIsHeldRefusal)
+        XCTAssertFalse(coordinator.lastFailureSentNothing, "the SDK may send the same spend again")
+        XCTAssertFalse(coordinator.lastFailureMaySendAgain)
+        XCTAssertEqual(
+            SendConfirmSheet.failureText(text, sentNothing: false, isHeldRefusal: coordinator.lastFailureIsHeldRefusal),
+            text)
+        XCTAssertTrue(SendConfirmSheet.leavesAsSent(coordinator.phase, failureSentNothing: false))
+        XCTAssertTrue(MasternodeUnbanViewModel.payoutCanArrive(after: coordinator), "no second top-up is offered")
+    }
+
+    @MainActor
+    func testAnUnknownResultIsNotHandledAsARefusal() {
+        let coordinator = ShieldedTransferCoordinator()
+        XCTAssertFalse(coordinator.handleHeldRefusal(unconfirmedSpend(code: nil, isPlatformRefusal: false)))
+        XCTAssertEqual(coordinator.phase, .idle)
+        XCTAssertFalse(coordinator.lastFailureIsHeldRefusal)
+    }
+
+    @MainActor
+    func testATopUpFromShieldedSaysThatItWasRefused() {
+        let model = IdentityTopUpViewModel()
+        XCTAssertFalse(model.notedHeldRefusal(unconfirmedSpend(code: nil, isPlatformRefusal: false), source: .shielded))
+        XCTAssertFalse(model.mayHaveSent)
+
+        XCTAssertTrue(model.notedHeldRefusal(unconfirmedSpend(code: 40_903, isPlatformRefusal: true), source: .shielded))
+        XCTAssertEqual(model.errorMessage, PlatformRefusal.heldSpendMessage(code: 40_903))
+        XCTAssertEqual(model.possibleSendNote, model.errorMessage)
+        XCTAssertTrue(model.mayHaveSent, "no other top-up is offered")
+        XCTAssertFalse(model.submittedUnconfirmed)
+        XCTAssertFalse(model.failureSentNothing)
+    }
+
+    // MARK: - A pool too small to leave
+
+    @MainActor
+    func testASpendThatLeavesTheSharedPoolStopsWhileThePoolIsKnownToBeTooSmall() async {
+        let minimum = ShieldedIdentityFundingReadiness.minimumPoolNotes
+        for leavesToCore in [true, false] {
+            let coordinator = ShieldedTransferCoordinator(
+                authorize: { XCTFail("asked for the PIN") }, poolNoteCount: { minimum - 1 })
+            if leavesToCore {
+                await coordinator.performWithdraw(amountCredits: 1_000_000, quote: nil)
+            } else {
+                await coordinator.performUnshield(amountCredits: 1_000_000, quote: nil)
+            }
+            guard case ShieldedTransferCoordinator.CoordinatorError.shieldedPoolTooSmall(minimum - 1)?
+                = coordinator.lastFailure else { return XCTFail("\(String(describing: coordinator.lastFailure))") }
+            guard case .failed(let text) = coordinator.phase else { return XCTFail("\(coordinator.phase)") }
+            XCTAssertTrue(text.hasPrefix(ShieldedIdentityFundingReadiness.poolTooSmallMessage(current: minimum - 1)))
+            XCTAssertNotEqual(text, ShieldedIdentityFundingReadiness.poolTooSmallMessage(current: minimum - 1), "says that nothing was sent")
+            XCTAssertTrue(coordinator.lastFailureSentNothing)
+            XCTAssertTrue(coordinator.lastFailureMaySendAgain)
+            XCTAssertFalse(MasternodeUnbanViewModel.payoutCanArrive(after: coordinator))
+        }
+    }
+
+    @MainActor
+    func testOnlyAnInternalTransferThatLeavesThePoolIsStoppedBeforeThePIN() {
+        let small = ShieldedIdentityFundingReadiness.minimumPoolNotes - 1
+        func refusal(_ kind: InternalTransferRequest.Kind, _ count: UInt64?) -> Error? {
+            InternalTransferRunner.poolSizeRefusal(for: kind, poolNoteCount: count)
+        }
+        let topUp = IdentityTopUpTransfer(identityId: Data(repeating: 1, count: 32), source: .shielded)
+        for kind: InternalTransferRequest.Kind in [.route(.shieldedToCore), .route(.shieldedToPlatform), .identityTopUp(topUp)] {
+            XCTAssertNotNil(refusal(kind, small), "\(kind)")
+            XCTAssertNil(refusal(kind, nil), "\(kind)")
+            XCTAssertNil(refusal(kind, small + 1), "\(kind)")
+        }
+        for route: InternalTransferRoute in [.coreToShielded, .platformToShielded, .coreToPlatform, .platformToCore] {
+            XCTAssertNil(refusal(.route(route), small), "\(route)")
+        }
+        XCTAssertEqual(InternalTransferConfirmViewModel.result(of: .shieldedPoolTooSmall), .refused)
+    }
+
+    @MainActor
+    func testAnUnknownOrSufficientPoolStopsNothing() {
+        let minimum = ShieldedIdentityFundingReadiness.minimumPoolNotes
+        XCTAssertNil(ShieldedTransferCoordinator.poolSizeRefusal(poolNoteCount: nil))
+        XCTAssertNil(ShieldedTransferCoordinator.poolSizeRefusal(poolNoteCount: minimum))
+        XCTAssertNotNil(ShieldedTransferCoordinator.poolSizeRefusal(poolNoteCount: 0))
     }
 
     func testTheSameCodeOnARejectionIsStillARefusal() {

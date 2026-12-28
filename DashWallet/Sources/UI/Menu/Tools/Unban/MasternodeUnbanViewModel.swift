@@ -237,20 +237,30 @@ final class MasternodeUnbanViewModel: ObservableObject {
         }
         await topUpCoordinator.performWithdraw(amountCredits: Self.topUpCredits, quote: quote)
 
-        switch topUpCoordinator.phase {
-        case .success, .submittedUnconfirmed:
-            // `.submittedUnconfirmed` is non-retryable but the payout can
-            // still arrive — same waiting posture, the poller decides.
+        if case .failed(let message) = topUpCoordinator.phase { errorText = message }
+        if Self.payoutCanArrive(after: topUpCoordinator) {
             persistPending()
             phase = .waitingForFunds
             startBalancePolling()
-        case .failed(let message):
-            errorText = message
-            phase = .needsFunds
-        default:
+        } else {
             // Cancelled auth leaves the coordinator idle; nothing was sent
             // and nothing was persisted.
             phase = .needsFunds
+        }
+    }
+
+    /// Whether the top-up's payout can still arrive, so that the poller
+    /// decides and no second top-up is offered: after a success, an unknown
+    /// result, and a refusal after which the SDK keeps the notes held and may
+    /// send the same withdrawal again.
+    static func payoutCanArrive(after coordinator: ShieldedTransferCoordinator) -> Bool {
+        switch coordinator.phase {
+        case .success, .submittedUnconfirmed:
+            return true
+        case .failed:
+            return coordinator.lastFailureIsHeldRefusal
+        case .idle, .signing, .locking, .proving, .broadcasting:
+            return false
         }
     }
 

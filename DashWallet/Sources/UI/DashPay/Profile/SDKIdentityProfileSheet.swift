@@ -527,6 +527,8 @@ final class IdentityTopUpViewModel: ObservableObject {
     /// The last top-up may have gone out: the screen says so and offers no
     /// other top-up.
     var mayHaveSent: Bool { submittedUnconfirmed || failedAfterPossibleSend }
+    /// Why the screen offers no other top-up while `mayHaveSent`.
+    @Published private(set) var possibleSendNote = PossibleSendText.message
     /// Set instead of `errorMessage` when a transparent top-up would need
     /// more inputs than one asset lock may carry: the lock to re-check once
     /// `CoreCoinConsolidationSheet` has combined the coins.
@@ -710,6 +712,8 @@ final class IdentityTopUpViewModel: ObservableObject {
                     quote: shieldedQuote,
                     wallet: wallet)
             }
+        } catch where notedHeldRefusal(error, source: source) {
+            return nil
         } catch where Self.isOutcomeUnknown(error) {
             submittedUnconfirmed = true
             errorMessage = PossibleSendText.message
@@ -756,6 +760,17 @@ final class IdentityTopUpViewModel: ObservableObject {
         failureSentNothing = sentNothing ?? SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
         failedAfterPossibleSend = !failureSentNothing
         logFailure(error, source: source)
+    }
+
+    /// Records a top-up from Shielded the network refused while the SDK keeps
+    /// its notes held (`PlatformRefusal.codeBehindUnconfirmedSpend`); false
+    /// for any other error. Internal so a test can hand it one.
+    func notedHeldRefusal(_ error: Error, source: FundingSource) -> Bool {
+        guard let code = PlatformRefusal.codeBehindUnconfirmedSpend(error) else { return false }
+        noteFailure(error, source: source, sentNothing: false)
+        possibleSendNote = PlatformRefusal.heldSpendMessage(code: code)
+        errorMessage = possibleSendNote
+        return true
     }
 
     private func logFailure(_ error: Error, source: FundingSource) {
@@ -838,6 +853,10 @@ final class IdentityTopUpViewModel: ObservableObject {
     ) async throws -> ShieldedSpendQuote {
         guard let manager = SwiftDashSDKHost.shared.manager else {
             throw ShieldedTransferCoordinator.CoordinatorError.noManager
+        }
+        if let refusal = ShieldedTransferCoordinator.poolSizeRefusal(
+            poolNoteCount: ShieldedIdentityFundingReadiness.shared.latchedPoolNoteCount) {
+            throw refusal
         }
         let confirmed = try ShieldedPoolSpend.confirmed(
             quote, walletId: wallet.walletId,
@@ -1059,7 +1078,7 @@ struct IdentityTopUpSheet: View {
 
                 // Why Top Up stays off after a top-up that may have gone out.
                 if viewModel.mayHaveSent, !viewModel.isProcessing {
-                    Text(PossibleSendText.message)
+                    Text(viewModel.possibleSendNote)
                         .scaledSystemFont(size: 13, relativeTo: .footnote)
                         .foregroundColor(.dash.secondaryText)
                         .multilineTextAlignment(.center)

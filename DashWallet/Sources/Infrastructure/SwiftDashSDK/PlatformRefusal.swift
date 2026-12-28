@@ -64,6 +64,16 @@ enum PlatformConsensusCode {
     static let addressNotEnoughFunds: UInt32 = 40601
     /// `AddressesNotEnoughFundsError`
     static let addressesNotEnoughFunds: UInt32 = 40602
+    /// `InvalidAnchorError`
+    static let invalidAnchor: UInt32 = 40900
+    /// `NullifierAlreadySpentError`
+    static let nullifierAlreadySpent: UInt32 = 40901
+    /// `InvalidShieldedProofError`
+    static let invalidShieldedProof: UInt32 = 40902
+    /// `InsufficientPoolNotesError`
+    static let insufficientPoolNotes: UInt32 = 40903
+    /// `InsufficientShieldedFeeError`
+    static let insufficientShieldedFee: UInt32 = 40904
     /// `StateTransitionRefusedByEmergencySwitchError`
     static let refusedByEmergencySwitch: UInt32 = 41400
 }
@@ -93,6 +103,17 @@ enum PlatformRefusal: Equatable {
     /// The transition credits a P2PKH or P2SH Platform address, which the
     /// network stopped crediting at protocol 16.
     case platformAddressTypeRetired
+    /// The Shielded transition was built on a state of the pool the network
+    /// does not accept.
+    case shieldedAnchorNotAccepted
+    /// A note the Shielded transition spends is already spent.
+    case shieldedNoteAlreadySpent
+    /// The proof of a Shielded transition does not verify.
+    case shieldedProofInvalid
+    /// The shared pool holds fewer notes than a transition out of it needs.
+    case shieldedPoolTooSmall
+    /// The Shielded transition pays less than the network's fee.
+    case shieldedFeeTooLow
     /// The document a replace or delete names does not exist.
     case documentNotFound
     /// A document with the same unique-index values already exists.
@@ -133,6 +154,11 @@ enum PlatformRefusal: Equatable {
         case PlatformConsensusCode.invalidStateTransitionSignature: self = .signatureInvalid
         case PlatformConsensusCode.refusedByEmergencySwitch: self = .switchedOff
         case PlatformConsensusCode.deprecatedPlatformAddressType: self = .platformAddressTypeRetired
+        case PlatformConsensusCode.invalidAnchor: self = .shieldedAnchorNotAccepted
+        case PlatformConsensusCode.nullifierAlreadySpent: self = .shieldedNoteAlreadySpent
+        case PlatformConsensusCode.invalidShieldedProof: self = .shieldedProofInvalid
+        case PlatformConsensusCode.insufficientPoolNotes: self = .shieldedPoolTooSmall
+        case PlatformConsensusCode.insufficientShieldedFee: self = .shieldedFeeTooLow
         case PlatformConsensusCode.documentNotFound: self = .documentNotFound
         case PlatformConsensusCode.duplicateUniqueIndex: self = .duplicateUniqueIndex
         case PlatformConsensusCode.identityInsufficientBalance: self = .identityBalanceTooLow
@@ -172,6 +198,20 @@ enum PlatformRefusal: Equatable {
     /// code. Only the error itself is examined, as in `consensusError(in:)`.
     static func of(_ error: Error) -> PlatformRefusal? {
         consensusError(in: error).map { PlatformRefusal(code: $0.code) }
+    }
+
+    /// The code of the refusal behind an unconfirmed spend from the shielded
+    /// pool, where the SDK marks it as one (`isPlatformRefusal`); `nil` for
+    /// any other error, and for a spend whose outcome nothing settled.
+    ///
+    /// Only for what a payment screen says. The spend's notes stay held and
+    /// the wallet may still send it, so this is no refusal for `of(_:)` or
+    /// `consensusError(in:)`, and nothing may take it as "not sent".
+    static func codeBehindUnconfirmedSpend(_ error: Error) -> UInt32? {
+        guard case PlatformWalletError.shieldedSpendUnconfirmed = error,
+              let error = error as? PlatformWalletError, error.isPlatformRefusal
+        else { return nil }
+        return error.consensusError?.code
     }
 
     /// Whether `error` is one of the SDK's typed "unconfirmed" results: the
@@ -270,6 +310,26 @@ extension PlatformRefusal {
             return String(
                 localized: "The network could not verify the wallet's signature. Please try again.",
                 comment: "Platform refusal: invalid signature")
+        case .shieldedAnchorNotAccepted:
+            return String(
+                localized: "The wallet's data about the shared privacy pool was out of date.",
+                comment: "Platform refusal of a Shielded transfer: it was built on an old state of the pool")
+        case .shieldedNoteAlreadySpent:
+            return String(
+                localized: "These Shielded funds were already spent.",
+                comment: "Platform refusal of a Shielded transfer")
+        case .shieldedProofInvalid:
+            return String(
+                localized: "The network could not verify the privacy proof.",
+                comment: "Platform refusal of a Shielded transfer")
+        case .shieldedPoolTooSmall:
+            return String(
+                localized: "The shared privacy pool does not hold enough deposits yet.",
+                comment: "Platform refusal of a Shielded transfer: transfers out of the pool need a minimum number of notes in it")
+        case .shieldedFeeTooLow:
+            return String(
+                localized: "The network fee was too low.",
+                comment: "Platform refusal of a Shielded transfer")
         case .switchedOff:
             return String(
                 localized: "The network has paused this operation for now. Please try again later.",
@@ -277,6 +337,21 @@ extension PlatformRefusal {
         default:
             return nil
         }
+    }
+
+    /// What a screen says about a spend from the shielded pool the network
+    /// refused with `code` while the SDK keeps its notes held
+    /// (`codeBehindUnconfirmedSpend`).
+    static func heldSpendMessage(code: UInt32) -> String {
+        [
+            String(localized: "The network refused this transfer.", comment: "Shielded transfer refused; the reason follows"),
+            sentence(for: PlatformRefusal(code: code)) ?? String(
+                localized: "The reason code is \(String(code)).",
+                comment: "Shielded transfer refused for a reason the wallet has no words for"),
+            String(
+                localized: "The funds stay held for now, and the wallet frees them by itself later. The transfer can still go through until then, so check your history before you send it again.",
+                comment: "Shielded transfer refused; follows the reason"),
+        ].joined(separator: " ")
     }
 
     private static func withDelivery(_ sentence: String, _ delivery: PlatformPaymentDelivery?) -> String {

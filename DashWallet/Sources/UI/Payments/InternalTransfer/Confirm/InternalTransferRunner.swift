@@ -123,6 +123,10 @@ final class InternalTransferRunner: ObservableObject {
         /// Wallet balance would only be refused. Refused before the PIN
         /// prompt; the notice says why.
         case walletReloading
+        /// The transfer leaves the shared pool, which is known to hold too
+        /// few notes for that. Refused before the PIN prompt; the notice says
+        /// why.
+        case shieldedPoolTooSmall
     }
 
     @Published private(set) var phase: Phase = .idle
@@ -259,6 +263,13 @@ final class InternalTransferRunner: ObservableObject {
             return .busy
         }
 
+        // Before the gate: a node would refuse it, so it asks for no PIN.
+        if let refusal = Self.poolSizeRefusal(
+            for: request.kind, poolNoteCount: ShieldedIdentityFundingReadiness.shared.latchedPoolNoteCount) {
+            notice = .failed(refusal.localizedDescription)
+            return .shieldedPoolTooSmall
+        }
+
         // Counted before the gate, as the coordinator counts its own call: a
         // transfer from the Dash Wallet balance started during a removal's
         // reload is refused without a PIN prompt, and no removal is admitted
@@ -315,6 +326,14 @@ final class InternalTransferRunner: ObservableObject {
         awaitsSettlement = true
         run(request, endingFundingCall: holdsFundingCall)
         return .started
+    }
+
+    /// `ShieldedTransferCoordinator.poolSizeRefusal` for a transfer that
+    /// spends from the shared pool; every one of them leaves it.
+    static func poolSizeRefusal(
+        for kind: InternalTransferRequest.Kind, poolNoteCount: UInt64?
+    ) -> ShieldedTransferCoordinator.CoordinatorError? {
+        kind.spendsShieldedPool ? ShieldedTransferCoordinator.poolSizeRefusal(poolNoteCount: poolNoteCount) : nil
     }
 
     /// Whether the request builds a funding lock from the Dash Wallet balance
@@ -631,7 +650,9 @@ final class InternalTransferRunner: ObservableObject {
             // A route that may have sent says so. A drain recovery resumes a
             // lock that already exists, and its own text says why it stopped.
             let message = isCoreDrainRecovery
-                ? failure : PossibleSendText.failure(failure, sentNothing: coordinator.lastFailureSentNothing)
+                ? failure : PossibleSendText.failure(
+                    failure, sentNothing: coordinator.lastFailureSentNothing,
+                    isHeldRefusal: coordinator.lastFailureIsHeldRefusal)
             phase = .failed(message)
             // Combining coins leads to another payment: only after a failure
             // that proved nothing was sent.

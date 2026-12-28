@@ -463,7 +463,9 @@ enum PossibleSendText {
             comment: "A payment's result is unknown: it may have been sent")
     }
 
-    static func failure(_ text: String, sentNothing: Bool) -> String {
-        sentNothing ? text : message
+    /// `isHeldRefusal`: the network refused the payment and `text` says that
+    /// its funds stay held.
+    static func failure(_ text: String, sentNothing: Bool, isHeldRefusal: Bool = false) -> String {
+        sentNothing || isHeldRefusal ? text : message
     }
 }

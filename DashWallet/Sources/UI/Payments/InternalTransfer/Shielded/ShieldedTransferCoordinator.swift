@@ -335,6 +335,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return quote
     }
 
+    /// Whether the network refused the spend behind the current failure while
+    /// the SDK keeps its notes held. Its text says so, and replaces the one
+    /// for an unknown result.
+    var lastFailureIsHeldRefusal: Bool {
+        guard case CoordinatorError.shieldedSpendRefused? = lastFailure else { return false }
+        return true
+    }
+
     /// Asks the SDK's preflight again and throws `shieldRefusal`, if any.
     private static func checkShield(amountCredits: UInt64, maxFeeCredits: UInt64) async throws {
         let capacity: PlatformShieldCapacity
@@ -438,12 +446,18 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// an outside Platform payment starts; injected so a test can set it.
     private let verifiedProtocolVersion: @MainActor () -> UInt32?
 
+    /// The number of notes in the shared pool, `nil` while unknown. Read when
+    /// a spend leaves the pool; injected so a test can set it.
+    private let poolNoteCount: @MainActor () -> UInt64?
+
     init(
         failureStore: AssetLockFailureStore = .shared,
         authorize: (@MainActor () async throws -> Void)? = nil,
-        verifiedProtocolVersion: (@MainActor () -> UInt32?)? = nil
+        verifiedProtocolVersion: (@MainActor () -> UInt32?)? = nil,
+        poolNoteCount: (@MainActor () -> UInt64?)? = nil
     ) {
         self.failureStore = failureStore
+        self.poolNoteCount = poolNoteCount ?? { ShieldedIdentityFundingReadiness.shared.latchedPoolNoteCount }
         // A local read of what the SDK has already proved, no query.
         self.verifiedProtocolVersion = verifiedProtocolVersion
             ?? { (try? SwiftDashSDKHost.shared.sdk?.protocolVersionInfo())?.verifiedVersion }
@@ -517,6 +531,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
         /// The notes a confirmed spend from the shielded pool was priced on
         /// are no longer the ones the SDK would spend. Nothing was sent.
         case shieldedPlanChanged
+        /// The shared pool is known to hold too few notes for a spend that
+        /// leaves it. Refused before anything was built.
+        case shieldedPoolTooSmall(current: UInt64)
+        /// The network refused a spend from the shielded pool with this
+        /// consensus code. The SDK keeps its notes held and may send it again.
+        case shieldedSpendRefused(code: UInt32)
         case transferFailed(Error)
 
         var errorDescription: String? {
@@ -615,6 +635,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(
                     localized: "Your Shielded balance changed. Nothing was sent. Review the transfer and confirm it again.",
                     comment: "Spend from Shielded: the notes changed after the confirmation")
+            case .shieldedPoolTooSmall(let current):
+                return [
+                    ShieldedIdentityFundingReadiness.poolTooSmallMessage(current: current),
+                    String(localized: "Nothing was sent.", comment: "Platform refusal: added when the wallet refused before sending"),
+                ].joined(separator: " ")
+            case .shieldedSpendRefused(let code):
+                return PlatformRefusal.heldSpendMessage(code: code)
             case .transferFailed(let underlying):
                 return PlatformRefusal.text(for: underlying)
             }
@@ -774,6 +801,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
         else { return false }
         handleFailure(CoordinatorError.shieldedAmountExceedsBundle(ceiling))
         return true
+    }
+
+    /// What stops a spend that leaves the shared pool while the pool is too
+    /// small: a node would refuse it, and the SDK would keep its notes held.
+    /// `nil` when the count is unknown; the node enforces the rule.
+    static func poolSizeRefusal(poolNoteCount: UInt64?) -> CoordinatorError? {
+        ShieldedIdentityFundingReadiness.poolCountBelowMinimum(poolNoteCount).map {
+            .shieldedPoolTooSmall(current: $0)
+        }
     }
 
     // MARK: - Public API
@@ -1617,6 +1653,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     ) async {
         guard beginTransfer() else { return }
         Self.logger.info("🛡️ SHIELD-TX :: withdraw route amount=\(amountCredits, privacy: .private) credits external=\(destinationOverride != nil)")
+        if let refusal = Self.poolSizeRefusal(poolNoteCount: poolNoteCount()) {
+            handleFailure(refusal)
+            return
+        }
 
         let env: Environment
         do {
@@ -1710,6 +1750,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     ) async {
         guard beginTransfer() else { return }
         Self.logger.info("🛡️ SHIELD-TX :: unshield route amount=\(amountCredits, privacy: .private) credits external=\(destinationOverride != nil)")
+        if let refusal = Self.poolSizeRefusal(poolNoteCount: poolNoteCount()) {
+            handleFailure(refusal)
+            return
+        }
 
         let env: Environment
         do {
@@ -2618,12 +2662,26 @@ final class ShieldedTransferCoordinator: ObservableObject {
         _ error: Error, quote: ShieldedSpendQuote, manager: PlatformWalletManager
     ) async {
         guard case PlatformWalletError.shieldedPlanChanged = error else {
-            handleSpendError(error, manager: manager)
+            if handleHeldRefusal(error) {
+                scheduleShieldedResync(manager: manager)
+            } else {
+                handleSpendError(error, manager: manager)
+            }
             return
         }
         let refusal = await quote.refusalAfterPlanChange(on: manager)
         let sentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
         handleFailure(refusal, sentNothing: sentNothing, maySendAgain: sentNothing)
+    }
+
+    /// Fails with the network's reason when `error` is a spend from the
+    /// shielded pool it refused while the SDK keeps the notes held; false for
+    /// any other error. The failure never counts as "nothing was sent": the
+    /// SDK may send the same spend again. Internal so a test can hand it one.
+    func handleHeldRefusal(_ error: Error) -> Bool {
+        guard let code = PlatformRefusal.codeBehindUnconfirmedSpend(error) else { return false }
+        handleFailure(CoordinatorError.shieldedSpendRefused(code: code), sentNothing: false, maySendAgain: false)
+        return true
     }
 
     /// The SDK refused the lock because its build would pay a higher miner
