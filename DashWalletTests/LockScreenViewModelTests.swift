@@ -102,6 +102,7 @@ final class LockScreenViewModelTests: XCTestCase {
         recheck()
         XCTAssertFalse(model.isKeypadEnabled)
         XCTAssertFalse(model.isScanEnabled)
+        XCTAssertEqual(model.title, String(localized: "Wallet disabled", comment: ""))
         XCTAssertEqual(model.errorText, "Try again later")
 
         type([1, 2, 3, 4])
@@ -153,7 +154,7 @@ final class LockScreenViewModelTests: XCTestCase {
         XCTAssertFalse(model.isKeypadEnabled)
         XCTAssertFalse(model.isScanEnabled)
         XCTAssertFalse(model.showsBiometricButton)
-        XCTAssertNotEqual(model.title, String(localized: "PIN Not Set", comment: ""))
+        XCTAssertEqual(model.title, String(localized: "Enter PIN", comment: ""), "not a disabled wallet")
         XCTAssertNotNil(model.errorText)
 
         type([1, 2, 3, 4])
@@ -178,6 +179,7 @@ final class LockScreenViewModelTests: XCTestCase {
         XCTAssertEqual(model.rejections, 0, "no shake: no attempt was counted")
         XCTAssertEqual(model.pin, "")
         XCTAssertFalse(model.isKeypadEnabled)
+        XCTAssertEqual(model.title, String(localized: "Enter PIN", comment: ""))
         XCTAssertNotNil(model.errorText)
 
         type([1, 2, 3, 4])

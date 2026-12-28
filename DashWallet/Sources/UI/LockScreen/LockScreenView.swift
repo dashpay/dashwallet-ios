@@ -16,6 +16,7 @@
 //
 
 import LocalAuthentication
+import LocalAuthentication
 import SwiftUI
 
 // MARK: - LockScreenView
@@ -37,11 +38,17 @@ struct LockScreenView: View {
                 top(topInset: proxy.safeAreaInsets.top)
                     .ignoresSafeArea(edges: .top)
             }
-            LockScreenKeypad(
+            // Disabled keys look the same: while no PIN can be entered the
+            // reason shows in place of the boxes.
+            PinKeypad(
                 isEnabled: viewModel.isKeypadEnabled,
+                repeatsDelete: true,
                 onDigit: viewModel.enter(digit:),
                 onDelete: viewModel.deleteBackward
             )
+            .padding(.top, 16)
+            .padding(.bottom, 4)
+            .background(Color("SecondaryBackgroundColor").ignoresSafeArea())
         }
         .background {
             Image("image_bg")
@@ -54,12 +61,13 @@ struct LockScreenView: View {
         .focusable()
         .focused($hasKeyboardFocus)
         .focusEffectDisabled()
-        .onKeyPress(characters: .decimalDigits) { press in
+        // Fresh presses only: a held key must not count as several entries.
+        .onKeyPress(characters: .decimalDigits, phases: .down) { press in
             guard let digit = press.characters.first?.wholeNumberValue else { return .ignored }
             viewModel.enter(digit: digit)
             return .handled
         }
-        .onKeyPress(.delete) {
+        .onKeyPress(keys: [.delete, KeyEquivalent("\u{7F}")]) { _ in
             viewModel.deleteBackward()
             return .handled
         }
@@ -232,31 +240,12 @@ private struct LockScreenPinInput: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(viewModel.errorText == nil
-            ? String(localized: "\(viewModel.pin.count) of \(viewModel.pinLength) digits entered",
-                     comment: "Lock screen PIN, VoiceOver")
-            : "")
     }
 
-    /// White boxes that turn Dash blue with a dot as each digit is entered.
     private var boxes: some View {
-        HStack(spacing: 10) {
-            ForEach(0 ..< viewModel.pinLength, id: \.self) { index in
-                let isFilled = index < viewModel.pin.count
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(isFilled ? Color.dash.blue : Color.white)
-                    .frame(width: 50, height: 50)
-                    .overlay {
-                        Circle()
-                            .fill(Color.white)
-                            .frame(width: 9, height: 9)
-                            .opacity(isFilled ? 1 : 0)
-                    }
-            }
-        }
-        .modifier(ShakeEffect(shakes: CGFloat(viewModel.rejections)))
-        .animation(.linear(duration: 0.4), value: viewModel.rejections)
+        PinBoxes(length: viewModel.pinLength, filled: viewModel.pin.count, emptyColor: .white)
+            .modifier(ShakeEffect(shakes: CGFloat(viewModel.rejections)))
+            .animation(.linear(duration: 0.4), value: viewModel.rejections)
     }
 }
 
@@ -273,7 +262,7 @@ private struct LockScreenActionButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(image)
+                Image(decorative: image)
                 Text(title)
                     .font(.system(.caption))
                     .foregroundColor(Color("LightTitleColor"))
@@ -296,75 +285,37 @@ private struct FadingButtonStyle: ButtonStyle {
     }
 }
 
-// MARK: - LockScreenKeypad
+// MARK: - Previews
 
-/// The digits under the lock screen, laid out as the app's number keyboard:
-/// keys up to 115pt wide, highlighted Dash blue while pressed.
-private struct LockScreenKeypad: View {
-    let isEnabled: Bool
-    let onDigit: (Int) -> Void
-    let onDelete: () -> Void
+#if DEBUG
+/// A lock screen state for previews, without the keychain.
+private final class PreviewAuthentication: LockScreenAuthenticating {
+    let pinRecord: AuthenticationService.PinRecord
+    private let precheck: AuthenticationService.Precheck
 
-    private static let rows: [[Int]] = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
-
-    var body: some View {
-        VStack(spacing: 5) {
-            ForEach(Self.rows, id: \.self) { row in
-                HStack(spacing: 5) {
-                    ForEach(row, id: \.self) { digit in
-                        digitKey(digit)
-                    }
-                }
-            }
-            HStack(spacing: 5) {
-                Color.clear
-                    .frame(maxWidth: 115, maxHeight: 50)
-                    .accessibilityHidden(true)
-                digitKey(0)
-                key(action: onDelete) {
-                    Image(systemName: "delete.left")
-                }
-                // Held down, it keeps deleting, as the old keyboard's did.
-                .buttonRepeatBehavior(.enabled)
-                .accessibilityLabel(String(localized: "Delete", comment: "Number keyboard"))
-            }
-        }
-        .padding(.top, 16)
-        .padding(.bottom, 4)
-        .frame(maxWidth: .infinity)
-        .background(Color("SecondaryBackgroundColor").ignoresSafeArea())
-        .disabled(!isEnabled)
+    init(pinRecord: AuthenticationService.PinRecord = .set, lockedOut: Bool = false, attempts: String? = nil) {
+        self.pinRecord = pinRecord
+        precheck = .init(shouldContinueAuthentication: !lockedOut, shouldLockout: lockedOut, attemptsMessage: attempts)
     }
 
-    private func digitKey(_ digit: Int) -> some View {
-        key(action: { onDigit(digit) }) {
-            Text(String(digit))
-        }
-    }
-
-    private func key(action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
-        Button(action: action) {
-            label()
-                .font(.system(.title3))
-                .frame(maxWidth: 115, maxHeight: 50)
-                .frame(height: 50)
-        }
-        .buttonStyle(KeypadKeyStyle())
-    }
+    func verifyPin(_ inputPin: String) -> AuthenticationService.PinVerification { .wrongPinTryAgain }
+    func authenticationPrecheck() -> AuthenticationService.Precheck { precheck }
+    var failCount: UInt64 { 0 }
+    var lockoutErrorMessage: String { "Try again in 6 minutes" }
+    var biometryType: LABiometryType { .faceID }
+    var isBiometricAuthenticationAllowed: Bool { false }
+    func authenticateUsingBiometricsOnly(_ completion: @escaping (Bool) -> Void) { completion(false) }
 }
 
-/// Disabled keys look the same, as the old keyboard's did: while no PIN can
-/// be entered the reason shows in place of the boxes.
-private struct KeypadKeyStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundColor(configuration.isPressed
-                ? Color("NumberKeyboardHighlightedTextColor")
-                : Color("NumberKeyboardTextColor"))
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(configuration.isPressed ? Color.dash.blue : Color("SecondaryBackgroundColor"))
-            )
-            .contentShape(Rectangle())
-    }
+@MainActor
+private func previewScreen(_ service: PreviewAuthentication) -> some View {
+    LockScreenView(viewModel: LockScreenViewModel(service: service),
+                   onForgotPin: { }, onQuickReceive: { }, onScanToSend: { })
 }
+
+#Preview("Enter PIN") { previewScreen(.init()) }
+#Preview("Attempts left") { previewScreen(.init(attempts: "1 attempt(s) remaining")) }
+#Preview("Locked out") { previewScreen(.init(lockedOut: true)) }
+#Preview("No PIN") { previewScreen(.init(pinRecord: .missing)) }
+#Preview("Unreadable PIN") { previewScreen(.init(pinRecord: .unreadable)) }
+#endif

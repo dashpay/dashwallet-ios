@@ -157,10 +157,16 @@ final class LockScreenViewModel: ObservableObject {
             attemptsText = precheck.attemptsMessage
             errorText = nil
         } else {
-            title = String(localized: "Wallet disabled",
- comment: "Lock screen: title above the keypad after too many wrong PINs; the wallet can only be recovered with the recovery phrase.")
+            // "Wallet disabled" is for a lockout only: a PIN that cannot be
+            // read is not a disabled wallet.
+            let isLockedOut = precheck.shouldLockout && !pinUnreadable
+            title = isLockedOut
+                ? String(localized: "Wallet disabled",
+                         comment: "Lock screen: title above the keypad after too many wrong PINs; the wallet can only be recovered with the recovery phrase.")
+                : String(localized: "Enter PIN",
+                         comment: "PIN prompt and lock screen: title above the PIN keypad, a verb phrase: type the app PIN.")
             attemptsText = nil
-            errorText = precheck.shouldLockout && !pinUnreadable
+            errorText = isLockedOut
                 ? service.lockoutErrorMessage
                 : String(localized: "Authentication is unvailable",
  comment: "Lock screen: error under the PIN field when the stored PIN could not be read from the device.")

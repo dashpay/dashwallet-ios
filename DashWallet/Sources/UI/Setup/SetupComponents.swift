@@ -146,6 +146,8 @@ struct ShakeEffect: GeometryEffect {
 /// optional text key (Cancel) left of the zero.
 struct PinKeypad: View {
     var isEnabled = true
+    /// Holding Delete keeps deleting.
+    var repeatsDelete = false
     var leftKeyTitle: String?
     var onLeftKey: () -> Void = { }
     let onDigit: (Int) -> Void
@@ -178,6 +180,7 @@ struct PinKeypad: View {
                 key(action: onDelete) {
                     Image(systemName: "delete.left")
                 }
+                .buttonRepeatBehavior(repeatsDelete ? .enabled : .disabled)
                 .accessibilityLabel(String(localized: "Delete", comment: "PIN entry number keyboard, VoiceOver label of the key that deletes the last digit typed."))
             }
         }
