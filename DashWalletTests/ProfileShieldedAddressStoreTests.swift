@@ -134,9 +134,8 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
 
     private let other = Data(repeating: 8, count: 43)
 
-    private func reading(_ address: ShieldedAddressReading.Address, profile: Bool = true,
-                         otherFields: Bool = true) -> ShieldedAddressReading {
-        ShieldedAddressReading(address: address, profileExists: profile, hasOtherFields: otherFields)
+    private func reading(_ address: ShieldedAddressReading.Address, profile: Bool = true) -> ShieldedAddressReading {
+        ShieldedAddressReading(address: address, profileExists: profile)
     }
 
     private let reader = FakeReader()
@@ -372,7 +371,7 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
     func testAnAutomaticWriteWithNoProfileCreatesOneHoldingOnlyTheAddress() async {
         let a = scope()
         store.setScope(a)
-        reader.results = [.reading(reading(.none, profile: false, otherFields: false)), .reading(reading(.own))]
+        reader.results = [.reading(reading(.none, profile: false)), .reading(reading(.own))]
         _ = await automatic(a)
         XCTAssertEqual(writer.writes.map(\.profileExists), [false])
     }

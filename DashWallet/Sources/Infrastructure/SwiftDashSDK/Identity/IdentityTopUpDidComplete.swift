@@ -48,7 +48,7 @@ struct IdentityTopUpDidComplete: Equatable {
         /// The shortfall top-up of a name purchase.
         case namePurchase
         /// A stuck top-up of the identity the holder resumed from its asset lock (Retry in the transaction's details,
-        /// Finish on Send, Sync Info's recover-all), whatever it was first built for (Roman, 2026-12-28).
+        /// Finish on Send), whatever it was first built for (Roman, 2026-12-28).
         case holderResume
 
         /// Whether a completed top-up of this origin is one the holder made, which may bring the automatic

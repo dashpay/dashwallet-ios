@@ -371,7 +371,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
     func testReadBacksWaitSixtySecondsFiveTimesThenAnHour() async {
         _ = ready()
         store.outcomes = [.notConfirmed]
-        reader.fallback = .reading(ShieldedAddressReading(address: .none, profileExists: true, hasOtherFields: true))
+        reader.fallback = .reading(ShieldedAddressReading(address: .none, profileExists: true))
         await tick()
         for _ in 1...5 { await pass(60) }
         XCTAssertEqual(reader.reads.count, 5, "the first five read backs wait 60 s each")
@@ -657,6 +657,24 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 3)
     }
 
+    func testAGrantedAttemptThatFindsAnAddressAlreadyThereKeepsItsGrantAndItsWipeFence() async {
+        for found in [ProfileShieldedAddressAutomaticOutcome.alreadyPublished, .anotherAddress] {
+            let publisher = freshPublisher()
+            let active = ready()
+            store.outcomes = [.refusedCredits, found, .published]
+            publisher.tick()
+            await settle()
+            publisher.topUpCompleted(walletId: active.walletId, network: active.network, identityId: active.identityId)
+            await settle()
+            XCTAssertEqual(store.executions.count, 2, "\(found)")
+            ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: active.walletId.hexEncodedString())
+            publisher.tick()
+            await settle()
+            XCTAssertEqual(store.executions.count, 2, "\(found): a grant from before the wipe wrote after it")
+            store.reset()
+        }
+    }
+
     func testTopUpsFromTwoWalletsDuringTheAttemptKeepTheScopesOne() async {
         let active = ready()
         store.outcomes = [.refusedCredits, .published]
@@ -819,9 +837,8 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
     func testAnUnknownOutcomeIsOnlyReadBackEverySixtySecondsUntilItShowsTheAddress() async {
         let active = ready()
         store.outcomes = [.notConfirmed]
-        reader.results = [.reading(ShieldedAddressReading(address: .none, profileExists: true, hasOtherFields: true)),
-                          .notKnown, .reading(ShieldedAddressReading(address: .own, profileExists: true,
-                                                                     hasOtherFields: true))]
+        reader.results = [.reading(ShieldedAddressReading(address: .none, profileExists: true)),
+                          .notKnown, .reading(ShieldedAddressReading(address: .own, profileExists: true))]
         await tick()
         XCTAssertTrue(lines.contains("AUTO-PUBLISH notConfirmed"))
         await tick(3)

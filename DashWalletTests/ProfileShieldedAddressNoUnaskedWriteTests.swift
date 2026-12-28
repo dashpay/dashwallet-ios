@@ -22,17 +22,16 @@ final class ShieldedAddressNoUnaskedWriteTests: XCTestCase {
                               managerInstance: ObjectIdentifier(manager ?? self.manager))
     }
 
-    private static func reading(_ address: ShieldedAddressReading.Address, profile: Bool = true,
-                                otherFields: Bool = true) -> ProfileShieldedAddressReadResult {
-        .reading(ShieldedAddressReading(address: address, profileExists: profile, hasOtherFields: otherFields))
+    private static func reading(_ address: ShieldedAddressReading.Address, profile: Bool = true) -> ProfileShieldedAddressReadResult {
+        .reading(ShieldedAddressReading(address: address, profileExists: profile))
     }
 
     /// Every read result a section can show, each display state reached from one of them.
     private static let reads: [ProfileShieldedAddressReadResult] = [
         .notKnown, .notReady, .unsupported,
-        reading(.none, profile: false, otherFields: false), reading(.none), reading(.own),
-        reading(.own, otherFields: false), reading(.other(ProfileShieldedAddressReaderTests.validShieldedBytes)),
-        reading(.other(ProfileShieldedAddressReaderTests.validShieldedBytes), otherFields: false),
+        reading(.none, profile: false), reading(.none), reading(.own),
+        reading(.own), reading(.other(ProfileShieldedAddressReaderTests.validShieldedBytes)),
+        reading(.other(ProfileShieldedAddressReaderTests.validShieldedBytes)),
     ]
 
     private enum Trigger: CaseIterable {

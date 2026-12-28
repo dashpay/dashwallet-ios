@@ -21,9 +21,9 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
                               managerInstance: ObjectIdentifier(manager))
     }
 
-    private func reading(_ address: ShieldedAddressReading.Address, otherFields: Bool = true)
+    private func reading(_ address: ShieldedAddressReading.Address)
         -> ProfileShieldedAddressReadResult {
-        .reading(ShieldedAddressReading(address: address, profileExists: true, hasOtherFields: otherFields))
+        .reading(ShieldedAddressReading(address: address, profileExists: true))
     }
 
     private let storeReader = FakeReader()

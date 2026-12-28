@@ -68,7 +68,7 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        reader.fallback = .reading(ShieldedAddressReading(address: .none, profileExists: true, hasOtherFields: true))
+        reader.fallback = .reading(ShieldedAddressReading(address: .none, profileExists: true))
     }
 
     override func tearDown() {
@@ -200,8 +200,7 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         let scope = try XCTUnwrap(store.scope)
         XCTAssertTrue(record.hasCreditsMessage(scope))
         writer.error = nil
-        reader.results = [reader.fallback, .reading(ShieldedAddressReading(address: .own, profileExists: true,
-                                                                           hasOtherFields: true))]
+        reader.results = [reader.fallback, .reading(ShieldedAddressReading(address: .own, profileExists: true))]
         // A top-up another operation made for itself (a registration, a name purchase) funds that operation.
         IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
                                  balanceAfter: 1_000_000, suppliedCredits: 1_000_000).post(to: center)

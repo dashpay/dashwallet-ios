@@ -24,7 +24,7 @@ final class EditProfileSaveGateTests: XCTestCase {
     }
 
     private func reading(_ address: ShieldedAddressReading.Address) -> ShieldedAddressReading {
-        ShieldedAddressReading(address: address, profileExists: true, hasOtherFields: true)
+        ShieldedAddressReading(address: address, profileExists: true)
     }
 
     private func coordinator(authorizer: FakeAuthorizer? = nil) -> DWProfileUpdateCoordinator {

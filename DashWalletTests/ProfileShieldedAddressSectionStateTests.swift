@@ -20,9 +20,8 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
         return Data()
     }()
 
-    private func reading(_ address: ShieldedAddressReading.Address, profile: Bool = true,
-                         otherFields: Bool = true) -> ProfileShieldedAddressReadResult {
-        .reading(ShieldedAddressReading(address: address, profileExists: profile, hasOtherFields: otherFields))
+    private func reading(_ address: ShieldedAddressReading.Address, profile: Bool = true) -> ProfileShieldedAddressReadResult {
+        .reading(ShieldedAddressReading(address: address, profileExists: profile))
     }
 
     private func make(_ read: ProfileShieldedAddressReadResult?,
@@ -71,7 +70,7 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
     }
 
     func testNotPublishedSaysNotPublishedYetWithNoNoticeAndNoPublish() {
-        for read in [reading(.none), reading(.none, profile: false, otherFields: false)] {
+        for read in [reading(.none), reading(.none, profile: false)] {
             let state = make(read)
             XCTAssertEqual(state.kind, .notPublished)
             XCTAssertEqual(state.status, "Not published yet")
@@ -81,7 +80,7 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
     }
 
     func testPublishedNeverShowsTheOwnAddressAndOffersNothing() {
-        for read in [reading(.own), reading(.own, otherFields: false)] {
+        for read in [reading(.own), reading(.own)] {
             let state = make(read)
             XCTAssertEqual(state.kind, .published)
             XCTAssertEqual(state.status, "Published")
@@ -105,7 +104,7 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
 
     func testAnotherAddressOfTheIdentitysOwnAccountDoesNotSayItsPaymentsMissTheIdentity() {
         let read = ProfileShieldedAddressReadResult.reading(
-            ShieldedAddressReading(address: .other(Self.otherBytes), profileExists: true, hasOtherFields: true,
+            ShieldedAddressReading(address: .other(Self.otherBytes), profileExists: true,
                                    isOwnAccountAddress: true))
         let state = make(read)
         XCTAssertEqual(state.kind, .another)
@@ -133,8 +132,8 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
 
     func testOnlyNotKnownOffersAnActionInEveryState() {
         let reads: [ProfileShieldedAddressReadResult?] = [nil, .notKnown, .notReady, .unsupported, reading(.own),
-                                                          reading(.own, otherFields: false), reading(.none),
-                                                          reading(.none, profile: false, otherFields: false),
+                                                          reading(.own), reading(.none),
+                                                          reading(.none, profile: false),
                                                           reading(.other(Self.otherBytes))]
         for read in reads {
             for saving in [false, true] {

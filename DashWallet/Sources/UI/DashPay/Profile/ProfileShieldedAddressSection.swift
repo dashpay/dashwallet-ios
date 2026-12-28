@@ -63,7 +63,7 @@ private enum PreviewStates {
     }
 
     static func reading(_ address: ShieldedAddressReading.Address) -> ProfileShieldedAddressReadResult {
-        .reading(ShieldedAddressReading(address: address, profileExists: true, hasOtherFields: true))
+        .reading(ShieldedAddressReading(address: address, profileExists: true))
     }
 
     /// «Another address is published» with a fixed short form, so a preview needs no address the SDK reads.

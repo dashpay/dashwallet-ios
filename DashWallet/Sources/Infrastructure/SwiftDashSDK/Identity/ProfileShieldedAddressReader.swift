@@ -12,11 +12,10 @@ import Foundation
 import SwiftDashSDK
 
 /// The facts one profile document gives: the shielded address it names (only bytes the SDK reads as a
-/// shielded address), whether there is a profile, and whether it holds any other field.
+/// shielded address) and whether there is a profile.
 struct ProfileShieldedAddressDocument: Equatable {
     let shieldedAddress: Data?
     let profileExists: Bool
-    let hasOtherFields: Bool
     /// The shielded-address field holds bytes that are not an address of the network.
     var holdsUnreadableAddress = false
 }
@@ -211,7 +210,6 @@ final class ProfileShieldedAddressReader {
         }
         guard let named = document.shieldedAddress else {
             return .answered(.reading(ShieldedAddressReading(address: .none, profileExists: document.profileExists,
-                                                             hasOtherFields: document.hasOtherFields,
                                                              holdsUnreadableAddress: document.holdsUnreadableAddress)))
         }
         let isOwn: Bool?
@@ -230,7 +228,6 @@ final class ProfileShieldedAddressReader {
         }
         let ownAccount = isOwn == true && named != defaultAddress
         return .answered(.reading(ShieldedAddressReading(address: address, profileExists: document.profileExists,
-                                                         hasOtherFields: document.hasOtherFields,
                                                          isOwnAccountAddress: ownAccount)))
     }
 
@@ -258,18 +255,12 @@ final class ProfileShieldedAddressReader {
         }
     }
 
-    /// The profile's fields other than the shielded address, as every DashPay contract version names them (v4
-    /// adds `postQuantumPlatformPaymentAddress`, a property of its own in the document).
-    nonisolated static let otherFieldNames = [
-        "displayName", "publicMessage", "avatarUrl", "avatarHash", "avatarFingerprint", "corePaymentAddress",
-        "platformPaymentAddress", "postQuantumPlatformPaymentAddress",
-    ]
     nonisolated static let shieldedFieldName = "shieldedAddress"
 
     /// Decodes a `documentList` answer for the `profile` type queried by `$ownerId`. No documents array, more
     /// than one profile, or a shielded field that is neither base64 text nor an array of bytes is a failed
     /// read. Bytes the SDK does not read as a shielded address of `network` are no address, as the SDK's own
-    /// profile reading treats them. Any other field that is set, even to an empty text, counts.
+    /// profile reading treats them.
     nonisolated static func decode(
         response: [String: Any], network: Network
     ) -> Result<ProfileShieldedAddressDocument, ProfileShieldedAddressReadFailure> {
@@ -277,12 +268,7 @@ final class ProfileShieldedAddressReader {
             return .failure(.malformedAnswer)
         }
         guard let document = documents.first else {
-            return .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: false,
-                                                           hasOtherFields: false))
-        }
-        let hasOtherFields = otherFieldNames.contains { name in
-            guard let value = document[name] else { return false }
-            return !(value is NSNull)
+            return .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: false))
         }
         let bytes: Data?
         switch document[shieldedFieldName] {
@@ -304,7 +290,6 @@ final class ProfileShieldedAddressReader {
             DashPayProfile.paymentAddressString(kind: .shielded, bytes: $0, network: network) == nil ? nil : $0
         }
         return .success(ProfileShieldedAddressDocument(shieldedAddress: address, profileExists: true,
-                                                       hasOtherFields: hasOtherFields,
                                                        holdsUnreadableAddress: value != nil && address == nil))
     }
 

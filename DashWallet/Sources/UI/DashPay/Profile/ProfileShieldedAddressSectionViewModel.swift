@@ -127,8 +127,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     private var readStamp: UInt64?
     /// Counts reads and waits; an answer of an older read is dropped.
     private var generation = 0
-    /// What the section's reading does now: nothing, a wait for an Edit Profile save of its scope's identity
-    /// or one read. At most one read runs.
+    /// What the section's reading does now: nothing, a wait for an Edit Profile save of its scope's identity or
+    /// for the scope's automatic write, or one read. At most one read runs.
     private var phase: ReadPhase = .idle
     /// The Edit Profile saves running now, by identity.
     private var editProfileSaves: [Identifier] = []

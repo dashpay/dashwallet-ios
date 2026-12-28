@@ -364,7 +364,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private func publish(_ scope: IdentityShieldedScope, epoch: UInt64) async {
         let key = AttemptKey(scope)
         usedAttempts.insert(key)
-        // A top-up's grant is used up by this attempt; one that signs nothing keeps it.
+        // A top-up's grant is used up by this attempt if it signs a write.
         let usedGrant = topUpGrants.removeValue(forKey: key)
         // Taken before the write's first await: a wipe while it runs leaves no mark behind.
         let ticket = record.ticket(scope)
@@ -390,12 +390,6 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             log("skipped reason=another")
         case .notSent(let reason):
             notSent(reason, key: key, epoch: epoch)
-            // A granted attempt that signed nothing keeps its grant, and with it the grant's wipe fence: the attempt
-            // stays used, so a wipe since the refusal still voids it.
-            if let usedGrant {
-                usedAttempts.insert(key)
-                topUpGrants[key] = usedGrant
-            }
         case .refusedCredits:
             // No mark: the attempt stays used until a completed top-up of the identity in this wallet grants one more
             // write (`topUpCompleted`), and the next run tries again. A top-up that completed while this write ran
@@ -418,6 +412,12 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             readBacks[key] = 0
             readBackEnded(key)
             log("notConfirmed")
+        }
+        // Only a signed write uses a top-up's grant up: a granted attempt that signed nothing keeps it, and with it
+        // the grant's wipe fence (the attempt stays used, so a wipe since the refusal still voids it).
+        if !Self.signed(outcome), let usedGrant {
+            usedAttempts.insert(key)
+            topUpGrants[key] = usedGrant
         }
     }
 

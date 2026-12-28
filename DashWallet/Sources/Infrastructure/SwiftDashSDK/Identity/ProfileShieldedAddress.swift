@@ -23,8 +23,6 @@ struct ShieldedAddressReading: Equatable {
 
     let address: Address
     let profileExists: Bool
-    /// Whether the profile holds any field besides the shielded address.
-    let hasOtherFields: Bool
     /// Whether an `.other` address still belongs to Identity Shielded's own account (it pays it, but is not its
     /// default address): the section then does not say that payments to it miss this identity.
     var isOwnAccountAddress = false

@@ -20,8 +20,9 @@ Shielded scope is ADR-0104's.
 - No unasked spending: at most one automatic signed write per identity and network for a run of
   the app (AC-07, AC-11), one more after each completed top-up that follows a refusal for credits,
   and never a second write after one whose outcome is not known.
-- One write path: the automatic write goes through the same store, write slot and outcome
-  classification as every other profile write (fix-review-findings «prefer one choke point»).
+- One write path: the automatic write goes through one store entry, under the profile
+  coordinator's write slot that Edit Profile's save takes too (fix-review-findings «prefer one
+  choke point»).
 - What the device remembers is true after a wipe and re-import of the same seed: no state of the
   deleted wallet comes back, and no late result of it changes the new one.
 - The holder's own Edit Profile save never loses input and never carries a field it did not edit.

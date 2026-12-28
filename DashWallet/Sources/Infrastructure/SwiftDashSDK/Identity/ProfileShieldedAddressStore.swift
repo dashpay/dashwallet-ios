@@ -16,7 +16,7 @@ import Combine
 import Foundation
 import SwiftDashSDK
 
-/// The wallet, network and identity a change and its mark belong to; the SDK manager is not part of it.
+/// The wallet, network and identity a write belongs to; the SDK manager is not part of it.
 struct ProfileShieldedAddressScopeKey: Equatable {
     let walletId: Data
     let network: String
