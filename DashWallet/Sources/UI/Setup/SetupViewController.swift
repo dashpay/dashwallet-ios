@@ -156,7 +156,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
         alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel) { [weak self] _ in
             self?.cancelRestore()
         })
-        alert.addAction(UIAlertAction(title: String(localized: "Try Again"), style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Try Again", comment: "Button, a verb phrase: retry the failed wallet restore. Shown in the alert that reports a failed recovery."), style: .default) { [weak self] _ in
             guard let self else { return }
             self.restore { [flow = self.flow] in try await flow.retryRecovery() }
         })

@@ -86,7 +86,7 @@ struct PinBoxes: View {
         }
         .accessibilityElement()
         .accessibilityValue(String(localized: "\(filled) of \(length) digits entered",
-                                   comment: "Lock screen PIN, VoiceOver"))
+                                   comment: "PIN entry, VoiceOver value: progress of the PIN being typed. The first %lld is the number of digits entered so far, the second %lld is the total PIN length."))
     }
 }
 
@@ -145,7 +145,7 @@ struct PinKeypad: View {
                 key(action: onDelete) {
                     Image(systemName: "delete.left")
                 }
-                .accessibilityLabel(String(localized: "Delete", comment: "Number keyboard"))
+                .accessibilityLabel(String(localized: "Delete", comment: "PIN entry number keyboard, VoiceOver label of the key that deletes the last digit typed."))
             }
         }
         .frame(maxWidth: .infinity)

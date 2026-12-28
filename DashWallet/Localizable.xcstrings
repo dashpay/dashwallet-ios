@@ -30666,7 +30666,7 @@
       }
     },
     "%lld of %lld digits entered" : {
-      "comment" : "Lock screen PIN, VoiceOver",
+      "comment" : "PIN entry, VoiceOver value: progress of the PIN being typed. The first %lld is the number of digits entered so far, the second %lld is the total PIN length.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -171173,7 +171173,7 @@
       }
     },
     "Dash. Your money, your way." : {
-      "comment" : "Setup logo, VoiceOver"
+      "comment" : "Wallet setup screen, VoiceOver label of the Dash logo and tagline shown at the top."
     },
     "DashConnect cannot publish from this wallet: the app runtime is on %@, which does not match the network DashConnect is configured for." : {
       "comment" : "DashConnect: error message when the wallet runs on another Dash network than DashConnect. %@ = a network name (e.g. Testnet).",
@@ -178282,7 +178282,7 @@
       }
     },
     "Delete" : {
-      "comment" : "Number keyboard"
+      "comment" : "PIN entry number keyboard, VoiceOver label of the key that deletes the last digit typed."
     },
     "Delete All" : {
       "comment" : "Alert about wallets stored on this device: destructive button, a verb phrase: delete every wallet stored on this device.",
@@ -621249,7 +621249,7 @@
       }
     },
     "Try Again" : {
-      "comment" : "Wallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
+      "comment" : "Button, a verb phrase: retry the failed wallet restore. Shown in the alert that reports a failed recovery.\nWallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
