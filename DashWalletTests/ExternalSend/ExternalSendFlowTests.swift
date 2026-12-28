@@ -125,7 +125,9 @@ final class ExternalSendFlowTests: XCTestCase {
             initialRestoreSync: Just(false).eraseToAnyPublisher(),
             initialRestoreSyncNow: { restoreSync.isRunning }, lockResumer: lockResumer ?? FakeLockResumer(),
             proverWarmUp: proverWarmUp ?? ShieldedProverWarmUp(
-                isHostReady: { false }, shieldedCredits: { nil }, isProverReady: { true }, build: {}, log: { _ in }))
+                isHostReady: { false }, shieldedCredits: { nil }, isProverReady: { true }, build: {}, log: { _ in }),
+            // A contact's Send asks feature 1's planner and the smallest fee: neither refuses or is read here.
+            contactPlanChecks: NoContactPlanRefusals(), contactSmallestFee: { nil })
         let log = FinishLog()
         flow.onFinish = { log.all.append($0) }
         flow.onRequestFailed = { log.requestFailures.append($0) }
@@ -1597,29 +1599,38 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertNotEqual(harness.flow.step, .sendFailed(content), "no sheet opens for a host that is gone")
     }
 
-    /// Every outcome of a detached flow ends it, with what it means: a contact payment's plan that no longer held at
-    /// the send has no Send to go back to, so it ends the flow as not sent, and the host that holds the flow hears it.
-    func testAPlanChangeAfterItsHostLeftEndsTheFlowAsNotSent() async throws {
+    #if DASHPAY
+    /// Every outcome of a detached flow ends it, with what it means: a contact payment whose plan no longer held at
+    /// the send (`.notSent(.balanceChanged)`, which Confirm turns into a return to Send) has no Send to go back to once
+    /// its host left, so it ends the flow once, as not sent, and the host that holds the flow hears it.
+    func testAContactPaymentsPlanChangeAfterItsHostLeftEndsTheFlowAsNotSent() async throws {
         let harness = makeHarness()
         harness.executor.holdsSend = true
-        let confirm = try await openConfirm(harness)
+        harness.executor.sendOutcome = .notSent(.balanceChanged)
+        let contact = ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))
+        await harness.flow.start(destination: Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))))
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await send.load()
+        XCTAssertEqual(send.route, .shieldedToContact)
+        await send.setAmountText("0.01")
+        await send.proceed()
+        let confirm = try XCTUnwrap(harness.flow.confirmViewModel)
         let sending = Task { await confirm.confirm() }
         for _ in 0 ..< 200 where !harness.executor.isHoldingSend { await Task.yield() }
         XCTAssertTrue(harness.flow.isSending)
         harness.flow.detach()
 
-        // What a contact payment's Confirm reports for a plan that no longer held (`ExecutorContactPrepareTests`).
-        confirm.onBackToSend?(.planChanged)
+        harness.executor.releaseSend()
+        await sending.value
 
         guard case .failedAfterLeaving(let content) = harness.finishes.all.first else {
             return XCTFail("expected failedAfterLeaving, got \(harness.finishes.all)")
         }
-        XCTAssertEqual(harness.finishes.all.count, 1)
+        XCTAssertEqual(harness.finishes.all.count, 1, "the flow ended once, with no success")
         XCTAssertEqual(content.reason, NotSentReason.failed.localizedMessage)
-        harness.executor.releaseSend()
-        await sending.value
-        XCTAssertEqual(harness.finishes.all.count, 1, "the flow ended once")
     }
+    #endif
 
     /// A contact payment starts only while its Confirm is on screen: while Confirm's Send asks for the PIN nothing is
     /// sending, so the host's dismissal (a link, a scan, DashConnect) ends the flow closed and voids the check, and a
@@ -3204,6 +3215,14 @@ private final class AllowingPrompt: SendAuthenticationPrompting {
     func authenticate(usingBiometrics: Bool, spendAmount: UInt64?) async -> AuthenticationService.AuthOutcome {
         .authenticated(usedBiometrics: false)
     }
+}
+
+/// Feature 1's planner for a contact's paying account that refuses nothing and reads nothing.
+@MainActor
+private final class NoContactPlanRefusals: ContactSourcePlanChecking {
+    func outcome(route: SendRoute, amount: IdentityShieldedSpendAmount) async -> IdentityShieldedPlanOutcome? { nil }
+    func spendableCredits(route: SendRoute) async -> UInt64? { nil }
+    func maxRefusal(route: SendRoute) async -> ContactPrepareRefusal? { nil }
 }
 
 @MainActor
