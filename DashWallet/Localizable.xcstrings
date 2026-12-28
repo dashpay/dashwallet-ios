@@ -456367,7 +456367,7 @@
       }
     },
     "Screenshot detected. New recovery phrase:" : {
-      "comment" : "Back up wallet › recovery phrase screen: error title after the user took a screenshot; a new recovery phrase is shown below it.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -682517,6 +682517,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提領全部餘額"
+          }
+        }
+      }
+    },
+    "Word %lld of %lld: %@" : {
+      "comment" : "Recovery phrase screen, VoiceOver label of one word. The first %lld is the word's position in the phrase, the second %lld is the total number of words, %@ is the recovery word itself.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Word %1$lld of %2$lld: %3$@"
           }
         }
       }
