@@ -57,4 +57,29 @@ final class ImportedWalletBackupStateTests: XCTestCase {
         let after = UserDefaults.standard.dictionaryRepresentation().keys.filter { $0.hasPrefix("DW_WALLET_NEEDS_BACKUP_") }
         XCTAssertEqual(Set(before), Set(after))
     }
+
+    @MainActor
+    func testRecordingAnImportClearsTheFlagOfEveryProvisionedWallet() throws {
+        let hexes = try SwiftDashSDKWalletCreator.provisionedWalletIdHexes(mnemonic: phrase, network: .mainnet)
+        let keys = hexes.map { "DW_WALLET_NEEDS_BACKUP_" + $0 }
+        let defaults = UserDefaults.standard
+        defer { keys.forEach { defaults.removeObject(forKey: $0) } }
+        keys.forEach { defaults.set(true, forKey: $0) }
+
+        SwiftDashSDKWalletCreator.recordBackupNotNeeded(mnemonic: phrase, network: .mainnet)
+
+        XCTAssertEqual(keys.map { defaults.object(forKey: $0) as? Bool }, [false, false])
+    }
+
+    @MainActor
+    func testRecordingLeavesAnUnrelatedWalletAlone() throws {
+        let other = "DW_WALLET_NEEDS_BACKUP_" + String(repeating: "cd", count: 32)
+        let defaults = UserDefaults.standard
+        defer { defaults.removeObject(forKey: other) }
+        defaults.set(true, forKey: other)
+
+        SwiftDashSDKWalletCreator.recordBackupNotNeeded(mnemonic: phrase, network: .mainnet)
+
+        XCTAssertEqual(defaults.object(forKey: other) as? Bool, true)
+    }
 }

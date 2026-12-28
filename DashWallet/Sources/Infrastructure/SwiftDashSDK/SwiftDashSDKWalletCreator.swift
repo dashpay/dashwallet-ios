@@ -170,7 +170,9 @@ final class SwiftDashSDKWalletCreator: NSObject {
             logger.info("\(label, privacy: .public) completed on \(appNetwork.rawValue, privacy: .public), wallet=\(walletPrefix, privacy: .public)…")
 
             if isImported {
-                recordBackupNotNeeded(mnemonic: mnemonic, network: appNetwork)
+                DispatchQueue.main.async {
+                    recordBackupNotNeeded(mnemonic: mnemonic, network: appNetwork)
+                }
             }
 
             // Refresh the app-owned runtime now that wallet material is ready.
@@ -227,16 +229,14 @@ final class SwiftDashSDKWalletCreator: NSObject {
     /// An imported phrase is already backed up: every wallet the import made
     /// from it says so, not only the one on the active network, or the other
     /// network's wallet asks for a backup of the phrase just entered.
-    private static func recordBackupNotNeeded(mnemonic: String, network: Network) {
+    @MainActor
+    static func recordBackupNotNeeded(mnemonic: String, network: Network) {
         do {
-            let hexes = try provisionedWalletIdHexes(mnemonic: mnemonic, network: network)
-            DispatchQueue.main.async {
-                for hex in hexes {
-                    DWGlobalOptions.sharedInstance().setWalletNeedsBackup(false, forWalletIdHex: hex)
-                }
+            for hex in try provisionedWalletIdHexes(mnemonic: mnemonic, network: network) {
+                DWGlobalOptions.sharedInstance().setWalletNeedsBackup(false, forWalletIdHex: hex)
             }
         } catch {
-            logger.error("Could not record the backup state of the imported wallets: \(error)")
+            DWLogger.log("💾 WALLET-IMPORT :: backup state of the imported wallets not recorded (\(type(of: error)))")
         }
     }
 
