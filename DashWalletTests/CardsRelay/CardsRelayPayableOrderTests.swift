@@ -131,6 +131,21 @@ final class CardsRelayPayableOrderTests: XCTestCase {
         }
     }
 
+    /// A link that asks for a payment request, a requirement the wallet cannot meet, or whose query is broken is not
+    /// paid to its plain address, as the Send flow and the scanner refuse it (`BIP70URI.amountSource`).
+    func testALinkThatDemandsMoreThanItsAddressIsRefused() throws {
+        for query in ["?amount=1.2345&req-r=https://pay.example/request", "?amount=1.2345&req-foo=1",
+                      "?amount=1.2345&r=https://pay.example/request", "?r=https://pay.example/request",
+                      "?amount=1.2345&r=https://pay.example/a&r=https://pay.example/b",
+                      "?amount=1.2345&req-sender=a://x&req-sender=b://y", "?amount=1.2345&label=a\nb"] {
+            assertRefused(try order(uri: "dash:\(paymentAddress)\(query)"), .unpayableLink)
+        }
+        if case .failure(let refusal) = check(try order(uri: "dash:\(paymentAddress)?amount=1.2345&label=Shop&message=Card"),
+                                              network: .testnet) {
+            XCTFail("a plain link with a label and a message is refused: \(refusal)")
+        }
+    }
+
     func testAnIdThatCannotBeReadBackIsRefused() throws {
         for id in ["", "a/b", "a b", String(repeating: "a", count: 129)] {
             assertRefused(try order(id: id), .unusableId)

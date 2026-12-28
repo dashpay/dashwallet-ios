@@ -252,8 +252,10 @@ final class CardsRelayLogTests: XCTestCase {
 
     /// An error code is written only when it reads as one: an address or a key passes `clean` but not this.
     func testOnlyACodeShapedErrorCodeIsWritten() {
-        XCTAssertEqual(CardsRelayLog.cleanCode("SOME_NEW_CODE"), "SOME_NEW_CODE")
-        for hostile in ["ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr", "0b8f4a52-0000-4000-8000-000000000001", "code.1", "",
+        for code in ["SOME_NEW_CODE", "A1_B2", "A", "E" + String(repeating: "R", count: 47)] {
+            XCTAssertEqual(CardsRelayLog.cleanCode(code), code, "a code of its form is written whole")
+        }
+        for hostile in ["ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr", "0b8f4a52-0000-4000-8000-000000000001", "code.1", "", "some_code", "1CODE", "Mixed_Case",
                         String(repeating: "A", count: 49)] {
             XCTAssertEqual(CardsRelayLog.cleanCode(hostile), placeholder)
             XCTAssertEqual(CardsRelayError.unrecognised(code: hostile, httpStatus: 422, inputs: []).wireCode,
