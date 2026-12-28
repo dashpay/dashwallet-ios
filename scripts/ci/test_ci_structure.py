@@ -220,6 +220,21 @@ def check_toolchain_first(doc, before_secrets):
     return problems
 
 
+def check_run_triggers(doc):
+    """Runs on every pull request (no filter), on a develop push and by hand."""
+    found, problems = triggers(doc), []
+    if "pull_request" not in found:
+        problems.append("no pull_request trigger")
+    elif found["pull_request"]:
+        problems.append("pull_request has a {} filter, so some pull requests get no result".format(
+            list(found["pull_request"])))
+    if "develop" not in ((found.get("push") or {}).get("branches") or []):
+        problems.append("no push trigger on develop")
+    if "workflow_dispatch" not in found:
+        problems.append("no workflow_dispatch trigger")
+    return problems
+
+
 def check_superseded_runs(unit_tests):
     concurrency, problems = unit_tests.get("concurrency", {}), []
     group = concurrency.get("group", "")
@@ -229,9 +244,7 @@ def check_superseded_runs(unit_tests):
         problems.append("the group is not the ref, plus the commit for dispatch runs only: {}".format(group))
     if concurrency.get("cancel-in-progress") != "${{ github.event_name == 'pull_request' }}":
         problems.append("cancel-in-progress is not limited to pull requests, so a started develop run can be cancelled")
-    if "develop" not in ((triggers(unit_tests).get("push") or {}).get("branches") or []):
-        problems.append("no push trigger on develop")
-    return problems
+    return problems + check_run_triggers(unit_tests)
 
 
 STATIC_CHECKS = ".github/workflows/static-checks.yml"
@@ -246,11 +259,7 @@ def check_static_checks_per_commit(static_checks):
             concurrency.get("group")))
     if concurrency.get("cancel-in-progress") != "${{ github.event_name == 'pull_request' }}":
         problems.append("cancel-in-progress is not limited to pull requests")
-    if "develop" not in ((triggers(static_checks).get("push") or {}).get("branches") or []):
-        problems.append("no push trigger on develop")
-    if "workflow_dispatch" not in triggers(static_checks):
-        problems.append("no workflow_dispatch trigger")
-    return problems
+    return problems + check_run_triggers(static_checks)
 
 
 def check_pre_merge_item(template):
@@ -436,18 +445,26 @@ class StaticChecks(unittest.TestCase):
         for broken in (shared_dispatch, per_commit_pushes, cancels_develop):
             self.assertNotEqual(check_superseded_runs(broken), [], "the check missed a broken copy")
 
+    def test_each_run_workflow_keeps_its_triggers(self):
+        for path in (UNIT_TESTS, STATIC_CHECKS):
+            doc = load(path)
+            self.assertEqual(check_run_triggers(doc), [], path)
+            for trigger in ("pull_request", "push", "workflow_dispatch"):
+                broken = copy.deepcopy(doc)
+                del broken[True][trigger]
+                self.assertNotEqual(check_run_triggers(broken), [], "{} lost {}".format(path, trigger))
+            filtered = copy.deepcopy(doc)
+            filtered[True]["pull_request"] = {"paths": [".github/**"]}
+            self.assertNotEqual(check_run_triggers(filtered), [], "{} filters pull_request".format(path))
+
     def test_every_develop_commit_keeps_its_own_static_checks_run(self):
         static = load(STATIC_CHECKS)
         shared = copy.deepcopy(static)
         shared["concurrency"]["group"] = "static-checks-${{ github.ref }}"
         cancels = copy.deepcopy(static)
         cancels["concurrency"]["cancel-in-progress"] = True
-        no_push = copy.deepcopy(static)
-        no_push[True]["push"] = None
         self.assertEqual(check_static_checks_per_commit(static), [])
-        no_dispatch = copy.deepcopy(static)
-        del no_dispatch[True]["workflow_dispatch"]
-        for broken in (shared, cancels, no_push, no_dispatch):
+        for broken in (shared, cancels):
             self.assertNotEqual(check_static_checks_per_commit(broken), [], "the check missed a broken copy")
 
     def test_pr_template_has_one_pre_merge_release_run_item(self):
