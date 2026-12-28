@@ -190,7 +190,9 @@ enum ContactActionOutcome: Equatable {
              PlatformWalletError.keyExchangeAlreadyEstablished,
              PlatformWalletError.keyExchangeSigningTurnedOff,
              PlatformWalletError.keyExchangeRequestsUsedUp,
-             PlatformWalletError.shieldedBalanceHeld:
+             PlatformWalletError.shieldedBalanceHeld,
+             // The same call made again would send a private request as well.
+             PlatformWalletError.publicContactRequestAlreadyDelivered:
             return .refused(text(for: error))
         case PlatformWalletError.keyExchangeReadNotSettled:
             let retryable = (error as? PlatformWalletError)?.isRetryable ?? false

@@ -263,6 +263,7 @@ final class SendOutcomeMappingTests: XCTestCase {
                 .publicContactRequestUnconfirmed(Self.rawSdkText, payment: payment),
                 .shieldedRecoveryCorrupted(Self.rawSdkText, payment: payment),
                 .shieldedRecoveryKeysRequired(Self.rawSdkText, payment: payment),
+                .unfinishedAssetLocks(outPoints: ["aa:0"], payment: payment),
             ]
             for error in blocked { assertInFlight(error) }
         }

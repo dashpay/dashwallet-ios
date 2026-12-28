@@ -271,6 +271,11 @@ extension PlatformRefusal {
                 comment: "Identity update: the network refuses an added key or its limits"), payment?.delivery)
         case PlatformWalletError.shieldedBalanceHeld:
             return NotSentReason.earlierPaymentPending.localizedMessage
+        case PlatformWalletError.publicContactRequestAlreadyDelivered:
+            // It says itself what was sent and what was not.
+            return String(
+                localized: "Your earlier contact request to this person was delivered. A private request was not sent.",
+                comment: "DashPay › Contacts: error when the user asks for a private contact request and the wallet finds that their earlier, ordinary request to the same person has arrived.")
         default:
             if let sentence = privateContactSentence(for: error) { return withDelivery(sentence, payment?.delivery) }
             return of(error).flatMap(sentence(for:)).map { withDelivery($0, payment?.delivery) }

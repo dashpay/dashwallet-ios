@@ -43,7 +43,10 @@ extension PlatformWalletError {
              // (dashpay/platform#6974, #7531): the same payment may still pay, or has paid, the recipient.
              .pendingOperationInProgress, .earlierOperationExecuted, .keyExchangePending,
              // The account's other notes are held by a Shielded payment that is not settled (dashpay/platform#7975).
-             .shieldedBalanceHeld:
+             .shieldedBalanceHeld,
+             // An earlier asset lock for the same purpose is unfinished (dashpay/platform#7984): a new one could pay
+             // twice.
+             .unfinishedAssetLocks:
             return .named
         case .walletOperation, .unknown:
             return .fold
@@ -78,7 +81,7 @@ extension PlatformWalletError {
              .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
              .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
              .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged, .keyExchangeRequestsUsedUp,
-             .contactInfoNotFullyReadable:
+             .contactInfoNotFullyReadable, .publicContactRequestAlreadyDelivered:
             return .other
         }
     }

@@ -111,6 +111,7 @@ final class ContactActionOutcomeTests: XCTestCase {
             .sdkPinnedBelowProtocolVersion(raw, payment: notSent),
             .privateContactRequestNeedsPrivateReply(raw, payment: notSent),
             .documentTypeClosedToNewDocuments(raw, payment: notSent),
+            .publicContactRequestAlreadyDelivered(raw, payment: notSent),
         ]
         var texts: Set<String> = []
         for error in refusals {

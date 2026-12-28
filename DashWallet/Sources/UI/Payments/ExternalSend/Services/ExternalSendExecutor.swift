@@ -247,7 +247,8 @@ enum ShieldedRefusal: Error, Equatable {
              .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
              .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
              .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged, .keyExchangeRequestsUsedUp,
-             .contactInfoNotFullyReadable, .shieldedBalanceHeld:
+             .contactInfoNotFullyReadable, .shieldedBalanceHeld, .publicContactRequestAlreadyDelivered,
+             .unfinishedAssetLocks:
             break
         }
         // The wallet's own earlier spend holds the notes: with one in the app's records, they clear it.
@@ -276,7 +277,7 @@ enum ShieldedRefusal: Error, Equatable {
         case .walletOperation, .unknown, .shieldedTipPending, .shieldedIdentityDebitPending,
              .privateContactRequestPending, .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted,
              .shieldedRecoveryKeysRequired, .pendingOperationInProgress, .earlierOperationExecuted, .keyExchangePending,
-             .shieldedBalanceHeld:
+             .shieldedBalanceHeld, .unfinishedAssetLocks:
             return .unreadable
         case .nullPointer, .invalidHandle, .invalidIdentifier, .invalidNetwork, .identityNotFound,
              .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
@@ -306,7 +307,7 @@ enum ShieldedRefusal: Error, Equatable {
              .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
              .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
              .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged, .keyExchangeRequestsUsedUp,
-             .contactInfoNotFullyReadable:
+             .contactInfoNotFullyReadable, .publicContactRequestAlreadyDelivered:
             return .unreadable
         }
     }

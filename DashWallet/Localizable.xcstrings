@@ -709948,6 +709948,9 @@
     "Your earlier contact request to %@ is still waiting for the network. Nothing new was sent." : {
       "comment" : "DashPay › Add contact: message when the user sends a contact request while an earlier one to the same person is not confirmed. %@ = the other person's username."
     },
+    "Your earlier contact request to this person was delivered. A private request was not sent." : {
+      "comment" : "DashPay › Contacts: error when the user asks for a private contact request and the wallet finds that their earlier, ordinary request to the same person has arrived."
+    },
     "Your earlier payment is kept. Do not pay again." : {
       "comment" : "New identity: its keys were refused after it was paid for"
     },
