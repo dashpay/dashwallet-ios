@@ -108347,14 +108347,14 @@
         }
       }
     },
+    "CardsRelay" : {
+      "comment" : "Explore › Where to Spend › Filters › Spending options: option title, a gift card provider name, shown with the subtitle Gift card."
+    },
     "CardsRelay declined this order. Nothing was sent. Please contact support." : {
       "comment" : "DashSpend › Buy gift card screen: error text when CardsRelay refused the order. CardsRelay = the gift card provider."
     },
     "CardsRelay gift card" : {
       "comment" : "Explore Dash: filter summary chip naming the CardsRelay gift card option"
-    },
-    "CardsRelay gift cards" : {
-      "comment" : "Explore Dash: title of the filter row that limits merchants to CardsRelay gift cards"
     },
     "CardsRelay will either accept it or return it to this wallet. Don't send anything more." : {
       "comment" : "DashSpend › Gift card details: line under the heading about a payment that was too small. CardsRelay is a provider name; it = the payment."
@@ -163023,6 +163023,9 @@
         }
       }
     },
+    "CTX" : {
+      "comment" : "Explore › Where to Spend › Filters › Spending options: option title, a gift card provider name, shown with the subtitle Gift card."
+    },
     "CTX gift card" : {
       "comment" : "Explore › Where to Spend: applied filter shown under Filtered by, merchants paid with CTX gift cards. CTX is a provider name.",
       "localizations" : {
@@ -163288,6 +163291,7 @@
     },
     "CTX gift cards" : {
       "comment" : "Explore › Where to Spend › Filters › Spending options: option, merchants paid with gift cards from CTX, a provider name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -236378,7 +236382,7 @@
       }
     },
     "Gift card" : {
-      "comment" : "Explore › Merchants list: VoiceOver label of the icon showing that the merchant is paid with a gift card.\nHome › Filter transactions sheet: option that shows gift card purchases made with DashSpend. Noun.",
+      "comment" : "Explore › Merchants list: VoiceOver label of the icon showing that the merchant is paid with a gift card.\nExplore › Where to Spend › Filters › Spending options: subtitle under a gift card provider name, saying the provider sells gift cards.\nHome › Filter transactions sheet: option that shows gift card purchases made with DashSpend. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -385831,8 +385835,12 @@
         }
       }
     },
+    "Piggy Cards" : {
+      "comment" : "Explore › Where to Spend › Filters › Spending options: option title, a gift card provider name, shown with the subtitle Gift card."
+    },
     "Piggy Cards gift cards" : {
       "comment" : "Explore › Where to Spend › Filters › Spending options: option, merchants paid with gift cards from PiggyCards, a provider name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

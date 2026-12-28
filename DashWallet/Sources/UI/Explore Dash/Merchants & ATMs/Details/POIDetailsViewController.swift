@@ -607,7 +607,8 @@ extension POIDetailsViewController {
                 let merchantInfo = try await CTXSpendRepository.shared.getMerchant(merchantId: merchantId)
                 pointOfUse = pointOfUse.updatingMerchant(
                     denominationsType: merchantInfo.denominationsType,
-                    denominations: merchantInfo.denominations.compactMap { Int($0) }
+                    denominations: DenominationType.wholeDollarValues(merchantInfo.denominations,
+                                                                   type: merchantInfo.denominationsType)
                 )
             }
         }
