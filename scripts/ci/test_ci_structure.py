@@ -223,10 +223,12 @@ def check_toolchain_first(doc, before_secrets):
 def check_superseded_runs(unit_tests):
     concurrency, problems = unit_tests.get("concurrency", {}), []
     group = concurrency.get("group", "")
+    if "github.ref" not in group:
+        problems.append("the group is not keyed by the ref: {}".format(group))
     if "github.sha" not in group or "github.event_name == 'workflow_dispatch'" not in group:
         problems.append("the group does not add the commit for dispatch runs only: {}".format(group))
-    if concurrency.get("cancel-in-progress") != "${{ github.event_name != 'workflow_dispatch' }}":
-        problems.append("cancel-in-progress does not spare dispatch runs and cancel every other run")
+    if concurrency.get("cancel-in-progress") != "${{ github.event_name == 'pull_request' }}":
+        problems.append("cancel-in-progress is not limited to pull requests, so a started develop run can be cancelled")
     if "develop" not in ((triggers(unit_tests).get("push") or {}).get("branches") or []):
         problems.append("no push trigger on develop")
     return problems
@@ -403,16 +405,16 @@ class StaticChecks(unittest.TestCase):
         late_rust = with_steps(unit, CACHE_STEP, lambda s: move(s, RUST_INSTALL_STEP, len(s) - 1))
         self.assertNotEqual(check_toolchain_first(late_rust, False), [], "the check missed a late Rust install")
 
-    def test_a_newer_push_cancels_the_run_it_supersedes_but_never_a_dispatch(self):
+    def test_a_burst_of_pushes_leaves_one_pending_run_and_never_cancels_a_started_develop_run(self):
         unit = load(UNIT_TESTS)
         shared_dispatch = copy.deepcopy(unit)
         shared_dispatch["concurrency"]["group"] = "unit-tests-${{ github.ref }}"
-        cancels_dispatch = copy.deepcopy(unit)
-        cancels_dispatch["concurrency"]["cancel-in-progress"] = True
-        keeps_every_push = copy.deepcopy(unit)
-        keeps_every_push["concurrency"]["cancel-in-progress"] = "${{ github.event_name == 'pull_request' }}"
+        per_commit_pushes = copy.deepcopy(unit)
+        per_commit_pushes["concurrency"]["group"] = "unit-tests-${{ github.sha }}${{ github.event_name == 'workflow_dispatch' && '-d' || '' }}"
+        cancels_develop = copy.deepcopy(unit)
+        cancels_develop["concurrency"]["cancel-in-progress"] = True
         self.assertEqual(check_superseded_runs(unit), [])
-        for broken in (shared_dispatch, cancels_dispatch, keeps_every_push):
+        for broken in (shared_dispatch, per_commit_pushes, cancels_develop):
             self.assertNotEqual(check_superseded_runs(broken), [], "the check missed a broken copy")
 
     def test_pr_template_has_one_pre_merge_release_run_item(self):

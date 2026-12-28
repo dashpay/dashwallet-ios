@@ -29,15 +29,15 @@ on:
 permissions:
   contents: read
 
-# Pull request runs and develop pushes share a group per ref, so a newer push
-# cancels the run it supersedes: the xcode-27 pool is small, and a burst of
-# merges otherwise queues one full run per commit. Only the newest develop
-# commit keeps a result, and a run seeds the caches only if no newer push
-# arrives first. A dispatch gets its own group per commit, so a manual run is
-# never cancelled.
+# Pull request runs share a group per branch, so a new push cancels the old
+# run. Develop pushes share one group too, but a run that has started is never
+# cancelled: it may be the one that seeds the caches. Without cancellation a
+# group keeps one running and one pending run, so a burst of merges leaves only
+# the newest pending run behind the running one instead of one run per commit.
+# A dispatch gets its own group per commit, so a manual run is never replaced.
 concurrency:
   group: unit-tests-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.sha) || '' }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   membership:
