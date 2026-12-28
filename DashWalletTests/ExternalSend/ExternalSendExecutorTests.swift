@@ -469,9 +469,12 @@ final class ExternalSendExecutorTests: XCTestCase {
         var didAuthenticate = false
         var results: [AuthenticationService.AuthOutcome] = []
         private(set) var spendAmounts: [UInt64?] = []
+        /// Runs while the prompt is up.
+        var whileUp: (() -> Void)?
 
         func authenticate(usingBiometrics: Bool, spendAmount: UInt64?) async -> AuthenticationService.AuthOutcome {
             spendAmounts.append(spendAmount)
+            whileUp?()
             return results.isEmpty ? .authenticated(usedBiometrics: false) : results.removeFirst()
         }
     }
@@ -492,6 +495,8 @@ final class ExternalSendExecutorTests: XCTestCase {
     private var loggedLines: [String] = []
     private var restoreSyncBlocks = false
     private var isOffline = false
+    /// The protocol version the network proved; nil while unknown.
+    private var protocolVersion: UInt32?
     /// The lock miner fee `AssetLockFeeQuote` gives; nil uses the fee estimate's miner fee.
     private var lockFeeQuote: UInt64?
     /// `AssetLockFeeQuote`'s answer when it is not a price.
@@ -558,6 +563,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             },
             assetLockRefusal: { [unowned self] _, _, _, _ in lockRefusals.isEmpty ? nil : lockRefusals.removeFirst() },
             ensureOnline: { [unowned self] in if isOffline { throw walletSendError(offlineCode) } },
+            verifiedProtocolVersion: { [unowned self] in protocolVersion },
             preflightDeadline: preflightDeadline)
     }
 
@@ -4966,17 +4972,102 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     // MARK: - A Platform address of the other network
 
-    func testACreditOutputIsBuiltOnlyForAnAddressOfTheRunningNetwork() throws {
-        func address(mainnet: Bool) throws -> String {
-            let payload = Data([0xb0] + Array(repeating: 0x02, count: 20))
-            return try XCTUnwrap(Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: mainnet), data: payload))
+    /// The recipient of a Core to Platform lock: an address of either family, of a key form and of the running network.
+    func testACoreLockPaysOnlyAKeyFormAddressOfTheRunningNetwork() {
+        let running = WalletEnvironment.isMainnet
+        func recipient(_ text: String) -> Data? {
+            LiveCoreTwoStepSend.platformRecipient(of: Destination(type: .platformAddress, text: text))?.storageBytes
         }
-        for running in [true, false] {
-            XCTAssertNotNil(PlatformAddressCreditOutput(
-                bech32mAddress: try address(mainnet: running), credits: 1, onMainnet: running))
-            XCTAssertNil(PlatformAddressCreditOutput(
-                bech32mAddress: try address(mainnet: !running), credits: 1, onMainnet: running))
+        XCTAssertEqual(recipient(PlatformAddressSample.p2pkh(isMainnet: running)),
+                       Data([0x00]) + PlatformAddressSample.hash20)
+        XCTAssertEqual(recipient(PlatformAddressSample.p2pqkh(isMainnet: running)),
+                       Data([0x02]) + PlatformAddressSample.hash32)
+        for refused in [
+            PlatformAddressSample.p2sh(isMainnet: running), PlatformAddressSample.p2pqsh(isMainnet: running),
+            PlatformAddressSample.p2pkh(isMainnet: !running), PlatformAddressSample.p2pqkh(isMainnet: !running)
+        ] {
+            XCTAssertNil(recipient(refused), refused)
         }
+    }
+
+    // MARK: - A Platform address the network does not credit (ADR-0102)
+
+    private static let toPlatform: [SendRoute] = [
+        .coreToPlatform, .shieldedToPlatform, .platformToPlatform, .identityToPlatform
+    ]
+    private static let classicalRecipient = Destination(
+        type: .platformAddress, text: PlatformAddressSample.p2pkh(isMainnet: false))
+    private static let postQuantumRecipient = Destination(
+        type: .platformAddress, text: PlatformAddressSample.p2pqkh(isMainnet: false))
+
+    private func prepare(
+        _ executor: ExternalSendExecutor, _ route: SendRoute, to destination: Destination
+    ) async throws -> PreparedExternalSend {
+        try await executor.prepare(
+            route: route, destination: destination,
+            amount: route.source == .identity ? Self.identityAmount : Self.amount, isMax: false, sweepCredits: nil)
+    }
+
+    private var platformRuns: Int { twoStep.runs.count + credits.runs.count + identityCredits.runs.count }
+
+    /// Continue refuses it on every route, with the refusal's own words, and nothing is prepared.
+    func testContinueRefusesARecipientTheNetworkDoesNotCredit() async {
+        scriptIdentity()
+        let executor = makeExecutor()
+        let table: [(Destination, UInt32?, PlatformRecipientPolicy.Refusal)] = [
+            (Self.classicalRecipient, 16, .retired), (Self.postQuantumRecipient, 15, .notActiveYet),
+            (Self.postQuantumRecipient, nil, .versionUnknown)
+        ]
+        for (destination, version, refusal) in table {
+            protocolVersion = version
+            for route in Self.toPlatform {
+                do {
+                    _ = try await prepare(executor, route, to: destination)
+                    XCTFail("\(route) prepared a \(refusal) recipient")
+                } catch {
+                    guard case .refused(.platformRecipient(refusal))? = error as? ExternalSendError else {
+                        return XCTFail("\(route): \(error)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The network reaches protocol 16 while Confirm is open: refused before the PIN. While the prompt is up: the
+    /// send refuses after it. No seam runs either way.
+    func testARecipientRetiredSinceContinueIsRefusedBeforeAndAfterThePrompt() async throws {
+        scriptIdentity()
+        let executor = makeExecutor()
+        for route in Self.toPlatform {
+            protocolVersion = 15
+            let beforePrompt = try await prepare(executor, route, to: Self.classicalRecipient)
+            protocolVersion = 16
+            await assertRefusedBeforeThePrompt(executor, beforePrompt, "platformRecipient.retired")
+
+            protocolVersion = 15
+            let duringPrompt = try await prepare(executor, route, to: Self.classicalRecipient)
+            prompt.whileUp = { [unowned self] in protocolVersion = 16 }
+            await assertAuthorized(executor, duringPrompt)
+            prompt.whileUp = nil
+            let outcome = await executor.send(duringPrompt)
+            XCTAssertTrue(isNotSent(outcome, "platformRecipient.retired"), "\(route): \(outcome)")
+        }
+        XCTAssertEqual(platformRuns, 0)
+    }
+
+    /// Each family goes out on every route on the network that credits it.
+    func testARecipientTheNetworkCreditsIsSentOnEveryRoute() async throws {
+        scriptIdentity()
+        let executor = makeExecutor()
+        for (destination, version) in [(Self.classicalRecipient, 15), (Self.postQuantumRecipient, 16)]
+            as [(Destination, UInt32)] {
+            protocolVersion = version
+            for route in Self.toPlatform {
+                let outcome = await confirmSend(executor, try await prepare(executor, route, to: destination))
+                XCTAssertTrue(isSent(outcome), "\(route) at \(version): \(outcome)")
+            }
+        }
+        XCTAssertEqual(platformRuns, 2 * Self.toPlatform.count)
     }
 
     // MARK: - A Shielded destination of the other network

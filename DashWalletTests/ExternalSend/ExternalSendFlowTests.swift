@@ -89,6 +89,7 @@ final class ExternalSendFlowTests: XCTestCase {
         let clipboard: FakeClipboard
         let balances: FakeBalances
         let identity: FakeCurrentIdentity
+        let protocolVersion: FakeProtocolVersion
         let restoreSync: RestoreSyncState
         let finishes: FinishLog
     }
@@ -116,12 +117,13 @@ final class ExternalSendFlowTests: XCTestCase {
         let fetcher = FakePaymentRequests()
         let clipboard = FakeClipboard()
         let identity = FakeCurrentIdentity()
+        let protocolVersion = FakeProtocolVersion()
         let restoreSync = RestoreSyncState()
         if let fetchResult { fetcher.result = fetchResult }
         let flow = ExternalSendFlow(
             network: network, identityLookup: lookup, executor: customExecutor ?? executor, balances: fakeBalances,
             feeEstimator: estimator, maxPlanner: FakeMaxPlanner(), converter: FakeConverter(),
-            currentIdentity: identity, paymentRequests: fetcher, clipboard: clipboard,
+            currentIdentity: identity, protocolVersion: protocolVersion, paymentRequests: fetcher, clipboard: clipboard,
             initialRestoreSync: Just(false).eraseToAnyPublisher(),
             initialRestoreSyncNow: { restoreSync.isRunning }, lockResumer: lockResumer ?? FakeLockResumer(),
             proverWarmUp: proverWarmUp ?? ShieldedProverWarmUp(
@@ -130,7 +132,8 @@ final class ExternalSendFlowTests: XCTestCase {
         flow.onFinish = { log.all.append($0) }
         flow.onRequestFailed = { log.requestFailures.append($0) }
         return Harness(flow: flow, executor: executor, estimator: estimator, lookup: lookup, fetcher: fetcher,
-                       clipboard: clipboard, balances: fakeBalances, identity: identity, restoreSync: restoreSync,
+                       clipboard: clipboard, balances: fakeBalances, identity: identity,
+                       protocolVersion: protocolVersion, restoreSync: restoreSync,
                        finishes: log)
     }
 
@@ -413,6 +416,52 @@ final class ExternalSendFlowTests: XCTestCase {
                 XCTAssertFalse(send.isAmountLocked)
             }
         }
+    }
+
+    /// ADR-0102: a scanned or linked address the network does not credit stays on Address with its reason, before any
+    /// amount; the scan has ended, so another one can start.
+    func testAScannedPlatformAddressTheNetworkDoesNotCreditStaysOnAddress() async throws {
+        for openedByApp in [false, true] {
+            let harness = makeHarness()
+            harness.protocolVersion.verifiedVersion = 16
+
+            let accepted = await scan(harness, "dash:\(platformAddress)?amount=1.5", openedByApp: openedByApp)
+
+            XCTAssertTrue(accepted)
+            XCTAssertEqual(harness.flow.step, .address)
+            XCTAssertNil(harness.flow.sendViewModel)
+            let address = try XCTUnwrap(harness.flow.addressViewModel)
+            XCTAssertEqual(address.text, platformAddress)
+            XCTAssertEqual(address.state, .refused(.retired))
+            XCTAssertFalse(harness.flow.isOpening)
+        }
+    }
+
+    /// The network reaches protocol 16 after Address: the send is refused with nothing sent, and Retry lands on Send
+    /// saying why, with Continue off.
+    func testRetryAfterARetiredRecipientLandsOnSendSayingWhy() async throws {
+        let harness = makeHarness()
+        harness.protocolVersion.verifiedVersion = 15
+        let savedMinOutput = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        defer { ExternalSendFeeEstimator.minOutputCredits = savedMinOutput }
+        let send = try await openSend(harness, address: platformAddress)
+        XCTAssertEqual(send.state, .ready)
+        harness.executor.sendOutcome = .notSent(.platformRecipient(.retired))
+        await send.proceed()
+        harness.protocolVersion.verifiedVersion = 16
+        await harness.flow.confirmViewModel?.confirm()
+
+        guard case .sendFailed(let content)? = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        XCTAssertEqual(content.reason, PlatformRecipientPolicy.Refusal.retired.localizedDescription)
+        await eventually(send.state == .recipientRefused, "Send read the version again")
+
+        harness.flow.retryFromSendFailed()
+        XCTAssertEqual(harness.flow.step, .send)
+        XCTAssertFalse(send.isContinueEnabled)
+        XCTAssertEqual(send.amountErrorMessage, PlatformRecipientPolicy.Refusal.retired.localizedDescription)
     }
 
     func testAnIdentityLinkIsCheckedAndOpensSendWithItsRecipientAndAmount() async throws {

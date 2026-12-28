@@ -99,6 +99,8 @@ enum SendOutcome {
             self = .notSent(.balanceChanged)
         } else if let refused = error as? ShieldedSpendPlanRefused {
             self = .notSent(refused.reason)
+        } else if let refusal = PlatformRecipientPolicy.Refusal(refusing: error) {
+            self = .notSent(.platformRecipient(refusal))
         } else if error is MinimumAmountRefusal {
             self = .notSent(.belowMinimum)
         } else if let mayHaveLeft = error as? PaymentMayHaveLeft {
@@ -143,6 +145,7 @@ enum SendOutcome {
         // progress.
         guard SpendFailureProof.sentNothing(error, afterSpendCall: false) else { return .inFlight }
         if case CoreShieldedDrainFileStore.StoreError.pendingOperation = error { return .notSent(.earlierPaymentPending) }
+        if let refusal = PlatformRecipientPolicy.Refusal(refusing: error) { return .notSent(.platformRecipient(refusal)) }
         guard let error = error as? ShieldedTransferCoordinator.CoordinatorError else { return .notSent(.failed) }
         switch error {
         // Thrown only for a Max (a drain's quote moved or could not be read again, a sweep re-priced): a Max not
@@ -441,7 +444,7 @@ struct SendDecision {
     }
 }
 
-enum NotSentReason {
+enum NotSentReason: Equatable {
     case offline
     case rejected
     case earlierPaymentPending
@@ -465,6 +468,9 @@ enum NotSentReason {
     /// context not ready, the Current identity moved or still loading). Nothing was sent; the holder is back on Send
     /// with its line and Try again.
     case identityUnverified
+    /// The network does not credit the recipient's type of Platform address, or its version is not known
+    /// (`PlatformRecipientPolicy`): refused before anything was built, or by the network with no credits moved.
+    case platformRecipient(PlatformRecipientPolicy.Refusal)
     case failed
 
     var category: String {
@@ -481,6 +487,7 @@ enum NotSentReason {
         case .expired: return "expired"
         case .balanceChanged: return "balanceChanged"
         case .identityUnverified: return "identityUnverified"
+        case .platformRecipient(let refusal): return "platformRecipient.\(refusal)"
         case .failed: return "failed"
         }
     }
@@ -533,6 +540,8 @@ enum NotSentReason {
                 comment: "Send › Send failed sheet: message when the Max amount could not be confirmed at send. Max = the largest possible amount.")
         case .identityUnverified:
             return String(localized: "Can't check this identity right now. Try again.", comment: "Send › Enter amount or Confirm: message when the app cannot yet tell whose the recipient identity is, so nothing was sent; Try again checks it again.")
+        case .platformRecipient(let refusal):
+            return refusal.localizedDescription
         case .failed:
             return String(
                 localized: "The payment failed. Your funds were not sent.",

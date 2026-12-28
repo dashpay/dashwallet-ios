@@ -905,12 +905,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// address type except P2SH, for the given network only. The address
     /// types the network credits are `PlatformRecipientPolicy`'s to judge.
     static func outsideRecipient(bech32m: String, isMainnet: Bool) throws -> PlatformAddressDestination {
-        guard case .platform? = DashAddressClassifier.classifyBech32m(bech32m, isMainnet: isMainnet),
-              let storageBytes = try? PlatformAddressText.storageBytes(fromBech32m: bech32m.lowercased())
+        guard let destination = PlatformAddressDestination(bech32mAddress: bech32m, onMainnet: isMainnet)
         else { throw SendError.invalidDestination }
         // Storage type byte 0x01 = P2SH.
-        guard storageBytes.first != 1 else { throw SendError.p2shNotSupported }
-        return PlatformAddressDestination(storageBytes: storageBytes)
+        guard destination.storageBytes.first != 1 else { throw SendError.p2shNotSupported }
+        return destination
     }
 
     /// Reads both address types' balances again, so a spend chooses its
@@ -1110,11 +1109,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         Task { await self.syncNow() }
     }
 
-    /// Pay someone else's Platform address (P2PKH `recipientHash`) from Core: the lock pays `recipientAmountDuffs`
-    /// to it and the rest to one of this wallet's addresses, at a miner fee no higher than `maxFeeDuffs`. The SDK records the recipients with the lock before it
-    /// is broadcast, so an interrupted payment resumes only to them (dashpay/platform#5930, Swift in #6272).
+    /// Pay someone else's Platform address `recipient` from Core: the lock pays `recipientAmountDuffs` to it and the
+    /// rest to one of this wallet's addresses, at a miner fee no higher than `maxFeeDuffs`. The SDK takes key-form
+    /// recipients only, P2PKH and P2PQKH. It records the recipients with the lock before it is broadcast, so an
+    /// interrupted payment resumes only to them (dashpay/platform#5930, Swift in #6272). Refused before anything is
+    /// built while the network's version is unknown: the wallet's own address of the remainder follows from it.
     public func fundExternalFromCore(
-        recipientHash: Data,
+        recipient: PlatformAddressDestination,
         recipientAmountDuffs: UInt64,
         lockValueDuffs: UInt64,
         maxFeeDuffs: UInt64,
@@ -1127,8 +1128,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
               let remainder = own.first(where: { $0.credits == nil })
         else { throw SendError.invalidAmount }
         let destinations = [
-            PlatformAddressDestinationFunding(
-                destination: PlatformAddressDestination(storageBytes: Data([0]) + recipientHash), credits: credits),
+            PlatformAddressDestinationFunding(destination: recipient, credits: credits),
             remainder,
         ]
 
@@ -2881,19 +2881,27 @@ final class ShieldedTxLookup {
             builtToPaySomeoneElse: { walletId, txidWire, vout in
                 ExternalAssetLockRecords.shared.contains(walletId: walletId, txidWire: txidWire, vout: vout)
             },
-            // As for an identity: only a row decides. The wallet's rows are P2PKH (type byte 0); another type with
-            // the same hash is not one of them.
+            // As for an identity: only a row decides. The wallet's rows are P2PKH (type byte 0x00, a 20-byte hash) and
+            // P2PQKH (0x02, 32 bytes), each in its own store; a script type with the same hash is not one of them.
             isOwnPlatformAddress: { walletId, storageBytes in
-                guard let container = SwiftDashSDKHost.shared.modelContainer, storageBytes.count == 21 else {
+                guard let context = SwiftDashSDKHost.shared.modelContainer?.mainContext else { return nil }
+                let hash = Data(storageBytes.dropFirst())
+                switch (storageBytes.first, hash.count) {
+                case (0x00, 20):
+                    var descriptor = FetchDescriptor<PersistentPlatformAddress>(
+                        predicate: #Predicate { $0.addressHash == hash })
+                    descriptor.fetchLimit = 1
+                    return (try? context.fetch(descriptor))?.first.map { $0.walletId == walletId }
+                case (0x02, 32):
+                    var descriptor = FetchDescriptor<PersistentPlatformP2pqkhAddress>(
+                        predicate: #Predicate { $0.addressHash == hash })
+                    descriptor.fetchLimit = 1
+                    return (try? context.fetch(descriptor))?.first.map { $0.walletId == walletId }
+                case (0x01, 20), (0x03, 32):
+                    return false
+                default:
                     return nil
                 }
-                guard storageBytes.first == 0 else { return false }
-                let hash = Data(storageBytes.dropFirst())
-                var descriptor = FetchDescriptor<PersistentPlatformAddress>(
-                    predicate: #Predicate { $0.addressHash == hash })
-                descriptor.fetchLimit = 1
-                guard let row = (try? container.mainContext.fetch(descriptor))?.first else { return nil }
-                return row.walletId == walletId
             },
             activeWalletId: { SwiftDashSDKHost.shared.wallet?.walletId })
     }
@@ -3274,8 +3282,8 @@ final class ShieldedTxLookup {
                     isOwn: decided(isOwnIdentity(info.walletId, identityId), txidHex, info))
             } else if info.fundingTypeRaw == platformFundingType, info.hasPlatformAddressRecipients,
                       let storage = platformRecipients(txidHex, info.vout)?.first,
-                      let address = Bech32m.bech32mPayload(fromStorageBytes: storage)
-                          .flatMap({ Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: mainnet), data: $0) }) {
+                      let address = DashAddressClassifier.platformAddressText(
+                          storageBytes: storage, isMainnet: mainnet) {
                 resolved[txidHex]?.recipient = recipient(
                     address: address, isOwn: decided(isOwnPlatformAddress(info.walletId, storage), txidHex, info))
             } else if info.fundingTypeRaw == unboundIdentityTopUpFundingType || info.fundingTypeRaw == platformFundingType,

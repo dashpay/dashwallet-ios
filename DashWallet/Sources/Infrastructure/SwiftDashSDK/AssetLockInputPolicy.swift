@@ -531,6 +531,10 @@ enum SpendFailureProof {
         // The app's own refusal, raised before its SDK call (an unready coordinator, an address it cannot resolve).
         case let refusal as PlatformAddressSyncCoordinator.SendError:
             return refusal.isRaisedBeforeItsSDKCall
+        // The app's refusals of a Platform address by the network's version, raised before their SDK call; the network's
+        // own refusal of a retired type, which moved no credits, reads as the same `Refusal`.
+        case is PlatformRecipientPolicy.OwnFundingRefusal, is PlatformRecipientPolicy.Refusal:
+            return true
         default:
             return false
         }

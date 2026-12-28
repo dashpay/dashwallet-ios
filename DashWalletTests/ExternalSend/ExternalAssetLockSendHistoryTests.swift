@@ -97,6 +97,23 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                        .undecided(address: platformAddress))
     }
 
+    /// A post-quantum recipient is named by its own address too, not read as someone unnamed.
+    @MainActor
+    func testAPostQuantumPlatformRecipientIsNamedByItsAddress() {
+        let recipients: [(Data, String)] = [
+            (Data([0x02]) + PlatformAddressSample.hash32, PlatformAddressSample.p2pqkh(isMainnet: false)),
+            (Data([0x03]) + PlatformAddressSample.hash32, PlatformAddressSample.p2pqsh(isMainnet: false))
+        ]
+        for (storage, address) in recipients {
+            let info = resolved(platformLock(recorded: true), isOwn: false, platform: [storage])
+            XCTAssertEqual(info.recipient, .external(address: address))
+            withLock(info) { tx in
+                XCTAssertEqual(tx.assetLockRecipientAddress, address)
+                XCTAssertEqual(HomeTransactionRoute.details(of: tx), ShieldedActivityItem.shortAddress(address))
+            }
+        }
+    }
+
     @MainActor
     func testALockThatRecordedNoRecipientKeepsNoAnswer() {
         XCTAssertNil(resolved(identityLock(nil), isOwn: false).recipient)

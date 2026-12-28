@@ -387,7 +387,9 @@ enum CreditSendLedger {
         let context = container.mainContext
         switch send.destinationKind {
         case .platform:
-            return SwiftDashSDKWalletSource.isPlatformAddress(send.destination, ofWallet: walletId, in: context)
+            return SwiftDashSDKWalletSource.isPlatformAddress(
+                send.destination, ofWallet: walletId,
+                storageBytes: DashAddressClassifier.decodeBech32m(send.destination)?.platformStorageBytes, in: context)
         case .core:
             return SwiftDashSDKWalletSource.isCoreAddress(send.destination, ofWallet: walletId, in: context)
         case .identity:

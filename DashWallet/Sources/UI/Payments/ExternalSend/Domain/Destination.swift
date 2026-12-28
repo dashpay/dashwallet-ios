@@ -32,7 +32,7 @@ struct Destination: Equatable {
     let type: Kind
     /// The trimmed address itself, without any `dash:` scheme or query. Empty for `.paymentRequest`.
     let text: String
-    /// P2SH (Core) or 0x80 (Platform) rather than P2PKH / 0xb0.
+    /// P2SH (Core), or 0x80 / 0xd8 (Platform) rather than P2PKH, or 0xb0 / 0x00.
     let isScriptForm: Bool
     /// The `dash:` link's amount in duffs.
     let amountDuffs: UInt64?
@@ -73,6 +73,14 @@ struct Destination: Equatable {
         self.isInstantSendRequired = isInstantSendRequired
         self.isVerifiedMerchant = isVerifiedMerchant
         self.verifiedRequest = verifiedRequest
+    }
+
+    /// The family of a Platform address, which decides whether the network credits it (`PlatformRecipientPolicy`);
+    /// nil for every other destination and for a text that is no Platform address. Read from the text, so no copy of
+    /// a destination can lose it.
+    var platformGeneration: DashAddressClassifier.PlatformGeneration? {
+        guard type == .platformAddress else { return nil }
+        return DashAddressClassifier.decodeBech32m(text)?.platformGeneration
     }
 
     /// This link paying its own address instead of its payment request: the request is dropped and everything else

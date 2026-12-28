@@ -865,6 +865,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private let assetLockRefusal: @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error?
     /// The app's offline check (`WalletSendService.ensureOnline`), for the routes whose plan carries none.
     private let ensureOnline: @MainActor () throws -> Void
+    /// The protocol version the network proved, nil while unknown: a Platform recipient is judged by it at Continue
+    /// and before and after the PIN (`SendPairPolicy.recipientRefusal`).
+    private let verifiedProtocolVersion: @MainActor () -> UInt32?
     /// How long the reads of `preflight` may take before the send is refused (`preflightTimedOut`).
     private let preflightDeadline: Duration
 
@@ -907,6 +910,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             LiveCoreTwoStepSend.lockRefusal(route: $0, amount: $1, platformFeeDuffs: $2, isMax: $3)
         },
         ensureOnline: @escaping @MainActor () throws -> Void = { try WalletSendService.ensureOnline() },
+        verifiedProtocolVersion: @escaping @MainActor () -> UInt32? = { LiveProtocolVersion().verifiedVersion },
         // As long as the app's other network reads wait (`PaymentProtocolTransport.timeout`).
         preflightDeadline: Duration = .seconds(30)
     ) {
@@ -914,6 +918,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         self.maxLock = maxLock
         self.assetLockRefusal = assetLockRefusal
         self.ensureOnline = ensureOnline
+        self.verifiedProtocolVersion = verifiedProtocolVersion
         self.preflightDeadline = preflightDeadline
         self.standardSend = standardSend
         self.paymentRequestSend = paymentRequestSend
@@ -1151,9 +1156,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// The refusals that need no await: the wallet, network or Current identity changed; the plan is gone; the plan's
-    /// own checks (`checkSendable`); a route minimum that cannot be read (`routeMinimum` is `.unreadable`), on every
-    /// route; an amount below the minimum; on the Core asset-lock routes their own refusals (`assetLockRefusal`); and
-    /// offline on every other routed send.
+    /// own checks (`checkSendable`); a Platform recipient of a type the network does not credit (ADR-0102); a route
+    /// minimum that cannot be read (`routeMinimum` is `.unreadable`), on every route; an amount below the minimum; on
+    /// the Core asset-lock routes their own refusals (`assetLockRefusal`); and offline on every other routed send.
     private func syncRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
         guard isStillPreparedFor(prepared) else { return SendDecision(.notSent(.failed), cause: "contextChanged") }
         // A Core top-up whose owner no longer verifies goes back to Send's identity line, a Max too.
@@ -1166,6 +1171,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             try prepared.checkSendable()
         } catch {
             return Self.refusalBeforeAnythingRan(error)
+        }
+        if let refusal = recipientRefusal(prepared.routedDestination) {
+            return SendDecision(.notSent(.platformRecipient(refusal)), cause: "platformRecipient")
         }
         // The route's minimum could not be read, so the amount cannot be checked: nothing is built. A Max is a Max not
         // confirmed (`notConfirmed`), so Send plans it again.
@@ -1200,6 +1208,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             }
         }
         return nil
+    }
+
+    /// Why the network does not credit `destination`'s type of Platform address now; nil for every other destination.
+    private func recipientRefusal(_ destination: Destination?) -> PlatformRecipientPolicy.Refusal? {
+        destination.flatMap { SendPairPolicy.recipientRefusal($0, verifiedVersion: verifiedProtocolVersion()) }
     }
 
     /// An app check that ran before anything was built or sent refused the send: not sent, in the words of its reason
@@ -1423,7 +1436,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .notSent(let reason):
             switch reason {
             case .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .identityNotFound,
-                 .belowMinimum, .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged:
+                 .belowMinimum, .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged,
+                 .platformRecipient:
                 return .refused(reason)
             case .identityUnverified:
                 return .identityUnverified
@@ -1440,6 +1454,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private func prepareRouted(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
     ) async throws -> PreparedExternalSend {
+        if let refusal = recipientRefusal(destination) {
+            throw ExternalSendError.refused(.platformRecipient(refusal))
+        }
         // An amount is checked against its route's minimum; one that cannot be read is Try again.
         if Self.routeMinimum(route) == .unreadable {
             throw ExternalSendError.feeUnavailable
@@ -2399,10 +2416,14 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             }
             return nil
         case .coreToPlatform:
-            guard Self.platformAddressHash(of: destination) != nil else {
+            guard Self.platformRecipient(of: destination) != nil else {
                 return PlatformAddressSyncCoordinator.SendError.invalidDestination
             }
-            return nil
+            // The lock's remainder goes to an own address of the type the network credits, so without the version
+            // nothing is built (`fundExternalFromCore`): refused here, before the PIN.
+            guard case .failure(let refusal) = PlatformRecipientPolicy.ownFundingType(
+                verifiedVersion: PlatformAddressSyncCoordinator.shared.verifiedProtocolVersion) else { return nil }
+            return refusal
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
              .identityToPlatform, .identityToIdentity:
@@ -2487,13 +2508,14 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         return identityId
     }
 
-    /// The hash of the Platform address a Core to Platform send pays, when it names the running network; nil otherwise.
+    /// The Platform address a Core to Platform send pays, when it is of a key form (the only ones the SDK's lock takes)
+    /// and names the running network; nil otherwise.
     @MainActor
-    static func platformAddressHash(of destination: Destination) -> Data? {
-        guard let decoded = DashAddressClassifier.decodeBech32m(destination.text),
-              decoded.isMainnet == WalletEnvironment.isMainnet,
-              case .platform(false, let hash) = decoded.form else { return nil }
-        return hash
+    static func platformRecipient(of destination: Destination) -> PlatformAddressDestination? {
+        guard let recipient = PlatformAddressDestination(
+            bech32mAddress: destination.text, onMainnet: WalletEnvironment.isMainnet) else { return nil }
+        // Storage type bytes: 0x00 P2PKH, 0x02 P2PQKH.
+        return recipient.storageBytes.first == 0x00 || recipient.storageBytes.first == 0x02 ? recipient : nil
     }
 
     /// The coordinator adds the Type-18 pool fee on top of `amount`. Max drains the whole wallet to the recipient;
@@ -2764,7 +2786,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
             return .failed(CoordinatorError.noWallet, assetLockRecorded: false)
         }
-        guard let hash = Self.platformAddressHash(of: destination) else {
+        guard let recipient = Self.platformRecipient(of: destination) else {
             return .failed(PlatformAddressSyncCoordinator.SendError.invalidDestination, assetLockRecorded: false)
         }
         let (lockDuffs, overflow) = amount.addingReportingOverflow(platformFeeDuffs)
@@ -2779,7 +2801,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             try AssetLockInputLimit.requireFits(check)
             _ = try await AssetLockInputLimit.mappingRefusal(check) {
                 try await PlatformAddressSyncCoordinator.shared.fundExternalFromCore(
-                    recipientHash: hash, recipientAmountDuffs: amount, lockValueDuffs: lockDuffs,
+                    recipient: recipient, recipientAmountDuffs: amount, lockValueDuffs: lockDuffs,
                     maxFeeDuffs: lockMinerFeeDuffs, onAssetLockBuilt: claim.handler)
             }
             consumed = true
@@ -3277,12 +3299,18 @@ struct LiveIdentityCreditsSend: IdentityCreditsSending {
                     wallet: wallet, identityId: identityId, amountCredits: amountCredits,
                     toCoreAddress: destination.text, destinationOwner: destinationOwner, signer: signer)
             case .identityToPlatform:
-                guard let recipient = PlatformAddressCreditOutput(
-                    bech32mAddress: destination.text, credits: amountCredits, onMainnet: WalletEnvironment.isMainnet)
+                guard let recipient = PlatformAddressDestination(
+                    bech32mAddress: destination.text, onMainnet: WalletEnvironment.isMainnet)
                 else { return .failed(PlatformAddressSyncCoordinator.SendError.invalidDestination, handedOver: false) }
-                try await IdentityCreditSpend.transfer(
-                    wallet: wallet, identityId: identityId, to: recipient, platformAddress: destination.text,
-                    destinationOwner: destinationOwner, signer: signer)
+                do {
+                    try await IdentityCreditSpend.transfer(
+                        wallet: wallet, identityId: identityId,
+                        to: PlatformAddressDestinationCredit(destination: recipient, credits: amountCredits),
+                        platformAddress: destination.text, destinationOwner: destinationOwner, signer: signer)
+                } catch {
+                    // The network's refusal of a retired address type, in the words the Address step has for it.
+                    throw ShieldedTransferCoordinator.outsideRecipientError(error)
+                }
             case .identityToIdentity:
                 guard let toIdentityId = ScriptAddressCodec.base58Decode(destination.text),
                       toIdentityId.count == 32 else {

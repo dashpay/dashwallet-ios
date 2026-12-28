@@ -44,11 +44,32 @@ enum DashAddressClassifier {
         enum Form: Equatable {
             /// `isScript`: 0x80 (P2SH) rather than 0xb0 (P2PKH); `hash`: the 20-byte key or script hash.
             case platform(isScript: Bool, hash: Data)
+            /// `isScript`: 0xd8 (P2PQSH) rather than 0x00 (P2PQKH); `hash`: the 32-byte key or script hash.
+            case postQuantumPlatform(isScript: Bool, hash: Data)
             case shielded(raw43: Data)
         }
 
         let isMainnet: Bool
         let form: Form
+
+        /// The address family of a Platform address; nil for a Shielded one.
+        var platformGeneration: PlatformGeneration? {
+            switch form {
+            case .platform: return .classical
+            case .postQuantumPlatform: return .postQuantum
+            case .shielded: return nil
+            }
+        }
+
+        /// A Platform address as the bytes the SDK takes (rs-dpp's `PlatformAddress::to_bytes`): the type byte 0x00
+        /// P2PKH, 0x01 P2SH, 0x02 P2PQKH or 0x03 P2PQSH, then the hash; nil for a Shielded address.
+        var platformStorageBytes: Data? {
+            switch form {
+            case .platform(let isScript, let hash): return Data([isScript ? 0x01 : 0x00]) + hash
+            case .postQuantumPlatform(let isScript, let hash): return Data([isScript ? 0x03 : 0x02]) + hash
+            case .shielded: return nil
+            }
+        }
     }
 
     /// The longest bech32m text a destination can have: a testnet Shielded address, the `tdash` HRP, the `1`
@@ -57,6 +78,7 @@ enum DashAddressClassifier {
 
     /// Decode a DIP-0018 bech32m string without reading the global network:
     /// - 21-byte payload with a wire type byte (0xb0 P2PKH / 0x80 P2SH) → `.platform`
+    /// - 33-byte payload with a wire type byte (0x00 P2PQKH / 0xd8 P2PQSH) → `.postQuantumPlatform`
     /// - 44-byte payload `0x10` + 43 raw Orchard bytes → `.shielded`
     /// Anything else (a broken checksum, another HRP, another payload) → nil. A text longer than
     /// `maxBech32mLength` or with a non-ASCII character is refused before `decode` reads it, so a long pasted or
@@ -72,6 +94,9 @@ enum DashAddressClassifier {
     private static func form(ofPayload payload: Data) -> Bech32mAddress.Form? {
         if payload.count == 21, payload[0] == 0xb0 || payload[0] == 0x80 {
             return .platform(isScript: payload[0] == 0x80, hash: payload.subdata(in: 1..<21))
+        }
+        if payload.count == 33, payload[0] == p2pqkhTypeByte || payload[0] == p2pqshTypeByte {
+            return .postQuantumPlatform(isScript: payload[0] == p2pqshTypeByte, hash: payload.subdata(in: 1..<33))
         }
         // DIP-0018 shielded display form: 0x10 type byte + 43 raw Orchard
         // bytes (the encoding `PaymentsLandingViewModel.reloadShieldedAddress`
@@ -125,17 +150,11 @@ enum DashAddressClassifier {
     /// refuses it too.
     static func classifyBech32m(_ text: String, isMainnet: Bool) -> Kind? {
         // Mainnet HRP only on mainnet — devnet parses with the testnet HRP.
-        guard let decoded = networkPayload(of: text, decode: Bech32m.decode), decoded.isMainnet == isMainnet
-        else { return nil }
-
-        if decoded.payload.count == 33,
-           decoded.payload[0] == p2pqkhTypeByte || decoded.payload[0] == p2pqshTypeByte {
-            return .platform(.postQuantum)
-        }
-        switch form(ofPayload: decoded.payload) {
+        guard let decoded = decodeBech32m(text), decoded.isMainnet == isMainnet else { return nil }
+        switch decoded.form {
         case .platform: return .platform(.classical)
+        case .postQuantumPlatform: return .platform(.postQuantum)
         case .shielded(let raw43): return .shielded(raw43: raw43)
-        case nil: return nil
         }
     }
 

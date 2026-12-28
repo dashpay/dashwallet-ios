@@ -264,6 +264,27 @@ final class CreditSendHistoryTests: XCTestCase {
             upper, ofWallet: walletId, in: container.mainContext), true)
     }
 
+    /// The wallet's own post-quantum address keeps a hash and no text in its store: the ledger finds it by its bytes,
+    /// so a send to it is told own, and one to another wallet's is not.
+    @MainActor
+    func testAPostQuantumAddressIsToldOwnByItsHash() throws {
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        container.mainContext.insert(PersistentPlatformP2pqkhAddress(
+            networkRaw: Network.testnet.rawValue, walletId: walletId, accountIndex: 0, keyClass: 0, keyType: 5,
+            addressIndex: 0, addressHash: PlatformAddressSample.hash32, balance: 0, isUsed: false))
+        try container.mainContext.save()
+        func pays(_ address: String, _ wallet: Data) -> Bool? {
+            CreditSendLedger.paysSpendingWallet(
+                CreditSend(source: .identity, destinationKind: .platform, destination: address, amountCredits: 1),
+                walletId: wallet, in: container)
+        }
+        let own = PlatformAddressSample.p2pqkh(isMainnet: false)
+        XCTAssertEqual(pays(own, walletId), true)
+        XCTAssertEqual(pays(own.uppercased(), walletId), true)
+        XCTAssertEqual(pays(own, otherWalletId), false)
+        XCTAssertEqual(pays(PlatformAddressSample.p2pqsh(isMainnet: false), walletId), false, "a script, not its key")
+    }
+
     // MARK: - Removal
 
     /// Makes every delete from the ledger fail, as a failing disk would.
