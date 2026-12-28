@@ -170,7 +170,10 @@ final class TransactionDirectionTests: XCTestCase {
         let row = PersistentTransaction(txid: Data(repeating: 3, count: 32), transactionData: Data(),
                                         direction: 0, netAmount: 999)
         let payment = PersistentTxo(transaction: row, vout: 0, amount: 100, address: "recipient")
-        row.outputs = [payment]
+        // A wallet reads its accounting only for a transaction it owns part of.
+        let change = PersistentTxo(transaction: row, vout: 1, amount: 5, address: "change")
+        change.walletId = sender
+        row.outputs = [payment, change]
         let pending = Transaction(persistentTransaction: row, walletId: sender)
         XCTAssertTrue(pending.isAwaitingAccounting)
         let detail = TxDetailModel(transaction: pending)
@@ -195,6 +198,11 @@ final class TransactionDirectionTests: XCTestCase {
     func testTheHeaderShowsTheFiatValueOfTheWalletTheTransactionWasOpenedFrom() async throws {
         let wallets = [Data(repeating: 0xE1, count: 32), Data(repeating: 0xE2, count: 32)]
         let row = PersistentTransaction(txid: Data((0 ..< 32).map { _ in UInt8.random(in: 0 ... 255) }), transactionData: Data())
+        row.outputs = wallets.enumerated().map { vout, wallet in
+            let output = PersistentTxo(transaction: row, vout: UInt32(vout), amount: 1, address: "own \(vout)")
+            output.walletId = wallet
+            return output
+        }
         row.walletAccounting = wallets.map {
             PersistentTransactionAccounting(walletId: $0, txid: row.txid, netAmount: -100_000_010,
                                             direction: 1, fee: 10, transaction: row)
