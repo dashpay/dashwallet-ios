@@ -916,6 +916,39 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertTrue(outcomes.isEmpty)
     }
 
+    /// AC-14 before the PIN: a source held or not readable when Confirm's Send is tapped refuses the plan with nothing
+    /// sent; Confirm goes back to Send for a new plan, with no result screen and no PIN, on both contact routes.
+    func testAPlanRefusedBeforeThePinGoesBackToSend() async throws {
+        for (route, source) in [(SendRoute.shieldedToContact, SendSource.shielded),
+                                (.identityShieldedToContact, .identityShielded)] {
+            for unread in [false, true] {
+                balances.heldSources = []
+                balances.unreadSources = []
+                let request = SendAmountRequest(route: route, destination: try destination(), amount: amount,
+                                                isMax: false, isOwnIdentityDestination: false)
+                let confirm = ConfirmViewModel(
+                    request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+                var back: [ConfirmViewModel.BackToSend] = []
+                var outcomes: [SendOutcome] = []
+                confirm.onBackToSend = { back.append($0) }
+                confirm.onOutcome = { outcomes.append($0) }
+                await confirm.start()
+                if unread { balances.unreadSources = [source] } else { balances.heldSources = [source] }
+                let calls = prompt.calls
+
+                await confirm.confirm()
+
+                let name = "\(route) unread=\(unread)"
+                XCTAssertEqual(back, [.planChanged], name)
+                XCTAssertTrue(outcomes.isEmpty, "no result screen: \(name)")
+                XCTAssertEqual(prompt.calls, calls, "no PIN asked: \(name)")
+            }
+        }
+        balances.heldSources = []
+        balances.unreadSources = []
+        XCTAssertTrue(payments.reviews.isEmpty)
+    }
+
     /// A contact payment starts only while its Confirm is on screen: Confirm closed while its check is asked (the
     /// host dismissed, Cancel) sends nothing, even when the check is then given.
     func testConfirmClosedWhileItsCheckIsAskedSendsNothing() async throws {
@@ -1032,6 +1065,8 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertFalse(changed.isConfirmEnabled)
         changed.acknowledgeAddressCaution()
         XCTAssertTrue(changed.isConfirmEnabled)
+        XCTAssertEqual(changed.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000)).toText, shown,
+                       "Sent names the contact as Confirm did, with the address the caution asked to check")
 
         reader.answer = .payable(review)
         let unchanged = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
@@ -1041,6 +1076,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertNil(unchanged.cautionAddress)
         XCTAssertFalse(unchanged.toText.contains(address))
         XCTAssertFalse(unchanged.toAccessibilityValue.contains(address))
+        XCTAssertFalse(unchanged.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000)).toText.contains(address))
     }
 
     /// The caution's warning asks to check with the contact, locks Confirm until acknowledged on this Confirm only: a
