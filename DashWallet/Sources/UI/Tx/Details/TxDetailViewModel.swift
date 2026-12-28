@@ -107,6 +107,8 @@ final class TxDetailViewModel: ObservableObject {
     /// then: this holds the input, never a value derived from the transaction.
     private var metadata: TransactionMetadata?
     private var metadataLoaded = false
+    /// Counts the reads, so that an older one finishing last is dropped.
+    private var metadataReads = 0
     @Published var alert: Alert?
     @Published var toast: Toast?
     /// The message of the progress overlay while a retry or a removal runs.
@@ -179,23 +181,30 @@ final class TxDetailViewModel: ObservableObject {
                           let refreshed = SwiftDashSDKWalletSource.fetch(txid: id),
                           self.model.applyAccounting(refreshed) else { return }
                     self.accountingObservation = nil
+                    // The row may have been written, or its rate stamped, since
+                    // the screen opened: read it again, as the old screen did
+                    // when it took the new transaction.
+                    self.loadMetadata()
                     self.rebuild()
                     self.model.resolveExplorerFee { [weak self] in self?.rebuild() }
                 }
         }
     }
 
-    /// Reads the transaction's metadata on a background thread, once, and
-    /// rebuilds the header, which formats the fiat value from it. The DAO is
-    /// safe to call from any thread.
+    /// Reads the transaction's metadata on a background thread and rebuilds
+    /// the header, which formats the fiat value from it. At the open and when
+    /// the accounting lands; the newest read wins. The DAO is safe to call from
+    /// any thread.
     private func loadMetadata() {
         guard model.swapOrderPlaceholder == nil else { return }
         let txHash = model.transaction.txHashData
+        metadataReads += 1
+        let read = metadataReads
         Task { [weak self] in
             let metadata = await Task.detached(priority: .userInitiated) {
                 TransactionMetadataDAOImpl.shared.get(by: txHash)
             }.value
-            guard let self else { return }
+            guard let self, read == self.metadataReads else { return }
             self.metadata = metadata
             self.metadataLoaded = true
             // The header only: the rows did not change.
