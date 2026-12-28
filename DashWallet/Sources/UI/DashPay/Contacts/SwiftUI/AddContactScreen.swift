@@ -27,10 +27,18 @@ import DashUIKit
 /// app-side, and a capped prefix page must not gate a verified scan).
 struct ContactCandidate: Identifiable, Equatable {
     let identityId: Data
+    /// How the user knows them: the DPNS name, or what a contact row shows
+    /// while that is unknown.
     let fullName: String
     /// Unique per (name, identity) pair — a contested name shares
     /// `fullName` across contenders.
     var id: String { fullName + "|" + identityId.map { String(format: "%02x", $0) }.joined() }
+}
+
+extension ContactCandidate {
+    init(_ contact: ContactItem) {
+        self.init(identityId: contact.contactIdentityId, fullName: contact.username ?? contact.displayTitle)
+    }
 }
 
 struct AddContactScreen: View {
@@ -77,7 +85,7 @@ struct AddContactScreen: View {
     /// newer one's preview, error or spinner state.
     @State private var scanVerifyTask: Task<Void, Never>? = nil
 
-    @StateObject private var viewModel = AddContactViewModel()
+    @StateObject private var viewModel = ContactRequestFlow()
     /// Observed for the relationships the rows show.
     @ObservedObject private var service = SwiftDashSDKContactsService.shared
 
@@ -149,7 +157,6 @@ struct AddContactScreen: View {
                 scheduleSearch()
             }
             .onAppear {
-                viewModel.screenAppeared()
                 if !trimmedQuery.isEmpty {
                     scheduleSearch()
                 }
@@ -159,55 +166,11 @@ struct AddContactScreen: View {
                 }
             }
             .onDisappear {
-                viewModel.screenDisappeared()
                 scanVerifyTask?.cancel()
                 scanVerifyTask = nil
                 isVerifyingScan = false
             }
-            .onChange(of: service.missedNotice) { viewModel.showMissedNotice() }
-            .alert(
-                String(localized: "Error", comment: "Title of an error alert. Noun."),
-                isPresented: Binding(
-                    get: { viewModel.errorMessage != nil },
-                    set: { if !$0 { viewModel.errorMessage = nil } })
-            ) {
-                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
-            } message: {
-                Text(viewModel.errorMessage ?? "")
-            }
-            .alert(
-                viewModel.notice?.title ?? "",
-                isPresented: Binding(
-                    get: { viewModel.notice != nil },
-                    set: { if !$0 { viewModel.notice = nil } })
-            ) {
-                if viewModel.noticeOffersRetry {
-                    Button(String(localized: "Try Again", comment: "DashPay › Add contact: button, a verb: start over with a contact request that was not sent.")) {
-                        viewModel.retryAfterNotice()
-                    }
-                    Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
-                } else {
-                    Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
-                }
-            } message: {
-                Text(viewModel.notice?.message ?? "")
-            }
-            .sheet(
-                item: $viewModel.previewTarget,
-                onDismiss: viewModel.performQueuedAction
-            ) { target in
-                AddContactPreviewSheet(
-                    result: target,
-                    collision: viewModel.collision(identityId: target.identityId),
-                    contact: service.contactItem(for: target.identityId),
-                    preview: viewModel.preview,
-                    onReload: { Task { await viewModel.loadPreview(for: target) } },
-                    onAction: { action in
-                        isSearchFocused = false
-                        viewModel.choose(action)
-                    })
-                    .task { await viewModel.loadPreview(for: target) }
-            }
+            .contactRequestFlow(viewModel, onAction: { isSearchFocused = false })
             .overlay {
                 if isVerifyingScan {
                     VStack(spacing: 12) {
@@ -389,14 +352,14 @@ struct AddContactScreen: View {
         .frame(height: 70)
     }
 
-    private func isWaiting(_ state: AddContactViewModel.Collision) -> Bool {
+    private func isWaiting(_ state: ContactRequestFlow.Collision) -> Bool {
         switch state {
         case .alreadyRequested, .unsettled: return true
         case .none, .established, .theyAskedUs, .isSelf, .missingDashPayKeys: return false
         }
     }
 
-    private func collisionText(_ state: AddContactViewModel.Collision) -> String? {
+    private func collisionText(_ state: ContactRequestFlow.Collision) -> String? {
         switch state {
         case .none: return nil
         case .unsettled(let hold): return hold.caption
@@ -411,7 +374,7 @@ struct AddContactScreen: View {
     }
 
     @ViewBuilder
-    private func trailingControl(_ result: DpnsSearchResult, state: AddContactViewModel.Collision) -> some View {
+    private func trailingControl(_ result: DpnsSearchResult, state: ContactRequestFlow.Collision) -> some View {
         if viewModel.busyIds.contains(result.identityId) || state == .unsettled(.sending) {
             SwiftUI.ProgressView()
         } else {
@@ -568,6 +531,79 @@ struct AddContactScreen: View {
     }
 }
 
+// MARK: - Contact request sheet and messages
+
+extension View {
+    /// Shows what `flow` asks and tells the user: the sheet about a request to
+    /// someone or the answer to theirs, and how one ended. `isCovered` is true
+    /// while the screen has another sheet open, which then shows the messages.
+    /// `onAction` runs when the user takes the sheet's action, before it closes.
+    func contactRequestFlow(
+        _ flow: ContactRequestFlow, isCovered: Bool = false, onAction: @escaping () -> Void = {}
+    ) -> some View {
+        modifier(ContactRequestFlowModifier(flow: flow, isCovered: isCovered, onAction: onAction))
+    }
+}
+
+private struct ContactRequestFlowModifier: ViewModifier {
+    @ObservedObject var flow: ContactRequestFlow
+    let isCovered: Bool
+    let onAction: () -> Void
+    /// Observed for the relationship the sheet shows, and for missed results.
+    @ObservedObject private var service = SwiftDashSDKContactsService.shared
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { if !isCovered { flow.screenAppeared() } }
+            .onDisappear { flow.screenDisappeared() }
+            .onChange(of: isCovered) { isCovered ? flow.screenDisappeared() : flow.screenAppeared() }
+            .onChange(of: service.missedNotice) { flow.showMissedNotice() }
+            .alert(
+                String(localized: "Error", comment: "Title of an error alert. Noun."),
+                isPresented: Binding(
+                    get: { flow.errorMessage != nil },
+                    set: { if !$0 { flow.errorMessage = nil } })
+            ) {
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
+            } message: {
+                Text(flow.errorMessage ?? "")
+            }
+            .alert(
+                flow.notice?.title ?? "",
+                isPresented: Binding(
+                    get: { flow.notice != nil },
+                    set: { if !$0 { flow.notice = nil } })
+            ) {
+                if flow.noticeOffersRetry {
+                    Button(String(localized: "Try Again", comment: "DashPay › Add contact: button, a verb: start over with a contact request that was not sent.")) {
+                        flow.retryAfterNotice()
+                    }
+                    Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
+                } else {
+                    Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
+                }
+            } message: {
+                Text(flow.notice?.message ?? "")
+            }
+            .sheet(
+                item: $flow.previewTarget,
+                onDismiss: flow.performQueuedAction
+            ) { target in
+                AddContactPreviewSheet(
+                    result: target,
+                    collision: flow.collision(identityId: target.identityId),
+                    contact: service.contactItem(for: target.identityId),
+                    preview: flow.preview,
+                    onReload: { Task { await flow.reloadPreview(for: target) } },
+                    onAction: { action in
+                        onAction()
+                        flow.choose(action)
+                    })
+                    .task { await flow.loadPreview(for: target) }
+            }
+    }
+}
+
 // MARK: - AddContactPreviewSheet
 
 /// Preview shown when a search result is tapped — the SDK-side stand-in
@@ -584,14 +620,14 @@ struct AddContactScreen: View {
 /// (`contact` non-nil). Nothing is fabricated when the data is absent.
 struct AddContactPreviewSheet: View {
     let result: ContactCandidate
-    let collision: AddContactViewModel.Collision
+    let collision: ContactRequestFlow.Collision
     /// The already-materialized contact row when this identity is known
     /// (established / incoming / outgoing); nil for a true stranger.
     let contact: ContactItem?
     /// What a request takes; read only for someone the user can ask.
-    let preview: AddContactViewModel.PreviewState
+    let preview: ContactRequestFlow.PreviewState
     let onReload: () -> Void
-    let onAction: (AddContactViewModel.PreviewAction) -> Void
+    let onAction: (ContactRequestFlow.PreviewAction) -> Void
 
     /// Tall enough for the explanation above the button; half of the screen is not.
     private static let compactDetent = PresentationDetent.fraction(0.67)
@@ -602,11 +638,16 @@ struct AddContactPreviewSheet: View {
 
     /// The collision as the sheet shows it: what the preview found out beside
     /// what the lists know.
-    private var shownCollision: AddContactViewModel.Collision {
-        guard collision == .none, case .ready(let ready) = preview else { return collision }
+    private var shownCollision: ContactRequestFlow.Collision {
+        guard isOpen(collision), case .ready(let ready) = preview else { return collision }
         if let hold = ready.hold { return .unsettled(hold) }
         if case .notAvailable = ready.step { return .missingDashPayKeys }
-        return .none
+        return collision
+    }
+
+    /// Whether the user can act: send a request, or answer theirs.
+    private func isOpen(_ collision: ContactRequestFlow.Collision) -> Bool {
+        collision == .none || collision == .theyAskedUs
     }
 
     var body: some View {
@@ -677,8 +718,9 @@ struct AddContactPreviewSheet: View {
             .background(Color.dash.primaryBackground)
         }
         .presentationDetents([Self.compactDetent, .large], selection: $detent)
-        // The full height, so the explanation shows without scrolling.
-        .onChange(of: asksForMore) { _, asksForMore in
+        // The full height, so the explanation shows without scrolling. Also when
+        // the sheet opens with the cost known already, as it does for an answer.
+        .onChange(of: asksForMore, initial: true) { _, asksForMore in
             if asksForMore { detent = .large }
         }
         .presentationDragIndicator(.hidden)
@@ -713,9 +755,32 @@ struct AddContactPreviewSheet: View {
             return String(localized: "A contact request to \(username) may already be on its way. The app keeps checking and shows the result in your contacts.",
                 comment: "DashPay › Add contact › user preview sheet: explanation while an earlier request is not confirmed. %@ = the other user's username.")
         case .theyAskedUs:
+            if case .ready(let ready) = preview {
+                switch ready.step {
+                case .keyExchange:
+                    return String(localized: "\(username) wants to connect. Your answer is private too: nothing on the blockchain links the two of you. It is paid from your Shielded balance and takes a minute or two to send.",
+                        comment: "DashPay › Contacts › sheet before the user accepts a private contact request. %@ = the other user's username. Shielded = the wallet's private balance.")
+                case .enableDashPay:
+                    return String(localized: "Your identity needs the DashPay keys before you can accept the request from \(username). Adding them is a one time event.",
+                        comment: "DashPay › Contacts › sheet before the user accepts a contact request: the user's identity (account) first needs keys. %@ = the other user's username.")
+                case .addKeyExchangeKeys:
+                    return String(localized: "Your identity needs new keys before you can accept the private request from \(username). Adding them is a one time event.",
+                        comment: "DashPay › Contacts › sheet before the user accepts a private contact request: the user's identity (account) lacks the keys for it. %@ = the other user's username.")
+                case .classical, .notAvailable:
+                    break
+                }
+            }
+            if contact?.payability == .privateOnly {
+                return String(localized: "\(username) wants to connect. Accept to become contacts.",
+                    comment: "DashPay › Contacts › sheet before the user accepts a private contact request, while its cost is not known yet. %@ = the other user's username.")
+            }
             return String(localized: "\(username) wants to connect. Accept to pay each other directly by username.",
                 comment: "DashPay › Add contact › user preview sheet: explanation when this user has sent a contact request. %@ = the other user's username.")
         case .established:
+            if contact?.payability == .privateOnly {
+                return String(localized: "You're already connected. This contact can only be paid privately. This version of the app can't do that yet.",
+                    comment: "DashPay › Add contact › user preview sheet: explanation when the user is already a contact, added with a private contact request. Privately = from the private Shielded balance.")
+            }
             return String(localized: "You're already connected — you can pay each other directly by username.",
                 comment: "DashPay › Add contact › user preview sheet: explanation when the user is already a contact.")
         case .isSelf:
@@ -737,7 +802,7 @@ struct AddContactPreviewSheet: View {
 
     /// The cost of what the button does, and what pays for it.
     private var fee: (text: String, source: String)? {
-        guard shownCollision == .none, case .ready(let ready) = preview else { return nil }
+        guard isOpen(shownCollision), case .ready(let ready) = preview else { return nil }
         switch ready.step {
         case .keyExchange:
             return ready.costText.map {
@@ -775,7 +840,7 @@ struct AddContactPreviewSheet: View {
 
     /// Why nothing can be sent now, although the person can be asked.
     private var refusal: String? {
-        guard shownCollision == .none else { return nil }
+        guard isOpen(shownCollision) else { return nil }
         switch preview {
         case .loading: return nil
         case .failed(let text): return text
@@ -786,12 +851,8 @@ struct AddContactPreviewSheet: View {
     @ViewBuilder
     private var cta: some View {
         switch shownCollision {
-        case .none:
+        case .none, .theyAskedUs:
             requestButton
-        case .theyAskedUs:
-            primaryButton(String(localized: "Accept", comment: "DashPay › Contacts: button, a verb: accept the other user's contact request."), color: .dashGreen) {
-                onAction(.accept)
-            }
         case .alreadyRequested:
             statusLabel(String(localized: "Contact Request Pending",
                 comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet."), systemImage: "hourglass", color: .dashGolden)
@@ -831,9 +892,15 @@ struct AddContactPreviewSheet: View {
                     onAction(.addKeyExchangeKeys)
                 }
             case .classical, .keyExchange, .notAvailable:
-                primaryButton(String(localized: "Send Contact Request",
-                    comment: "DashPay › Add contact: button, and VoiceOver label of the add icon in a result: send a contact request to this user."), color: .dash.blue) {
-                    onAction(.send(ready.step))
+                if collision == .theyAskedUs {
+                    primaryButton(String(localized: "Accept", comment: "DashPay › Contacts: button, a verb: accept the other user's contact request."), color: .dashGreen) {
+                        onAction(.accept(ready.step))
+                    }
+                } else {
+                    primaryButton(String(localized: "Send Contact Request",
+                        comment: "DashPay › Add contact: button, and VoiceOver label of the add icon in a result: send a contact request to this user."), color: .dash.blue) {
+                        onAction(.send(ready.step))
+                    }
                 }
             }
         }

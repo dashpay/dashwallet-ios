@@ -52,4 +52,29 @@ extension ShieldedTransferCoordinator {
                 accountLabel: nil)
         }
     }
+
+    /// Accepts `request` with a request back through a key exchange, paid as
+    /// `sendKeyExchangeContactRequest` pays for one, and throws as it does.
+    ///
+    /// An answer the wallet sent before is taken for this one and nothing is
+    /// paid. The SDK does not say which of the two it was.
+    static func answerThroughKeyExchange(
+        _ request: ContactRequest,
+        on manager: PlatformWalletManager,
+        walletId: Data,
+        poolNoteCount: UInt64?,
+        timing: ShieldedProofTiming
+    ) async throws {
+        if let refusal = poolSizeRefusal(poolNoteCount: poolNoteCount) { throw refusal }
+        // A failure can have spent or reserved notes too.
+        defer { PlatformAddressSyncCoordinator.shared.refreshShieldedBalanceAfterSpend(using: manager) }
+        _ = try await timing.measure {
+            try await manager.acceptContactRequestThroughKeyExchange(
+                walletId: walletId,
+                resolver: MnemonicResolver(),
+                secretStore: KeyExchangeSecretStore(),
+                account: 0,
+                request: request)
+        }
+    }
 }

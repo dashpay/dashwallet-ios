@@ -55,6 +55,27 @@ enum ContactRequestStep: Equatable {
     }
 }
 
+// MARK: - RequestToAnswer
+
+/// The contact's request when the user accepts it. The read that comes before
+/// every answer can find one this identity sent before, for a pair that was
+/// held or before a restart: the two are contacts from then on, and the request
+/// is no longer among the incoming ones.
+enum RequestToAnswer<Request> {
+    /// It waits for an answer.
+    case waiting(Request)
+    /// The two are contacts: nothing is left to send.
+    case answered
+    /// The wallet has neither.
+    case missing
+
+    /// `isContact` is asked only where there is no `incoming` request.
+    static func find(incoming: () throws -> Request?, isContact: () throws -> Bool) rethrows -> RequestToAnswer {
+        if let request = try incoming() { return .waiting(request) }
+        return try isContact() ? .answered : .missing
+    }
+}
+
 // MARK: - ContactActionOutcome
 
 /// How a contact request or an answer to one ended.
@@ -91,7 +112,7 @@ enum ContactActionOutcome: Equatable {
             return ofUnderlying(underlying, sentOn: step)
         case .noWallet, .authCancelled, .authFailed, .requestsNotRead, .requestWayChanged:
             return .notSent(error.localizedDescription)
-        case .noModelContainer, .noIdentity, .requestNotFound, .needsNewerApp, .needsAgreement, .contactAskedFirst:
+        case .noModelContainer, .noIdentity, .requestNotFound, .needsAgreement, .contactAskedFirst:
             return .refused(error.localizedDescription)
         }
     }
@@ -101,6 +122,15 @@ enum ContactActionOutcome: Equatable {
         switch self {
         case .sent, .alreadySent, .paidNotReadBack, .mayHaveBeenSent, .pending: return true
         case .refused, .notSent: return false
+        }
+    }
+
+    /// What keeps the pair until a later read settles it.
+    var hold: ContactHold? {
+        switch self {
+        case .paidNotReadBack, .pending: return .pending
+        case .mayHaveBeenSent: return .mayHaveBeenSent
+        case .sent, .alreadySent, .refused, .notSent: return nil
         }
     }
 

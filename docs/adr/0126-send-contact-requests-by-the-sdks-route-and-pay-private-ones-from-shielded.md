@@ -48,6 +48,9 @@ has no price of its own. Once a transition has left the phone, its result can st
   the sheet. What the app does not know refuses nothing: the SDK or a node decides.
 - After the PIN the app reads and asks for the route again. A step other than the one the user agreed to sends nothing
   and adds no key. The identity's own classical keys are added only on the classical way.
+- The answer that accepts a request takes the same way. One that costs nothing from Shielded goes out after the PIN, as
+  before; any other opens the sheet first, on every screen that offers Accept. The SDK does not say whether an answer was
+  paid for or found among those sent before, so no text claims that a fee was taken.
 - An action that showed no step, such as the request to the person who sent an invitation, never pays: it leads to the
   sheet instead.
 - One action per pair runs at a time, in a task of the contacts service, and goes on when its screen is closed.
@@ -64,9 +67,8 @@ has no price of its own. Once a transition has left the phone, its result can st
   counts two. Nothing holds it to the estimate until the SDK takes a limit.
 - The contract id and the type name of key exchanges are written down in the app, because the Swift SDK does not expose
   them.
-- A request through a key exchange that this wallet receives is still listed without a way to accept it. That is the
-  next step of the same work.
-- A contact made this way cannot be paid from this app yet.
+- A contact whose latest request came through a key exchange cannot be paid from this app yet: such a contact gives a
+  Shielded address and no Core one. The app says so instead of offering Pay.
 
 ## Links
 

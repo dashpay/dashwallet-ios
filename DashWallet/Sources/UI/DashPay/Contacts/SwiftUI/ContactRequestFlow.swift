@@ -18,13 +18,15 @@
 import Foundation
 import SwiftDashSDK
 
-// MARK: - AddContactViewModel
+// MARK: - ContactRequestFlow
 
-/// The actions of the Add Contact screen: what a request to someone takes, the
-/// request itself, the answer to theirs, and the keys the user's own identity
-/// may need first.
+/// Contact requests as every screen that offers them runs them (Add Contact,
+/// Contacts, Notifications, a contact's profile): what a request to someone or
+/// the answer to theirs takes, the sheet that asks the user, the send itself,
+/// and the keys the user's own identity may need first.
+/// `View.contactRequestFlow(_:isCovered:onAction:)` shows its sheet and messages.
 @MainActor
-final class AddContactViewModel: ObservableObject {
+final class ContactRequestFlow: ObservableObject {
     /// The contacts service, injected so tests run without an SDK.
     struct Actions {
         var preview: @MainActor (_ contactId: Data) async throws -> ContactActionPreview = {
@@ -34,8 +36,12 @@ final class AddContactViewModel: ObservableObject {
             try await SwiftDashSDKContactsService.shared.sendContactRequest(
                 to: $0.identityId, usernameHint: $0.fullName, agreed: $1)
         }
-        var accept: @MainActor (_ contactId: Data) async throws -> Void = {
-            try await SwiftDashSDKContactsService.shared.acceptContactRequest(from: $0)
+        /// `nil` for a request that is answered already.
+        var previewAnswer: @MainActor (_ contactId: Data) async throws -> ContactActionPreview? = {
+            try await SwiftDashSDKContactsService.shared.previewAnswer(to: $0)
+        }
+        var accept: @MainActor (_ contactId: Data, _ agreed: ContactRequestStep) async throws -> ContactActionOutcome = {
+            try await SwiftDashSDKContactsService.shared.acceptContactRequest(from: $0, agreed: $1)
         }
         var enableDashPay: @MainActor () async throws -> Void = {
             _ = try await SwiftDashSDKContactsService.shared.enableDashPay()
@@ -48,6 +54,10 @@ final class AddContactViewModel: ObservableObject {
         }
         var keepNotice: @MainActor (ContactActionNotice) -> Void = {
             SwiftDashSDKContactsService.shared.keepNotice($0)
+        }
+        /// The row of someone the lists hold.
+        var contact: @MainActor (_ contactId: Data) -> ContactItem? = {
+            SwiftDashSDKContactsService.shared.contactItem(for: $0)
         }
     }
 
@@ -62,7 +72,7 @@ final class AddContactViewModel: ObservableObject {
     enum PreviewAction: Equatable {
         /// The step is the one the sheet showed the user.
         case send(ContactRequestStep)
-        case accept
+        case accept(ContactRequestStep)
         case enableDashPay
         case addKeyExchangeKeys
     }
@@ -90,6 +100,8 @@ final class AddContactViewModel: ObservableObject {
     @Published private(set) var busyIds: Set<Data> = []
     /// Username of the recipient of a just-sent request (nil = no success card).
     @Published private(set) var sentToUsername: String?
+    /// The contact whose request was just accepted.
+    @Published private(set) var acceptedId: Data?
     @Published var notice: ContactActionNotice?
     @Published var errorMessage: String?
     /// identityId → can receive a classical contact request. Absent = unknown:
@@ -101,6 +113,8 @@ final class AddContactViewModel: ObservableObject {
     /// The contact `notice` is about, for another try.
     private var noticeTarget: ContactCandidate?
     private var isOnScreen = false
+    /// A message can only be shown over the screen itself, not over a sheet.
+    private var canShowNotice: Bool { isOnScreen && previewTarget == nil }
 
     private let actions: Actions
     private let service = SwiftDashSDKContactsService.shared
@@ -129,7 +143,7 @@ final class AddContactViewModel: ObservableObject {
 
     /// Shows how a request ended whose own screen is gone.
     func showMissedNotice() {
-        guard isOnScreen, notice == nil, let missed = service.missedNotice else { return }
+        guard canShowNotice, notice == nil, let missed = service.missedNotice else { return }
         noticeTarget = nil
         notice = missed
         service.dropMissedNotice()
@@ -139,18 +153,17 @@ final class AddContactViewModel: ObservableObject {
 
     func collision(identityId: Data) -> Collision {
         if ownIdentityId() == identityId { return .isSelf }
-        if service.contacts.contains(where: { $0.contactIdentityId == identityId }) { return .established }
-        if service.outgoingRequests.contains(where: { $0.contactIdentityId == identityId }) { return .alreadyRequested }
-        if service.incomingRequests.contains(where: { $0.contactIdentityId == identityId }) { return .theyAskedUs }
-        if let hold = service.unsettledRequests.first(where: { $0.contactIdentityId == identityId })?.hold {
-            return .unsettled(hold)
+        guard let contact = actions.contact(identityId) else {
+            return eligibilityById[identityId] == false ? .missingDashPayKeys : .none
         }
-        return eligibilityById[identityId] == false ? .missingDashPayKeys : .none
+        if contact.relationship == .established { return .established }
+        if let hold = contact.hold { return .unsettled(hold) }
+        return contact.relationship == .incoming ? .theyAskedUs : .alreadyRequested
     }
 
-    /// The contact this screen is paying a request to now, if any.
+    /// The contact this screen is paying a request or an answer to now, if any.
     var payingContact: ContactItem? {
-        service.unsettledRequests.first { $0.hold == .sending && busyIds.contains($0.contactIdentityId) }
+        busyIds.lazy.compactMap { self.actions.contact($0) }.first { $0.hold == .sending }
     }
 
     /// Asks once whether an identity can receive a classical request, the first
@@ -167,19 +180,31 @@ final class AddContactViewModel: ObservableObject {
 
     // MARK: Preview
 
-    /// Asks what a request to `target` takes, for the sheet that shows it.
-    /// Someone the user has, or has asked, needs no answer.
+    /// Asks what a request to `target`, or the answer to theirs, takes, for the
+    /// sheet that shows it. Someone the user has, or has asked, needs neither,
+    /// and a sheet that opened with the answer does not ask again.
     func loadPreview(for target: ContactCandidate) async {
-        guard collision(identityId: target.identityId) == .none else { return }
-        preview = .loading
+        guard preview == .loading else { return }
         do {
-            let loaded = try await actions.preview(target.identityId)
+            let loaded: ContactActionPreview?
+            switch collision(identityId: target.identityId) {
+            case .none: loaded = try await actions.preview(target.identityId)
+            case .theyAskedUs: loaded = try await actions.previewAnswer(target.identityId)
+            case .established, .alreadyRequested, .unsettled, .isSelf, .missingDashPayKeys: return
+            }
             guard !Task.isCancelled, previewTarget == target else { return }
-            preview = .ready(loaded)
+            // A request answered meanwhile makes the two contacts, and the
+            // sheet says that instead.
+            if let loaded { preview = .ready(loaded) }
         } catch {
             guard !Task.isCancelled, previewTarget == target else { return }
             preview = .failed(error.localizedDescription)
         }
+    }
+
+    func reloadPreview(for target: ContactCandidate) async {
+        preview = .loading
+        await loadPreview(for: target)
     }
 
     /// Closes the sheet; the action follows with `performQueuedAction()`.
@@ -190,6 +215,8 @@ final class AddContactViewModel: ObservableObject {
     }
 
     func performQueuedAction() {
+        // The sheet may have covered a message meanwhile.
+        defer { showMissedNotice() }
         guard let (action, target) = queuedAction else { return }
         // Consumed first, so a repeated dismissal callback cannot start the
         // same action twice.
@@ -200,9 +227,9 @@ final class AddContactViewModel: ObservableObject {
         case .send(let step):
             guard collision == .none else { return }
             send(to: target, agreed: step)
-        case .accept:
+        case .accept(let step):
             guard collision == .theyAskedUs else { return }
-            accept(target)
+            run(on: target) { await self.answer(target, agreed: step) }
         case .enableDashPay:
             addKeys(for: target, with: actions.enableDashPay)
         case .addKeyExchangeKeys:
@@ -229,24 +256,45 @@ final class AddContactViewModel: ObservableObject {
         run(on: target) {
             do {
                 let outcome = try await self.actions.send(target, step)
-                await self.show(outcome, for: target)
+                await self.show(outcome, of: .request, for: target)
             } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
                 // The user backed out of the PIN prompt.
             } catch {
-                await self.show(.of(error, sentOn: nil), for: target)
+                await self.show(.of(error, sentOn: nil), of: .request, for: target)
             }
         }
     }
 
+    /// Accepts the request from `target`. An answer that is free goes out after
+    /// the PIN; any other opens the sheet first, each time, so nothing is paid
+    /// without the user's word.
     func accept(_ target: ContactCandidate) {
         run(on: target) {
             do {
-                try await self.actions.accept(target.identityId)
-            } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
-                // The user backed out of the PIN prompt.
+                guard let preview = try await self.actions.previewAnswer(target.identityId) else {
+                    return await self.show(.alreadySent, of: .answer, for: target)
+                }
+                guard preview.step != .classical || preview.hold != nil else {
+                    return await self.answer(target, agreed: .classical)
+                }
+                // Nothing was sent, so there is nothing to tell another screen,
+                // and a sheet the user opened meanwhile stays.
+                guard self.canShowNotice else { return }
+                self.previewTarget = target
+                self.preview = .ready(preview)
             } catch {
-                self.errorMessage = error.localizedDescription
+                await self.show(.of(error, sentOn: nil), of: .answer, for: target)
             }
+        }
+    }
+
+    private func answer(_ target: ContactCandidate, agreed step: ContactRequestStep) async {
+        do {
+            await show(try await actions.accept(target.identityId, step), of: .answer, for: target)
+        } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
+            // The user backed out of the PIN prompt.
+        } catch {
+            await show(.of(error, sentOn: nil), of: .answer, for: target)
         }
     }
 
@@ -272,15 +320,22 @@ final class AddContactViewModel: ObservableObject {
         }
     }
 
-    private func show(_ outcome: ContactActionOutcome, for target: ContactCandidate) async {
+    private func show(
+        _ outcome: ContactActionOutcome, of action: ContactActionNotice.Action, for target: ContactCandidate
+    ) async {
         let name = target.fullName.withoutDashSuffix
-        if let notice = ContactActionNotice(outcome: outcome, contactId: target.identityId, name: name) {
-            guard isOnScreen else { return actions.keepNotice(notice) }
+        if let notice = ContactActionNotice(
+            outcome: outcome, of: action, contactId: target.identityId, name: name) {
+            guard canShowNotice else { return actions.keepNotice(notice) }
             noticeTarget = target
             self.notice = notice
             return
         }
         busyIds.remove(target.identityId)
+        guard action == .request else {
+            acceptedId = target.identityId
+            return
+        }
         sentToUsername = name
         try? await Task.sleep(for: .seconds(2.5))
         // Another request may have replaced the card meanwhile.

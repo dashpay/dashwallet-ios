@@ -15400,6 +15400,9 @@
         }
       }
     },
+    "%@ wants to connect. Accept to become contacts." : {
+      "comment" : "DashPay › Contacts › sheet before the user accepts a private contact request, while its cost is not known yet. %@ = the other user's username."
+    },
     "%@ wants to connect. Accept to pay each other directly by username." : {
       "comment" : "DashPay › Add contact › user preview sheet: explanation when this user has sent a contact request. %@ = the other user's username.",
       "localizations" : {
@@ -15662,6 +15665,9 @@
           }
         }
       }
+    },
+    "%@ wants to connect. Your answer is private too: nothing on the blockchain links the two of you. It is paid from your Shielded balance and takes a minute or two to send." : {
+      "comment" : "DashPay › Contacts › sheet before the user accepts a private contact request. %@ = the other user's username. Shielded = the wallet's private balance."
     },
     "%@, so the source was changed to %@." : {
       "comment" : "Send › Enter amount: notice that the source was changed. First %@ = the reason the earlier source could not pay, second %@ = the name of the new source: Core, Shielded, Platform or Identity.",
@@ -65085,6 +65091,9 @@
         }
       }
     },
+    "Already connected" : {
+      "comment" : "DashPay › Contacts: title of a message; the contact request the user accepts was answered before."
+    },
     "Already one of this wallet's masternodes — it's in the list above." : {
       "comment" : "Masternodes › Add masternode: note under a search result that is one of the wallet's own masternodes, listed above.",
       "localizations" : {
@@ -71690,6 +71699,9 @@
           }
         }
       }
+    },
+    "Answer not confirmed" : {
+      "comment" : "DashPay › Contacts: title of a message; the app does not know whether the user's answer to a contact request reached the network."
     },
     "Any Dash this request needs comes from this balance." : {
       "comment" : "Usernames: confirm the funding source",
@@ -134714,6 +134726,9 @@
           }
         }
       }
+    },
+    "Contact request not accepted" : {
+      "comment" : "DashPay › Contacts: title of the error when a contact request was not accepted. The message says why."
     },
     "Contact request not found" : {
       "comment" : "DashPay › Contacts: error when the contact request the user acted on no longer exists.",
@@ -380108,8 +380123,12 @@
         }
       }
     },
+    "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests marked Private hide who you connect with. With any other contact request, anyone can see that two identities are connected. Your username and profile are also public on Dash Platform." : {
+      "comment" : "DashPay › About DashPay: answer to 'How private is DashPay?'. Private = the mark on a contact request that was sent privately. Shielded DashPay is a feature name."
+    },
     "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests themselves are currently NOT private: anyone can see that two identities are connected. Private contact requests are a feature coming soon. Your username and profile are also public on Dash Platform." : {
       "comment" : "DashPay › About DashPay: answer to 'How private is DashPay?'. NOT is stressed. Shielded DashPay is a feature name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -404907,6 +404926,7 @@
     },
     "Private contact requests (so who you connect with stays private), Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are all coming soon." : {
       "comment" : "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -405432,11 +405452,9 @@
         }
       }
     },
-    "Private contact requests are in development, with no date yet. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted." : {
-      "comment" : "DashPay › About DashPay: answer to 'When will contact requests become private?'. Identity = a user's account on Dash Platform."
-    },
     "Private contact requests, Shielded DashPay, and paying people who aren't contacts yet." : {
       "comment" : "DashPay › Contacts › DashPay intro: text under 'Coming soon'. Shielded = the app's private balance; Shielded DashPay is a feature name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -483569,6 +483587,12 @@
     "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays." : {
       "comment" : "Send › Send failed sheet: message when the Shielded balance must finish recovering before it can send."
     },
+    "Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are both coming soon." : {
+      "comment" : "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance."
+    },
+    "Shielded DashPay, and paying people who aren't contacts yet." : {
+      "comment" : "DashPay › Contacts › DashPay intro: text under 'Coming soon'. Shielded = the app's private balance; Shielded DashPay is a feature name."
+    },
     "Shielded received" : {
       "comment" : "Home › Filter transactions sheet: option that shows payments received into the private Shielded balance.",
       "localizations" : {
@@ -525052,6 +525076,9 @@
           }
         }
       }
+    },
+    "The app sends a request privately when the network supports it and you or the other person use the newer keys for it. It tells you before you confirm, because a private request is paid from your Shielded balance. Any other request is public: anyone can see that two identities are connected, even though the payment details inside it are encrypted." : {
+      "comment" : "DashPay › About DashPay: answer to 'When is a contact request private?'. Shielded = the private balance. Identity = a user's account on Dash Platform."
     },
     "The app's contract does not exist on this network." : {
       "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.",
@@ -574588,6 +574615,9 @@
           }
         }
       }
+    },
+    "This contact can only be paid privately. This version of the app can't do that yet." : {
+      "comment" : "DashPay › Contact profile and Send to contact: why there is no Pay button for a contact added with a private contact request. Privately = from the private Shielded balance."
     },
     "This contact is not in your contacts any more." : {
       "comment" : "Send to contact: the contact was removed, or another wallet was opened, while the amount step was open",
@@ -677671,6 +677701,9 @@
         }
       }
     },
+    "When is a contact request private?" : {
+      "comment" : "DashPay › About DashPay: question in the FAQ list."
+    },
     "When sending from Shielded balance to Core the amount and destination becomes public" : {
       "comment" : "Send › Confirm sheet: warning that a payment from the private Shielded balance to Core makes the amount and the destination public."
     },
@@ -677679,6 +677712,7 @@
     },
     "When will contact requests become private?" : {
       "comment" : "DashPay › About DashPay: question in the FAQ list.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -686140,6 +686174,9 @@
           }
         }
       }
+    },
+    "You and %@ are already connected. Nothing was sent and nothing was paid." : {
+      "comment" : "DashPay › Contacts: message when the user accepts a contact request that is answered already. %@ = the other person's username."
     },
     "You are about to wipe this wallet from this device. Funds associated with this wallet can only be retrieved if you have your recovery phrase." : {
       "comment" : "Security › Reset Wallet: warning text under Warning, before the user confirms removing this wallet from the device.",
@@ -702034,6 +702071,9 @@
         }
       }
     },
+    "You're already connected. This contact can only be paid privately. This version of the app can't do that yet." : {
+      "comment" : "DashPay › Add contact › user preview sheet: explanation when the user is already a contact, added with a private contact request. Privately = from the private Shielded balance."
+    },
     "Your %@ balance is empty." : {
       "comment" : "Send or Internal transfer › Max: error when Max is tapped on an empty balance. %@ = the balance's name (e.g. Core, Platform or Shielded).",
       "localizations" : {
@@ -703875,6 +703915,12 @@
           }
         }
       }
+    },
+    "Your answer to %@ is on its way, but the network has not confirmed it yet. Do not accept again. The app keeps checking and shows the result in your contacts." : {
+      "comment" : "DashPay › Contacts: message when the user's private answer to a contact request is not confirmed yet. %@ = the other person's username."
+    },
+    "Your answer to %@ may have been sent. Do not accept again. The app keeps checking and shows the result in your contacts." : {
+      "comment" : "DashPay › Contacts: message when the app does not know whether the user's answer to a contact request reached the network. %@ = the other person's username."
     },
     "Your available Platform balance changed and can no longer cover this Shield transfer. Review the amount and try again." : {
       "comment" : "Platform Shield capacity changed to zero",
@@ -712992,8 +713038,14 @@
         }
       }
     },
+    "Your identity needs new keys before you can accept the private request from %@. Adding them is a one time event." : {
+      "comment" : "DashPay › Contacts › sheet before the user accepts a private contact request: the user's identity (account) lacks the keys for it. %@ = the other user's username."
+    },
     "Your identity needs new keys before you can send %@ a private contact request. Adding them is a one time event." : {
       "comment" : "DashPay › Add contact › user preview sheet: explanation when the user's identity (account) lacks the keys of private requests. %@ = the other user's username."
+    },
+    "Your identity needs the DashPay keys before you can accept the request from %@. Adding them is a one time event." : {
+      "comment" : "DashPay › Contacts › sheet before the user accepts a contact request: the user's identity (account) first needs keys. %@ = the other user's username."
     },
     "Your identity needs the DashPay keys before you can send %@ a contact request. Adding them is a one time event." : {
       "comment" : "DashPay › Add contact › user preview sheet: explanation when the user's identity (account) first needs keys. %@ = the other user's username."

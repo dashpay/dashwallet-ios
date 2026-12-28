@@ -146,6 +146,35 @@ final class ContactPaymentReviewTests: XCTestCase {
         XCTAssertNil(SendViewModel.establishedContact(.fixture(relationship: .outgoing, createdAt: date)))
     }
 
+    func testAContactAddedPrivatelyCannotBePaidFromCore() {
+        let date = Date(timeIntervalSince1970: 0)
+        for kind in [ContactRequestKind.older, .unknown] {
+            XCTAssertEqual(
+                ContactItem.fixture(relationship: .established, createdAt: date, requestKind: kind).payability, .payable,
+                "Only a request known to be private takes Pay away")
+        }
+        let broken = ContactItem.fixture(relationship: .established, paymentChannelBroken: true, createdAt: date)
+        XCTAssertEqual(broken.payability, .channelBroken)
+        let hidden = ContactItem.fixture(
+            relationship: .established, paymentChannelBroken: true, createdAt: date, requestKind: .keyExchange)
+        XCTAssertEqual(hidden.payability, .privateOnly, "Another request would not help")
+
+        XCTAssertNil(ContactItem.Payability.payable.unavailableMessage)
+        XCTAssertNotEqual(broken.payability.unavailableMessage, hidden.payability.unavailableMessage)
+    }
+
+    @MainActor
+    func testAContactThatBecamePrivateDisablesTheOpenStep() {
+        let date = Date(timeIntervalSince1970: 0)
+        let latest = ContactItem.fixture(relationship: .established, createdAt: date, requestKind: .keyExchange)
+        let viewModel = SendViewModel(contactLookup: { _ in latest })
+
+        viewModel.setContactRecipient(.fixture(relationship: .established, createdAt: date))
+
+        XCTAssertTrue(viewModel.isContactPaymentUnavailable)
+        XCTAssertEqual(viewModel.contactUnavailableMessage, ContactItem.Payability.privateOnly.unavailableMessage)
+    }
+
     @MainActor
     func testAContactAlreadyGoneOpensTheStepUnavailable() {
         let viewModel = SendViewModel(contactLookup: { _ in nil })

@@ -1038,7 +1038,7 @@ final class SendViewModel: ObservableObject {
     func setContactRecipient(_ contact: ContactItem) {
         contactRecipient = contact
         // Every host of the amount step gets the newer snapshots, not just one:
-        // `paymentChannelBroken` can change while the step is open. Only
+        // `payability` can change while the step is open. Only
         // `contactRecipient` is replaced — the destination and source stay as
         // set below, so the entered amount (and an exact Max) survive it.
         contactRefresh = NotificationCenter.default
@@ -1097,21 +1097,14 @@ final class SendViewModel: ObservableObject {
     /// and `route` stops needing its own contact branch.
     static let contactValidSources: [ChainNetwork] = [.core]
 
-    /// The SDK gave up permanently on this contact's DIP-15 payment channel
-    /// (`ContactItem.paymentChannelBroken`), so no amount can be sent on it.
-    /// Only a fresh contact request from the CONTACT clears the flag.
+    /// The app cannot pay this contact (`ContactItem.Payability`), so no amount
+    /// can be sent to them.
     ///
-    /// The picker refuses to open such a contact; this is what covers a flag
+    /// The picker refuses to open such a contact; this is what covers a state
     /// that arrives from a background sync while the amount step is already up.
     var isContactPaymentUnavailable: Bool {
-        contactRecipient?.paymentChannelBroken == true || isContactRecipientGone
+        contactRecipient.map { $0.payability != .payable } == true || isContactRecipientGone
     }
-
-    /// Shown both on the picker row and in place of the amount validation, so
-    /// the two say the same thing.
-    static let contactPaymentsUnavailableMessage = String(
-        localized: "Payments unavailable — ask them to send you a new contact request.",
-        comment: "DashPay: contact whose payment channel could not be built")
 
     static let contactGoneMessage = String(
         localized: "This contact is not in your contacts any more.",
@@ -1221,8 +1214,7 @@ final class SendViewModel: ObservableObject {
     /// step and in the open review, which disables its Send meanwhile.
     var contactUnavailableMessage: String? {
         if isContactRecipientGone { return Self.contactGoneMessage }
-        if isContactPaymentUnavailable { return Self.contactPaymentsUnavailableMessage }
-        return nil
+        return contactRecipient?.payability.unavailableMessage
     }
 
     /// Whether the contact amount step is on screen; see
