@@ -119,6 +119,18 @@ private final class PreviewReader: ContactRecipientReading {
     }
 }
 
+/// The preview reads no profile.
+@MainActor
+private struct PreviewProfiles: ContactProfileRefreshing {
+    func refresh(contactIdentityId: Data) async {}
+}
+
+/// The preview lists no contact, so the sheet keeps the one it opened with.
+@MainActor
+private struct PreviewContacts: EstablishedContactChecking {
+    func contact(contactIdentityId: Data) -> ContactItem? { nil }
+}
+
 @MainActor
 private func previewSheet(
     _ answer: ContactRecipientAnswer?, name: String = "Alice", username: String? = "alice"
@@ -128,7 +140,9 @@ private func previewSheet(
         profileDisplayName: name, alias: nil, note: nil, isHidden: false, paymentChannelBroken: false,
         avatarURL: nil, publicMessage: nil, createdAt: Date(timeIntervalSince1970: 1_780_000_000),
         incomingCreatedAt: nil, outgoingCreatedAt: nil)
-    let viewModel = ContactPayChoiceViewModel(contact: contact, reader: PreviewReader(answer))
+    let viewModel = ContactPayChoiceViewModel(
+        contact: contact, reader: PreviewReader(answer), profiles: PreviewProfiles(), contacts: PreviewContacts(),
+        notificationCenter: NotificationCenter())
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { ContactPayChoiceSheet(viewModel: viewModel, onClose: {}) }
 }

@@ -32,6 +32,11 @@ final class ContactProfileRowsTests: XCTestCase {
         }
     }
 
+    @MainActor
+    private struct NoProfileReads: ContactProfileRefreshing {
+        func refresh(contactIdentityId: Data) async {}
+    }
+
     private let alice = ContactItem.fixture(idByte: 0xC1, relationship: .established, alias: "Alex",
                                             createdAt: Date(timeIntervalSince1970: 1))
     private let alex = Data(repeating: 0xC2, count: 32)
@@ -58,7 +63,8 @@ final class ContactProfileRowsTests: XCTestCase {
     }
 
     private func makeViewModel() -> ContactProfilePayViewModel {
-        ContactProfilePayViewModel(contact: alice, contactPayments: store, contacts: AliceListed(contact: alice),
+        ContactProfilePayViewModel(contact: alice, profiles: NoProfileReads(), contactPayments: store,
+                                   contacts: AliceListed(contact: alice),
                                    log: { _ in })
     }
 

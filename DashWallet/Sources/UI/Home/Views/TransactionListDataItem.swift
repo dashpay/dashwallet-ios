@@ -117,6 +117,30 @@ extension Array where Element == TransactionListDataItem {
         sort { HistoryOrderKey.precedes($0.historyOrderKey, $1.historyOrderKey) }
     }
 
+    /// History's day groups, newest first, each in History's order. Restored shielded entries with no recoverable
+    /// date (`hasKnownDate == false`, date == .distantPast) collect under one dedicated trailing group instead of a
+    /// spurious epoch-day header; the distantPast sentinel makes both sorts place them last.
+    func historyGroups() -> [TransactionGroup] {
+        let unknownDateKey = String(
+            localized: "Date unknown",
+            comment: "History group header for restored shielded operations whose original date is not recoverable")
+        var items = self
+        items.sortInHistoryOrder()
+        let groupedItems = Dictionary(
+            grouping: items,
+            by: {
+                $0.hasKnownDate
+                    ? DWDateFormatter.sharedInstance.dateOnly(from: $0.date)
+                    : unknownDateKey
+            }
+        )
+
+        return groupedItems.compactMap { key, items -> TransactionGroup? in
+            guard let first = items.first else { return nil }
+            return TransactionGroup(id: key, date: first.date, items: items)
+        }.sorted { $0.date > $1.date }
+    }
+
     /// History's in-place update of a day group: `item` takes its place in History's order.
     mutating func insertInHistoryOrder(_ item: TransactionListDataItem) {
         append(item)

@@ -81,7 +81,9 @@ final class ContactProfilePayViewModel: ObservableObject {
     private let contact: ContactItem
     private let contactPayments: ShieldedContactPayments
     private let contacts: EstablishedContactChecking
+    private let profiles: ContactProfileRefreshing
     private let log: (String) -> Void
+    private var didOpenProfile = false
     private var contactPaymentsCancellable: AnyCancellable?
     private var identitySyncingCancellable: AnyCancellable?
     private var hostsOpened = 0
@@ -90,10 +92,12 @@ final class ContactProfilePayViewModel: ObservableObject {
     /// Hosts that ended and whose result (a Toast) may still be on the profile, until each reports it settled.
     private var resultsOnProfile: Set<SendHost> = []
 
-    init(contact: ContactItem, contactPayments: ShieldedContactPayments = .shared,
+    init(contact: ContactItem, profiles: ContactProfileRefreshing,
+         contactPayments: ShieldedContactPayments = .shared,
          contacts: EstablishedContactChecking = LiveEstablishedContacts(),
          log: @escaping (String) -> Void = { DWLogger.log($0) }) {
         self.contact = contact
+        self.profiles = profiles
         self.contactPayments = contactPayments
         self.contacts = contacts
         self.log = log
@@ -105,6 +109,15 @@ final class ContactProfilePayViewModel: ObservableObject {
         identitySyncingCancellable = contactPayments.$showsIdentitySyncing.sink { [weak self] syncing in
             self?.showsIdentitySyncing = syncing
         }
+    }
+
+    /// The profile's opening asks once for the contact's profile to be refreshed; the profile shows the stored one
+    /// until the SDK stores a change, and follows the contact list in place (MO-1237 AC-3).
+    func profileOpened() {
+        guard !didOpenProfile else { return }
+        didOpenProfile = true
+        let contactIdentityId = contact.contactIdentityId
+        Task { [profiles] in await profiles.refresh(contactIdentityId: contactIdentityId) }
     }
 
     /// The profile's Core payments with this contact's shielded rows in History's order, «Date unknown» last (AC-08).
