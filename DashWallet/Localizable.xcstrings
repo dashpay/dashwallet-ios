@@ -112099,6 +112099,9 @@
         }
       }
     },
+    "Changes the tax category" : {
+      "comment" : "Transaction details: VoiceOver hint of the Tax Category row"
+    },
     "Check date & time settings" : {
       "comment" : "Home: warning dialog title when the device clock differs from network time; asks the user to check the iOS date and time settings.",
       "localizations" : {
