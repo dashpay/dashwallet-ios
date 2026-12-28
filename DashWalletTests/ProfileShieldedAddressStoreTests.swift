@@ -1189,16 +1189,18 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         XCTAssertEqual(store.decidedScope, .noIdentity)
     }
 
-    func testACreateThatMeetsAProfileItDidNotReadIsNotSentAndReadAgain() async {
+    func testACreateThatMeetsAProfileItDidNotReadIsTheRunsRefusedWrite() async {
         // A read that did not show the profile Edit Profile's first save just created: the create is refused as a
-        // duplicate, nothing was applied, and the automatic publish reads again instead of using its attempt.
+        // duplicate. Platform charged it, so it is the run's one write, refused (AC-07, AC-11).
         let a = scope()
         store.setScope(a)
         reader.results = [.reading(reading(.none, profile: false))]
         writer.error = rejection(PlatformConsensusCode.duplicateUniqueIndex)
+        let changes = store.writtenChanges
         let outcome = await automatic(a)
-        XCTAssertEqual(outcome, .notSent(.readFailed))
+        XCTAssertEqual(outcome, .refused, "a charged refusal was reported as not sent")
         XCTAssertEqual(store.state, .idle)
+        XCTAssertEqual(store.writtenChanges, changes &+ 1, "the credits are read again after a charged write")
     }
 
     func testACreateThatMeetsADuplicateButMayHaveBeenSentStaysNotConfirmed() async {
@@ -1212,14 +1214,16 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         XCTAssertEqual(outcome, .notConfirmed, "a write that may have landed was reported as not sent")
     }
 
-    func testAHoldersCreateThatMeetsAProfileItDidNotReadIsNotSentAsChangedMeanwhile() async {
+    func testAHoldersCreateThatMeetsAProfileItDidNotReadIsARefusal() async {
         store.setScope(scope())
         writer.error = rejection(PlatformConsensusCode.duplicateUniqueIndex)
         let again = ProfileShieldedAddressReadResult.reading(reading(.none))
         reader.results = [.reading(reading(.none, profile: false)), again]
+        let changes = store.writtenChanges
         let execution = await store.execute(intent(.publish, reading(.none, profile: false)))
-        XCTAssertEqual(execution.outcome, .notSent(.stateChanged))
+        XCTAssertEqual(execution.outcome, .refused, "the holder was told nothing was sent for a charged write")
         XCTAssertEqual(store.state, .idle)
+        XCTAssertEqual(store.writtenChanges, changes &+ 1, "My Profile reads the credits again")
     }
 
     func testAnUnknownErrorOrAReadBackWithoutTheAddressIsNotConfirmedWithoutTheMark() async {

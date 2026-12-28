@@ -520,29 +520,18 @@ final class ProfileShieldedAddressStore: ObservableObject {
             case .writeInFlight: return .notSent(.anotherWriteInFlight)
             case .noWallet, .noModelContainer, .noIdentity, .authCancelled, .authFailed, .targetChanged:
                 return .notSent(.scopeChanged)
-            case .profileWrite(let underlying): return Self.classify(underlying, profileExists: profileExists)
+            case .profileWrite(let underlying): return Self.classify(underlying)
             }
         } catch {
-            return Self.classify(error, profileExists: profileExists)
+            return Self.classify(error)
         }
-    }
-
-    /// A create Platform refused for certain because the profile exists after all (a read that did not show a
-    /// profile just created, by Edit Profile's first save for one) applied nothing and met another state than the
-    /// one read: not sent, and read again. Any other error, a refusal that may have been sent included, as
-    /// `classify` says.
-    private static func classify(_ error: Error, profileExists: Bool) -> ProfileShieldedAddressOutcome {
-        let outcome = classify(error)
-        guard outcome == .refused, !profileExists,
-              DWProfileUpdateCoordinator.isWrongVerb(error, preferCreate: true) else { return outcome }
-        DWLogger.log("PROFILE-SHIELDED write met a profile it did not read")
-        return .notSent(.stateChanged)
     }
 
     /// An SDK error: the wallet's own credits check is the credits refusal; a failure Rust classes as maybe sent
     /// or holding a lock may have been applied, even with a consensus code; otherwise a consensus code is a certain
-    /// refusal; not sent when the SDK classed the failure as never having left the wallet; anything else may have
-    /// been applied (OD-37).
+    /// refusal, which Platform charges even when it applied nothing (a create that meets a profile the read did not
+    /// show included): it is the write, never «not sent»; not sent when the SDK classed the failure as never having
+    /// left the wallet; anything else may have been applied (OD-37).
     private static func classify(_ error: Error) -> ProfileShieldedAddressOutcome {
         // The wallet's own check that the credits do not cover the change: the credits refusal (AC-04).
         if case .insufficientIdentityCredits? = error as? PlatformWalletError { return .refusedCredits }
