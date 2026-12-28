@@ -253,10 +253,12 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         profiles.onRead = { read.fulfill() }
         let vm = await opened(.couldNotBeChecked)
         await fulfillment(of: [read], timeout: 2)
-        profiles.onRead = nil
+        let again = expectation(description: "a second profile read")
+        again.isInverted = true
+        profiles.onRead = { again.fulfill() }
         await vm.open()
         await vm.checkAgain()
-        await contactListDelivered()
+        await fulfillment(of: [again], timeout: 0.5)
         XCTAssertEqual(profiles.reads, [Data(repeating: 0xC1, count: 32)])
         XCTAssertEqual(reader.calls, 2)
     }

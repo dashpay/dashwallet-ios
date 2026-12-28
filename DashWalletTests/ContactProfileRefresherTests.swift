@@ -252,10 +252,9 @@ final class ContactProfileRefresherTests: XCTestCase {
 
         let otherOwner = Data(repeating: 0x0B, count: 32)
         XCTAssertEqual(refresher.shown(cached, ownerIdentityId: otherOwner, cachedCheckedAtMs: nil), cached)
-        XCTAssertEqual(refresher.shown(cached, ownerIdentityId: owner, cachedCheckedAtMs: nil), cached,
-                       "a list built for another owner dropped the read")
+        XCTAssertEqual(refresher.shown(cached, ownerIdentityId: owner, cachedCheckedAtMs: nil).displayTitle, "Alicia",
+                       "a list built for another owner shows no read and drops none")
 
-        await refresher.refresh(contactIdentityId: contactId)
         current = scope(network: .mainnet)
         XCTAssertEqual(refresher.shown(cached, ownerIdentityId: owner, cachedCheckedAtMs: nil), cached)
         current = scope()

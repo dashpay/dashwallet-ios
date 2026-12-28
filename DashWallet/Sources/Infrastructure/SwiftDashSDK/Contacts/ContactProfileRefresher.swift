@@ -114,14 +114,16 @@ final class ContactProfileRefresher: ContactProfileRefreshing {
     }
 
     /// `contact` as the contact list shows it: with the kept read's profile when one is kept for `ownerIdentityId`'s
-    /// scope and the cached profile (checked at `cachedCheckedAtMs`, nil without one) is older than the read.
+    /// scope and the cached profile (checked at `cachedCheckedAtMs`, nil without one) is older than the read. The
+    /// reads of a scope that is no longer the current one are dropped.
     func shown(_ contact: ContactItem, ownerIdentityId: Data, cachedCheckedAtMs: UInt64?) -> ContactItem {
         guard let read = reads[contact.contactIdentityId] else { return contact }
-        guard let current = scope(), current == readsScope, current.identityId == ownerIdentityId else {
+        guard let current = scope(), current == readsScope else {
             reads = [:]
             readsScope = nil
             return contact
         }
+        guard current.identityId == ownerIdentityId else { return contact }
         if let cachedCheckedAtMs, cachedCheckedAtMs >= read.startedAtMs {
             reads[contact.contactIdentityId] = nil
             return contact

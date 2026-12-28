@@ -141,7 +141,8 @@ private func previewSheet(
         avatarURL: nil, publicMessage: nil, createdAt: Date(timeIntervalSince1970: 1_780_000_000),
         incomingCreatedAt: nil, outgoingCreatedAt: nil)
     let viewModel = ContactPayChoiceViewModel(
-        contact: contact, reader: PreviewReader(answer), profiles: PreviewProfiles(), contacts: PreviewContacts())
+        contact: contact, reader: PreviewReader(answer), profiles: PreviewProfiles(), contacts: PreviewContacts(),
+        notificationCenter: NotificationCenter())
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { ContactPayChoiceSheet(viewModel: viewModel, onClose: {}) }
 }

@@ -65,11 +65,11 @@ final class ContactProfilePayViewModelTests: XCTestCase {
         profiles.onRead = { read.fulfill() }
         vm.profileOpened()
         await fulfillment(of: [read], timeout: 2)
-        profiles.onRead = nil
+        let again = expectation(description: "a second read")
+        again.isInverted = true
+        profiles.onRead = { again.fulfill() }
         vm.profileOpened()
-        let turned = expectation(description: "the main queue turned")
-        DispatchQueue.main.async { turned.fulfill() }
-        await fulfillment(of: [turned], timeout: 2)
+        await fulfillment(of: [again], timeout: 0.5)
         XCTAssertEqual(profiles.reads, [alice.contactIdentityId])
     }
 
