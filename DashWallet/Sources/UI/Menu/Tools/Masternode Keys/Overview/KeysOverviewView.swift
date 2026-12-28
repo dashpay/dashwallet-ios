@@ -43,8 +43,7 @@ struct KeysOverviewContentView: View {
         VStack(spacing: 0) {
             DashUIKit.NavigationBar(leading: {
                 DashUIKit.NavigationBarElement.back.button(action: onBack)
-                    .accessibilityLabel(Text(String(localized: "Back",
-                        comment: "Navigation bar: VoiceOver label of the back arrow, a verb: go to the previous screen.")))
+                    .accessibilityLabel(Text(DashUIKit.NavigationBarElement.back.localizedAccessibilityLabel ?? ""))
             })
 
             ScrollView {
@@ -159,7 +158,9 @@ class KeysOverviewViewModel: ObservableObject {
         isAuthorizing = true
         defer { isAuthorizing = false }
 
-        switch await authenticate() {
+        let outcome = await authenticate()
+        DWLogger.log("Masternode keys: PIN request ended \(outcome)")
+        switch outcome {
         case .ok:
             guard isAppActive() else {
                 DWLogger.log("Masternode keys: list not opened, the app is not active")

@@ -457,17 +457,21 @@ private struct UIKitNavigationBar: View {
     /// VoiceOver would say "Close" in every language.
     @ViewBuilder
     private static func button(for item: NavigationBarModel.Item) -> some View {
-        if let label = accessibilityLabel(for: item.element) {
+        if let label = item.element.localizedAccessibilityLabel {
             item.element.button(action: item.action)
                 .accessibilityLabel(Text(label))
         } else {
             item.element.button(action: item.action)
         }
     }
+}
 
+// MARK: - Localized bar element labels
+
+extension DashUIKit.NavigationBarElement {
     /// `nil` keeps DashUIKit's label; no screen here uses those elements yet.
-    private static func accessibilityLabel(for element: DashUIKit.NavigationBarElement) -> String? {
-        switch element {
+    var localizedAccessibilityLabel: String? {
+        switch self {
         case .back:
             return String(localized: "Back", comment: "Navigation bar: VoiceOver label of the back arrow, a verb: go to the previous screen.")
         case .close:
