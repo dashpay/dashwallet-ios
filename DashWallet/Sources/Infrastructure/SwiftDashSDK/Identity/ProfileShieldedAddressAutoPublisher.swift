@@ -251,13 +251,16 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             guard let scope = inputs.scope else { return }
             // Publishing from this decision on: an Edit Profile save's gate meets it before the task starts.
             isPublishing = true
+            // The attempt runs from this decision on: a top-up completing before the task starts is kept for it.
+            runningAttempt = AttemptKey(scope)
+            topUpDuringAttempt = nil
             // The epoch is read with the scope, before the task starts.
             let epoch = store.scopeEpoch
             run { await self.publish(scope, epoch: epoch) }
         }
     }
 
-    /// A top-up of `identityId` from `walletId` on `network` completed (`IdentityTopUpDidComplete`). When this
+    /// A top-up of `identityId` from `walletId` on `network` completed (`HolderIdentityTopUpDidComplete`). When this
     /// run's attempt for the identity and network was refused for credits in that wallet, and the record was not
     /// cleared since (no wipe of the wallet or the device), the top-up grants one more write and the publisher
     /// decides again. A top-up during that identity's attempt is kept until the attempt ends. Any other attempt is
@@ -363,8 +366,6 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         usedAttempts.insert(key)
         // A top-up's grant is used up by this attempt.
         topUpGrants[key] = nil
-        runningAttempt = key
-        topUpDuringAttempt = nil
         // Taken before the write's first await: a wipe while it runs leaves no mark behind.
         let ticket = record.ticket(scope)
         let outcome = await store.executeAutomatic(scope: scope, admit: { [unowned self] in self.admissionStop(scope) })

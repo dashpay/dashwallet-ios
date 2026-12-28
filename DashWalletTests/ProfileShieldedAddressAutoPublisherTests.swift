@@ -621,6 +621,16 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 3, "a top-up after a written retry wrote again")
     }
 
+    func testATopUpBetweenTheDecisionAndTheWritesStartCountsForThatAttempt() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .published]
+        // Decided, the attempt's task not started yet: the top-up lands in between.
+        autoPublisher.tick()
+        autoPublisher.topUpCompleted(walletId: active.walletId, network: active.network, identityId: active.identityId)
+        await settle()
+        XCTAssertEqual(store.executions, [active, active], "a top-up before the write started was lost")
+    }
+
     func testATopUpDuringAnAttemptThatIsNotRefusedForCreditsGivesNothing() async {
         let active = ready()
         store.outcomes = [.refused]

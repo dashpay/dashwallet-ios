@@ -151,4 +151,50 @@ final class IdentityTopUpEventTests: XCTestCase {
     func testANotificationOfAnotherNameIsNotAnEvent() {
         XCTAssertNil(IdentityTopUpDidComplete(notification: Notification(name: .init("Other"))))
     }
+
+    // MARK: - A top-up the holder made
+
+    func testOnlyACompletedTopUpTheHolderMadeAlsoPostsTheHolderEvent() async throws {
+        var holder: [HolderIdentityTopUpDidComplete] = []
+        let observer = center.addObserver(forName: HolderIdentityTopUpDidComplete.name, object: nil, queue: nil) {
+            if let event = HolderIdentityTopUpDidComplete(notification: $0) { holder.append(event) }
+        }
+        defer { center.removeObserver(observer) }
+        let expected = HolderIdentityTopUpDidComplete(walletId: walletId,
+                                                      network: IdentityShieldedScope.networkKey(.testnet),
+                                                      identityId: identityId)
+        IdentityTopUpDidComplete.announce(balanceAfter: 5, suppliedCredits: 5, walletId: walletId, network: .testnet,
+                                          identityId: identityId, madeByHolder: true, center: center)
+        XCTAssertEqual(holder, [expected])
+        // A failed or cancelled top-up, and one another operation made for itself, post no holder event.
+        IdentityTopUpDidComplete.announce(balanceAfter: nil, suppliedCredits: 5, walletId: walletId, network: .testnet,
+                                          identityId: identityId, madeByHolder: true, center: center)
+        IdentityTopUpDidComplete.announce(balanceAfter: 5, suppliedCredits: 5, walletId: walletId, network: .testnet,
+                                          identityId: identityId, center: center)
+        XCTAssertEqual(holder, [expected])
+        _ = try await IdentityTopUpDidComplete.announcing(
+            walletId: walletId, network: .testnet, identityId: identityId, suppliedCredits: 5, madeByHolder: true,
+            center: center, inFlight: inFlight) { 7 }
+        XCTAssertEqual(holder.count, 2, "announcing for the holder posted no holder event")
+        _ = try? await IdentityTopUpDidComplete.announcing(
+            walletId: walletId, network: .testnet, identityId: identityId, suppliedCredits: 5, madeByHolder: true,
+            center: center, inFlight: inFlight) { throw Refused.byPlatform }
+        XCTAssertEqual(holder.count, 2, "a failed top-up posted a holder event")
+    }
+
+    func testTheHoldersTopUpAndSendsToAnIdentityAnnounceThemselvesAsTheHolders() throws {
+        // The holder's own top-up routes announce with `madeByHolder`; registration, purchase and recovery do not.
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        func source(_ path: String) throws -> String {
+            try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+        }
+        let topUp = try source("DashWallet/Sources/UI/DashPay/Profile/SDKIdentityProfileSheet.swift")
+        let send = try source("DashWallet/Sources/UI/Payments/ExternalSend/Services/ExternalSendExecutor.swift")
+        XCTAssertEqual(topUp.components(separatedBy: "madeByHolder: true").count - 1, 1)
+        XCTAssertEqual(send.components(separatedBy: "madeByHolder: true").count - 1, 2)
+        for path in ["DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift",
+                     "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockRecoveryService.swift"] {
+            XCTAssertFalse(try source(path).contains("madeByHolder"), "\(path) gives a retry for its own top-up")
+        }
+    }
 }

@@ -77,9 +77,8 @@ and that every write after an `await` checks against a wipe ticket.
   write Platform refused for credits grants one more write in the run (MO-1236's credits
   criterion, Roman 2026-12-28). The one signal, `HolderIdentityTopUpDidComplete`, is posted where
   a top-up the holder made completes: the identity's Top Up (`IdentityTopUpViewModel`: My Profile's
-  Top Up, which the credits banner opens, and Internal Transfer to the identity) and a Send of
-  Shielded funds to the identity (`performIdentityTopUpFromPool`); it is matched by identity,
-  network and wallet. A top-up another operation makes for itself (a registration, a name
+  Top Up, which the credits banner opens, and Internal Transfer to the identity) and a Send to the
+  identity from Core, Platform or Shielded funds; it is matched by identity, network and wallet. A top-up another operation makes for itself (a registration, a name
   purchase, a recovery) funds that operation and gives no retry. A top-up that
   completes while that identity's write runs is applied when the write ends, since its refusal
   may predate the credits. The grant holds only while the record and the wallet were not cleared

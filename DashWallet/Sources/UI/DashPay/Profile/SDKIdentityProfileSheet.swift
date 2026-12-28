@@ -259,15 +259,20 @@ struct SDKIdentityProfileSheet: View {
         if topUpRequested, identityIdData != nil {
             topUpRequested = false
             openTopUp()
+        } else if topUpRequested, !identityIsLoading {
+            // Loading ended with no identity: the request ends with it, so no Top Up opens later unasked.
+            DWLogger.log("PROFILE-SHIELDED topUp dropped reason=noIdentity")
+            topUpRequested = false
         }
     }
 
-    /// The existing Top Up of the identity's credits, also from the credits banner. While the identity is not
-    /// loaded the request waits and Top Up opens once it is.
+    /// The existing Top Up of the identity's credits, also from the credits banner. While the identity loads the
+    /// request waits and Top Up opens once it is loaded.
     private func openTopUp() {
         guard identityIdData != nil else {
-            DWLogger.log("PROFILE-SHIELDED topUp waits reason=identityLoading")
-            topUpRequested = true
+            // Top Up needs the identity's id: while it loads the request waits; with none loaded there is nothing to top up.
+            DWLogger.log("PROFILE-SHIELDED topUp \(identityIsLoading ? "waits reason=identityLoading" : "skipped reason=noIdentity")")
+            topUpRequested = identityIsLoading
             return
         }
         DWLogger.log("PROFILE-SHIELDED topUp opened")
@@ -755,12 +760,8 @@ final class IdentityTopUpViewModel: ObservableObject {
                 suppliedCredits: Self.suppliedCredits(amountDuffs: amountDuffs, source: source),
                 walletId: wallet.walletId,
                 network: network,
-                identityId: identityId)
-            if balanceAfter != nil {
-                HolderIdentityTopUpDidComplete(walletId: wallet.walletId,
-                                               network: IdentityShieldedScope.networkKey(network),
-                                               identityId: identityId).post()
-            }
+                identityId: identityId,
+                madeByHolder: true)
         }
         return balanceAfter
     }
