@@ -364959,6 +364959,9 @@
     "Open the link" : {
       "comment" : "DashSpend › Gift card details › How to use: step title for a gift card redeemed through a web link."
     },
+    "Open the transaction's details and tap %@ to change it." : {
+      "comment" : "Reclassify transactions: where to change the tax category screen. %@ is the title of the Tax Category row on the transaction details screen, already translated."
+    },
     "Open Wallets" : {
       "comment" : "Security › Multiple Wallets Found alert: button that opens the Wallets screen. Wallets is the name of that screen.",
       "localizations" : {
