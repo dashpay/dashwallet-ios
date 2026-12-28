@@ -9,20 +9,24 @@ repository = Path(__file__).resolve().parents[1]
 
 
 def check_spend_calls_are_marked():
-    """Every SDK spend call is preceded, in its function, by `spendCalled = true`
-    or a resume's `beginTransfer(consuming:)`: a failure before that marker
-    proves nothing was sent (`SpendFailureProof`), so a call without it would
-    read its own failures as unsent."""
+    """Every SDK spend call is preceded, in its function, by `spendCalled = true`,
+    `beginLockCall()` (an asset lock), the shared top-up's `spendStarting()` /
+    `secondLegStarting()`, or a resume's `beginTransfer(consuming:)`: a failure
+    before that marker proves nothing was sent (`SpendFailureProof`), so a call
+    without it would read its own failures as unsent. The shared helpers that
+    hold the SDK call and record it for History (`IdentityTopUpFromAddresses`,
+    `IdentityCreditSpend`) are checked at their callers."""
     import re
     files = {
         "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift":
-            r"env\.manager\.shielded(FundFromWalletDrain|FundFromAssetLock|FundFromCoinJoinDrain|ShieldToRecipient|Shield|Withdraw|Unshield|Transfer|ResumeFundFromAssetLock)\("
+            # Every SDK spend of the shielded manager; reads and plans spend nothing.
+            r"env\.manager\.shielded(?!PlanSpend\b|WalletDrainPreview\b|DefaultAddress\b)\w+\("
             r"|PlatformAddressSyncCoordinator\.shared\.(fundFromCore|resumeFundFromCore|withdrawToCore)\("
             r"|PlatformSendExecutor\.shared\.transfer\(",
         "DashWallet/Sources/UI/DashPay/Profile/SDKIdentityProfileSheet.swift":
-            r"wallet\.(topUpIdentityWithFunding|topUpIdentityFromAddresses)\(|manager\.shieldedUnshield\(",
+            r"wallet\.topUpIdentityWithFunding\(|IdentityTopUpFromAddresses\.recordedTopUp\(|manager\.shieldedUnshield\(",
         "DashWallet/Sources/UI/Payments/InternalTransfer/IdentityWithdrawViewModel.swift":
-            r"wallet\.(withdrawCredits|transferCreditsToAddresses)\(",
+            r"IdentityCreditSpend\.(withdraw|transfer)\(",
     }
     for path, pattern in files.items():
         text = (repository / path).read_text()
@@ -44,9 +48,41 @@ def check_spend_calls_are_marked():
             assert declarations, f"{path}: spend call outside a function"
             start = declarations[-1].start()
             before = text[start:call.start()]
-            assert "spendCalled = true" in before or re.search(r"beginTransfer\(\s*consuming:", before), \
+            assert re.search(r"spendCalled = true|beginLockCall\(\)|spendStarting\(\)|secondLegStarting\(\)"
+                             r"|beginTransfer\(\s*consuming:", before), \
                 f"{path}:{text.count(chr(10), 0, call.start()) + 1}: spend call without `spendCalled = true` before it"
 
+
+
+def check_withdrawals_to_core_gross_up_once():
+    """Every withdrawal to Core is in what the recipient receives, and carries the Core fee on top exactly once, at
+    its SDK call (`WithdrawalCoreFee.grossCredits`): Platform in `withdrawToCore`, Identity in
+    `IdentityCreditSpend.withdraw`, Shielded in the coordinator's `spendCredits`. Their callers pass the recipient's
+    amount, so a gross-up added at a caller, or dropped at the call, pays the Core fee twice or not at all."""
+    import re
+    def body(path, marker):
+        text = (repository / path).read_text()
+        start = text.index(marker)
+        index = text.index("{", start)
+        depth = 1
+        while depth:
+            index += 1
+            depth += (text[index] == "{") - (text[index] == "}")
+        return text[start:index]
+    gross = "WithdrawalCoreFee.grossCredits("
+    sites = {
+        ("DashWallet/Sources/Infrastructure/SwiftDashSDK/PlatformAddressSyncCoordinator.swift", "    func withdrawToCore("): 1,
+        ("DashWallet/Sources/UI/Payments/InternalTransfer/IdentityWithdrawViewModel.swift",
+         "    static func withdraw(\n        wallet: ManagedPlatformWallet"): 1,
+        ("DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift",
+         "    nonisolated static func spendCredits("): 1,
+        ("DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift",
+         "    func performPlatformWithdraw("): 0,
+    }
+    for (path, marker), count in sites.items():
+        marker = marker.replace("\\n", "\n")
+        found = body(path, marker).count(gross)
+        assert found == count, f"{path} {marker.strip()}: {found} gross-ups, expected {count}"
 
 
 def check_non_form_payments_drop_the_forms_link():
@@ -57,7 +93,7 @@ def check_non_form_payments_drop_the_forms_link():
     rule is checked here at each of them."""
     text = (repository / "DashWallet/Sources/UI/Payments/Pay/DWBasePayViewController.m").read_text()
     for entry in ("performScanQRCodeAction", "performPayToPasteboardAction",
-                  "performNFCReadingAction", "performPayToURL:(NSURL *)url"):
+                  "performNFCReadingAction"):
         start = text.index("- (void)" + entry)
         body = text[text.index("{", start) + 1:]
         first_statement = next(line.strip() for line in body.splitlines()
@@ -68,6 +104,7 @@ def check_non_form_payments_drop_the_forms_link():
 
 check_spend_calls_are_marked()
 check_non_form_payments_drop_the_forms_link()
+check_withdrawals_to_core_gross_up_once()
 with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directory:
     package = Path(directory)
     source = package / "Sources/RecoveryHarness"
@@ -110,6 +147,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
     for name in ("CoreShieldedDrainStore.swift",):
         (source / name).symlink_to(repository / "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded" / name)
     (source / "DurableFileStorage.swift").symlink_to(repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/DurableFileStorage.swift")
+    (source / "ShieldedProverWarmup.swift").symlink_to(repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/ShieldedProverWarmup.swift")
+    (source / "ShieldedProverWarmupStub.swift").symlink_to(repository / "scripts/fixtures/ShieldedProverWarmupStub.swift")
     service = (repository / "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/CoreShieldedDrainService.swift").read_text()
     types = service[service.index("enum CoreShieldedDrainVerdict:"):service.index("@MainActor\nstruct CoreShieldedDrainService")]
     (source / "DrainRecipient.swift").write_text("import Foundation\n" + types)

@@ -339,6 +339,6 @@ private struct RequestAmountScreenContainer: View {
             .transientToast(
                 isPresented: $state.copiedToastVisible,
                 style: .copied,
-                message: String(localized: "Copied", comment: ""))
+                message: String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."))
     }
 }

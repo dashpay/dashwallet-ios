@@ -42,15 +42,17 @@ enum SwapKitErrorCopy {
 
     // The app's own swap failure messages. Defined once here so the log can name them by key.
     static var noRouteAvailableMessage: String {
-        String(localized: "No route available", comment: "SwapKit")
+        String(localized: "No route available", comment: "Dash DEX: error message when no swap service can do this swap. Route = a way to swap one coin into another.")
     }
 
     static var noVaultAddressMessage: String {
-        String(localized: "No vault address returned by SwapKit", comment: "SwapKit")
+        String(localized: "No vault address returned by SwapKit",
+            comment: "Dash DEX: error message when the swap service returned no address to send the Dash to. SwapKit is a service name.")
     }
 
     static var walletUnavailableMessage: String {
-        String(localized: "Your wallet isn’t ready yet. Please try again in a moment.", comment: "SwapKit")
+        String(localized: "Your wallet isn’t ready yet. Please try again in a moment.",
+            comment: "Dash DEX: error message when the wallet is still loading and cannot be used for the swap yet.")
     }
 
     /// A provider-level failure rendered in the same `"<code>: <detail>"` shape the top-level
@@ -82,7 +84,7 @@ enum SwapKitErrorCopy {
         if isBelowMinimumCode(code) {
             return String(
                 localized: "This amount is below the minimum for this swap. Please enter a larger amount.",
-                comment: "Dash DEX / dex_error_amount_too_small"
+                comment: "Dash DEX: error message when the amount is below the minimum of the swap."
             )
         }
 
@@ -101,64 +103,66 @@ enum SwapKitErrorCopy {
             // one ARB.YUM route to a fixed address ran 79 / 80 / 79 / 79 bytes at 0.1 / 1 / 10 /
             // 50 DASH — so blaming the address alone would send the user to the wrong fix.
             let chainLabel = SwapCryptoCurrency.chainDisplayName(coin.chain)
-            return String(localized: "This swap's Maya instruction doesn't fit in a Dash transaction. Try a different amount, or a shorter \(chainLabel) address.", comment: "Dash DEX / dex_error_maya_memo_too_long")
+            return String(localized: "This swap's Maya instruction doesn't fit in a Dash transaction. Try a different amount, or a shorter \(chainLabel) address.",
+                comment: "Dash DEX: error message when the swap data for Maya is too long for a Dash transaction. %@ = the network of the receiving address (e.g. Ethereum).")
         case noRoutesFoundCode:
             return String(
                 localized: "This amount can't be swapped right now. Routes can be briefly unavailable — try again shortly, or try a different amount.",
-                comment: "Dash DEX / dex_error_no_route"
+                comment: "Dash DEX: error message when no swap service can swap this amount now. Route = a way to swap one coin into another."
             )
         case "blacklistasset", "invalidasset":
             return unavailableNowMessage(coin: coin)
         case "invalidrequest", "validation_error":
             return String(
                 localized: "We couldn't set up your swap. Please check the amount and address, then try again.",
-                comment: "Dash DEX / dex_error_validation"
+                comment: "Dash DEX: error message when the swap service rejected the request for the entered amount and address."
             )
         // `apiRequestFailed` is SwapKit failing to reach the provider it quotes through — an
         // upstream outage from the user's side, same as an unavailable swap desk.
         case "apikeyinvalid", "unauthorized", "apirequestfailed":
             return String(
                 localized: "Swaps are temporarily unavailable. Please try again later.",
-                comment: "Dash DEX / dex_error_unavailable"
+                comment: "Dash DEX: error message when the swap service cannot be reached."
             )
         case "swaproutenotfound":
             return String(
                 localized: "This quote expired. Please go back and try again.",
-                comment: "Dash DEX / dex_error_quote_expired"
+                comment: "Error message when the price offer ran out of time (Dash DEX swap, DashSpend gift card). Quote = a price offer."
             )
         case "issanctionedaddress":
             return String(
                 localized: "This address can't be used for swaps.",
-                comment: "Dash DEX / dex_error_sanctioned"
+                comment: "Dash DEX: error message when the swap service blocks the entered address."
             )
         case "insufficientbalance":
             return String(
                 localized: "The amount is more than what you're sending.",
-                comment: "Dash DEX / dex_error_insufficient_balance"
+                comment: "Dash DEX: error message when the amount is larger than the balance available for the swap."
             )
         case "insufficientallowance":
             return String(
                 localized: "This token needs approval before it can be swapped.",
-                comment: "Dash DEX / dex_error_allowance"
+                comment: "Dash DEX: error message when the coin needs its owner's approval on its network before a swap. Token = a coin."
             )
         // `invalidRoute` is a quoted route SwapKit then refuses to execute — nothing the user can
         // correct, and retrying re-quotes, so it takes the same copy as a failed build.
         case "unabletobuildtransaction", "invalidroute":
             return String(
                 localized: "We couldn't prepare this swap. Please try again.",
-                comment: "Dash DEX / dex_error_build_failed"
+                comment: "Dash DEX: error message when the swap transaction could not be prepared."
             )
         case "invalidsourceaddress":
-            return String(localized: "That refund address isn't a valid \(coin.code) address.", comment: "Dash DEX / dex_error_invalid_refund_address")
+            return String(localized: "That refund address isn't a valid \(coin.code) address.",
+                comment: "Dash DEX › Buy Dash › Refund address: error under the address field. %@ = the coin's ticker (e.g. BTC).")
         case "invaliddestinationaddress":
             return String(
                 localized: "We couldn't set up your deposit. Please try again.",
-                comment: "Dash DEX / dex_error_invalid_destination"
+                comment: "Dash DEX: error message when the swap service refused the receiving address, so no deposit could be set up."
             )
         case "outputamountdeviationtoohigh":
             return String(
                 localized: "The price moved too much. Please go back and try again.",
-                comment: "Dash DEX / dex_error_price_moved"
+                comment: "Dash DEX: error message when the price changed too much since the price offer."
             )
         default:
             // The generic copy is a dead end for diagnosis: the screen says only "something
@@ -169,7 +173,7 @@ enum SwapKitErrorCopy {
                        to: logger)
             return String(
                 localized: "Something went wrong setting up your swap. Please try again.",
-                comment: "Dash DEX / dex_error_generic"
+                comment: "Dash DEX: error message when the swap could not be set up for an unknown reason."
             )
         }
     }
@@ -199,7 +203,8 @@ enum SwapKitErrorCopy {
     /// "<coin> can't be swapped at the moment." — for a coin no provider can carry right now, where
     /// neither the amount nor the address is the user's to change.
     static func unavailableNowMessage(coin: SwapCryptoCurrency) -> String {
-        String(localized: "\(coin.code) can't be swapped at the moment.", comment: "Dash DEX / dex_error_blacklisted")
+        String(localized: "\(coin.code) can't be swapped at the moment.",
+            comment: "Dash DEX: error message when no swap service can swap the chosen coin right now. %@ = the coin's ticker (e.g. BTC).")
     }
 
     /// True when a provider reported a trading halt for the pair (`swapHalted`, as Maya does while a

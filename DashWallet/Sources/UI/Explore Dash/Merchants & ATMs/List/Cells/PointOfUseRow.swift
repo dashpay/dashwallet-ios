@@ -95,8 +95,9 @@ struct PointOfUseRow: View {
                                              : "image.explore.dash.wts.payment.dash")
                 .frame(width: 24, height: 24)
                 .accessibilityLabel(paymentMethod == .giftCard
-                    ? String(localized: "Gift card", comment: "DashSpend")
-                    : String(localized: "Pay with Dash", comment: "Explore Dash/Filters"))
+                    ? String(localized: "Gift card", comment: "Explore › Merchants list: VoiceOver label of the icon showing that the merchant is paid with a gift card.")
+                    : String(localized: "Pay with Dash",
+                        comment: "Explore › Where to Spend: VoiceOver label of the icon on a merchant row, the merchant accepts Dash directly."))
         case .atm(let buy, let sell):
             HStack(spacing: 5) {
                 if buy { AtmOperationTag(operation: .buy) }
@@ -121,8 +122,8 @@ private struct AtmOperationTag: View {
     @ScaledMetric(relativeTo: .caption2) private var fontSize: CGFloat = 10
 
     var body: some View {
-        Text(operation == .buy ? String(localized: "Buy", comment: "Buy")
-                               : String(localized: "Sell", comment: "Sell"))
+        Text(operation == .buy ? String(localized: "Buy", comment: "Explore › ATMs: small badge on an ATM row, the ATM buys Dash from the user's cash. Keep it short.")
+                               : String(localized: "Sell", comment: "Explore › ATMs: small badge on an ATM row, the ATM lets the user sell Dash for cash. Keep it short."))
             .font(.system(size: fontSize, weight: .medium))
             .foregroundColor(.white)
             .padding(.horizontal, 6)

@@ -11,6 +11,7 @@
 //
 
 import UIKit
+import SwiftUI
 import XCTest
 @testable import dashpay
 
@@ -99,17 +100,57 @@ final class ExploreListNavigationTests: XCTestCase {
         XCTAssertEqual(atmList.dismissCount, 1)
     }
 
+    // MARK: - DashSpend sign-in
+
+    private func giftCardPlace() -> ExplorePointOfUse {
+        let merchant = ExplorePointOfUse.Merchant(merchantId: "1", paymentMethod: .giftCard, type: .physical, deeplink: nil,
+                                                  savingsBasisPoints: 0, denominationsType: nil, redeemType: nil)
+        return ExplorePointOfUse(id: 1, name: "Place", category: .merchant(merchant), active: true, city: nil,
+                                 territory: nil, address1: nil, address2: nil, address3: nil, address4: nil,
+                                 latitude: nil, longitude: nil, website: nil, phone: nil, logoLocation: nil,
+                                 coverImage: nil, source: nil)
+    }
+
+    /// Details A -> all locations -> details B, with `signInSteps` sign-in screens over B.
+    private func stackSigningInFromB(signInSteps: Int) -> (UINavigationController, a: UIViewController, b: POIDetailsViewController) {
+        let a = POIDetailsViewController(pointOfUse: giftCardPlace())
+        let b = POIDetailsViewController(pointOfUse: giftCardPlace())
+        let navigation = UINavigationController()
+        navigation.viewControllers = [a, UIViewController(), b] + (0..<signInSteps).map { _ in UIViewController() }
+        return (navigation, a, b)
+    }
+
+    /// Whatever the number of sign-in screens, closing them returns to the details Buy was tapped on.
+    func testClosingTheSignInReturnsToTheSameDetails() {
+        for steps in 0...3 {
+            let (navigation, a, b) = stackSigningInFromB(signInSteps: steps)
+            b.closeSignIn(animated: false)
+            XCTAssertEqual(navigation.viewControllers.count, 3, "\(steps) steps")
+            XCTAssertTrue(navigation.viewControllers.first === a, "\(steps) steps")
+            XCTAssertTrue(navigation.topViewController === b, "\(steps) steps")
+        }
+    }
+
+    /// After a sign-in the payment screen is right over the details Buy was tapped on, so Back opens them.
+    func testAfterASignInThePaymentScreenIsOverTheSameDetails() {
+        for provider in [GiftCardProvider.cardsRelay, .ctx] {
+            for steps in 1...3 {
+                let (navigation, _, b) = stackSigningInFromB(signInSteps: steps)
+                b.continueAfterSignIn(provider: provider)
+                XCTAssertEqual(navigation.viewControllers.count, 4, "\(provider), \(steps) steps")
+                XCTAssertTrue(navigation.previousController === b, "\(provider), \(steps) steps")
+                XCTAssertTrue(navigation.viewControllers.last is UIHostingController<DashSpendPayScreen>,
+                              "\(provider), \(steps) steps")
+            }
+        }
+    }
+
     // MARK: - Show all locations
 
     /// A location opened from "Show all locations" completes a payment or a
     /// gift card purchase through the handlers the merchant's details got.
     func testShowAllLocationsCarriesTheDetailsHandlers() {
-        let merchant = ExplorePointOfUse.Merchant(merchantId: "1", paymentMethod: .giftCard, type: .physical, deeplink: nil,
-                                                  savingsBasisPoints: 0, denominationsType: nil, redeemType: nil)
-        let place = ExplorePointOfUse(id: 1, name: "Place", category: .merchant(merchant), active: true, city: nil,
-                                      territory: nil, address1: nil, address2: nil, address3: nil, address4: nil,
-                                      latitude: nil, longitude: nil, website: nil, phone: nil, logoLocation: nil,
-                                      coverImage: nil, source: nil)
+        let place = giftCardPlace()
         let details = POIDetailsViewController(pointOfUse: place)
         var paid = false
         var sold = false

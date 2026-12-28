@@ -5,6 +5,7 @@
 //  Shared send boundary for standard and selected-input SwiftDashSDK sends.
 //
 
+import Combine
 import Foundation
 import SwiftDashSDK
 
@@ -22,7 +23,8 @@ enum CoreTxConstants {
     }
 
     static var minimumOutputMessage: String {
-        String(localized: "Dash payments can't be less than \(minOutputAmount.formattedDashAmount)", comment: "Send Dash")
+        String(localized: "Dash payments can't be less than \(minOutputAmount.formattedDashAmount)",
+            comment: "Send: error when the payment amount is below the smallest amount the Dash network accepts. %@ = that minimum amount with the Dash sign.")
     }
 }
 
@@ -459,6 +461,10 @@ final class WalletSendService: NSObject {
     /// it, for a caller that shows it without that error in hand.
     static var unknownBroadcastOutcomeNotice: String { BroadcastOutcomeCopy.unknown }
 
+    /// What the user is told when a send is known not to have left the wallet
+    /// (`BroadcastOutcomeCopy.rejected`), for a caller that shows it without that error in hand.
+    static var notSentNotice: String { BroadcastOutcomeCopy.rejected }
+
     /// See `RecentSendsRegistry` — the send-success screen's fallback source.
     let recentSends = RecentSendsRegistry()
     #if DASHPAY
@@ -482,13 +488,28 @@ final class WalletSendService: NSObject {
         isResyncingWallet && !isChainSynced
     }
 
+    /// `isBlockedByInitialRestoreSync` for the current network's wallet, read now.
+    static var isCoreSpendBlockedByInitialRestoreSync: Bool {
+        isBlockedByInitialRestoreSync(
+            isResyncingWallet: DWGlobalOptions.sharedInstance().isResyncingCurrentNetworkWallet,
+            isChainSynced: SyncingActivityMonitor.shared.state == .syncDone)
+    }
+
+    /// `isCoreSpendBlockedByInitialRestoreSync` now, then again on the main queue after every sync state change, also
+    /// when unchanged: a subscriber that set the gate from a refused send in between still hears it lift.
+    static var coreSpendBlockedByInitialRestoreSync: AnyPublisher<Bool, Never> {
+        NotificationCenter.default.publisher(for: SyncingActivityMonitor.syncStateChangedNotificationName)
+            .receive(on: DispatchQueue.main)
+            .map { _ in () }
+            .prepend(())
+            .map { _ in isCoreSpendBlockedByInitialRestoreSync }
+            .eraseToAnyPublisher()
+    }
+
     /// Boundary backstop for programmatic callers. This runs before
     /// authentication and before inputs are selected or reserved.
     private static func ensureInitialRestoreSyncCompleted() throws {
-        guard !isBlockedByInitialRestoreSync(
-            isResyncingWallet: DWGlobalOptions.sharedInstance().isResyncingCurrentNetworkWallet,
-            isChainSynced: SyncingActivityMonitor.shared.state == .syncDone
-        ) else {
+        guard !isCoreSpendBlockedByInitialRestoreSync else {
             throw Self.makeError(
                 code: .initialRestoreSync,
                 description: String(
@@ -533,7 +554,7 @@ final class WalletSendService: NSObject {
     ) async throws -> Data {
         do {
             return try await sendCarryingUnknownOutcome(
-                address: address, amount: amount, sessionAuthSufficient: sessionAuthSufficient)
+                address: address, amount: amount, sessionAuthSufficient: sessionAuthSufficient, lastCheck: nil)
         } catch let unknown as BroadcastOutcomeUnknown {
             throw unknown.underlying
         }
@@ -552,20 +573,77 @@ final class WalletSendService: NSObject {
     /// outcome is thrown as `BroadcastOutcomeUnknown`, which carries the txid. Every other
     /// failure is thrown as `send` throws it.
     ///
+    /// - Parameter lastCheck: see `finish(_:lastCheck:authorize:)`; `nil` for a send with none.
     /// - Returns: the wire-order txid of the broadcast transaction
     ///   (`Transaction.txHashData` convention).
     func sendCarryingUnknownOutcome(
         address: String,
         amount: UInt64,
-        sessionAuthSufficient: Bool = false
+        sessionAuthSufficient: Bool = false,
+        lastCheck: LastSendCheck?
     ) async throws -> Data {
         try Self.ensureInitialRestoreSyncCompleted()
         try Self.ensureOnline()
         let preparedSend = try await prepareStandardSendForConfirmation(address: address, amount: amount)
         try preparedSend.checkSendable()
-        try await sendAuthorizer.authorizeSend(
-            spendAmount: preparedSend.debit, sessionAuthSufficient: sessionAuthSufficient)
-        return try Self.broadcastCarryingUnknownOutcome(preparedSend)
+        return try await Self.finish(preparedSend, lastCheck: lastCheck, authorize: { [sendAuthorizer] in
+            try await sendAuthorizer.authorizeSend(
+                spendAmount: preparedSend.debit, sessionAuthSufficient: sessionAuthSufficient)
+        })
+    }
+
+    /// A caller's own checks around the PIN prompt. A throw ends the send with that error and nothing is broadcast.
+    struct LastSendCheck {
+        /// Runs once the transaction is built, right before the PIN is asked: a throw ends the send with no prompt.
+        var beforePrompt: @MainActor () throws -> Void = {}
+        /// Runs between the PIN and the broadcast, given the wire-order txid of the transaction about to be sent.
+        var beforeBroadcast: (_ txidWire: Data) async throws -> Void
+    }
+
+    /// Asks for the PIN, runs `lastCheck` and broadcasts `prepared` once.
+    ///
+    /// A send with a `lastCheck` throws a failure only when it is known that nothing was sent (`isKnownNotSent`);
+    /// any other error of the broadcast is thrown as `BroadcastOutcomeUnknown`. A send with none throws every error
+    /// of the broadcast as `broadcastCarryingUnknownOutcome` does.
+    static func finish(_ prepared: PreparedStandardSend, lastCheck: LastSendCheck?,
+                       authorize: () async throws -> Void) async throws -> Data {
+        try await MainActor.run { try lastCheck?.beforePrompt() }
+        try await authorize()
+        guard let lastCheck else { return try broadcastCarryingUnknownOutcome(prepared) }
+        try await lastCheck.beforeBroadcast(prepared.txidWire)
+        do {
+            return try broadcastCarryingUnknownOutcome(prepared)
+        } catch let unknown as BroadcastOutcomeUnknown {
+            throw unknown
+        } catch where !isKnownNotSent(error) {
+            logger.error("💸 TXSEND :: broadcast threw, outcome unknown: \(error)")
+            throw BroadcastOutcomeUnknown(txidWire: prepared.txidWire, underlying: error as NSError)
+        }
+    }
+
+    /// Whether an error a broadcast threw means that nothing reached the network: this service or the sender refused
+    /// before the submit, the network rejected the transaction, or the SDK classed the payment as not sent.
+    static func isKnownNotSent(_ error: Error) -> Bool {
+        if let sender = error as? SwiftDashSDKTransactionSender.SendError {
+            switch sender {
+            case .invalidInput, .invalidSwapMemo, .walletNotReady, .transactionRejected, .coinJoinMoveQuoteStale,
+                 .signerChanged, .failedBeforeSubmit, .outputBelowMinimum:
+                return true
+            case .transactionStatusUnknown:
+                return false
+            }
+        }
+        if let sdk = error as? PlatformWalletError { return sdk.payment?.delivery == .notSent }
+
+        let nsError = error as NSError
+        guard nsError.domain == errorDomain, let code = ErrorCode(rawValue: nsError.code) else { return false }
+        switch code {
+        case .authenticationCancelled, .authenticationFailed, .coinJoinSweepUnavailable, .dashPayPaymentUnavailable,
+             .initialRestoreSync, .offline, .broadcastRejected, .invalidSwapMemo, .sendInFlight, .walletStopping:
+            return true
+        case .alreadyBroadcast, .broadcastUnknown, .coinJoinSweepPartial:
+            return false
+        }
     }
 
     /// Broadcasts `prepared` and returns its wire-order txid. An unknown outcome is thrown as
@@ -1176,10 +1254,11 @@ final class WalletSendService: NSObject {
         if nsError.domain == errorDomain, nsError.code == ErrorCode.coinJoinSweepPartial.rawValue {
             return String(
                 localized: "Some of your CoinJoin funds were moved. Please try again to move the rest.",
-                comment: "CoinJoin")
+                comment: "Home › Move CoinJoin funds: error when only part of the mixed funds were moved. CoinJoin = the coin mixing feature.")
         }
         return String(
-            localized: "Couldn't move your CoinJoin funds. Please try again.", comment: "CoinJoin")
+            localized: "Couldn't move your CoinJoin funds. Please try again.",
+                comment: "Home › Move your mixed coins: error message when moving the CoinJoin coins failed. CoinJoin = a coin mixing feature, keep as is.")
     }
 
     private func buildPreparedStandardSend(address: String, amount: UInt64) throws -> PreparedStandardSend {
@@ -1279,7 +1358,7 @@ enum AuthenticationGate {
     }
 }
 
-private final class SendAuthorizer {
+final class SendAuthorizer {
     /// `spendAmount` enforces the biometric spending limit (Bug #3): a
     /// send over the remaining allowance skips biometrics and requires the
     /// PIN; a biometric-authorized send decrements the allowance. Nil for
@@ -1299,19 +1378,19 @@ private final class SendAuthorizer {
             WalletSendService.logger.info("💸 TXSEND :: user cancelled authentication")
             throw WalletSendService.makeError(
                 code: .authenticationCancelled,
-                description: String(localized: "Authentication cancelled", comment: "Send error")
+                description: String(localized: "Authentication cancelled", comment: "Send: error when the user cancelled the PIN or Face ID check, so the payment was not sent.")
             )
         case .failed, .timedOut:
             WalletSendService.logger.error("💸 TXSEND :: authentication failed (\(outcome == .timedOut ? "timed out" : "failed", privacy: .public))")
             throw WalletSendService.makeError(
                 code: .authenticationFailed,
-                description: String(localized: "Authentication failed", comment: "")
+                description: String(localized: "Authentication failed", comment: "Send: error when the PIN or Face ID check failed or timed out, so the payment was not sent.")
             )
         }
     }
 }
 
-private extension WalletSendService {
+extension WalletSendService {
     enum ErrorCode: Int {
         case authenticationCancelled = 1
         case authenticationFailed = 2
@@ -1362,12 +1441,14 @@ extension WalletSendService {
         case .transactionBroadcastUnconfirmed(let reason, _):
             return makeError(
                 code: .broadcastUnknown,
-                description: String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
+                description: String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)",
+                    comment: "Send: error after sending, when the network did not confirm it accepted the payment. %@ = a technical reason from the wallet, in English.")
             )
         case .transactionBroadcastRejected(let reason, _):
             return makeError(
                 code: .broadcastRejected,
-                description: String(localized: "The transaction wasn't sent. You can try again. \(reason)", comment: "Send: broadcast rejected; the argument is the SDK's reason")
+                description: String(localized: "The transaction wasn't sent. You can try again. \(reason)",
+                    comment: "Send: error when the network refused the payment and nothing was sent. %@ = a technical reason from the wallet engine, in English.")
             )
         case .staleReservationToken:
             // Either the reserved inputs aged out while the user confirmed (a
@@ -1392,7 +1473,7 @@ extension WalletSendService {
             code: .dashPayPaymentUnavailable,
             description: String(
                 localized: "This contact's payment channel isn't ready yet. It's still being set up in the background — please try again in a few minutes.",
-                comment: "DashPay Contacts"))
+                comment: "Send to a DashPay contact: error when the payment link with this contact is still being set up in the background."))
     }
 }
 

@@ -5,9 +5,10 @@
 //  BIP70 Layer 6 adapter — implements the protocol-core `WalletSending` over the funded
 //  SwiftDashSDK wallet (`SwiftDashSDKTransactionSender`).
 //
-//  `buildSignedTransaction` builds + signs only; the built `FinalizedCoreTransaction` rides
-//  inside `PreparedSend.sdkTransaction` (opaque `AnyObject` — the protocol core stays
-//  Foundation-only) until `broadcast(_:)` submits it. Discarding a prepared send abandons the
+//  `buildSignedTransaction` builds + signs only; the built `FinalizedCoreTransaction` and its
+//  signer ride inside `PreparedSend.sdkTransaction` (opaque `AnyObject` — the protocol core stays
+//  Foundation-only) until `broadcast(_:)` submits it, refused if another wallet or network
+//  became active since the build. Discarding a prepared send abandons the
 //  build and releases its reserved inputs (the handle's deinit), so a POST-failure retry that
 //  rebuilds cannot double-select. `BIP70PaymentService.confirmAndSend` uses the final
 //  BIP70-correct ordering: build/sign → Payment/ACK → broadcast.
@@ -18,19 +19,41 @@ import SwiftDashSDK
 
 final class SwiftDashSDKWalletSending: WalletSending {
 
-    func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend {
-        let (tx, txHash, _) = try SwiftDashSDKTransactionSender.buildAndSign(recipients: recipients)
-        return PreparedSend(
-            txData: try tx.serializedData(), fee: tx.fee, txHashDisplay: txHash, sdkTransaction: tx)
+    /// The built transaction with the wallet and network that signed it, carried as `PreparedSend.sdkTransaction`:
+    /// the broadcast refuses it if another wallet or network became active since the build (`signerChanged`).
+    private final class SignedBuild {
+        let transaction: FinalizedCoreTransaction
+        let signer: SwiftDashSDKTransactionSender.SendSigner
+
+        init(transaction: FinalizedCoreTransaction, signer: SwiftDashSDKTransactionSender.SendSigner) {
+            self.transaction = transaction
+            self.signer = signer
+        }
     }
 
-    func broadcast(_ prepared: PreparedSend) async throws -> String {
-        guard let tx = prepared.sdkTransaction as? FinalizedCoreTransaction else {
+    func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend {
+        let (tx, txHash, signer) = try SwiftDashSDKTransactionSender.buildAndSign(recipients: recipients)
+        return PreparedSend(
+            txData: try tx.serializedData(), fee: tx.fee, txHashDisplay: txHash,
+            sdkTransaction: SignedBuild(transaction: tx, signer: signer))
+    }
+
+    func refuseIfSignerChanged(_ prepared: PreparedSend) throws {
+        try SwiftDashSDKTransactionSender.ensureSignerActive(try Self.signedBuild(of: prepared).signer)
+    }
+
+    /// Only a build of this adapter, with its signer: no transaction goes out unchecked.
+    private static func signedBuild(of prepared: PreparedSend) throws -> SignedBuild {
+        guard let built = prepared.sdkTransaction as? SignedBuild else {
             throw SwiftDashSDKTransactionSender.SendError.invalidInput(
                 "PreparedSend carries no SDK transaction handle")
         }
-        // No signer check yet: dashwallet-ios#1624.
-        let outcome = try SwiftDashSDKTransactionSender.broadcast(tx, signedBy: nil)
+        return built
+    }
+
+    func broadcast(_ prepared: PreparedSend) async throws -> String {
+        let built = try Self.signedBuild(of: prepared)
+        let outcome = try SwiftDashSDKTransactionSender.broadcast(built.transaction, signedBy: built.signer)
         do {
             _ = try SwiftDashSDKTransactionSender.requireAccepted(outcome)
         } catch SwiftDashSDKTransactionSender.SendError.transactionStatusUnknown(_, let reason) {

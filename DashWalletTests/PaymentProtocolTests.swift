@@ -308,6 +308,34 @@ final class PaymentProtocolTests: XCTestCase {
         }
     }
 
+    /// A declared length over the cap is refused before the body is read.
+    func testTransportRejectsADeclaredOversizedPayload() async {
+        MockURLProtocol.responseHandler = { _ in
+            (200, ["Content-Type": "application/dash-paymentrequest", "Content-Length": "50001"], Data(count: 10))
+        }
+        await assertThrowsBIP70(try await makeTransport().fetchRequest(from: requestURL, scheme: "dash")) {
+            $0 == .payloadTooLarge
+        }
+    }
+
+    /// A redirect from https to http is not followed, so neither the request nor a signed
+    /// payment is ever sent in the clear.
+    func testHTTPSOnlyTransportNeverFollowsARedirectToCleartext() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DowngradingURLProtocol.self]
+        DowngradingURLProtocol.body = fixture
+        DowngradingURLProtocol.servedCleartext = false
+        let transport = PaymentProtocolTransport(session: URLSession(configuration: config), requiresHTTPS: true)
+        await assertThrowsBIP70(try await transport.fetchRequest(from: requestURL, scheme: "dash")) {
+            $0 == .insecureTransport
+        }
+        let payment = Payment(transactions: [Data([0x01])], memo: nil)
+        await assertThrowsBIP70(try await transport.postPayment(payment, to: requestURL, scheme: "dash")) {
+            $0 == .insecureTransport
+        }
+        XCTAssertFalse(DowngradingURLProtocol.servedCleartext, "the cleartext redirect was not followed")
+    }
+
     func testTransportFollowsBIP73() async throws {
         let realURL = "https://merchant.example/real"
         let body = fixture
@@ -710,7 +738,7 @@ private final class FakeWallet: WalletSending {
     var calls: [String] = []
     var lastRecipients: [(address: String, amountDuffs: UInt64)] = []
     var buildErrorsRemaining = 0 // throw from build this many times before succeeding (pre-spend failure)
-    var broadcastError: BIP70Error?
+    var broadcastError: Error?
     /// Fees of the next builds, in order; `prepared.fee` once they run out.
     var builtFees: [UInt64] = []
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend {
@@ -724,6 +752,13 @@ private final class FakeWallet: WalletSending {
         calls.append("broadcast")
         if let broadcastError { throw broadcastError }
         return p.txHashDisplay.map { String(format: "%02x", $0) }.joined()
+    }
+    /// Thrown by the signer check: another wallet or network became active since the build.
+    var signerError: Error?
+    private(set) var signerChecks = 0
+    func refuseIfSignerChanged(_ prepared: PreparedSend) throws {
+        signerChecks += 1
+        if let signerError { throw signerError }
     }
 }
 
@@ -755,7 +790,7 @@ final class BIP70PaymentServiceTests: XCTestCase {
     private var p2sh: Data { Data([0xa9, 0x14]) + Data((1...20).map { UInt8($0) }) + Data([0x87]) }
 
     private func unsigned(network: String? = "test", outputs: [PaymentOutput]? = nil,
-                          paymentURL: String? = "http://h/pay", expires: UInt64? = nil,
+                          paymentURL: String? = "https://h/pay", expires: UInt64? = nil,
                           merchantData: Data? = Data([0x01, 0x02, 0x03])) -> PaymentRequest {
         let outs = outputs ?? [PaymentOutput(amount: 100_000, script: p2pkh)]
         let details = PaymentDetails(network: network, outputs: outs, expires: expires ?? futureExpiry,
@@ -764,9 +799,10 @@ final class BIP70PaymentServiceTests: XCTestCase {
     }
 
     private func service(_ t: FakeTransport, _ w: FakeWallet, receive: FakeReceive = FakeReceive(),
-                         auth: FakeAuth = FakeAuth(), allowUntrusted: Bool = true) -> BIP70PaymentService {
+                         auth: FakeAuth = FakeAuth(), allowUntrusted: Bool = true,
+                         clock: @escaping () -> Date = Date.init) -> BIP70PaymentService {
         BIP70PaymentService(transport: t, verifier: PaymentRequestVerifier(), wallet: w,
-                            receiveAddress: receive, auth: auth, allowUntrustedUnsigned: allowUntrusted)
+                            receiveAddress: receive, auth: auth, allowUntrustedUnsigned: allowUntrusted, clock: clock)
     }
 
     private func assertThrowsBIP70<T>(_ expression: @autoclosure () async throws -> T, _ expected: BIP70Error,
@@ -774,6 +810,26 @@ final class BIP70PaymentServiceTests: XCTestCase {
         do { _ = try await expression(); XCTFail("expected throw", file: file, line: line) }
         catch let e as BIP70Error { XCTAssertEqual(e, expected, file: file, line: line) }
         catch { XCTFail("non-BIP70 error: \(error)", file: file, line: line) }
+    }
+
+    /// A payment_url that is present but unusable is refused, not taken for an absent one:
+    /// an absent one would skip the merchant's acknowledgement.
+    func testPrepareRefusesAnUnusablePaymentURL() async {
+        var requests = ["https:///pay", "not a url", "", "https://h/pay me", "//h/pay", "ftp://h/pay"].map { unsigned(paymentURL: $0) }
+        let noURL = unsigned(paymentURL: nil)
+        let malformedPath = Data("https://h/pay".utf8) + Data([0xff, 0xfe])
+        for bytes in [Data([0xff]), malformedPath] {
+            let field = Data([0x32, UInt8(bytes.count)]) + bytes
+            XCTAssertEqual(PaymentDetails(field).paymentURL, "", "undecodable bytes are neither absent nor repaired")
+            requests.append(PaymentRequest(pkiType: "none", serializedDetails: noURL.serializedDetails + field))
+        }
+        for request in requests {
+            let w = FakeWallet()
+            await assertThrowsBIP70(
+                try await service(FakeTransport(request), w).prepareForConfirmation(from: url, scheme: "dash", network: .testnet),
+                .malformedRequest)
+            XCTAssertTrue(w.calls.isEmpty)
+        }
     }
 
     func testPrepareBuildsAndSpendsNothing() async throws {
@@ -848,7 +904,7 @@ final class BIP70PaymentServiceTests: XCTestCase {
 
     func testBroadcastFailureKeepsBIP70ConfirmationOneShot() async throws {
         let w = FakeWallet()
-        w.broadcastError = .walletNotReady
+        w.broadcastError = BIP70Error.walletNotReady
         let svc = service(FakeTransport(unsigned(paymentURL: nil)), w)
         let confirmation = try await svc.prepareForConfirmation(
             from: url, scheme: "dash", network: .testnet)
@@ -860,6 +916,49 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(w.calls.filter { $0 == "broadcast" }.count, 1)
     }
 
+    /// Once the merchant's Payment POST was acknowledged it holds the signed bytes, so whatever the local
+    /// broadcast throws afterwards is not provably unsent: the outcome is `inFlight` (no Retry), never `notSent`.
+    func testErrorAfterMerchantAckIsInFlightNeverNotSent() async throws {
+        let postAckErrors: [Error] = [
+            PlatformWalletError.staleReservationToken("stale"),
+            SwiftDashSDKTransactionSender.SendError.walletNotReady("not ready"),
+            SwiftDashSDKTransactionSender.SendError.invalidInput("bad input")
+        ]
+        for postAckError in postAckErrors {
+            let w = FakeWallet(); w.broadcastError = postAckError
+            let t = FakeTransport(unsigned())
+            let svc = service(t, w)
+            let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+
+            do {
+                _ = try await svc.confirmAndSend(confirmation)
+                XCTFail("expected the broadcast to throw")
+            } catch {
+                XCTAssertNotNil(t.postedPayment, "the merchant acknowledged before the failure")
+                guard case .inFlight = SendOutcome(error: error) else {
+                    return XCTFail("post-ACK \(postAckError) must be inFlight, got \(SendOutcome(error: error))")
+                }
+            }
+        }
+    }
+
+    /// Without a payment_url nothing was POSTed, so a refused broadcast is still provably unsent.
+    func testBroadcastErrorWithoutPaymentURLKeepsItsNotSentMapping() async throws {
+        let w = FakeWallet(); w.broadcastError = PlatformWalletError.staleReservationToken(
+            "stale", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        let svc = service(FakeTransport(unsigned(paymentURL: nil)), w)
+        let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+
+        do {
+            _ = try await svc.confirmAndSend(confirmation)
+            XCTFail("expected the broadcast to throw")
+        } catch {
+            guard case .notSent = SendOutcome(error: error) else {
+                return XCTFail("no POST happened, expected notSent, got \(SendOutcome(error: error))")
+            }
+        }
+    }
+
     func testMultiOutputPassthrough() async throws {
         let w = FakeWallet()
         let outs = [PaymentOutput(amount: 100_000, script: p2pkh), PaymentOutput(amount: 200_000, script: p2sh)]
@@ -869,6 +968,19 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(confirmation.recipients.count, 2)
         XCTAssertEqual(confirmation.amount, 300_000)
         XCTAssertEqual(w.lastRecipients.map { $0.amountDuffs }, [100_000, 200_000])
+    }
+
+    /// A total that overflows or exceeds the coin supply is refused before
+    /// anything is shown.
+    func testOutOfRangeTotalIsRefused() async {
+        for outs in [[PaymentOutput(amount: UInt64.max, script: p2pkh), PaymentOutput(amount: 1, script: p2pkh)],
+                     [PaymentOutput(amount: kMaxDashSupplyDuffs + 1, script: p2pkh)]] {
+            let w = FakeWallet()
+            let svc = service(FakeTransport(unsigned(outputs: outs)), w)
+            await assertThrowsBIP70(try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet),
+                                    .malformedRequest)
+            XCTAssertTrue(w.calls.isEmpty)
+        }
     }
 
     func testNetworkMismatchThrowsBeforeBuild() async {
@@ -898,6 +1010,159 @@ final class BIP70PaymentServiceTests: XCTestCase {
         let c = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
         await assertThrowsBIP70(try await svc.confirmAndSend(c, now: Date(timeIntervalSince1970: Double(expires) + 100)), .expired)
         XCTAssertFalse(w.calls.contains("broadcast"))
+    }
+
+    /// Built while the request was valid, tapped after it expired: nothing is POSTed or broadcast and the
+    /// claim is released, so the same confirmation can be built again.
+    func testExpiryAtPostThrowsBeforePostAndBroadcastAndReleasesTheClaim() async throws {
+        let expires = futureExpiry
+        let w = FakeWallet(); let t = FakeTransport(unsigned(expires: expires)); t.onPost = { w.calls.append("post") }
+        let svc = service(t, w)
+        let c = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+        let beforeExpiry = Date(timeIntervalSince1970: Double(expires) - 10)
+        let built = try await svc.buildForSend(c, now: beforeExpiry)
+
+        await assertThrowsBIP70(
+            try await svc.postAndBroadcast(built, now: Date(timeIntervalSince1970: Double(expires) + 1)), .expired)
+        XCTAssertNil(t.postedPayment)
+        XCTAssertEqual(w.calls, ["build"])
+
+        let rebuilt = try await svc.buildForSend(c, now: beforeExpiry)
+        _ = try await svc.postAndBroadcast(rebuilt, now: beforeExpiry)
+        XCTAssertEqual(w.calls, ["build", "build", "post", "broadcast"])
+    }
+
+    /// Built by a wallet or network that is no longer active: refused before the merchant sees the bytes (it could
+    /// broadcast them), nothing is broadcast, and the claim is released so the request can be built again.
+    func testAChangedSignerIsRefusedBeforeThePostAndReleasesTheClaim() async throws {
+        let w = FakeWallet(); let t = FakeTransport(unsigned()); t.onPost = { w.calls.append("post") }
+        let svc = service(t, w)
+        let c = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+        let built = try await svc.buildForSend(c)
+        w.signerError = SwiftDashSDKTransactionSender.SendError.signerChanged
+
+        do {
+            _ = try await svc.postAndBroadcast(built)
+            XCTFail("a stale build was sent")
+        } catch SwiftDashSDKTransactionSender.SendError.signerChanged {}
+        XCTAssertNil(t.postedPayment, "the merchant never saw the bytes")
+        XCTAssertEqual(w.calls, ["build"])
+        XCTAssertEqual(w.signerChecks, 1)
+        XCTAssertFalse(c.sendGuard.isClaimed, "the claim is released")
+    }
+
+    /// Valid when the Payment is POSTed, expired when the merchant's ACK comes back: the merchant holds the signed
+    /// bytes, so nothing is broadcast, the claim is kept and the send is in flight, never retried.
+    func testExpiryDuringThePostDoesNotBroadcastAndKeepsTheClaim() async throws {
+        final class Clock { var now = Date() }
+        let expires = futureExpiry
+        let clock = Clock()
+        clock.now = Date(timeIntervalSince1970: Double(expires) - 10)
+        let w = FakeWallet(); let t = FakeTransport(unsigned(expires: expires))
+        t.onPost = {
+            w.calls.append("post")
+            clock.now = Date(timeIntervalSince1970: Double(expires) + 1)
+        }
+        let svc = service(t, w, clock: { clock.now })
+        let c = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet, now: clock.now)
+        let built = try await svc.buildForSend(c, now: clock.now)
+
+        var thrown: Error?
+        do { _ = try await svc.postAndBroadcast(built, now: clock.now) } catch { thrown = error }
+
+        guard case BIP70Error.failedAfterAcknowledgement(let txHash, _)? = thrown as? BIP70Error else {
+            return XCTFail("expected failedAfterAcknowledgement, got \(String(describing: thrown))")
+        }
+        XCTAssertEqual(txHash, w.prepared.txHashDisplay)
+        XCTAssertEqual(w.calls, ["build", "post"], "an expired request is never broadcast")
+        await assertThrowsBIP70(
+            try await svc.buildForSend(c, now: Date(timeIntervalSince1970: Double(expires) - 10)), .alreadySent)
+    }
+
+    /// The merchant acknowledged the Payment, then the broadcast failed: it holds the signed bytes and may fulfil the
+    /// order, so DashSpend gets the in-progress error with the txid it records the purchase against.
+    func testPayWithDashUrlReportsAFailureAfterTheAcknowledgementAsInProgressWithTheTxid() async {
+        let w = FakeWallet(); w.broadcastError = NSError(domain: "test.local", code: 7)
+        let svc = service(FakeTransport(unsigned(network: nil)), w)
+        let sendCoins = SendCoinsService(makeBIP70Service: { svc })
+
+        var thrown: Error?
+        do { _ = try await sendCoins.payWithDashUrl(url: "dash:?r=http://h/pr", validate: { _ in }) } catch { thrown = error }
+
+        guard case DashSpendError.paymentStatusUnknown(let txIdWire, _)? = thrown as? DashSpendError else {
+            return XCTFail("expected paymentStatusUnknown, got \(String(describing: thrown))")
+        }
+        XCTAssertEqual(txIdWire, Data(w.prepared.txHashDisplay.reversed()))
+        XCTAssertEqual(w.calls, ["build", "broadcast"])
+    }
+
+    /// A gift-card link naming two different apps to call back is refused before anything is fetched or built.
+    func testPayWithDashUrlRefusesALinkWithTwoDifferentCallbacks() async {
+        let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned(network: nil)), w)
+        let sendCoins = SendCoinsService(makeBIP70Service: { svc })
+
+        var thrown: Error?
+        do { _ = try await sendCoins.payWithDashUrl(url: "dash:?r=http://h/pr&sender=a&req-sender=b", validate: { _ in }) } catch {
+            thrown = error
+        }
+
+        guard case DashSpendError.paymentProcessingError? = thrown as? DashSpendError else {
+            return XCTFail("expected paymentProcessingError, got \(String(describing: thrown))")
+        }
+        XCTAssertTrue(w.calls.isEmpty)
+    }
+
+    /// A gift-card link the parsers reject (a required label given twice differently, a query broken across lines,
+    /// two payment requests) is refused before anything is fetched or built, as the interactive Send refuses it.
+    func testPayWithDashUrlRefusesALinkTheParsersReject() async {
+        for link in ["dash:?r=http://h/pr&req-label=a&label=b", "dash:?r=http://h/pr&amount=1&\nreq-sender=ctx",
+                     "dash:?r=http://h/pr&r=http://h/other", "dash:?r=http://h/pr&req-amount=abc",
+                     "dash:?r=http://h/pr&req-amount=1&amount=2", "dash:?r=ftp://h/pr", "dash:?r=http://h/pr&req-r=http://h/other"] {
+            let w = FakeWallet()
+            let svc = service(FakeTransport(unsigned(network: nil)), w)
+            let sendCoins = SendCoinsService(makeBIP70Service: { svc })
+            var thrown: Error?
+            do { _ = try await sendCoins.payWithDashUrl(url: link, validate: { _ in }) } catch { thrown = error }
+            guard case DashSpendError.paymentProcessingError? = thrown as? DashSpendError else {
+                return XCTFail("\(link): expected paymentProcessingError, got \(String(describing: thrown))")
+            }
+            XCTAssertTrue(w.calls.isEmpty, link)
+        }
+    }
+
+    /// A gift-card link whose optional amount is malformed is paid: the fetched invoice sets the amount.
+    func testPayWithDashUrlLeavesAMalformedOptionalAmountToTheInvoice() async throws {
+        let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned(network: nil)), w)
+        let sendCoins = SendCoinsService(makeBIP70Service: { svc })
+
+        _ = try await sendCoins.payWithDashUrl(url: "dash:?r=http://h/pr&amount=abc", validate: { _ in })
+
+        XCTAssertEqual(w.calls, ["build", "broadcast"])
+    }
+
+    /// A gift-card link that names the same request in `r` and `req-r` is paid: one request, no choice to make.
+    func testPayWithDashUrlPaysALinkThatRepeatsItsRequest() async throws {
+        let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned(network: nil)), w)
+        let sendCoins = SendCoinsService(makeBIP70Service: { svc })
+
+        _ = try await sendCoins.payWithDashUrl(url: "dash:?r=http://h/pr&req-r=http://h/pr", validate: { _ in })
+
+        XCTAssertEqual(w.calls, ["build", "broadcast"])
+    }
+
+    /// O76: the same app spelled in two cases (`sender=ShopApp`, `sender=shopapp`) is one callback, so the gift-card
+    /// link is paid, not refused as invalid. (A required callback is refused there: no app asked for the payment.)
+    func testPayWithDashUrlPaysALinkWhoseCallbacksDifferOnlyInCase() async throws {
+        let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned(network: nil)), w)
+        let sendCoins = SendCoinsService(makeBIP70Service: { svc })
+
+        _ = try await sendCoins.payWithDashUrl(url: "dash:?r=http://h/pr&sender=ShopApp&sender=shopapp", validate: { _ in })
+
+        XCTAssertEqual(w.calls, ["build", "broadcast"])
     }
 
     func testAuthCancelStopsBeforeBuild() async {
@@ -1450,6 +1715,20 @@ final class BIP70PaymentServiceTests: XCTestCase {
             .prepare(requestURL: url, scheme: "pay", callbackScheme: nil, network: .testnet)
     }
 
+    /// The new Send's and Confirm's statement of a request's addresses (`BIP70InteractivePolicy.recipientsNotice`):
+    /// none for one address; how many for a signed request; how many and each address with its amount for an unsigned
+    /// one, which no signer answers for.
+    func testTheRecipientsNoticeNamesEveryAddressOnlyOfAnUnsignedRequest() async throws {
+        let single = try await prepare(unsignedNamed(nil))
+        XCTAssertNil(BIP70InteractivePolicy.recipientsNotice(of: single, isSecure: false))
+        let two = try await prepare(unsignedNamed(nil, outputs: twoAddresses))
+        let lines = BIP70ConfirmationBox(two).recipientLines
+        XCTAssertEqual(BIP70InteractivePolicy.recipientsNotice(of: two, isSecure: true),
+                       "This payment goes to 2 addresses.")
+        XCTAssertEqual(BIP70InteractivePolicy.recipientsNotice(of: two, isSecure: false),
+                       (["This payment goes to 2 addresses."] + lines).joined(separator: "\n"))
+    }
+
     func testUnsignedRequestPayingTwoAddressesIsAllowedAndSaysSo() async throws {
         let confirmation = try await prepare(unsignedNamed(nil, outputs: twoAddresses))
         XCTAssertEqual(BIP70ConfirmationBox(confirmation).recipientCount, 2)
@@ -1604,6 +1883,23 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(uri?.amount, 150_000_000)
     }
 
+    /// dashpay/dashwallet-ios#1383: Receive's payment requests on Platform, Shielded and Identity carry a bech32m
+    /// address or a bare Base58 Identity ID before `?amount=`; the URI hands it over whole, with the amount.
+    func testURICarriesABech32mAddressOrAnIdentityIDWithItsAmount() throws {
+        let platform = try XCTUnwrap(Bech32m.encode(
+            hrp: Bech32m.platformHrp(mainnet: false), data: Data([0xb0] + Array(repeating: 0x02, count: 20))))
+        let shielded = try XCTUnwrap(Bech32m.encode(
+            hrp: Bech32m.platformHrp(mainnet: false), data: Data([0x10] + Array(repeating: 0x07, count: 43))))
+        let identityID = ScriptAddressCodec.base58Encode(Data((1 ... 32).map { UInt8($0 * 3) }))
+
+        for address in [platform, shielded, identityID] {
+            let uri = BIP70URI("dash:\(address)?amount=0.1")
+            XCTAssertEqual(uri?.address, address)
+            XCTAssertEqual(uri?.amount, 10_000_000)
+            XCTAssertEqual(uri?.isBIP70, false)
+        }
+    }
+
     func testURIRejectsNonPaymentScheme() {
         XCTAssertNil(BIP70URI("http://foo"))
     }
@@ -1625,6 +1921,262 @@ final class BIP70PaymentServiceTests: XCTestCase {
 
     func testURIAmountNegativeIsAbsent() {
         XCTAssertNil(BIP70URI("dash:X?amount=-5")?.amount)
+    }
+
+    func testURIAmountPresenceIsKeptApartFromItsValue() {
+        for value in ["-5", "abc", "", "1e30", "184467440738"] {
+            let uri = BIP70URI("dash:X?amount=\(value)")
+            XCTAssertNil(uri?.amount, value)
+            XCTAssertEqual(uri?.hasInvalidAmount, true, value)
+        }
+        XCTAssertEqual(BIP70URI("dash:X")?.hasInvalidAmount, false)
+        XCTAssertEqual(BIP70URI("dash:X?amount=1")?.hasInvalidAmount, false)
+        // Bounded by the coin supply, not by UInt64.
+        XCTAssertEqual(BIP70URI("dash:X?amount=21000000")?.amount, kMaxDashSupplyDuffs)
+        XCTAssertEqual(BIP70URI("dash:X?amount=184467440737.09551615")?.hasInvalidAmount, true)
+    }
+
+    func testURIRequiredFields() {
+        XCTAssertEqual(BIP70URI("dash:X?req-foo=1&req-amount=1&req-r=https://a.b/c")?.requiredFields, ["foo", "amount", "r"])
+        XCTAssertEqual(BIP70URI("dash:X?amount=1")?.requiredFields, [])
+    }
+
+    func testURIAmountMustParseWhollyAndOnce() {
+        for value in ["1abc", "1,5", "1.2.3", "1e", "1e3x", "+1", "."] {
+            let uri = BIP70URI("dash:X?amount=\(value)")
+            XCTAssertNil(uri?.amount, value)
+            XCTAssertEqual(uri?.hasInvalidAmount, true, value)
+        }
+        let repeated = BIP70URI("dash:X?req-amount=-1&amount=1")
+        XCTAssertNil(repeated?.amount)
+        XCTAssertEqual(repeated?.hasInvalidAmount, true)
+        XCTAssertEqual(BIP70URI("dash:X?amount=.5")?.amount, 50_000_000)
+    }
+
+    /// O53: a payment page that repeats the link's own amount still means that amount; two different amounts, or an
+    /// invalid one next to a valid one in either order, leave it open.
+    func testURIRepeatedAmountIsKeptOnlyWhenEqual() {
+        for link in ["dash:X?amount=1&amount=1", "dash:X?amount=1&req-amount=1.0", "dash:X?req-amount=1&amount=1e0"] {
+            let uri = BIP70URI(link)
+            XCTAssertEqual(uri?.amount, 100_000_000, link)
+            XCTAssertEqual(uri?.hasInvalidAmount, false, link)
+        }
+        for link in ["dash:X?amount=1&amount=2", "dash:X?amount=1&amount=-1", "dash:X?amount=abc&amount=1",
+                     "dash:X?amount=1&amount=1&amount=2"] {
+            let uri = BIP70URI(link)
+            XCTAssertNil(uri?.amount, link)
+            XCTAssertEqual(uri?.hasInvalidAmount, true, link)
+        }
+    }
+
+    /// O53: the existing Send prefills a repeated amount and rejects a link whose amount is invalid instead of
+    /// opening it with no amount.
+    func testParsedBoxKeepsARepeatedAmountAndRejectsAnInvalidOne() {
+        let address = "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW"
+        let repeated = ParsedPaymentURI.parse(paymentString: "dash:\(address)?amount=1&amount=1")
+        XCTAssertEqual(repeated.amount, 100_000_000)
+        XCTAssertEqual(repeated.address, address)
+
+        let omitted = ParsedPaymentURI.parse(paymentString: "dash:\(address)")
+        XCTAssertEqual(omitted.amount, 0)
+        XCTAssertEqual(omitted.address, address)
+
+        for link in ["dash:\(address)?amount=1&amount=2", "dash:\(address)?amount=-1"] {
+            let box = ParsedPaymentURI.parse(paymentString: link)
+            XCTAssertFalse(box.isValidDashPaymentIntent, link)
+            XCTAssertFalse(box.isAddressPayableForCurrentNetwork, link)
+        }
+    }
+
+    /// O56: `sender` and `req-sender` with different values leave the app to call back open; the same value is kept.
+    func testURIConflictingCallbackIsFlaggedNotReplaced() {
+        let conflicting = BIP70URI("dash:X?req-sender=shopapp&sender=other")
+        XCTAssertEqual(conflicting?.hasConflictingCallback, true)
+        XCTAssertNil(conflicting?.callbackScheme)
+        let reversed = BIP70URI("dash:X?sender=other&req-sender=shopapp")
+        XCTAssertEqual(reversed?.hasConflictingCallback, true)
+        XCTAssertNil(reversed?.callbackScheme)
+        let same = BIP70URI("dash:X?sender=shopapp&req-sender=shopapp")
+        XCTAssertEqual(same?.hasConflictingCallback, false)
+        XCTAssertEqual(same?.callbackScheme, "shopapp")
+        XCTAssertEqual(BIP70URI("dash:X?req-sender=shopapp")?.callbackScheme, "shopapp")
+        // The box is refused on every network: its address is never payable, whatever network the address names.
+        let box = ParsedPaymentURI.parse(paymentString: "dash:yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW?sender=a&sender=b")
+        XCTAssertFalse(box.isValidDashPaymentIntent)
+        XCTAssertTrue(box.hasUnsupportedRequirement)
+        XCTAssertFalse(box.isAddressPayableForCurrentNetwork)
+    }
+
+    /// O76: URL schemes are case-insensitive, so `sender=ShopApp` and `req-sender=shopapp` name one app.
+    func testURICallbacksDifferingOnlyInCaseAreOneCallback() {
+        for link in ["dash:X?sender=ShopApp&req-sender=shopapp", "dash:X?req-sender=shopapp&sender=ShopApp"] {
+            let uri = BIP70URI(link)
+            XCTAssertEqual(uri?.hasConflictingCallback, false, link)
+            XCTAssertEqual(uri?.callbackScheme?.lowercased(), "shopapp", link)
+        }
+        XCTAssertEqual(BIP70URI("dash:X?sender=ShopApp&req-sender=otherapp")?.hasConflictingCallback, true)
+    }
+
+    /// Many repeats of a callback after a long first value are compared with that value normalized once, and not at
+    /// all after the first conflict: the deep-link path parses on the main thread. The test checks the verdict, not
+    /// the time it takes, so a paused simulator cannot fail it.
+    func testURIRepeatedCallbacksAreComparedWithTheFirstNormalizedOnce() {
+        let long = String(repeating: "A", count: 200_000)
+        let repeats = Array(repeating: "sender=b", count: 20_000).joined(separator: "&")
+        let uri = BIP70URI("dash:X?sender=\(long)&\(repeats)")
+        XCTAssertEqual(uri?.hasConflictingCallback, true)
+        XCTAssertNil(uri?.callbackScheme)
+        let same = BIP70URI("dash:X?sender=ShopApp&" + Array(repeating: "req-sender=shopapp", count: 3).joined(separator: "&"))
+        XCTAssertEqual(same?.hasConflictingCallback, false)
+        XCTAssertEqual(same?.callbackScheme, "ShopApp")
+    }
+
+    /// A field name is checked for whitespace as it is read, decoded: `req%20r` is as broken as `req r`. An encoded
+    /// space in a value is a value.
+    func testURIFieldNameWithEncodedWhitespaceIsMalformed() {
+        for link in ["dash:X?amount=1&req%20r=https://h.example/pr", "dash:X?amount=1&req%0Ar=https://h.example/pr",
+                     "dash:X?amount=1&req r=https://h.example/pr"] {
+            XCTAssertEqual(BIP70URI(link)?.hasMalformedQuery, true, link)
+            XCTAssertNil(BIP70URI(link)?.amountSource, link)
+        }
+        XCTAssertEqual(BIP70URI("dash:X?label=Coffee%20Shop&amount=1")?.hasMalformedQuery, false)
+    }
+
+    /// The one judgement of a link's terms: the link's own amount, the request's when the optional amount is malformed
+    /// beside one fetchable request, otherwise nothing.
+    func testURIAmountSource() {
+        let cases: [(String, BIP70URI.AmountSource?)] = [
+            ("dash:X?amount=1", .link),
+            ("dash:X", .link),
+            ("dash:X?amount=abc&r=https://h.example/pr", .paymentRequest),
+            ("dash:X?amount=1&amount=2&r=https://h.example/pr", .paymentRequest),
+            ("dash:X?amount=abc", nil),
+            ("dash:X?amount=abc&r=ftp://h.example/pr", nil),
+            ("dash:X?req-amount=abc&r=https://h.example/pr", nil),
+            ("dash:X?amount=abc&r=https://a.example/pr&r=https://b.example/pr", nil),
+            ("dash:X?amount=1&r=https://a.example/pr&req-r=https://b.example/pr", nil),
+            ("dash:X?amount=1&r=https://h.example/pr&req-r=https://h.example/pr", .link),
+            ("dash:X?amount=abc&r=https://h.example/pr&req-r=https://h.example/pr", .paymentRequest),
+            ("dash:X?sender=a&sender=b", nil),
+            ("dash:X?req-label=a&label=b", nil),
+        ]
+        for (link, expected) in cases {
+            XCTAssertEqual(BIP70URI(link)?.amountSource, expected, link)
+        }
+    }
+
+    /// The scanner and deep links refuse an invoice with competing payment requests whatever its amount, as the new
+    /// Send and DashSpend do: which request it means is open.
+    func testParsedBoxRejectsCompetingPaymentRequests() {
+        let address = "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW"
+        for amount in ["amount=abc", "amount=1"] {
+            let box = ParsedPaymentURI.parse(
+                paymentString: "dash:\(address)?\(amount)&r=https%3A%2F%2Fa.example%2Fpr&r=https%3A%2F%2Fb.example%2Fpr")
+            XCTAssertNil(box.rURL, amount)
+            XCTAssertFalse(box.isAddressPayableForCurrentNetwork, amount)
+            XCTAssertFalse(box.isValidDashPaymentIntent, amount)
+        }
+    }
+
+    /// The scanner and deep links fetch an invoice that names the same request in `r` and `req-r`: one request, no
+    /// choice to make.
+    func testParsedBoxFetchesAnInvoiceThatRepeatsItsRequest() {
+        let address = "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW"
+        let request = "https%3A%2F%2Fh.example%2Fpr"
+        for amount in ["amount=abc", "amount=1"] {
+            let box = ParsedPaymentURI.parse(paymentString: "dash:\(address)?\(amount)&r=\(request)&req-r=\(request)")
+            XCTAssertEqual(box.rURL?.absoluteString, "https://h.example/pr", amount)
+            XCTAssertTrue(box.isValidDashPaymentIntent, amount)
+        }
+    }
+
+    /// O73: a scanned merchant invoice with a malformed optional amount keeps its request URL, so the scanner fetches
+    /// it, and loses its address, so a failed fetch never pays the address instead. Off a request, the link stays
+    /// rejected.
+    func testParsedBoxKeepsTheRequestAndDropsTheAddressBesideAMalformedOptionalAmount() {
+        let address = "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW"
+        for amount in ["amount=abc", "amount=1&amount=2"] {
+            let box = ParsedPaymentURI.parse(paymentString: "dash:\(address)?\(amount)&r=https%3A%2F%2Fh.example%2Fpr")
+            XCTAssertEqual(box.rURL?.absoluteString, "https://h.example/pr", amount)
+            XCTAssertNil(box.address, amount)
+            XCTAssertTrue(box.isValidDashPaymentIntent, amount)
+            XCTAssertFalse(box.byClearingRequestURL().isValidDashPaymentIntent, amount)
+        }
+        for link in ["dash:\(address)?req-amount=abc&r=https%3A%2F%2Fh.example%2Fpr", "dash:\(address)?amount=abc"] {
+            let box = ParsedPaymentURI.parse(paymentString: link)
+            XCTAssertNil(box.rURL, link)
+            XCTAssertFalse(box.isAddressPayableForCurrentNetwork, link)
+            XCTAssertFalse(box.isValidDashPaymentIntent, link)
+        }
+    }
+
+    /// O74 / O77: the box rejects a link whose query is broken across lines or words, or whose required label is
+    /// given twice with different values, as the new Send's parser does.
+    func testParsedBoxRejectsABrokenQueryAndAConflictingRequiredLabel() {
+        let address = "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW"
+        for link in ["dash:\(address)?amount=1&\nreq-r=https://h.example/pr", "dash:\(address)?amount=1& req-r=https://h.example/pr",
+                     "dash:\(address)?req-label=Invoice&label=Personal"] {
+            let box = ParsedPaymentURI.parse(paymentString: link)
+            XCTAssertFalse(box.isAddressPayableForCurrentNetwork, link)
+            XCTAssertNil(box.rURL, link)
+        }
+    }
+
+    /// O33: the interactive payment-link flow shows a payment the merchant acknowledged as one that may still
+    /// complete, not as a plain failure carrying only the expiry or broadcast reason.
+    func testTheInteractiveBridgeShowsAnAcknowledgedPaymentAsMayStillComplete() {
+        let error = BIP70Error.failedAfterAcknowledgement(txHashDisplay: Data(repeating: 1, count: 32),
+                                                          reason: "The payment request has expired.")
+        let shown = BIP70InteractiveCoordinator.nsError(error).localizedDescription
+        XCTAssertNotEqual(shown, "The payment request has expired.")
+        XCTAssertEqual(shown, BIP70Error.acknowledgedPaymentMessage)
+    }
+
+    /// Payment requests are counted by value, whether or not it parses: the same URL in `r` and `req-r` is one request
+    /// (required), two different ones are two.
+    func testURICountsPaymentRequestsWhetherOrNotTheyParse() {
+        XCTAssertEqual(BIP70URI("dash:X?amount=1")?.paymentRequestCount, 0)
+        let unparseable = BIP70URI("dash:X?r=https://[")
+        XCTAssertNil(unparseable?.r)
+        XCTAssertEqual(unparseable?.paymentRequestCount, 1)
+        let repeated = BIP70URI("dash:X?r=https://a.b/c&req-r=https://a.b/c")
+        XCTAssertEqual(repeated?.paymentRequestCount, 1)
+        XCTAssertEqual(repeated?.fetchableRequestURL?.absoluteString, "https://a.b/c")
+        XCTAssertEqual(repeated?.requiredFields.contains("r"), true)
+        XCTAssertEqual(BIP70URI("dash:X?r=https://a.b/c&req-r=https://a.b/d")?.paymentRequestCount, 2)
+        XCTAssertEqual(BIP70URI("dash:X?r=https://[&r=https://a.b/c")?.paymentRequestCount, 2)
+    }
+
+    /// `é` composed and `é` decomposed are equal Strings but different URL paths: two requests, parsed or not.
+    func testURICountsCanonicallyEqualRequestsWithDifferentBytesAsTwo() {
+        XCTAssertEqual(BIP70URI("dash:X?r=https://a.b/caf%C3%A9&req-r=https://a.b/cafe%CC%81")?.paymentRequestCount, 2)
+        XCTAssertEqual(BIP70URI("dash:X?r=https://[%C3%A9&r=https://[e%CC%81")?.paymentRequestCount, 2)
+        let repeated = BIP70URI("dash:X?r=https://a.b/caf%C3%A9&req-r=https://a.b/caf%C3%A9")
+        XCTAssertEqual(repeated?.paymentRequestCount, 1)
+        XCTAssertNotNil(repeated?.fetchableRequestURL)
+    }
+
+    /// A link naming many different requests is "more than one" (2), however many it names, and a repeat of the first
+    /// after a different one does not make it one again.
+    func testURICountsManyDifferentRequestsAsMoreThanOne() {
+        let requests = (0..<20_000).map { "r=https://a.b/\($0)" }.joined(separator: "&")
+        XCTAssertEqual(BIP70URI("dash:X?\(requests)")?.paymentRequestCount, 2)
+        XCTAssertEqual(BIP70URI("dash:X?r=https://a.b/c&r=https://a.b/d&r=https://a.b/c")?.paymentRequestCount, 2)
+        XCTAssertEqual(BIP70URI("dash:X?r=https://a.b/c&r=https://a.b/c&r=https://a.b/c")?.paymentRequestCount, 1)
+    }
+
+    /// Repeated text fields and amounts are compared with the first value: many repeats after a difference still
+    /// read as a conflict, and identical repeats do not.
+    func testURIComparesRepeatedTextAndAmountWithTheFirstValue() {
+        let labels = (0..<20_000).map { "label=\($0)" }.joined(separator: "&")
+        XCTAssertEqual(BIP70URI("dash:X?req-label=a&\(labels)")?.hasConflictingRequiredText, true)
+        XCTAssertEqual(BIP70URI("dash:X?req-label=a&label=a&label=a")?.hasConflictingRequiredText, false)
+        XCTAssertEqual(BIP70URI("dash:X?req-message=a&message=b&message=a")?.hasConflictingRequiredText, true)
+        let amounts = (1..<20_000).map { "amount=\($0)" }.joined(separator: "&")
+        let manyAmounts = BIP70URI("dash:X?amount=1&\(amounts)")
+        XCTAssertEqual(manyAmounts?.hasInvalidAmount, true)
+        XCTAssertNil(manyAmounts?.amount)
+        XCTAssertEqual(BIP70URI("dash:X?amount=1&req-amount=1")?.amount, 100_000_000)
     }
 
     func testURIAmountExponent() {
@@ -1757,14 +2309,15 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertNil(box.callbackScheme)
     }
 
-    /// Without `sender` the deep-link router rejects a `pay=` link, so the scan still falls back to
-    /// `BIP70URI` and stays unpayable: the deep link's own rule, not a scan-only one.
+    /// Without `sender` the deep-link router rejects a `pay=` link, and the scan keeps that
+    /// verdict: the deep link's own rule, not a scan-only one.
     func testParsedBoxDashWalletPayLinkWithoutSenderStaysRejected() {
         let box = ParsedPaymentURI.parse(paymentString: "dashwallet://pay=yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW&amount=1")
-        // The rewrite was not applied: `BIP70URI` read the raw link, so `pay=` is still in the
-        // address. This holds on every network; the verdicts below alone would also pass on
-        // mainnet for a testnet address.
-        XCTAssertEqual(box.address, "pay=yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW")
+        // A refused pay link is not reread as the plain alias: nothing is parsed out of it. This
+        // holds on every network; the verdicts below alone would also pass on mainnet for a
+        // testnet address.
+        XCTAssertNil(box.address)
+        XCTAssertNil(box.rURL)
         XCTAssertFalse(box.isAddressPayableForCurrentNetwork)
         XCTAssertFalse(box.isValidDashPaymentIntent)
     }
@@ -1853,6 +2406,19 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(request?.absoluteString, "ctx://callback=address&address=Xabc&source=dashwallet")
     }
 
+    /// The wrapper's parameter map keeps one value per key, so an amount given twice or
+    /// malformed would vanish into an open amount: the link is refused instead.
+    func testDeepLinkPayActionRefusesAnAmbiguousAmount() throws {
+        for link in ["dashwallet://pay=Xabc&amount=99999999999&amount=&sender=ctx",
+                     "dashwallet://pay=Xabc&amount=1&req-amount=2&sender=ctx",
+                     "dashwallet://pay=Xabc&amount=1=2&sender=ctx"] {
+            let url = try XCTUnwrap(URL(string: link))
+            XCTAssertNil(DWURLParser.action(for: url), link)
+            XCTAssertNil(DWURLParser.paymentURL(forScannedLink: url), link)
+        }
+        XCTAssertNotNil(DWURLParser.action(for: try XCTUnwrap(URL(string: "dashwallet://pay=Xabc&req-amount=1&sender=ctx"))))
+    }
+
     /// A deep link names the app that asked, as the link wrote it, and keeps it as the callback.
     func testDeepLinkPayActionNamesAValidSender() throws {
         let url = try XCTUnwrap(URL(string: "dashwallet://pay=Xabc&amount=1&sender=v4v.app&label=Shop"))
@@ -1877,25 +2443,37 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertFalse(action.paymentURL.absoluteString.contains("sender"))
     }
 
-    /// `BIP70URI` reads `req-sender` as `sender`, so an invalid `sender` must not leave a
-    /// `req-sender` behind to be called back.
-    func testDeepLinkPayActionDropsReqSenderWithAnInvalidSender() throws {
-        let url = try XCTUnwrap(URL(string: "dashwallet://pay=Xabc&amount=1&sender=https&req-sender=foo"))
-        let action = try XCTUnwrap(DWURLParser.action(for: url) as? DWURLPayAction)
-        let uri = try XCTUnwrap(BIP70URI(action.paymentURL.absoluteString))
-        XCTAssertEqual(uri.address, "Xabc")
-        XCTAssertNil(uri.callbackScheme)
-        XCTAssertFalse(action.paymentURL.absoluteString.contains("sender"))
+    /// A required callback that `sender` does not name — an invalid `sender`, or another app —
+    /// cannot be met: the link is refused rather than paid without it or called back elsewhere.
+    func testDeepLinkPayActionRefusesAReqSenderItsSenderDoesNotName() throws {
+        for query in ["sender=https&req-sender=foo", "sender=ctx&req-sender=foo"] {
+            let url = try XCTUnwrap(URL(string: "dashwallet://pay=Xabc&amount=1&\(query)"))
+            XCTAssertNil(DWURLParser.action(for: url), query)
+        }
     }
 
-    /// The app named on screen and the app called back are the same one: `sender`.
-    func testDeepLinkPayActionIgnoresReqSenderNextToAValidSender() throws {
-        let url = try XCTUnwrap(URL(string: "dashwallet://pay=Xabc&amount=1&sender=ctx&req-sender=foo"))
-        let action = try XCTUnwrap(DWURLParser.action(for: url) as? DWURLPayAction)
-        let uri = try XCTUnwrap(BIP70URI(action.paymentURL.absoluteString))
-        XCTAssertEqual(uri.callbackScheme, "ctx")
-        XCTAssertTrue(uri.label?.contains("ctx") ?? false)
-        XCTAssertFalse(action.paymentURL.absoluteString.contains("foo"))
+    /// A wrapper is read from its host alone, so text Foundation puts in a
+    /// user, port, path or fragment — a requirement among it — refuses the
+    /// link, opened or scanned, rather than being dropped.
+    func testAPayWrapperWithTextOutsideItsHostIsRefused() throws {
+        let address = "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW"
+        for link in ["dashwallet://pay=\(address)&amount=1&sender=ctx&label=a/b&req-memo=hi",
+                     "dashwallet://pay=\(address)&amount=1&sender=ctx#&req-memo=hi",
+                     "dashwallet://pay=\(address)&amount=1&sender=ctx?label=a#&req-memo=hi",
+                     "dashwallet://req-memo=hi@pay=\(address)&amount=1&sender=ctx",
+                     "dashwallet://pay=\(address)&amount=1&sender=ctx&label=a:5",
+                     "dashwallet://pay=\(address)&amount=1&sender=ctx/"] {
+            let url = try XCTUnwrap(URL(string: link), link)
+            XCTAssertNil(DWURLParser.action(for: url), link)
+            XCTAssertNil(DWURLParser.paymentURL(forScannedLink: url), link)
+            XCTAssertFalse(ParsedPaymentURI.parse(paymentString: link).isValidDashPaymentIntent, link)
+        }
+        for link in ["dashwallet://pay=\(address)&amount=1&sender=ctx", "dashwallet://pay=\(address)&amount=1&sender=ctx&label=Joe%20Shop"] {
+            XCTAssertNotNil(DWURLParser.action(for: try XCTUnwrap(URL(string: link))), link)
+        }
+        // An encoded requirement in the host is still read as one.
+        let encoded = "dashwallet://pay=\(address)&amount=1&sender=ctx&req%2Dmemo=hi"
+        XCTAssertFalse(ParsedPaymentURI.parse(paymentString: encoded).isValidDashPaymentIntent)
     }
 
     /// A `req-label` cannot replace the label the wallet wrote for a valid `sender`.
@@ -1916,13 +2494,54 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(uri.label, "Shop")
     }
 
-    /// A link the wallet read itself carries no sender under either name.
-    func testParsedBoxDropsReqSenderOfDashWalletPayLink() {
-        let box = ParsedPaymentURI.parse(
-            paymentString: "dashwallet://pay=yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW&amount=1&sender=ctx&req-sender=foo")
+    /// A link the wallet read itself drops an optional sender and refuses a
+    /// required one: it calls no app back.
+    func testParsedBoxDropsSenderAndRefusesReqSenderOfDashWalletPayLink() {
+        let link = "dashwallet://pay=yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW&amount=1&sender=ctx"
+        let box = ParsedPaymentURI.parse(paymentString: link)
         XCTAssertEqual(box.address, "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW")
         XCTAssertNil(box.callbackScheme)
         XCTAssertNil(box.label)
+        XCTAssertFalse(box.hasUnsupportedRequirement)
+
+        let required = ParsedPaymentURI.parse(paymentString: "\(link)&req-sender=ctx")
+        XCTAssertTrue(required.hasUnsupportedRequirement)
+        XCTAssertFalse(required.isValidDashPaymentIntent)
+        XCTAssertNil(required.label)
+    }
+
+    /// An opened link meets `req-sender` only with one callback that names an app, and any
+    /// optional `sender` naming the same one; an invalid optional sender is still just dropped.
+    func testAnOpenedLinksRequiredCallbackMustBeUnambiguous() throws {
+        let link = "dash:yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW?amount=1"
+        // The same callback given twice is that callback.
+        for met in ["req-sender=ctx&sender=ctx", "req-sender=ctx&req-sender=ctx"] {
+            let parsed = ParsedPaymentURI.parse(openedLink: "\(link)&\(met)")
+            XCTAssertFalse(parsed.hasUnsupportedRequirement, met)
+            XCTAssertEqual(parsed.callbackScheme, "ctx", met)
+        }
+        for unmet in ["req-sender=", "req-sender=https", "req-sender=ctx&sender=other",
+                      "sender=other&req-sender=ctx"] {
+            let parsed = ParsedPaymentURI.parse(openedLink: "\(link)&\(unmet)")
+            XCTAssertTrue(parsed.hasUnsupportedRequirement, unmet)
+            XCTAssertNil(parsed.callbackScheme, unmet)
+        }
+        let dropped = ParsedPaymentURI.parse(openedLink: "\(link)&sender=https")
+        XCTAssertFalse(dropped.hasUnsupportedRequirement)
+        XCTAssertNil(dropped.callbackScheme)
+
+        let wrapper = "dashwallet://pay=yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW&amount=1&sender=ctx"
+        let action = try XCTUnwrap(DWURLParser.action(for: try XCTUnwrap(URL(string: "\(wrapper)&req-sender=ctx"))) as? DWURLPayAction)
+        let rewritten = try XCTUnwrap(BIP70URI(action.paymentURL.absoluteString))
+        XCTAssertEqual(rewritten.callbackScheme, "ctx")
+        // The callback stays required, so the new Send pays the link from Core only, the route that calls back.
+        XCTAssertTrue(rewritten.requiredFields.contains("sender"))
+        let opened = try XCTUnwrap(DestinationParser.parse(action.paymentURL.absoluteString, network: .testnet,
+                                                           openedByApp: true).get())
+        XCTAssertTrue(opened.isCallbackRequired)
+        for unmet in ["req-sender=other", "req-sender=https", "req-sender=ctx&req-sender=ctx"] {
+            XCTAssertNil(DWURLParser.action(for: try XCTUnwrap(URL(string: "\(wrapper)&\(unmet)"))), unmet)
+        }
     }
 
     func testAddressRequestNeedsAValidSender() throws {
@@ -1953,6 +2572,23 @@ final class BIP70PaymentServiceTests: XCTestCase {
             XCTAssertEqual(read?.parsedURI?.callbackScheme, "ctx")
             XCTAssertNil(read?.callbackScheme)
             XCTAssertNil(read?.paymentIntent?.callbackScheme)
+        }
+    }
+
+    /// NFC and paste fetch only a Dash merchant request or a whole https request URL: another
+    /// currency's request is never fetched and shown as a Dash payment.
+    func testNFCAndPasteFetchOnlyDashRequests() {
+        let foreign = "bitcoin:?r=https://merchant.example/r"
+        XCTAssertFalse(ParsedPaymentURI.parse(paymentString: foreign).isFetchableDashRequest)
+        XCTAssertTrue(ParsedPaymentURI.parse(paymentString: "dash:?r=https://merchant.example/r").isFetchableDashRequest)
+        XCTAssertTrue(ParsedPaymentURI.parse(paymentString: "https://merchant.example/r").isFetchableDashRequest)
+        let builder = DWPaymentInputBuilder()
+        for source in [DWPaymentInputSource.pasteboard, .NFC] {
+            var read: DWPaymentInput?
+            builder.payFirst(from: [foreign], source: source) { read = $0 }
+            XCTAssertNotNil(read, "answered at once, without a fetch")
+            XCTAssertNil(read?.parsedURI)
+            XCTAssertNil(read?.bip70Confirmation)
         }
     }
 
@@ -2047,4 +2683,51 @@ final class BIP70PaymentServiceTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_000_000)
         XCTAssertTrue(BIP70PaymentService.expiryDescription(UInt64.max, now: now).hasPrefix("in "))
     }
+}
+
+/// The BIP70 wallet adapter broadcasts only its own build, which carries the wallet and network that signed it: a
+/// handle without that signer is refused before anything is submitted (dashwallet-ios#1624, the BIP70 half).
+final class SwiftDashSDKWalletSendingTests: XCTestCase {
+    func testAHandleWithoutItsSignerIsNeverBroadcast() async {
+        let unsigned = PreparedSend(txData: Data([1]), fee: 226, txHashDisplay: Data(repeating: 2, count: 32),
+                                    sdkTransaction: NSObject())
+        do {
+            _ = try await SwiftDashSDKWalletSending().broadcast(unsigned)
+            XCTFail("a handle without its signer was broadcast")
+        } catch SwiftDashSDKTransactionSender.SendError.invalidInput {
+        } catch {
+            XCTFail("unexpected \(error)")
+        }
+    }
+}
+
+/// Redirects every https request to the same path over http, and serves a payment request there.
+/// A refused redirect ends with the redirect response itself.
+private final class DowngradingURLProtocol: URLProtocol {
+    static var body = Data()
+    static var servedCleartext = false
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        if url.scheme == "https", var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            components.scheme = "http"
+            let redirect = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Location": components.url!.absoluteString])!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: components.url!), redirectResponse: redirect)
+            client?.urlProtocol(self, didReceive: redirect, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        Self.servedCleartext = true
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "application/dash-paymentrequest"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Self.body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

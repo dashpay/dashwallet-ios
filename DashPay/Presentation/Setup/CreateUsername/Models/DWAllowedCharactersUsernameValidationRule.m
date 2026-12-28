@@ -41,7 +41,8 @@ NS_ASSUME_NONNULL_END
 }
 
 - (NSString *)title {
-    return NSLocalizedString(@"Letters, numbers and hyphens only", @"Validation rule");
+    return NSLocalizedString(@"Letters, numbers and hyphens only",
+        @"DashPay › Create username: rule in the checklist under the username field; the name may contain only letters, digits and hyphens.");
 }
 
 - (void)validateText:(NSString *)text {

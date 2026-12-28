@@ -19,7 +19,8 @@ import UIKit
 
 // MARK: - BasicInfoController
 
-final class BasicInfoController: BaseViewController {
+final class BasicInfoController: BaseViewController, NavigationBarDisplayable {
+    var isNavigationBarHidden: Bool { true }
 
     private var scrollView: UIScrollView!
     private var iconView: UIImageView!
@@ -76,12 +77,6 @@ final class BasicInfoController: BaseViewController {
 extension BasicInfoController {
     private func configureHierarchy() {
         view.backgroundColor = .dw_background()
-
-        let action = UIAction { [weak self] _ in
-            self?.closeAction()
-        }
-        let closeItem = UIBarButtonItem(systemItem: .close, primaryAction: action)
-        navigationItem.rightBarButtonItem = closeItem
 
         scrollView = UIScrollView(frame: .zero)
         scrollView.translatesAutoresizingMaskIntoConstraints = false
@@ -165,6 +160,11 @@ extension BasicInfoController {
             actionButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -15),
             actionButton.heightAnchor.constraint(equalToConstant: 58),
         ])
+
+        // Last: the scroll view covers the whole screen, bar included.
+        installNavigationBar(NavigationBarModel(trailing: .init(element: .close) { [weak self] in
+            self?.closeAction()
+        }), background: .dw_background())
     }
 
     private func getLines(for label: UILabel) -> Int {

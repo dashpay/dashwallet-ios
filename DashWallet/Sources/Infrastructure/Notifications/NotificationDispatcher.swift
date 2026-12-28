@@ -65,10 +65,12 @@ final class NotificationDispatcher {
     func registerCategories() {
         let inactivityActions = [
             UNNotificationAction(identifier: InactivityReminderScheduler.remindLaterActionIdentifier,
-                                 title: String(localized: "Remind me later", comment: "Inactivity reminder"),
+                                 title: String(localized: "Remind me later",
+                                     comment: "Inactivity reminder notification: action button, it postpones the reminder to a later date."),
                                  options: []),
             UNNotificationAction(identifier: InactivityReminderScheduler.optOutActionIdentifier,
-                                 title: String(localized: "Don't remind me again", comment: "Inactivity reminder"),
+                                 title: String(localized: "Don't remind me again",
+                                     comment: "Inactivity reminder notification: action button, it turns this reminder off for good."),
                                  options: []),
         ]
         let categories = Set(NotificationTopic.allCases.map { topic in
