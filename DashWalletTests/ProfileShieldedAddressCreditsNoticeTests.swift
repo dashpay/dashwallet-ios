@@ -168,4 +168,25 @@ final class ProfileShieldedAddressCreditsNoticeTests: XCTestCase {
         XCTAssertFalse(ProfileShieldedAddressCreditsBannerContent.paragraph.contains("Publish"),
                        "the message names a control My Profile no longer has")
     }
+
+    // MARK: - Top Up from Home's banner
+
+    func testHomesBannerTopUpAsksMyProfileForTopUpOnceItIsPresented() {
+        let profile = HomeViewController.profileSheet(opensTopUp: true, onEditTapped: {})
+        var requests = 0
+        let subscription = profile.sheet.topUpRequests.sink { requests += 1 }
+        XCTAssertEqual(requests, 0, "Top Up was asked for before My Profile was on screen")
+        profile.onPresented()
+        XCTAssertEqual(requests, 1, "My Profile was not asked for Top Up once it was presented")
+        withExtendedLifetime(subscription) {}
+    }
+
+    func testOpeningMyProfileFromItsAvatarAsksForNoTopUp() {
+        let profile = HomeViewController.profileSheet(opensTopUp: false, onEditTapped: {})
+        var requests = 0
+        let subscription = profile.sheet.topUpRequests.sink { requests += 1 }
+        profile.onPresented()
+        XCTAssertEqual(requests, 0)
+        withExtendedLifetime(subscription) {}
+    }
 }
