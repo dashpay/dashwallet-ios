@@ -8,9 +8,10 @@
 
 MO-1236 drops My Profile's Publish, Remove and Replace controls: the app adds the active
 identity's default shielded address to its DashPay profile by itself, on testnet and mainnet, and
-My Profile only shows a status line (Published, Not published yet, Updating…). The write is a
-signed profile document on Platform: it costs credits, it can be refused (no credits, a duplicate
-create), and its outcome can be unknown (sent, not confirmed). The holder can save the profile from
+My Profile only shows a status line (Published, Not published yet — «Not published» once the
+app will not add it by itself — Updating…). The write is a signed profile document on Platform:
+it costs credits, it can be refused (no credits, a duplicate create), and its outcome can be
+unknown (sent, not confirmed). The holder can save the profile from
 Edit Profile at the same time, and a wallet can be wiped and the same seed imported again while a
 read or a write is still running. The proved profile read is ADR-0117's; the session's Identity
 Shielded scope is ADR-0104's.
@@ -18,8 +19,8 @@ Shielded scope is ADR-0104's.
 ## Decision drivers
 
 - No unasked spending: at most one automatic signed write per identity and network for a run of
-  the app (AC-07, AC-11), one more after each completed top-up that follows a refusal for credits,
-  and never a second write after one whose outcome is not known.
+  the app (AC-07, AC-11), one more after each rise of the identity's credits that follows a
+  refusal for credits, and never a second write after one whose outcome is not known.
 - One write path: the automatic write goes through one store entry, under the profile
   coordinator's write slot that Edit Profile's save takes too (fix-review-findings «prefer one
   choke point»).
@@ -64,8 +65,8 @@ and that every write after an `await` checks against a wipe ticket.
   `SwiftDashSDKWalletWiper` clears a wallet's keys on every network when the wallet is deleted
   (not while the wallet is kept on another scope) and every key on the full wipe.
 - **One write per run, and the retries.** An identity and network get one attempt per run of the
-  app; it is given back only when nothing was signed, or by a top-up after a credits refusal
-  (below). A fresh read failed, a write not delivered,
+  app; it is given back only when nothing was signed, or by a rise of the credits after a credits
+  refusal (below). A fresh read failed, a write not delivered,
   or one stopped for the host's wallet, network or identity is tried again after 60 s. The last
   wait lasts only while the store keeps the scope it started in (a scope epoch); the others are
   facts of the identity on the network and stand across a switch away and back; a network whose profiles cannot hold the field after an hour; a write
@@ -74,20 +75,18 @@ and that every write after an `await` checks against a wipe ticket.
   duplicate-create refusal counts as the run's write; the address waits for the next launch.
   A mark (the profile was proved to name the own address, another one, or a value that is not an
   address) ends the automatic publish for that scope for good.
-- **A top-up after a credits refusal.** A completed top-up of the identity in the wallet whose
-  write Platform refused for credits grants one more write in the run (MO-1236's credits
-  criterion, Roman 2026-12-28). The one signal, `HolderIdentityTopUpDidComplete`, is posted where
-  a top-up the holder made completes: the identity's Top Up (`IdentityTopUpViewModel`: My Profile's
-  Top Up, which the credits banner opens, and Internal Transfer to the identity), a Send to the
-  identity from Core, Platform or Shielded funds, and a stuck top-up the holder resumes from its
-  asset lock. Every announcing site names its `IdentityTopUpDidComplete.Origin`, and one exhaustive
-  switch decides; the signal is matched by identity, network and wallet. A top-up another
-  operation makes for itself (a registration, a name purchase) funds that operation and gives no
-  retry. A top-up that completes while that identity's write runs is applied when the write ends,
-  since its refusal may predate the credits. The grant holds only while the record and the wallet
-  were not cleared since the refusal (its ticket), checked when the write is decided; the next
-  attempt uses it up, and one that signs nothing keeps it. At most one write per completed
-  top-up; never after a write whose outcome is not known or a refusal for another reason.
+- **A rise of the credits after a credits refusal.** After a write Platform refused for credits,
+  any rise of that identity's credits the app sees, in the refusal's wallet, allows one more
+  write in the run (MO-1236's credits criterion, Roman 2026-12-28). Whatever added the credits
+  counts — the Top Up the credits banner opens, a Send, a top-up that ended «sent, not confirmed»
+  and landed later, a resumed lock — and the rule lives in one place: the publisher compares the
+  credits `DWCurrentUserIdentityInfo` holds for the identity with those seen before the refused
+  write, on every tick (each read of the credits posts the registration status, which ticks it)
+  and after its own reads from Platform, every 60 s five times and hourly after that while the
+  refusal waits. Credits not known before the write make the next ones seen the baseline. The
+  grant holds only while the record and the wallet were not cleared since the refusal (its
+  ticket), checked when the write is decided; only a signed write uses it up. At most one write
+  per rise; never after a write whose outcome is not known or a refusal for another reason.
 - **The reading fence.** A read or write takes a ticket from the record before its first `await`.
   Every record write after an `await` (the mark, the last known state, the credits message set and
   cleared) is a no-op once the record or the scope's wallet was cleared since the ticket. A reading

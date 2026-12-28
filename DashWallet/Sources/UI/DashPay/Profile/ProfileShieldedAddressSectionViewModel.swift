@@ -39,24 +39,25 @@ struct ProfileShieldedAddressDisplayState: Equatable {
 /// available, not known, then the profile's state.
 enum ProfileShieldedAddressDisplay {
     /// `savingProfile` is the opening's wait for an Edit Profile save of the scope's identity or for the scope's
-    /// automatic write.
-    static func make(read: ProfileShieldedAddressReadResult?, network: Network?,
-                     savingProfile: Bool = false) -> ProfileShieldedAddressDisplayState {
+    /// automatic write. `publishesByItself`: the app will still add the address (no auto-publish mark, a network it
+    /// runs on); without it a profile with no address is «Not published», not «Not published yet».
+    static func make(read: ProfileShieldedAddressReadResult?, network: Network?, savingProfile: Bool = false,
+                     publishesByItself: Bool = true) -> ProfileShieldedAddressDisplayState {
         if savingProfile { return state(.updatingProfile, Texts.updatingProfile, progress: true) }
         guard let read else { return state(.checking, Texts.checking, progress: true) }
         switch read {
         case .notReady: return state(.notReady, Texts.notReady)
         case .unsupported: return state(.notAvailable, Texts.notAvailable)
         case .notKnown: return notKnown
-        case .reading(let reading): return profileState(reading, network: network)
+        case .reading(let reading): return profileState(reading, network: network, publishesByItself: publishesByItself)
         }
     }
 
     /// The profile's own state, once nothing ranked above it applies.
-    private static func profileState(_ reading: ShieldedAddressReading,
-                                     network: Network?) -> ProfileShieldedAddressDisplayState {
+    private static func profileState(_ reading: ShieldedAddressReading, network: Network?,
+                                     publishesByItself: Bool) -> ProfileShieldedAddressDisplayState {
         switch reading.address {
-        case .none: return state(.notPublished, Texts.notPublished)
+        case .none: return state(.notPublished, publishesByItself ? Texts.notPublished : Texts.notPublishedByItself)
         case .own: return state(.published, Texts.published)
         case .other(let bytes):
             guard let network,
@@ -88,6 +89,9 @@ enum ProfileShieldedAddressDisplay {
                                      comment: "DashPay › My profile › Shielded address on profile: status when the identity's own shielded balance (Identity Shielded, a product name) is not set up yet, so there is no address to publish.")
         static let notAvailable = String(localized: "Not available on this network yet",
                                          comment: "DashPay › My profile › Shielded address on profile: status when the current Dash network does not support a shielded address on a profile yet.")
+        static let notPublishedByItself = String(
+            localized: "Not published",
+            comment: "DashPay › My profile › Shielded address on profile: status, an adjective: the profile shows no shielded address, and the app will not add one by itself (it saw an address on this profile before, or it does not publish on this network).")
         static let notPublished = String(localized: "Not published yet", comment: "DashPay › My profile › Shielded address on profile: status: the profile shows no shielded address yet; the app adds it by itself, so «yet» says it will come.")
         static let published = String(localized: "Published", comment: "DashPay › My profile › Shielded address on profile: status, an adjective: the profile shows this identity's shielded address.")
         static let another = String(localized: "Another address is published", comment: "DashPay › My profile › Shielded address on profile: status: the profile shows a shielded address that is not this identity's main one; a short form of it is shown under the status.")
@@ -113,6 +117,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     private let store: ProfileShieldedAddressStore
     private let reader: ProfileShieldedAddressStateReading
     private let clock: ProfileShieldedAddressClock
+    /// Whether the app will still add the scope's address by itself.
+    private let publishesByItself: (IdentityShieldedScope) -> Bool
 
     /// The scope this opening reads and decides for; nil while the active identity's scope is not resolved.
     private var scope: IdentityShieldedScope?
@@ -145,8 +151,10 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
 
     init(store: ProfileShieldedAddressStore, reader: ProfileShieldedAddressStateReading,
          readiness: AnyPublisher<Void, Never>, clock: ProfileShieldedAddressClock? = nil,
-         editProfileSaves: AnyPublisher<[Identifier], Never> = Just([]).eraseToAnyPublisher()) {
+         editProfileSaves: AnyPublisher<[Identifier], Never> = Just([]).eraseToAnyPublisher(),
+         publishesByItself: @escaping (IdentityShieldedScope) -> Bool = { _ in true }) {
         self.store = store
+        self.publishesByItself = publishesByItself
         self.reader = reader
         self.clock = clock ?? SystemProfileShieldedAddressClock()
         display = ProfileShieldedAddressDisplay.make(read: nil, network: nil)
@@ -178,7 +186,10 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             store: coordinator.profileShieldedAddress,
             reader: PlatformAddressSyncCoordinator.liveProfileShieldedAddressReader(),
             readiness: coordinator.identityShielded.$state.map { _ in () }.eraseToAnyPublisher(),
-            editProfileSaves: DWProfileUpdateCoordinator.shared.$editProfileSaves.eraseToAnyPublisher())
+            editProfileSaves: DWProfileUpdateCoordinator.shared.$editProfileSaves.eraseToAnyPublisher(),
+            publishesByItself: { [record = ProfileShieldedAddressPublishRecord(defaults: .standard)] scope in
+                ProfileShieldedAutoPublishDecision.runsOn(scope) && !record.isMarked(scope)
+            })
     }
 
     /// A new opening reads, or first waits for a profile write of the scope that is still running.
@@ -427,7 +438,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     private func refresh() {
         let next = ProfileShieldedAddressDisplay.make(read: read,
                                                       network: scope.flatMap(ProfileShieldedAddressReader.network(of:)),
-                                                      savingProfile: isWaiting)
+                                                      savingProfile: isWaiting,
+                                                      publishesByItself: scope.map(publishesByItself) ?? true)
         if next.kind != shownKind, let openedAt {
             shownKind = next.kind
             let elapsed = String(format: "%.1f", clock.now.timeIntervalSince(openedAt))

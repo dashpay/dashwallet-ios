@@ -64,7 +64,10 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         autoPublish: .init(
             reader: reader, record: record, profileCoordinator: profileCoordinator,
             hasRegisteredUsername: { [unowned self] _ in self.hasUsername },
+            identityCredits: { [unowned self] _ in self.credits },
             log: { [unowned self] in self.lines.append($0) }))
+    /// The identity's credits as the app sees them.
+    private var credits: UInt64?
 
     override func setUp() {
         super.setUp()
@@ -191,7 +194,8 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         section.onDisappear()
     }
 
-    func testACompletedTopUpAfterACreditsRefusalWritesOnceMore() async throws {
+    func testARiseOfTheCreditsTheAppSeesAfterACreditsRefusalWritesOnceMore() async throws {
+        credits = 100
         setScope(network: IdentityShieldedScope.networkKey(.testnet))
         writer.error = PlatformWalletError.consensusRejection(
             PlatformConsensusError(code: PlatformConsensusCode.identityInsufficientBalance, kind: .state), "reworded")
@@ -201,21 +205,18 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         XCTAssertTrue(record.hasCreditsMessage(scope))
         writer.error = nil
         reader.results = [reader.fallback, .reading(ShieldedAddressReading(address: .own, profileExists: true))]
-        // A top-up another operation made for itself (a registration, a name purchase) funds that operation.
-        IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
-                                 balanceAfter: 1_000_000, suppliedCredits: 1_000_000).post(to: center)
+        // Every read of the identity's credits posts the registration status; with no rise nothing is written.
+        center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
         await settle()
-        XCTAssertEqual(writer.writes.count, 1, "another operation's top-up led to a retry")
-        IdentityTopUpDidComplete.announceWithoutBalance(walletId: walletId, network: scope.network,
-                                                        identityId: scope.identityId, origin: .holderSend,
-                                                        center: center)
+        XCTAssertEqual(writer.writes.count, 1, "a credits read with no rise led to a retry")
+        credits = 150
+        center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
         await settle()
-        XCTAssertEqual(writer.writes.count, 2, "the holder's completed top-up did not lead to a retry")
-        IdentityTopUpDidComplete.announceWithoutBalance(walletId: walletId, network: scope.network,
-                                                        identityId: scope.identityId, origin: .holderSend,
-                                                        center: center)
+        XCTAssertEqual(writer.writes.count, 2, "the rise of the credits did not lead to a retry")
+        credits = 400
+        center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
         await settle()
-        XCTAssertEqual(writer.writes.count, 2, "a top-up after a written retry wrote again")
+        XCTAssertEqual(writer.writes.count, 2, "a rise after a written retry wrote again")
     }
 
     func testTheEndOfAPendingSaveTicks() async {

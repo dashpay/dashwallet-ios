@@ -122,13 +122,10 @@ private final class FakeShieldedSpendSDK: ShieldedSpendSDK {
         throw PlatformWalletError.shieldedPlanChanged("not exercised")
     }
 
-    /// The pool top-up refuses unless a test lets it complete.
-    var poolTopUpCompletes = false
-
     func shieldedIdentityTopUpFromPool(
         account: UInt32, identityId: Data, amount: UInt64, plan: ShieldedSpendPlan?
     ) async throws {
-        guard poolTopUpCompletes else { throw PlatformWalletError.shieldedPlanChanged("not exercised") }
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
     }
 }
 
@@ -147,8 +144,7 @@ final class ShieldedTransferCoordinatorAccountTests: XCTestCase {
         _ sdk: FakeShieldedSpendSDK,
         authorize: @escaping @MainActor () async throws -> Void = {},
         spendOutcome: (@MainActor () -> Void)? = nil,
-        gate: RecordingSpendGate? = nil,
-        liveSpendScope: ShieldedTransferCoordinator.LiveSpendScope? = nil
+        gate: RecordingSpendGate? = nil
     ) throws -> ShieldedTransferCoordinator {
         let gate = gate ?? RecordingSpendGate()
         let suite = "ShieldedTransferCoordinatorAccountTests.\(UUID().uuidString)"
@@ -159,7 +155,6 @@ final class ShieldedTransferCoordinatorAccountTests: XCTestCase {
             failureStore: AssetLockFailureStore(defaults: defaults),
             authorize: authorize,
             spendSDK: sdk,
-            liveSpendScope: liveSpendScope,
             spendOutcome: spendOutcome,
             spendGate: gate)
     }
@@ -405,31 +400,6 @@ final class ShieldedTransferCoordinatorAccountTests: XCTestCase {
                     sdk.spends, [expectedSpend(route, account: identityAccount)], "\(route): the second confirm sends")
                 XCTAssertEqual(coordinator.phase, .success, "\(route)")
             }
-        }
-    }
-
-    // MARK: - A Send of Shielded funds to an identity is a top-up the holder made
-
-    func testACompletedPoolTopUpOfAnIdentityIsAnnouncedAsTheHoldersTopUpAndAFailedOneIsNot() async throws {
-        let identity = Data(repeating: 9, count: 32)
-        for completes in [true, false] {
-            let sdk = FakeShieldedSpendSDK()
-            sdk.poolTopUpCompletes = completes
-            let coordinator = try makeCoordinator(
-                sdk, liveSpendScope: .init(managerInstance: ObjectIdentifier(sdk), network: "1"))
-            var events: [String] = []
-            let observer = NotificationCenter.default.addObserver(
-                forName: HolderIdentityTopUpDidComplete.name, object: nil, queue: nil
-            ) { note in
-                HolderIdentityTopUpDidComplete(notification: note).map {
-                    events.append("\($0.walletId.hexEncodedString())/\($0.network)/\($0.identityId.hexEncodedString())")
-                }
-            }
-            await coordinator.performIdentityTopUpFromPool(amountCredits: 2_000_000, identityId: identity)
-            NotificationCenter.default.removeObserver(observer)
-            let expected = completes
-                ? ["\(sdk.walletId.hexEncodedString())/1/\(identity.hexEncodedString())"] : []
-            XCTAssertEqual(events, expected, "completes=\(completes)")
         }
     }
 }

@@ -78,6 +78,10 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
     /// When set, only this identity has a username.
     private var usernameIdentity: Data?
     private var otherWrite = false
+    /// The identity's credits as the app sees them; a read from Platform makes `creditsOnPlatform` the seen value.
+    private var credits: UInt64?
+    private var creditsOnPlatform: UInt64?
+    private var creditsReads = 0
     private var lines: [String] = []
 
     private lazy var autoPublisher = ProfileShieldedAddressAutoPublisher(
@@ -85,8 +89,15 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         sources: .init(hasRegisteredUsername: { [unowned self] scope in
                            self.hasUsername && (self.usernameIdentity.map { $0 == scope.identityId } ?? true)
                        },
-                       isOtherWriteInFlight: { [unowned self] in self.otherWrite }),
+                       isOtherWriteInFlight: { [unowned self] in self.otherWrite },
+                       identityCredits: { [unowned self] _ in self.credits },
+                       readIdentityCredits: { [unowned self] _ in self.readCredits() }),
         log: { [unowned self] in self.lines.append($0) })
+
+    private func readCredits() {
+        creditsReads += 1
+        if let creditsOnPlatform { credits = creditsOnPlatform }
+    }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suite)
@@ -465,7 +476,9 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         return ProfileShieldedAddressAutoPublisher(
             store: store, reader: reader, record: record, clock: clock,
             sources: .init(hasRegisteredUsername: { [unowned self] _ in self.hasUsername },
-                           isOtherWriteInFlight: { [unowned self] in self.otherWrite }),
+                           isOtherWriteInFlight: { [unowned self] in self.otherWrite },
+                           identityCredits: { [unowned self] _ in self.credits },
+                           readIdentityCredits: { [unowned self] _ in self.readCredits() }),
             log: { [unowned self] in self.lines.append($0) })
     }
 
@@ -499,206 +512,230 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 2, "the next run did not try again")
     }
 
-    // MARK: - A completed top-up after a credits refusal
+    // MARK: - A rise of the identity's credits after a credits refusal (Roman, 2026-12-28)
 
-    private func topUp(_ scope: IdentityShieldedScope, wallet: Data? = nil) async {
-        autoPublisher.topUpCompleted(walletId: wallet ?? scope.walletId, network: scope.network,
-                                     identityId: scope.identityId)
-        await settle()
+    func testOneRiseOfTheCreditsAfterACreditsRefusalAllowsOneMoreWrite() async {
+        let active = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        XCTAssertEqual(store.executions, [active])
+        credits = 150
+        await tick()
+        XCTAssertEqual(store.executions, [active, active], "the rise did not lead to a retry")
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsRose attempt given back"))
+        credits = 300
+        await tick(3)
+        XCTAssertEqual(store.executions.count, 2, "a later rise after a written retry wrote again")
     }
 
-    func testACompletedTopUpAfterACreditsRefusalTriesOnceMoreInTheSameRun() async {
+    func testNoRiseOfTheCreditsGivesNoRetry() async {
+        let active = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits]
+        await tick()
+        for _ in 0..<3 {
+            await pass(60)
+            await tick()
+        }
+        credits = 90
+        await tick()
+        XCTAssertEqual(store.executions, [active], "a retry without a rise of the credits")
+    }
+
+    func testEachRiseAllowsOneWriteAndASecondRefusalWaitsForTheNextRise() async {
+        let active = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits, .refusedCredits, .published]
+        await tick()
+        credits = 110
+        await tick(3)
+        XCTAssertEqual(store.executions.count, 2, "one rise gave more than one write")
+        await tick()
+        XCTAssertEqual(store.executions.count, 2)
+        credits = 120
+        await tick()
+        XCTAssertEqual(store.executions, [active, active, active])
+    }
+
+    /// Questions 1–3 of the review close by the one rule: whatever adds the credits — a top-up that ended «sent, not
+    /// confirmed» and landed later, a stuck top-up whose lock was already consumed, a Core Send from another of the
+    /// wallet's identities — the rise the app reads from Platform afterwards is what allows the write.
+    func testARiseThatLandsLaterIsSeenByTheCreditsReadsWhileTheRefusalWaits() async {
+        let active = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        XCTAssertEqual(creditsReads, 0)
+        creditsOnPlatform = 150
+        await pass(60)
+        XCTAssertEqual(creditsReads, 1, "the credits were not read again while the refusal waited")
+        XCTAssertEqual(store.executions, [active, active], "credits that landed later gave no retry")
+        await pass(60)
+        XCTAssertEqual(creditsReads, 1, "the credits were still read after the retry")
+    }
+
+    func testTheCreditsAreReadEverySixtySecondsFiveTimesThenHourly() async {
+        _ = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits]
+        await tick()
+        for _ in 0..<6 { await pass(60) }
+        XCTAssertEqual(creditsReads, 6)
+        XCTAssertEqual(clock.sleeps, [60, 60, 60, 60, 60, 3600, 3600], "the reads after the fifth did not wait an hour")
+    }
+
+    func testARiseDuringTheRefusedWriteCounts() async {
+        let active = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits, .published]
+        store.hold = true
+        await tick()
+        credits = 150
+        store.hold = false
+        store.release()
+        await settle()
+        XCTAssertEqual(store.executions, [active, active], "credits added during the refused write gave no retry")
+    }
+
+    func testCreditsNotKnownBeforeTheWriteMakeTheNextOnesSeenTheBaseline() async {
         let active = ready()
         store.outcomes = [.refusedCredits, .published]
         await tick()
-        await topUp(active)
-        XCTAssertEqual(store.executions, [active, active], "the top-up did not lead to a retry")
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH topUp attempt given back"))
-        await topUp(active)
+        credits = 100
         await tick()
-        XCTAssertEqual(store.executions.count, 2, "a second top-up after a written retry wrote again")
+        XCTAssertEqual(store.executions, [active], "the first credits seen were taken for a rise")
+        credits = 101
+        await tick()
+        XCTAssertEqual(store.executions, [active, active])
     }
 
-    func testEachCompletedTopUpAllowsOneWriteAndOnlyAfterACreditsRefusal() async {
-        let active = ready()
-        store.outcomes = [.refusedCredits, .refusedCredits, .published]
-        await tick()
-        await topUp(active)
-        await tick(3)
-        XCTAssertEqual(store.executions.count, 2, "one top-up gave more than one write")
-        await topUp(active)
-        XCTAssertEqual(store.executions.count, 3, "a top-up after a second credits refusal gave no retry")
-    }
-
-    func testATopUpGivesNoRetryAfterAnUnknownOutcomeOrAnotherRefusal() async {
+    func testARiseGivesNoRetryAfterAnUnknownOutcomeOrAnotherRefusal() async {
         for outcome: ProfileShieldedAddressAutomaticOutcome in [.refused, .notConfirmed, .published] {
             let publisher = freshPublisher()
             let active = ready()
+            credits = 100
             store.outcomes = [outcome]
             reader.results = [.notKnown]
             publisher.tick()
             await settle()
-            publisher.topUpCompleted(walletId: active.walletId, network: active.network,
-                                     identityId: active.identityId)
-            await settle()
+            credits = 500
             publisher.tick()
             await settle()
-            XCTAssertEqual(store.executions, [active], "\(outcome): a top-up led to a second write")
+            XCTAssertEqual(store.executions, [active], "\(outcome): a rise led to a second write")
             store.reset()
+            credits = nil
         }
     }
 
-    func testATopUpOfAnotherIdentityNetworkOrWalletGivesNoRetry() async {
+    func testARiseSeenInAnotherWalletOrIdentityGivesNoRetry() async {
         let active = ready()
+        credits = 100
         store.outcomes = [.refusedCredits, .published]
         await tick()
-        await topUp(scope(identity: 6))
-        await topUp(scope(network: .mainnet))
-        await topUp(active, wallet: Data(repeating: 2, count: 32))
+        // The same identity on another wallet of the device: its attempt is the run's used one, and the rise seen
+        // there is not the refused wallet's.
+        let otherWallet = IdentityShieldedScope(walletId: Data(repeating: 2, count: 32), network: active.network,
+                                                identityId: active.identityId, identityIndex: 0,
+                                                managerInstance: active.managerInstance)
+        store.scope = otherWallet
+        credits = 200
         await tick()
-        XCTAssertEqual(store.executions, [active])
-        await topUp(active)
-        XCTAssertEqual(store.executions, [active, active], "the refusal was used up by another scope's top-up")
+        _ = ready(scope(identity: 6))
+        credits = 300
+        await tick()
+        XCTAssertEqual(store.executions.filter { $0 == active || $0 == otherWallet }, [active])
     }
 
-    func testATopUpAfterAWipeOfTheWalletGivesNoRetry() async {
-        let active = ready()
-        store.outcomes = [.refusedCredits, .published]
-        await tick()
-        ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: active.walletId.hexEncodedString())
-        await topUp(active)
-        XCTAssertEqual(store.executions, [active], "a top-up after a wipe wrote again")
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH topUp ignored reason=cleared"))
-    }
-
-    func testAGrantWaitingWhenTheWalletOrTheDeviceIsWipedWritesNothing() async {
+    func testARiseAfterAWipeOfTheWalletOrTheDeviceGivesNoRetry() async {
         for wipeAll in [false, true] {
             let publisher = freshPublisher()
             let active = ready()
+            credits = 100
             store.outcomes = [.refusedCredits, .published]
             publisher.tick()
             await settle()
-            // The grant cannot be used at once: another profile write holds it.
-            otherWrite = true
-            publisher.topUpCompleted(walletId: active.walletId, network: active.network, identityId: active.identityId)
-            await settle()
             let wiper = ProfileShieldedAddressPublishRecord(defaults: defaults)
             if wipeAll { wiper.clearAll() } else { wiper.clear(walletIdHex: active.walletId.hexEncodedString()) }
-            otherWrite = false
+            credits = 200
             publisher.tick()
             await settle()
-            XCTAssertEqual(store.executions, [active], "wipeAll=\(wipeAll): a grant from before the wipe wrote")
+            XCTAssertEqual(store.executions, [active], "wipeAll=\(wipeAll): a rise after a wipe wrote")
             store.reset()
         }
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsRose ignored reason=cleared"))
     }
 
-    func testAWipeOfAnotherWalletKeepsTheRetry() async {
+    func testAGrantWaitingWhenTheWalletIsWipedWritesNothing() async {
         let active = ready()
+        credits = 100
         store.outcomes = [.refusedCredits, .published]
         await tick()
-        ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: String(repeating: "02", count: 32))
-        await topUp(active)
-        XCTAssertEqual(store.executions, [active, active], "another wallet's wipe blocked the retry")
-    }
-
-    func testATopUpThatCompletesWhileTheRefusedWriteRunsRetriesOnce() async {
-        let active = ready()
-        store.outcomes = [.refusedCredits, .refusedCredits, .published]
-        store.hold = true
+        otherWrite = true
+        credits = 200
         await tick()
-        await topUp(active)
-        XCTAssertEqual(store.executions, [active], "the top-up wrote while the attempt ran")
-        store.hold = false
-        store.release()
-        await settle()
-        XCTAssertEqual(store.executions, [active, active], "a top-up during the refused write gave no retry")
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH topUp attempt given back"))
-        // That retry was refused for credits too: the next top-up retries once more.
-        await topUp(active)
-        XCTAssertEqual(store.executions.count, 3)
-        await topUp(active)
+        ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: active.walletId.hexEncodedString())
+        otherWrite = false
         await tick()
-        XCTAssertEqual(store.executions.count, 3, "a top-up after a written retry wrote again")
-    }
-
-    func testATopUpBetweenTheDecisionAndTheWritesStartCountsForThatAttempt() async {
-        let active = ready()
-        store.outcomes = [.refusedCredits, .published]
-        // Decided, the attempt's task not started yet: the top-up lands in between.
-        autoPublisher.tick()
-        autoPublisher.topUpCompleted(walletId: active.walletId, network: active.network, identityId: active.identityId)
-        await settle()
-        XCTAssertEqual(store.executions, [active, active], "a top-up before the write started was lost")
+        XCTAssertEqual(store.executions, [active], "a grant from before the wipe wrote after it")
     }
 
     func testAGrantedAttemptThatSignsNothingKeepsItsGrantAndItsWipeFence() async {
-        let active = ready()
-        store.outcomes = [.refusedCredits, .notSent(.notDelivered), .published]
-        await tick()
-        await topUp(active)
-        XCTAssertEqual(store.executions.count, 2, "the grant did not lead to a write")
-        // Nothing was signed: the grant stands, still fenced by the refusal's ticket.
-        ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: active.walletId.hexEncodedString())
-        await pass(60)
-        await tick()
-        XCTAssertEqual(store.executions.count, 2, "a grant from before the wipe wrote after it")
-    }
-
-    func testAGrantedAttemptThatSignsNothingIsTriedAgainAndAPublishedOneLeavesNoGrant() async {
-        let active = ready()
-        store.outcomes = [.refusedCredits, .notSent(.notDelivered), .published]
-        await tick()
-        await topUp(active)
-        await pass(60)
-        await tick()
-        XCTAssertEqual(store.executions, [active, active, active], "a write that never left the wallet used the grant up")
-        await topUp(active)
-        await tick()
-        XCTAssertEqual(store.executions.count, 3)
-    }
-
-    func testAGrantedAttemptThatFindsAnAddressAlreadyThereKeepsItsGrantAndItsWipeFence() async {
-        for found in [ProfileShieldedAddressAutomaticOutcome.alreadyPublished, .anotherAddress] {
+        for found in [ProfileShieldedAddressAutomaticOutcome.notSent(.notDelivered), .alreadyPublished,
+                      .anotherAddress] {
             let publisher = freshPublisher()
             let active = ready()
+            credits = 100
             store.outcomes = [.refusedCredits, found, .published]
             publisher.tick()
             await settle()
-            publisher.topUpCompleted(walletId: active.walletId, network: active.network, identityId: active.identityId)
+            credits = 200
+            publisher.tick()
             await settle()
             XCTAssertEqual(store.executions.count, 2, "\(found)")
             ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: active.walletId.hexEncodedString())
+            clock.pass(60)
             publisher.tick()
             await settle()
             XCTAssertEqual(store.executions.count, 2, "\(found): a grant from before the wipe wrote after it")
             store.reset()
+            credits = nil
         }
     }
 
-    func testTopUpsFromTwoWalletsDuringTheAttemptKeepTheScopesOne() async {
+    func testAGrantedAttemptNotSentIsTriedAgainWithoutAnotherRise() async {
         let active = ready()
-        store.outcomes = [.refusedCredits, .published]
-        store.hold = true
+        credits = 100
+        store.outcomes = [.refusedCredits, .notSent(.notDelivered), .published]
         await tick()
-        await topUp(active)
-        await topUp(active, wallet: Data(repeating: 2, count: 32))
-        store.hold = false
-        store.release()
-        await settle()
-        XCTAssertEqual(store.executions, [active, active], "another wallet's top-up erased the scope wallet's one")
+        credits = 200
+        await tick()
+        await pass(60)
+        await tick()
+        XCTAssertEqual(store.executions, [active, active, active], "a write that never left the wallet used the grant up")
     }
 
-    func testATopUpDuringAnAttemptThatIsNotRefusedForCreditsGivesNothing() async {
+    func testARetryAfterARiseThatIsRefusedForAnotherReasonEndsTheMessage() async {
         let active = ready()
-        store.outcomes = [.refused]
-        store.hold = true
+        credits = 100
+        store.outcomes = [.refusedCredits, .refused]
         await tick()
-        await topUp(active)
-        store.hold = false
-        store.release()
-        await settle()
+        XCTAssertTrue(record.hasCreditsMessage(active))
+        credits = 200
         await tick()
-        XCTAssertEqual(store.executions, [active])
+        XCTAssertEqual(store.executions.count, 2)
+        XCTAssertFalse(record.hasCreditsMessage(active), "the message still promised a retry after the run's last write")
+    }
+
+    func testClosingTheMessageKeepsTheRetryARiseBrings() async {
+        let active = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        record.clearCreditsMessage(active)
+        credits = 200
+        await tick()
+        XCTAssertEqual(store.executions, [active, active], "closing the message cancelled the retry")
     }
 
     func testTheCreditsMessageEndsWithAnySignedOutcomeButANewCreditsRefusal() async {
@@ -719,35 +756,6 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
                            "\(outcome): the message promises a retry the run \(stays ? "has" : "no longer has")")
             store.reset()
         }
-    }
-
-    func testARetryAfterATopUpThatIsRefusedForAnotherReasonEndsTheMessage() async {
-        let active = ready()
-        store.outcomes = [.refusedCredits, .refused]
-        await tick()
-        XCTAssertTrue(record.hasCreditsMessage(active))
-        await topUp(active)
-        XCTAssertEqual(store.executions.count, 2)
-        XCTAssertFalse(record.hasCreditsMessage(active), "the message still promised a retry after the run's last write")
-    }
-
-    func testClosingTheMessageKeepsTheRetryATopUpBrings() async {
-        let active = ready()
-        store.outcomes = [.refusedCredits, .published]
-        await tick()
-        record.clearCreditsMessage(active)
-        await topUp(active)
-        XCTAssertEqual(store.executions, [active, active], "closing the message cancelled the retry")
-    }
-
-    func testATopUpBeforeAnyCreditsRefusalChangesNothing() async {
-        let active = ready()
-        await topUp(active)
-        XCTAssertTrue(store.executions.isEmpty, "a top-up alone started a write")
-        store.outcomes = [.refused]
-        await tick()
-        await topUp(active)
-        XCTAssertEqual(store.executions, [active])
     }
 
     func testACreditsRefusalThatEndsAfterAWipeRecordsNoMark() async {

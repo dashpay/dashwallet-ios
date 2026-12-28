@@ -57,9 +57,10 @@ struct ProfileShieldedAddressSection: View {
 private enum PreviewStates {
     typealias Texts = ProfileShieldedAddressDisplay.Texts
 
-    static func make(_ read: ProfileShieldedAddressReadResult?,
-                     savingProfile: Bool = false) -> ProfileShieldedAddressDisplayState {
-        ProfileShieldedAddressDisplay.make(read: read, network: .testnet, savingProfile: savingProfile)
+    static func make(_ read: ProfileShieldedAddressReadResult?, savingProfile: Bool = false,
+                     publishesByItself: Bool = true) -> ProfileShieldedAddressDisplayState {
+        ProfileShieldedAddressDisplay.make(read: read, network: .testnet, savingProfile: savingProfile,
+                                           publishesByItself: publishesByItself)
     }
 
     static func reading(_ address: ShieldedAddressReading.Address) -> ProfileShieldedAddressReadResult {
@@ -118,6 +119,10 @@ private struct PreviewSection: View {
 
 #Preview("Not published yet") {
     PreviewSection(state: PreviewStates.make(PreviewStates.reading(.none)))
+}
+
+#Preview("Not published, not by itself") {
+    PreviewSection(state: PreviewStates.make(PreviewStates.reading(.none), publishesByItself: false))
 }
 
 #Preview("Published") {

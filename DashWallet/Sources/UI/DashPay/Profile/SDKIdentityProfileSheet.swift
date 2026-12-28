@@ -767,8 +767,7 @@ final class IdentityTopUpViewModel: ObservableObject {
                 suppliedCredits: Self.suppliedCredits(amountDuffs: amountDuffs, source: source),
                 walletId: wallet.walletId,
                 network: network,
-                identityId: identityId,
-                origin: .holderTopUp)
+                identityId: identityId)
         }
         return balanceAfter
     }

@@ -152,6 +152,21 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sut.display.kind, .notPublished)
     }
 
+    func testAMarkedScopeWithNoAddressSaysNotPublishedAndAnUnmarkedOneNotPublishedYet() async {
+        for marked in [false, true] {
+            store.setScope(scope())
+            let sut = ProfileShieldedAddressSectionViewModel(
+                store: store, reader: sectionReader, readiness: readiness.eraseToAnyPublisher(), clock: clock,
+                editProfileSaves: saves.eraseToAnyPublisher(), publishesByItself: { _ in !marked })
+            sut.onAppear()
+            await settle()
+            sectionReader.answer(reading(.none))
+            await settle()
+            XCTAssertEqual(sut.display.status, marked ? "Not published" : "Not published yet")
+            sut.onDisappear()
+        }
+    }
+
     func testCheckAgainReadsAnew() async {
         let sut = await opened(.notKnown)
         XCTAssertTrue(sut.display.offersCheckAgain)

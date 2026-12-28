@@ -79,6 +79,17 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
         }
     }
 
+    func testNotPublishedWhenTheAppWillNotAddItByItselfSaysNotPublished() {
+        let state = ProfileShieldedAddressDisplay.make(read: reading(.none), network: .testnet, publishesByItself: false)
+        XCTAssertEqual(state.kind, .notPublished)
+        XCTAssertEqual(state.status, "Not published")
+        XCTAssertFalse(state.offersCheckAgain)
+        // Only a profile with no address reads it: the other states are what they are.
+        let published = ProfileShieldedAddressDisplay.make(read: reading(.own), network: .testnet,
+                                                           publishesByItself: false)
+        XCTAssertEqual(published.status, "Published")
+    }
+
     func testPublishedNeverShowsTheOwnAddressAndOffersNothing() {
         for read in [reading(.own), reading(.own)] {
             let state = make(read)
@@ -145,7 +156,7 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
 
     func testNoTextOfTheSectionNamesPublishRemoveOrReplace() {
         let texts = [Texts.title, Texts.checking, Texts.notKnown, Texts.updatingProfile, Texts.notReady,
-                     Texts.notAvailable, Texts.notPublished, Texts.published, Texts.another, Texts.anotherExplanation,
+                     Texts.notAvailable, Texts.notPublished, Texts.notPublishedByItself, Texts.published, Texts.another, Texts.anotherExplanation,
                      Texts.ownAccountExplanation, Texts.checkAgain]
         for text in texts {
             for verb in ["Publish ", "Remove", "Replace", "Top Up"] {

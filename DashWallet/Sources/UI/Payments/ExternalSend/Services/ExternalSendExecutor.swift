@@ -2703,8 +2703,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             // Announced as the wallet's own top-up, so Receive does not show the rise as received (ADR-0034).
             _ = try await IdentityTopUpDidComplete.announcing(
                 walletId: wallet.walletId, network: network, identityId: identityId,
-                suppliedCredits: lockDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
-                origin: .holderSend) {
+                suppliedCredits: lockDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
                 try await AssetLockInputLimit.mappingRefusal(check) {
                     try await wallet.topUpIdentityWithFunding(
                         identityId: identityId, amountDuffs: lockDuffs, accountIndex: 0)
@@ -3216,7 +3215,7 @@ struct LiveIdentityTopUpFromCredits: IdentityTopUpFromCreditsSending {
         // someone else's identity nothing in the wallet reads it.
         _ = try await IdentityTopUpDidComplete.announcing(
             walletId: wallet.walletId, network: network, identityId: identityId,
-            suppliedCredits: amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff, origin: .holderSend) {
+            suppliedCredits: amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
             try await IdentityCreditsTopUp().fromPlatform(
                 identityId: identityId, amountDuffs: amountDuffs, wallet: wallet, modelContainer: modelContainer,
                 destinationOwner: owner)

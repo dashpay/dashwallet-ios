@@ -356828,6 +356828,9 @@
         }
       }
     },
+    "Not published" : {
+      "comment" : "DashPay › My profile › Shielded address on profile: status, an adjective: the profile shows no shielded address, and the app will not add one by itself (it saw an address on this profile before, or it does not publish on this network)."
+    },
     "Not published yet" : {
       "comment" : "DashPay › My profile › Shielded address on profile: status: the profile shows no shielded address yet; the app adds it by itself, so «yet» says it will come."
     },

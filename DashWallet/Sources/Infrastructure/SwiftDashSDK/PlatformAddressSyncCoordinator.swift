@@ -242,7 +242,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     let profileShieldedAddress: ProfileShieldedAddressStore
     /// Publishes the active identity's shielded address on its profile by itself; ticked from the scope,
     /// Identity Shielded's and the store's state, the foreground, the registration status and the end of a
-    /// pending Edit Profile save; told of every completed top-up the holder made.
+    /// pending Edit Profile save, a credits change of the identity included.
     let profileShieldedAddressAutoPublisher: ProfileShieldedAddressAutoPublisher
     private var autoPublishObservers = Set<AnyCancellable>()
     #endif
@@ -322,16 +322,23 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         /// auto-publisher whether it carries the address.
         let profileCoordinator: DWProfileUpdateCoordinator
         let hasRegisteredUsername: @MainActor (IdentityShieldedScope) -> Bool
+        /// The identity's credits as the app last saw them, and a read of them from Platform.
+        let identityCredits: @MainActor (IdentityShieldedScope) -> UInt64?
+        let readIdentityCredits: @MainActor (IdentityShieldedScope) async -> Void
         let log: (String) -> Void
 
         init(reader: ProfileShieldedAddressStateReading, record: ProfileShieldedAddressPublishRecord,
              profileCoordinator: DWProfileUpdateCoordinator,
              hasRegisteredUsername: @escaping @MainActor (IdentityShieldedScope) -> Bool,
+             identityCredits: @escaping @MainActor (IdentityShieldedScope) -> UInt64? = { _ in nil },
+             readIdentityCredits: @escaping @MainActor (IdentityShieldedScope) async -> Void = { _ in },
              log: @escaping (String) -> Void = { DWLogger.log($0) }) {
             self.reader = reader
             self.record = record
             self.profileCoordinator = profileCoordinator
             self.hasRegisteredUsername = hasRegisteredUsername
+            self.identityCredits = identityCredits
+            self.readIdentityCredits = readIdentityCredits
             self.log = log
         }
 
@@ -347,7 +354,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     let info = DWCurrentUserIdentityInfo.shared
                     return hasRegisteredUsername(scope: scope, snapshotIdentityId: info.identityId,
                                                  usernames: info.usernames)
-                })
+                },
+                // The one place the app holds the identity's credits; every read of them posts
+                // `.DWDashPayRegistrationStatusUpdated`, which ticks the auto-publisher.
+                identityCredits: { scope in
+                    let snapshot = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
+                    return snapshot.identityId == scope.identityId ? snapshot.balanceCredits : nil
+                },
+                readIdentityCredits: { _ in await DWCurrentUserIdentityInfo.shared.refreshCurrentBalanceFromNetwork() })
         }
 
         /// The identity snapshot's usernames count only when the snapshot is of the scope's identity: after a switch
@@ -413,7 +427,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 hasRegisteredUsername: autoPublish.hasRegisteredUsername,
                 isOtherWriteInFlight: { [weak profileCoordinator] in
                     profileCoordinator?.isWriting == true || profileCoordinator?.savePending == true
-                }),
+                },
+                identityCredits: autoPublish.identityCredits,
+                readIdentityCredits: autoPublish.readIdentityCredits),
             log: autoPublish.log)
         #endif
         self.shieldedResolver = shieldedResolver
@@ -499,17 +515,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         for name in [UIApplication.didBecomeActiveNotification, .DWDashPayRegistrationStatusUpdated] {
             notificationCenter.publisher(for: name).sink { _ in tick() }.store(in: &autoPublishObservers)
         }
-        // A top-up the holder made, completed (posted on the main actor): a write refused for credits may be tried
-        // once more.
-        notificationCenter.publisher(for: HolderIdentityTopUpDidComplete.name)
-            .compactMap(HolderIdentityTopUpDidComplete.init(notification:))
-            .sink { [weak publisher = profileShieldedAddressAutoPublisher] event in
-                MainActor.assumeIsolated {
-                    publisher?.topUpCompleted(walletId: event.walletId, network: event.network,
-                                              identityId: event.identityId)
-                }
-            }
-            .store(in: &autoPublishObservers)
     }
 
     /// A reader of the active identity's profile over the host's SDK; the section reads through one of its own.

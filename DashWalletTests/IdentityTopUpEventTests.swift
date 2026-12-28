@@ -52,7 +52,6 @@ final class IdentityTopUpEventTests: XCTestCase {
             walletId: walletId,
             network: .testnet,
             identityId: identityId,
-            origin: .registration,
             center: center)
         return events
     }
@@ -60,7 +59,7 @@ final class IdentityTopUpEventTests: XCTestCase {
     private func announcing(_ topUp: () async throws -> UInt64) async rethrows -> UInt64 {
         try await IdentityTopUpDidComplete.announcing(
             walletId: walletId, network: .testnet, identityId: identityId,
-            suppliedCredits: 1_000_000_000, origin: .registration, center: center, inFlight: inFlight, topUp)
+            suppliedCredits: 1_000_000_000, center: center, inFlight: inFlight, topUp)
     }
 
     private var key: IdentityTopUpsInFlight.Key {
@@ -151,107 +150,5 @@ final class IdentityTopUpEventTests: XCTestCase {
 
     func testANotificationOfAnotherNameIsNotAnEvent() {
         XCTAssertNil(IdentityTopUpDidComplete(notification: Notification(name: .init("Other"))))
-    }
-
-    // MARK: - A top-up the holder made
-
-    func testOnlyACompletedTopUpTheHolderMadeAlsoPostsTheHolderEvent() async throws {
-        // Each holder event as its wallet, network and identity.
-        var holder: [String] = []
-        let observer = center.addObserver(forName: HolderIdentityTopUpDidComplete.name, object: nil, queue: nil) {
-            if let event = HolderIdentityTopUpDidComplete(notification: $0) {
-                holder.append("\(event.walletId.hexEncodedString())/\(event.network)/\(event.identityId.hexEncodedString())")
-            }
-        }
-        defer { center.removeObserver(observer) }
-        let network = IdentityShieldedScope.networkKey(.testnet)
-        let expected = "\(walletId.hexEncodedString())/\(network)/\(identityId.hexEncodedString())"
-        let origins: [IdentityTopUpDidComplete.Origin] = [.holderTopUp, .holderSend, .holderResume, .registration,
-                                                          .namePurchase]
-        for origin in origins {
-            holder.removeAll()
-            IdentityTopUpDidComplete.announce(balanceAfter: 5, suppliedCredits: 5, walletId: walletId,
-                                              network: .testnet, identityId: identityId, origin: origin, center: center)
-            XCTAssertEqual(holder, origin.isHolders ? [expected] : [], "\(origin)")
-            holder.removeAll()
-            IdentityTopUpDidComplete.announceWithoutBalance(walletId: walletId, network: network,
-                                                            identityId: identityId, origin: origin, center: center)
-            XCTAssertEqual(holder, origin.isHolders ? [expected] : [], "\(origin), no balance")
-        }
-        XCTAssertEqual(origins.filter(\.isHolders), [.holderTopUp, .holderSend, .holderResume])
-        // A failed or cancelled top-up posts nothing.
-        holder.removeAll()
-        IdentityTopUpDidComplete.announce(balanceAfter: nil, suppliedCredits: 5, walletId: walletId, network: .testnet,
-                                          identityId: identityId, origin: .holderTopUp, center: center)
-        _ = try? await IdentityTopUpDidComplete.announcing(
-            walletId: walletId, network: .testnet, identityId: identityId, suppliedCredits: 5, origin: .holderSend,
-            center: center, inFlight: inFlight) { throw Refused.byPlatform }
-        XCTAssertEqual(holder, [], "a failed top-up posted a holder event")
-        _ = try await IdentityTopUpDidComplete.announcing(
-            walletId: walletId, network: .testnet, identityId: identityId, suppliedCredits: 5, origin: .holderSend,
-            center: center, inFlight: inFlight) { 7 }
-        XCTAssertEqual(holder, [expected])
-    }
-
-    /// Every SDK call that raises an identity's credits runs inside `IdentityTopUpDidComplete.announcing` (which names
-    /// its origin), or is listed here, by file and call, with the reason it does not announce there.
-    func testEveryTopUpCallOfTheAppAnnouncesItsOriginOrIsListed() throws {
-        let calls = ["topUpIdentityWithFunding(", "topUpIdentityFromAddresses(", "shieldedIdentityTopUpFromPool(",
-                     "resumeTopUpWithAssetLock(", "topUpExternalIdentityWithFunding(", "resumeTopUpToRecordedRecipient("]
-        let unannounced: [String: [String: Int]] = [
-            // `IdentityTopUpViewModel.executeTopUp`'s Core route, inside `topUp` (`.holderTopUp`); and
-            // `IdentityTopUpFromAddresses.recordedTopUp`, reached from that `topUp` and from `IdentityCreditsTopUp`, whose
-            // callers announce (the view model with `.holderTopUp`, the Platform Send with `.holderSend`).
-            "SDKIdentityProfileSheet.swift": ["topUpIdentityWithFunding(": 1, "topUpIdentityFromAddresses(": 1],
-            // The pool Send announces with `announceWithoutBalance(.holderSend)` after the call; the SDK protocol
-            // forwarder only passes the call on.
-            "ShieldedTransferCoordinator.swift": ["shieldedIdentityTopUpFromPool(": 3],
-            // Someone else's identity: nothing of this wallet reads it.
-            "ExternalSendExecutor.swift": ["topUpExternalIdentityWithFunding(": 1],
-            // The holder's resumes without a balance to announce (no lock row; a lock that records its identity)
-            // announce with `announceWithoutBalance(.holderResume)` after the call.
-            "AssetLockRecoveryService.swift": ["resumeTopUpWithAssetLock(": 1, "resumeTopUpToRecordedRecipient(": 1],
-        ]
-        var found: [String: [String: Int]] = [:]
-        for (name, lines) in try sourceFiles() {
-            for (index, line) in lines.enumerated() {
-                let code = line.trimmingCharacters(in: .whitespaces)
-                guard !code.hasPrefix("//"), !code.hasPrefix("func "),
-                      let call = calls.first(where: { code.contains("." + $0) }) else { continue }
-                // Inside an `announcing` closure: the closure opens on one of the few lines before the call.
-                let opened = lines[max(0, index - 8)..<index].contains { $0.contains("IdentityTopUpDidComplete.announcing(") }
-                if !opened { found[name, default: [:]][call, default: 0] += 1 }
-            }
-        }
-        XCTAssertEqual(found, unannounced, "a top-up call that neither announces its origin nor is listed")
-    }
-
-    /// Each announcing site names the origin it is: only the holder's Top Up and Sends bring the publish's retry.
-    func testEachAnnouncingSiteNamesItsOrigin() throws {
-        let files = try sourceFiles()
-        func origins(_ name: String) -> [String] {
-            (files[name] ?? []).compactMap { line in
-                line.range(of: #"origin: \.[a-zA-Z]+"#, options: .regularExpression).map { String(line[$0]) }
-            }
-        }
-        XCTAssertEqual(origins("SDKIdentityProfileSheet.swift"), ["origin: .holderTopUp"])
-        XCTAssertEqual(origins("ExternalSendExecutor.swift"), ["origin: .holderSend", "origin: .holderSend"])
-        XCTAssertEqual(origins("ShieldedTransferCoordinator.swift"), ["origin: .holderSend"])
-        XCTAssertEqual(origins("DWIdentityRegistrationCoordinator.swift"),
-                       ["origin: .registration", "origin: .registration", "origin: .namePurchase"])
-        XCTAssertEqual(origins("AssetLockRecoveryService.swift"),
-                       ["origin: .holderResume", "origin: .holderResume", "origin: .holderResume"])
-    }
-
-    /// The app's Swift sources by file name, as lines.
-    private func sourceFiles() throws -> [String: [String]] {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let sources = root.appendingPathComponent("DashWallet/Sources")
-        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
-        var files: [String: [String]] = [:]
-        for case let url as URL in enumerator where url.pathExtension == "swift" {
-            files[url.lastPathComponent] = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
-        }
-        return files
     }
 }
