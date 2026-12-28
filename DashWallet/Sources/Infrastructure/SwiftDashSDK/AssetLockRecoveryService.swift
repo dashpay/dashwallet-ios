@@ -885,11 +885,22 @@ struct AssetLockRecoveryService {
             txidWire: txidWire, vout: vout, walletIdHex: walletIdHex,
             retryUnverifiedConsumption: retryUnverifiedConsumption
         ) {
+            // The identity the lock records, read before the resume: the holder resumed a top-up of it.
+            let recipient = SwiftDashSDKHost.shared.modelContainer.flatMap {
+                try? Self.persistedLock(txidWire: txidWire, vout: vout, in: $0.mainContext)?.identityRecipient
+            }
             do {
                 _ = try await wallet.resumeTopUpToRecordedRecipient(outPointTxid: txidWire, outPointVout: vout)
             } catch PlatformWalletError.assetLockRecipientUnknown(let detail, let payment) {
                 DWLogger.log("LOCK-RETRY: unbound top-up refused, the lock records no identity to pay")
                 throw PlatformWalletError.assetLockRecipientUnknown(detail, payment: payment)
+            }
+            // Not announced as IdentityTopUpDidComplete: the lock may pay someone else's identity. For the own
+            // identity it is a top-up the holder made; another identity's matches no refusal of this wallet.
+            if let recipient, let network = SwiftDashSDKHost.shared.runningNetwork {
+                IdentityTopUpDidComplete.announceWithoutBalance(
+                    walletId: wallet.walletId, network: IdentityShieldedScope.networkKey(network),
+                    identityId: recipient, origin: .holderResume)
             }
         }
     }

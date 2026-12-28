@@ -644,7 +644,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 2, "a grant from before the wipe wrote after it")
     }
 
-    func testAGrantedAttemptThatSignsNothingIsTriedAgainWithoutAnotherTopUp() async {
+    func testAGrantedAttemptThatSignsNothingIsTriedAgainAndAPublishedOneLeavesNoGrant() async {
         let active = ready()
         store.outcomes = [.refusedCredits, .notSent(.notDelivered), .published]
         await tick()

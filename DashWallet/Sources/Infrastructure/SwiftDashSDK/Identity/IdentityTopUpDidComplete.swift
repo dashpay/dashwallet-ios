@@ -119,11 +119,12 @@ struct IdentityTopUpDidComplete: Equatable {
 }
 
 /// Posted once after a top-up the holder made of an identity completed: the identity's Top Up
-/// (`IdentityTopUpViewModel`: My Profile's Top Up and Internal Transfer to the identity) and a Send to an identity
-/// from Core, Platform or Shielded funds (`ExternalSendExecutor`, `ShieldedTransferCoordinator`). Posted only by
-/// `IdentityTopUpDidComplete.announce` / `announceWithoutBalance`, for an `Origin` the holder made. The automatic publish of the
-/// shielded address reads it as «credits were added», so a write refused for credits may be tried once more. A
-/// top-up another operation makes for itself (a registration, a name purchase, a recovery) does not post it: those
+/// (`IdentityTopUpViewModel`: My Profile's Top Up and Internal Transfer to the identity), a Send to an identity
+/// from Core, Platform or Shielded funds (`ExternalSendExecutor`, `ShieldedTransferCoordinator`), and a stuck top-up
+/// the holder resumed from its asset lock (`AssetLockRecoveryService.retry`). Posted only by
+/// `IdentityTopUpDidComplete.announce` / `announceWithoutBalance`, for an `Origin` the holder made. The automatic
+/// publish of the shielded address reads it as «credits were added», so a write refused for credits may be tried once
+/// more. A top-up another operation makes for itself (a registration, a name purchase) does not post it: those
 /// credits fund that operation. Always posted on the main actor.
 struct HolderIdentityTopUpDidComplete: Equatable {
     static let name = Notification.Name("HolderIdentityTopUpDidComplete")

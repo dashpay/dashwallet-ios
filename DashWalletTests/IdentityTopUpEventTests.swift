@@ -208,8 +208,8 @@ final class IdentityTopUpEventTests: XCTestCase {
             "ShieldedTransferCoordinator.swift": ["shieldedIdentityTopUpFromPool(": 3],
             // Someone else's identity: nothing of this wallet reads it.
             "ExternalSendExecutor.swift": ["topUpExternalIdentityWithFunding(": 1],
-            // The holder's resume without a lock row announces with `announceWithoutBalance(.holderResume)` after the
-            // call; a resume of someone else's identity.
+            // The holder's resumes without a balance to announce (no lock row; a lock that records its identity)
+            // announce with `announceWithoutBalance(.holderResume)` after the call.
             "AssetLockRecoveryService.swift": ["resumeTopUpWithAssetLock(": 1, "resumeTopUpToRecordedRecipient(": 1],
         ]
         var found: [String: [String: Int]] = [:]
@@ -239,7 +239,8 @@ final class IdentityTopUpEventTests: XCTestCase {
         XCTAssertEqual(origins("ShieldedTransferCoordinator.swift"), ["origin: .holderSend"])
         XCTAssertEqual(origins("DWIdentityRegistrationCoordinator.swift"),
                        ["origin: .registration", "origin: .registration", "origin: .namePurchase"])
-        XCTAssertEqual(origins("AssetLockRecoveryService.swift"), ["origin: .holderResume", "origin: .holderResume"])
+        XCTAssertEqual(origins("AssetLockRecoveryService.swift"),
+                       ["origin: .holderResume", "origin: .holderResume", "origin: .holderResume"])
     }
 
     /// The app's Swift sources by file name, as lines.
