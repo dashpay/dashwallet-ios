@@ -75,11 +75,12 @@ and that every write after an `await` checks against a wipe ticket.
   address) ends the automatic publish for that scope for good.
 - **A top-up after a credits refusal.** A completed top-up of the identity in the wallet whose
   write Platform refused for credits grants one more write in the run (MO-1236's credits
-  criterion, Roman 2026-12-28). The one signal is the holder's own Top Up completing
-  (`IdentityTopUpViewModel`: My Profile's Top Up, which the credits banner opens, and Internal
-  Transfer to the identity), posted as `IdentityTopUpDidComplete` with source `identityTopUp`; it
-  is matched by identity, network and wallet. A top-up another operation makes for itself (a
-  registration, a name purchase, a recovery, a send) funds that operation and gives no retry. A top-up that
+  criterion, Roman 2026-12-28). The one signal, `HolderIdentityTopUpDidComplete`, is posted where
+  a top-up the holder made completes: the identity's Top Up (`IdentityTopUpViewModel`: My Profile's
+  Top Up, which the credits banner opens, and Internal Transfer to the identity) and a Send of
+  Shielded funds to the identity (`performIdentityTopUpFromPool`); it is matched by identity,
+  network and wallet. A top-up another operation makes for itself (a registration, a name
+  purchase, a recovery) funds that operation and gives no retry. A top-up that
   completes while that identity's write runs is applied when the write ends, since its refusal
   may predate the credits. The grant holds only while the record and the wallet were not cleared
   since the refusal (its ticket), checked when the write is decided, and the next attempt uses it
@@ -98,8 +99,9 @@ and that every write after an `await` checks against a wipe ticket.
 - **The credits message.** A refusal for credits sets the scope's credits message in the record.
   It is an inline banner in the content of Home and My Profile, not a modal: it presents nothing
   by itself, stays until the holder closes it or it no longer applies (the address read as
-  published or another address read, another identity, wallet or network becomes the session's,
-  a wipe) and survives a restart. It is not announced to VoiceOver when it appears by itself. Its
+  published or another address read, a later automatic write that ends any other signed way than
+  a new credits refusal, another identity, wallet or network becomes the session's, a wipe) and
+  survives a restart. Closing it does not cancel a retry a later top-up brings. It is not announced to VoiceOver when it appears by itself. Its
   Top Up opens the identity's existing Top Up: in place on My Profile, and from Home by opening
   My Profile with it.
 

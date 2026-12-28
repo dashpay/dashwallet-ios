@@ -17,24 +17,13 @@ struct IdentityTopUpDidComplete: Equatable {
     let balanceAfter: UInt64
     /// The credits handed to the transition, the most it can have added.
     let suppliedCredits: UInt64
-    /// Which flow made the top-up.
-    let source: Source
 
-    /// The flow behind a top-up: the holder's own Top Up (`IdentityTopUpViewModel`), or a top-up another
-    /// operation makes for itself (a registration, a name purchase, a recovery, a send).
-    enum Source: Equatable {
-        case identityTopUp
-        case other
-    }
-
-    init(walletId: Data, network: Network, identityId: Data, balanceAfter: UInt64, suppliedCredits: UInt64,
-         source: Source = .other) {
+    init(walletId: Data, network: Network, identityId: Data, balanceAfter: UInt64, suppliedCredits: UInt64) {
         self.walletId = walletId
         self.network = network
         self.identityId = identityId
         self.balanceAfter = balanceAfter
         self.suppliedCredits = suppliedCredits
-        self.source = source
     }
 
     init?(notification: Notification) {
@@ -56,13 +45,12 @@ struct IdentityTopUpDidComplete: Equatable {
         walletId: Data,
         network: Network,
         identityId: Data,
-        source: Source = .other,
         center: NotificationCenter = .default
     ) {
         guard let balanceAfter else { return }
         IdentityTopUpDidComplete(
             walletId: walletId, network: network, identityId: identityId,
-            balanceAfter: balanceAfter, suppliedCredits: suppliedCredits, source: source)
+            balanceAfter: balanceAfter, suppliedCredits: suppliedCredits)
             .post(to: center)
     }
 
@@ -90,3 +78,35 @@ struct IdentityTopUpDidComplete: Equatable {
         return balanceAfter
     }
 }
+
+/// Posted once after a top-up the holder made of an identity completed: the identity's Top Up
+/// (`IdentityTopUpViewModel`: My Profile's Top Up and Internal Transfer to the identity) and a Send of Shielded
+/// funds to an identity (`ShieldedTransferCoordinator.performIdentityTopUpFromPool`). The automatic publish of the
+/// shielded address reads it as «credits were added», so a write refused for credits may be tried once more. A
+/// top-up another operation makes for itself (a registration, a name purchase, a recovery) does not post it: those
+/// credits fund that operation. Always posted on the main actor.
+struct HolderIdentityTopUpDidComplete: Equatable {
+    static let name = Notification.Name("HolderIdentityTopUpDidComplete")
+
+    let walletId: Data
+    /// The network as `IdentityShieldedScope.networkKey` writes it.
+    let network: String
+    let identityId: Data
+
+    init?(notification: Notification) {
+        guard notification.name == Self.name, let event = notification.object as? Self else { return nil }
+        self = event
+    }
+
+    init(walletId: Data, network: String, identityId: Data) {
+        self.walletId = walletId
+        self.network = network
+        self.identityId = identityId
+    }
+
+    @MainActor
+    func post(to center: NotificationCenter = .default) {
+        center.post(name: Self.name, object: self)
+    }
+}
+

@@ -755,8 +755,12 @@ final class IdentityTopUpViewModel: ObservableObject {
                 suppliedCredits: Self.suppliedCredits(amountDuffs: amountDuffs, source: source),
                 walletId: wallet.walletId,
                 network: network,
-                identityId: identityId,
-                source: .identityTopUp)
+                identityId: identityId)
+            if balanceAfter != nil {
+                HolderIdentityTopUpDidComplete(walletId: wallet.walletId,
+                                               network: IdentityShieldedScope.networkKey(network),
+                                               identityId: identityId).post()
+            }
         }
         return balanceAfter
     }

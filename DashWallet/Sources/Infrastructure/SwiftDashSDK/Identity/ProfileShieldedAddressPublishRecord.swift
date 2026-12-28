@@ -53,8 +53,8 @@ final class ProfileShieldedAddressPublishRecord {
     // MARK: - The credits message
 
     /// Whether the credits message stands for `scope`: the automatic write was refused for credits, and since then
-    /// the holder has not closed the message, the address was not read as published, and no other identity,
-    /// wallet or network became the session's.
+    /// the holder has not closed the message, the address was not read as published, no later automatic write
+    /// ended any other signed way, and no other identity, wallet or network became the session's.
     func hasCreditsMessage(_ scope: IdentityShieldedScope) -> Bool {
         guard let key = Self.key(Self.creditsMessageBase, scope) else { return false }
         return defaults.bool(forKey: key)

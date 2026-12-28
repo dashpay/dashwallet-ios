@@ -372,7 +372,12 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         runningAttempt = nil
         let toppedUpFrom = topUpDuringAttempt
         topUpDuringAttempt = nil
-        if Self.signed(outcome) { log("submitted") }
+        if Self.signed(outcome) {
+            log("submitted")
+            // A signed write that was not refused for credits leaves no retry for a top-up to bring: the credits
+            // message, which promises one, no longer applies (Roman, 2026-12-28).
+            if outcome != .refusedCredits { record.clearCreditsMessage(scope, since: ticket) }
+        }
         switch outcome {
         case .published:
             log("published")

@@ -634,6 +634,45 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions, [active])
     }
 
+    func testTheCreditsMessageEndsWithAnySignedOutcomeButANewCreditsRefusal() async {
+        let cases: [(ProfileShieldedAddressAutomaticOutcome, Bool)] = [
+            (.refusedCredits, true), (.refused, false), (.notConfirmed, false), (.published, false),
+            (.notSent(.readFailed), true), (.notSent(.notDelivered), true),
+        ]
+        for (outcome, stays) in cases {
+            let publisher = freshPublisher()
+            let active = ready()
+            // A message an earlier refusal (this run's or the last one's) left standing.
+            record.setCreditsMessage(active, since: record.ticket(active))
+            store.outcomes = [outcome]
+            reader.results = [.notKnown]
+            publisher.tick()
+            await settle()
+            XCTAssertEqual(record.hasCreditsMessage(active), stays,
+                           "\(outcome): the message promises a retry the run \(stays ? "has" : "no longer has")")
+            store.reset()
+        }
+    }
+
+    func testARetryAfterATopUpThatIsRefusedForAnotherReasonEndsTheMessage() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .refused]
+        await tick()
+        XCTAssertTrue(record.hasCreditsMessage(active))
+        await topUp(active)
+        XCTAssertEqual(store.executions.count, 2)
+        XCTAssertFalse(record.hasCreditsMessage(active), "the message still promised a retry after the run's last write")
+    }
+
+    func testClosingTheMessageKeepsTheRetryATopUpBrings() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        record.clearCreditsMessage(active)
+        await topUp(active)
+        XCTAssertEqual(store.executions, [active, active], "closing the message cancelled the retry")
+    }
+
     func testATopUpBeforeAnyCreditsRefusalChangesNothing() async {
         let active = ready()
         await topUp(active)

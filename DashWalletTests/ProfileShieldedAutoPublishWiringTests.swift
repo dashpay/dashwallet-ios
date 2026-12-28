@@ -207,14 +207,12 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
                                  balanceAfter: 1_000_000, suppliedCredits: 1_000_000).post(to: center)
         await settle()
         XCTAssertEqual(writer.writes.count, 1, "another operation's top-up led to a retry")
-        IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
-                                 balanceAfter: 1_000_000, suppliedCredits: 1_000_000,
-                                 source: .identityTopUp).post(to: center)
+        HolderIdentityTopUpDidComplete(walletId: walletId, network: scope.network,
+                                       identityId: scope.identityId).post(to: center)
         await settle()
-        XCTAssertEqual(writer.writes.count, 2, "the holder's completed Top Up did not lead to a retry")
-        IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
-                                 balanceAfter: 2_000_000, suppliedCredits: 1_000_000,
-                                 source: .identityTopUp).post(to: center)
+        XCTAssertEqual(writer.writes.count, 2, "the holder's completed top-up did not lead to a retry")
+        HolderIdentityTopUpDidComplete(walletId: walletId, network: scope.network,
+                                       identityId: scope.identityId).post(to: center)
         await settle()
         XCTAssertEqual(writer.writes.count, 2, "a top-up after a written retry wrote again")
     }

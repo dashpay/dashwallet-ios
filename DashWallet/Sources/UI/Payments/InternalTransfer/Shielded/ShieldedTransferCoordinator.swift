@@ -2517,7 +2517,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         do {
             try await runShieldedSpend(account: 0, walletId: env.sdk.walletId, gate: spendGate) {
-                // top-up not announced: the pool transition returns no balance for IdentityTopUpDidComplete to carry.
+                // Not announced as IdentityTopUpDidComplete: the pool transition returns no balance for it to carry.
                 try await env.sdk.shieldedIdentityTopUpFromPool(
                     account: 0, identityId: identityId, amount: submittedAmount, plan: plan)
             }
@@ -2533,6 +2533,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         DWLogger.log("🛡️ SHIELD-TX :: shielded→identity top-up completed")
+        if let network = env.liveScope?.network {
+            HolderIdentityTopUpDidComplete(walletId: env.sdk.walletId, network: network, identityId: identityId).post()
+        }
         phase = .broadcasting
         phase = .success
     }

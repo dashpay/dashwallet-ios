@@ -499,16 +499,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         for name in [UIApplication.didBecomeActiveNotification, .DWDashPayRegistrationStatusUpdated] {
             notificationCenter.publisher(for: name).sink { _ in tick() }.store(in: &autoPublishObservers)
         }
-        // The holder's own Top Up, completed (posted on the main actor): a write refused for credits may be tried once
-        // more. A top-up another operation makes for itself (a registration, a name purchase, a send) funds that
-        // operation, so it gives no retry.
-        notificationCenter.publisher(for: IdentityTopUpDidComplete.name)
-            .compactMap(IdentityTopUpDidComplete.init(notification:))
-            .filter { $0.source == .identityTopUp }
+        // A top-up the holder made, completed (posted on the main actor): a write refused for credits may be tried
+        // once more.
+        notificationCenter.publisher(for: HolderIdentityTopUpDidComplete.name)
+            .compactMap(HolderIdentityTopUpDidComplete.init(notification:))
             .sink { [weak publisher = profileShieldedAddressAutoPublisher] event in
                 MainActor.assumeIsolated {
-                    publisher?.topUpCompleted(walletId: event.walletId,
-                                              network: IdentityShieldedScope.networkKey(event.network),
+                    publisher?.topUpCompleted(walletId: event.walletId, network: event.network,
                                               identityId: event.identityId)
                 }
             }
