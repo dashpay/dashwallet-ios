@@ -56,7 +56,7 @@ enum GiftCardPaymentGuard {
     struct Approval: Equatable {
         /// The confirmed price in duffs at `rate`.
         let amount: UInt64
-        /// The confirmed price in fiat (card value less the discount).
+        /// The confirmed price in fiat: the card value less the discount, or plus the premium.
         let fiatAmount: Decimal
         /// Fiat price of one Dash that `amount` was computed with.
         let rate: Decimal
@@ -122,15 +122,15 @@ enum GiftCardPaymentGuard {
         var increaseFraction: Decimal { Decimal(differenceAmount) / Decimal(confirmedAmount) }
     }
 
-    /// Turns the confirmed card value and discount into an `Approval`. Every provider's quote
+    /// Turns the confirmed payable price into an `Approval`. Every provider's quote
     /// is compared through the `Approval` this returns.
     ///
     /// Throws `rateUnavailableError` when the rate is missing, not a positive number, or not
     /// fresh, and when the converted amount is not a positive duff count: a quote cannot be
     /// compared against such a rate. The amount is rounded down to a whole duff.
-    static func approve(price: Decimal, discount: Decimal, rate: ExchangeRate,
+    static func approve(payablePrice: Decimal, rate: ExchangeRate,
                         now: Date = Date()) throws -> Approval {
-        let fiatAmount = price * (1 - discount)
+        let fiatAmount = payablePrice
         guard fiatAmount.isFinite, fiatAmount > 0 else { throw DashSpendError.invalidAmount }
 
         guard let ratePrice = rate.price, ratePrice.isFinite, ratePrice > 0,
@@ -207,23 +207,25 @@ enum GiftCardPaymentGuard {
 
     /// A provider amount that is zero or cannot be read as a duff count.
     static var invalidAmountError: DashSpendError {
-        .paymentProcessingError(String(localized: "Invalid gift card amount", comment: "DashSpend"))
+        .paymentProcessingError(String(localized: "Invalid gift card amount",
+            comment: "DashSpend: error reason when the gift card provider asked for a zero or unreadable amount of Dash."))
     }
 
     static var invalidPaymentAddressError: DashSpendError {
         .customError(String(
             localized: "The gift card provider returned an invalid payment address. Nothing was sent. Please try again or contact support.",
-            comment: "DashSpend"))
+            comment: "DashSpend: error message when the provider's Dash address is not valid; the payment was stopped."))
     }
 
     /// A higher price that was accepted after `priceAnswerLimit`.
     static var quoteExpiredError: DashSpendError {
-        .customError(String(localized: "This quote expired. Please go back and try again.", comment: "DashSpend"))
+        .customError(String(localized: "This quote expired. Please go back and try again.",
+            comment: "Error message when the price offer ran out of time (Dash DEX swap, DashSpend gift card). Quote = a price offer."))
     }
 
     static var rateUnavailableError: DashSpendError {
         .customError(String(
             localized: "The exchange rate is unavailable, so this payment could not be checked. Nothing was sent. Please try again in a moment.",
-            comment: "DashSpend"))
+            comment: "DashSpend: error message when the Dash price could not be loaded to check the provider's amount; the payment was stopped."))
     }
 }

@@ -71,13 +71,15 @@ struct ConnectionStatusBadge: View {
         case .confirming:
             return String(localized: "Confirming", comment: "DashConnect: an approval whose identity update may still land")
         case .active:
-            return String(localized: "Active", comment: "DashConnect")
+            return String(localized: "Active",
+                comment: "DashConnect › Connections screen: status of an app connection that is on, and the name of the tab that lists such connections. An adjective.")
         case .undelivered:
             return String(localized: "Not delivered", comment: "DashConnect: keys are on the identity, but the app never got its response")
         case .refused:
             return String(localized: "Refused", comment: "DashConnect: status of a request the wallet turned down")
         case .expired:
-            return String(localized: "Expired", comment: "DashConnect: status of a connection whose access time ended")
+            return String(localized: "Expired",
+                comment: "DashConnect › Connections screen: status of a connection whose time ran out, and the name of the tab that lists such connections. An adjective.")
         case .disconnected:
             return String(localized: "Disconnected (connection status)", comment: "DashConnect: the status badge of a connection whose keys are all turned off")
         }

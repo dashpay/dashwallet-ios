@@ -61,7 +61,7 @@ final class PinPromptViewModel: ObservableObject {
          completion: @escaping (PinPromptResult) -> Void) {
         self.service = service
         self.completion = completion
-        self.titleMessage = String(localized: "Enter PIN", comment: "PIN prompt")
+        self.titleMessage = String(localized: "Enter PIN", comment: "PIN prompt and lock screen: title above the PIN keypad, a verb phrase: type the app PIN.")
         applyPrecheck()
     }
 
@@ -153,7 +153,8 @@ final class PinPromptViewModel: ObservableObject {
 
     private func refreshLockoutMessage() {
         if service.failCount >= LockoutPolicy.maxFailCount {
-            lockoutMessage = String(localized: "Wallet disabled. Recover with your recovery phrase.", comment: "PIN permanent lockout")
+            lockoutMessage = String(localized: "Wallet disabled. Recover with your recovery phrase.",
+                comment: "PIN prompt and lock screen: message after too many wrong PINs; the wallet can only be recovered with the recovery phrase.")
             return
         }
         let wait = service.lockoutWaitTime
@@ -164,7 +165,8 @@ final class PinPromptViewModel: ObservableObject {
             return
         }
         let formatted = Self.durationFormatter.string(from: wait) ?? "\(Int(wait))s"
-        lockoutMessage = String(localized: "Try again in \(formatted)", comment: "PIN lockout")
+        lockoutMessage = String(localized: "Try again in \(formatted)",
+            comment: "PIN prompt and lock screen: message after too many wrong PINs. %@ = the waiting time (e.g. 5 minutes).")
     }
 
     private func finish(_ result: PinPromptResult) {
@@ -232,7 +234,7 @@ struct PinPromptView: View {
                     .accessibilityIdentifier("pin_enter_title")
 
                 dots
-                    .modifier(ShakeEffect(animatableData: CGFloat(viewModel.shakeToken)))
+                    .modifier(ShakeEffect(shakes: CGFloat(viewModel.shakeToken), oscillations: 1))
 
                 if let subtitle = viewModel.subtitleMessage, viewModel.lockoutMessage == nil {
                     Text(subtitle)
@@ -255,7 +257,7 @@ struct PinPromptView: View {
             Divider()
 
             Button(action: viewModel.cancel) {
-                Text(String(localized: "Cancel", comment: ""))
+                Text(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."))
                     .font(.system(size: 17))
                     .foregroundColor(.dash.blue)
                     .frame(maxWidth: .infinity)
@@ -297,15 +299,5 @@ struct PinPromptView: View {
                     )
             }
         }
-    }
-}
-
-// MARK: - Shake
-
-private struct ShakeEffect: GeometryEffect {
-    var animatableData: CGFloat
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        let translation = 10 * sin(animatableData * .pi * 2)
-        return ProjectionTransform(CGAffineTransform(translationX: translation, y: 0))
     }
 }

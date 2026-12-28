@@ -36,12 +36,35 @@ struct BIP70URI {
     /// `?amount=` parsed from decimal DASH to duffs. Authoritative amount for a BIP70 send still
     /// comes from the signed `PaymentDetails`; this is for the plain-send fallback / UI hints.
     let amount: UInt64?
+    /// The decoded value of every `amount`/`req-amount` the link names, in any letter case, unparsed; a caller that
+    /// must not guess which one counts reads this instead of `amount`.
+    let amountTexts: [String]
+    /// true when `amount=` (or `req-amount=`) is present but not one the wallet can pay: empty, not a plain decimal as
+    /// a whole, above the coin supply, a required amount of nothing, or given more than once with different values.
+    /// `amount` is nil then too (or 0 for a required zero), and a reader that rejects such a link tells the two apart
+    /// here: the payer did not ask for an open amount. The same amount given twice is that amount.
+    let hasInvalidAmount: Bool
     let label: String?
     let message: String?
     /// `?r=` BIP72 payment-request URL — the BIP70 trigger. For `.bip73URL` it's the input itself.
     let r: URL?
-    /// `?sender=` x-callback-url scheme to open after a successful send.
+    /// How many different payment requests the `r=` / `req-r=` fields name, whether or not their value parsed as a
+    /// URL: a reader that refuses a link with a payment request, or with more than one, counts them here, not `r`. The
+    /// same value given twice (`r` and `req-r` alike) is one request. 2 stands for any number above one.
+    let paymentRequestCount: Int
+    /// `?sender=` x-callback-url scheme to open after a successful send. nil when `sender` and `req-sender` differ.
     let callbackScheme: String?
+    /// true when `sender=` / `req-sender=` are given more than once with different values (compared without regard
+    /// to case, as URL schemes are): which app to call back is open, so a reader that honors the callback rejects the
+    /// link.
+    let hasConflictingCallback: Bool
+    /// true when `label=` / `req-label=` or `message=` / `req-message=` give different values and one of them is
+    /// required: which text the link requires is open, so a reader rejects the link.
+    let hasConflictingRequiredText: Bool
+    /// true when the query cannot be read whole: a line break or tab sits in it, or a field name holds a space. The
+    /// link was broken across lines or words, and a field after the break (`req-r=` among them) would be read as part
+    /// of another or dropped, so a reader rejects the link.
+    let hasMalformedQuery: Bool
     /// `?user=` DashPay username. Parse-side value carry only — DashPay flows are deferred (C10).
     let dashpayUsername: String?
     /// `?currency=` requested fiat code (our own receive screen emits it alongside `local=`).
@@ -51,6 +74,55 @@ struct BIP70URI {
     let fiatAmount: Float?
     /// Keys carrying the `req-` prefix (params the request demands; amount immutability etc.).
     let requiredFields: Set<String>
+    /// A `req-sender` is given and no callback can be the one it demands: its scheme is not one an app can own, or
+    /// the sender fields name different apps.
+    let hasUnmetCallbackRequirement: Bool
+
+    /// The parameters a payment honours. BIP21: a `req-` parameter outside them makes the URI
+    /// unpayable. `user`, `currency` and `local` are read but no payment applies them, so they can
+    /// only be optional. `IS` (InstantSend, Dash Android's `req-IS`) is met by every payment: the
+    /// network locks transactions automatically.
+    static let understoodFields: Set<String> = ["amount", "label", "message", "r", "sender", "IS"]
+
+    var hasUnsupportedRequirement: Bool {
+        hasUnmetCallbackRequirement || !requiredFields.isSubset(of: Self.understoodFields)
+    }
+
+    /// Where a payment's amount comes from, when the link's terms can be honored.
+    enum AmountSource: Equatable {
+        /// The link's own amount (or none).
+        case link
+        /// The link's optional amount is malformed and its one payment request can be fetched: the merchant's
+        /// request sets the amount, so the request is required and the link's address is never paid instead.
+        case paymentRequest
+    }
+
+    /// The one judgement of a link's terms that every reader paying it makes (the Send flow, the scanner and deep
+    /// links, DashSpend); nil when the link leaves what it asks open: two different callbacks, a required label or
+    /// message given twice differently, a query broken across lines or words, more than one payment request, or a
+    /// malformed or contradictory amount that no payment request can replace. A reader adds only its own rules on
+    /// top (which `req-` fields it keeps, whether it honors a callback).
+    var amountSource: AmountSource? {
+        guard !hasConflictingCallback, !hasConflictingRequiredText, !hasMalformedQuery,
+              paymentRequestCount <= 1 else { return nil }
+        guard hasInvalidAmount else { return .link }
+        guard fetchableRequestURL != nil, !requiredFields.contains("amount") else { return nil }
+        return .paymentRequest
+    }
+
+    /// `r` when it is the link's only payment request and an http(s) URL with a host, the only form a payment
+    /// request is fetched from.
+    var fetchableRequestURL: URL? {
+        guard paymentRequestCount == 1 else { return nil }
+        return r.flatMap(Self.fetchableRequestURL)
+    }
+
+    /// `url` when it is an http(s) URL with a host.
+    static func fetchableRequestURL(_ url: URL) -> URL? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              url.host?.isEmpty == false else { return nil }
+        return url
+    }
 
     /// true ⇒ BIP70 protocol flow (fetch `r`); false ⇒ plain BIP21 address send.
     var isBIP70: Bool { r != nil }
@@ -61,7 +133,8 @@ struct BIP70URI {
 
         // Scheme normalization (pay: → dash:). `dashwallet:` is only the plain `dash:` alias here;
         // the `dashwallet://pay=` deep-link form is not parsed (`pay=` stays in the address) —
-        // see `ParsedPaymentURI.deepLinkPaymentString`.
+        // see `ParsedPaymentURI.deepLinkPaymentString` and, in the new Send,
+        // `DestinationParser.walletPayLink`, which rewrite it first for a link the wallet read itself.
         switch trimmed[..<colon].lowercased() {
         case "pay", "dash", "dashwallet": scheme = "dash"
         case "bitcoin": scheme = "bitcoin"
@@ -92,10 +165,29 @@ struct BIP70URI {
 
         // Parse the query string.
         var amount: UInt64?
+        var amountTexts: [String] = []
+        var hasInvalidAmount = false
+        var hasAmount = false
         var label: String?
         var message: String?
         var r: URL?
-        var callbackScheme: String?
+        // Compared by their bytes: String equality treats composed and decomposed spellings as one, while the URL
+        // keeps their bytes, so two such spellings are two different requests. Each value is compared with the first
+        // one only, and nothing is compared after the first difference: readers tell apart none, one and more.
+        var firstPaymentRequest: Data?
+        var hasConflictingPaymentRequests = false
+        var callbackValue: String?
+        // The first callback's spelling for the comparison, made once: a repeat is compared with it, never the first
+        // value normalized again, and nothing is compared after the first conflict.
+        var normalizedCallback: String?
+        var hasConflictingCallback = false
+        var hasRequiredCallback = false
+        // Each text field's first value; a repeat is compared with it, and a field is not compared again once it
+        // differs.
+        var firstTextValues: [String: String] = [:]
+        var conflictingTextFields: Set<String> = []
+        var requiredTextFields: Set<String> = []
+        var hasMalformedQuery = queryPart?.contains(where: { $0.isNewline || $0 == "\t" }) ?? false
         var dashpayUsername: String?
         var fiatCurrencyCode: String?
         var fiatAmount: Float?
@@ -106,16 +198,56 @@ struct BIP70URI {
             guard let rawKey = kv.first else { continue }
             let key = String(rawKey).removingPercentEncoding ?? String(rawKey)
             let value = kv.count > 1 ? (String(kv[1]).removingPercentEncoding ?? String(kv[1])) : ""
+            // Checked decoded, as the field is read: `req%20r` is a broken `req-r` as much as `req r` is.
+            if key.contains(where: \.isWhitespace) { hasMalformedQuery = true }
 
             if key.hasPrefix("req-") { requiredFields.insert(String(key.dropFirst(4))) }
 
+            if ["amount", "req-amount"].contains(key.lowercased()) { amountTexts.append(value) }
+
             switch key {
-            case "amount", "req-amount": amount = Self.duffs(fromDecimalDash: value)
-            case "label", "req-label": label = value
-            case "message", "req-message": message = value
-            case "r", "req-r": r = URL(string: value)
-            // Not a scheme an app can own → no callback; the rest of the link still stands.
-            case "sender", "req-sender": callbackScheme = CallbackScheme.validated(value)
+            case "amount", "req-amount":
+                // A second, different amount, either spelling, leaves which one the link means open; a payment page
+                // that repeats the link's own amount still means that amount. Once the amount is invalid, later
+                // repeats cannot change that and are not parsed.
+                if hasAmount && hasInvalidAmount { break }
+                let parsed = Self.duffs(fromDecimalDash: value)
+                if !hasAmount {
+                    amount = parsed
+                    hasInvalidAmount = parsed == nil
+                } else if parsed == nil || parsed != amount {
+                    amount = nil
+                    hasInvalidAmount = true
+                }
+                hasAmount = true
+            case "label", "req-label", "message", "req-message":
+                let name = key.hasPrefix("req-") ? String(key.dropFirst(4)) : key
+                if key.hasPrefix("req-") { requiredTextFields.insert(name) }
+                if !conflictingTextFields.contains(name) {
+                    if let first = firstTextValues[name] {
+                        if value != first { conflictingTextFields.insert(name) }
+                    } else {
+                        firstTextValues[name] = value
+                    }
+                }
+                if name == "label" { label = value } else { message = value }
+            case "r", "req-r":
+                r = URL(string: value)
+                guard !hasConflictingPaymentRequests else { break }
+                if let firstPaymentRequest {
+                    if !value.utf8.elementsEqual(firstPaymentRequest) { hasConflictingPaymentRequests = true }
+                } else {
+                    firstPaymentRequest = Data(value.utf8)
+                }
+            case "sender", "req-sender":
+                if key == "req-sender" { hasRequiredCallback = true }
+                guard !hasConflictingCallback else { break }
+                if let normalizedCallback {
+                    if value.lowercased() != normalizedCallback { hasConflictingCallback = true }
+                } else {
+                    callbackValue = value
+                    normalizedCallback = value.lowercased()
+                }
             case "user", "req-user": dashpayUsername = value
             case "currency", "req-currency": fiatCurrencyCode = value
             case "local", "req-local": fiatAmount = (value as NSString).floatValue
@@ -124,10 +256,21 @@ struct BIP70URI {
         }
 
         self.amount = amount
+        self.amountTexts = amountTexts
+        // A required amount of nothing is no invoice the wallet can pay.
+        self.hasInvalidAmount = hasInvalidAmount || (requiredFields.contains("amount") && amount == 0)
         self.label = label
         self.message = message
         self.r = r
-        self.callbackScheme = callbackScheme
+        self.paymentRequestCount = hasConflictingPaymentRequests ? 2 : (firstPaymentRequest == nil ? 0 : 1)
+        // Not a scheme an app can own → no callback; the rest of the link still stands.
+        self.callbackScheme = hasConflictingCallback ? nil : CallbackScheme.validated(callbackValue)
+        self.hasConflictingCallback = hasConflictingCallback
+        // A required callback must name one app: a scheme an app can own, the same in every sender field.
+        self.hasUnmetCallbackRequirement = hasRequiredCallback && callbackScheme == nil
+        // Any two different values of a field one of whose spellings is required, in whatever order they came.
+        self.hasConflictingRequiredText = !requiredTextFields.isDisjoint(with: conflictingTextFields)
+        self.hasMalformedQuery = hasMalformedQuery
         self.dashpayUsername = dashpayUsername
         self.fiatCurrencyCode = fiatCurrencyCode
         self.fiatAmount = fiatAmount
@@ -164,14 +307,21 @@ struct BIP70URI {
         scheme = "dash"
         address = bareAddressCandidate
         amount = nil
+        amountTexts = []
+        hasInvalidAmount = false
         label = nil
         message = nil
         r = nil
+        paymentRequestCount = 0
         callbackScheme = nil
+        hasConflictingCallback = false
+        hasConflictingRequiredText = false
+        hasMalformedQuery = false
         dashpayUsername = nil
         fiatCurrencyCode = nil
         fiatAmount = nil
         requiredFields = []
+        hasUnmetCallbackRequirement = false
     }
 
     private init(bip73URL url: URL, scheme: String) {
@@ -179,24 +329,44 @@ struct BIP70URI {
         self.scheme = scheme
         address = nil
         amount = nil
+        amountTexts = []
+        hasInvalidAmount = false
         label = nil
         message = nil
         r = url
+        paymentRequestCount = 1
         callbackScheme = nil
+        hasConflictingCallback = false
+        hasConflictingRequiredText = false
+        hasMalformedQuery = false
         dashpayUsername = nil
         fiatCurrencyCode = nil
         fiatAmount = nil
         requiredFields = []
+        hasUnmetCallbackRequirement = false
     }
 
     /// Decimal DASH string → duffs (1 DASH = 100_000_000 duffs), via `Decimal` to avoid binary
     /// floating-point error, rounding **up** to the next duff for sub-duff remainders
-    /// (`DSPaymentRequest.m:146` `NSRoundUp` parity). nil for an unparseable or negative amount.
+    /// (`DSPaymentRequest.m:146` `NSRoundUp` parity). nil unless the whole value is a decimal number (digits with at
+    /// most one `.`, optionally an exponent as `DSPaymentRequest` took it; `Decimal(string:)` alone takes a numeric
+    /// prefix of `1abc` or `1.2.3`), and for one above the coin supply, before it is narrowed (a product past
+    /// `Decimal`'s range is NaN, which compares below any bound). The value is bounded in length and its pattern has
+    /// no overlapping repetitions, so a crafted amount is refused in linear time.
     private static func duffs(fromDecimalDash value: String) -> UInt64? {
-        guard !value.isEmpty, let dash = Decimal(string: value), dash >= 0 else { return nil }
-        return NSDecimalNumber(decimal: dash * Decimal(100_000_000))
-            .rounding(accordingToBehavior: roundUpToDuff).uint64Value
+        guard value.utf8.count <= maxAmountLength,
+              value.wholeMatch(of: /(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/) != nil,
+              let dash = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")), !dash.isNaN else { return nil }
+        let product = dash * Decimal(100_000_000)
+        guard !product.isNaN else { return nil }
+        let duffs = NSDecimalNumber(decimal: product).rounding(accordingToBehavior: roundUpToDuff)
+        guard !duffs.decimalValue.isNaN,
+              duffs.compare(NSDecimalNumber(value: kMaxDashSupplyDuffs)) != .orderedDescending else { return nil }
+        return duffs.uint64Value
     }
+
+    /// Longer than any amount a wallet writes: `UInt64.max` duffs is 21 characters as DASH.
+    private static let maxAmountLength = 64
 
     private static let roundUpToDuff = NSDecimalNumberHandler(roundingMode: .up,
                                                               scale: 0,

@@ -36,6 +36,11 @@ extern NSNotificationName const DWAdvancedModeDidChangeNotification;
 @property (nonatomic, assign) BOOL walletNeedsBackup;
 @property (nonatomic, assign) BOOL userHasBalance;
 
+/// Writes `walletNeedsBackup` for the wallet with this id (lowercase hex), not
+/// the active one. A restore provisions the same phrase on both networks, and
+/// only the active network's wallet is current when the restore ends.
+- (void)setWalletNeedsBackup:(BOOL)walletNeedsBackup forWalletIdHex:(NSString *)walletIdHex;
+
 /// Per-wallet: the instant the notification producers last completed a
 /// catch-up scan for the active wallet. `nil` until the first one runs.
 /// `TransactionNotificationProducer` widens its freshness window back to

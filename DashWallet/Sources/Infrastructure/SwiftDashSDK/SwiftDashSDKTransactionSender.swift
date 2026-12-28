@@ -834,6 +834,12 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// model plus a margin (`maxSendFeeReserve(forInputCount:)`), then to the
     /// flat `WalletBalance.sendFeeReserveDuffs`.
     static func maxSendFeeReserveDuffs() -> UInt64 {
+        poolSizedSendFeeDuffs() ?? WalletBalance.sendFeeReserveDuffs
+    }
+
+    /// The pool-sized fee from `maxSendFeeReserveDuffs`, without the flat fallback: the SDK's send-all
+    /// fee, else the size model plus a margin; `nil` when the accounts cannot be enumerated or hold no UTXO.
+    static func poolSizedSendFeeDuffs() -> UInt64? {
         let exact = readSendPool { _, _, _ -> UInt64? in
             guard let core = try? SwiftDashSDKHost.shared.wallet?.coreWallet(),
                   let spendable = try? core.pooledSpendableBalance(),
@@ -842,14 +848,13 @@ final class SwiftDashSDKTransactionSender: NSObject {
             return sendAllFee(spendable: spendable, maxSendable: maxSendable)
         }
         if let exact { return exact }
-        let dynamic = readSendPool { manager, walletId, pooled -> UInt64? in
+        return readSendPool { manager, walletId, pooled -> UInt64? in
             let count = pooled.reduce(0) { total, balance in
                 total + manager.accountUtxos(for: walletId, balance: balance).count
             }
             guard count > 0 else { return nil }
             return maxSendFeeReserve(forInputCount: count)
         }
-        return dynamic ?? WalletBalance.sendFeeReserveDuffs
     }
 
     /// The fee a send-all pays: the pool's spendable sum less what it can pay
@@ -1061,7 +1066,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
     @discardableResult
     static func broadcast(_ tx: FinalizedCoreTransaction, signedBy signer: SendSigner?) throws -> CoreTransactionBroadcastOutcome {
         // Serialize for logging BEFORE submit — broadcasting consumes the handle.
-        let displayHash = computeTxHash(from: try tx.serializedData())
+        let displayHash = computeTxHash(from: try beforeSubmit { try tx.serializedData() })
             .map { String(format: "%02x", $0) }.joined()
 
         let resolveCoreWallet = { @MainActor () throws -> ManagedCoreWallet in
@@ -1073,7 +1078,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
             guard let wallet = SwiftDashSDKHost.shared.wallet else {
                 throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
             }
-            return try wallet.coreWallet()
+            return try beforeSubmit { try wallet.coreWallet() }
         }
 
         let core: ManagedCoreWallet
@@ -1095,6 +1100,11 @@ final class SwiftDashSDKTransactionSender: NSObject {
             logger.error(broadcastLine(outcome, displayHash: displayHash))
         }
         return outcome
+    }
+
+    /// Marks a failure of `step` as one that came before the transaction was handed to the SDK.
+    static func beforeSubmit<T>(_ step: () throws -> T) throws -> T {
+        do { return try step() } catch { throw SendError.failedBeforeSubmit(error) }
     }
 
     /// The TXSEND line for a broadcast outcome: the full txid and hash, and
@@ -1304,23 +1314,32 @@ final class SwiftDashSDKTransactionSender: NSObject {
         case coinJoinMoveQuoteStale
         /// The wallet or network the transaction was signed with is no longer the active one.
         case signerChanged
+        /// A broadcast failed before the transaction was handed to the SDK: nothing was sent.
+        case failedBeforeSubmit(Error)
+
         /// A payment output is below `CoreTxConstants.minOutputAmount`; nothing was signed.
         case outputBelowMinimum
 
         var errorDescription: String? {
             switch self {
             case .invalidInput(let reason):
-                return String(localized: "Invalid transaction input: \(reason)", comment: "Send failed on malformed input; the argument is the reason")
+                return String(localized: "Invalid transaction input: \(reason)",
+                    comment: "Send: error when the payment could not be built from the entered data. %@ = a technical reason from the wallet engine, in English.")
             case .invalidSwapMemo(let reason):
                 return reason
             case .walletNotReady(let reason):
-                return String(localized: "Wallet not ready: \(reason)", comment: "Send failed because the wallet is not ready; the argument is the reason")
+                return String(localized: "Wallet not ready: \(reason)",
+                    comment: "Send: error when the wallet is not ready to make the payment. %@ = a technical reason from the wallet engine, in English.")
             case .transactionRejected(_, let reason):
-                return String(localized: "The transaction wasn't sent. You can try again. \(reason)", comment: "Send: broadcast rejected; the argument is the SDK's reason")
+                return String(localized: "The transaction wasn't sent. You can try again. \(reason)",
+                    comment: "Send: error when the network refused the payment and nothing was sent. %@ = a technical reason from the wallet engine, in English.")
             case .transactionStatusUnknown(_, let reason):
-                return String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
+                return String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)",
+                    comment: "Send: error after sending, when the network did not confirm it accepted the payment. %@ = a technical reason from the wallet, in English.")
             case .coinJoinMoveQuoteStale:
                 return String(localized: "Your mixed coins changed. Review the move again.", comment: "CoinJoin move: the coins changed after the fee was shown")
+            case .failedBeforeSubmit(let error):
+                return error.localizedDescription
             case .signerChanged:
                 return String(
                     localized: "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again.",

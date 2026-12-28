@@ -138,9 +138,11 @@ final class LockScreenViewModel: ObservableObject {
         guard record != .missing else {
             isKeypadEnabled = false
             isScanEnabled = false
-            title = String(localized: "PIN Not Set", comment: "")
+            title = String(localized: "PIN Not Set",
+ comment: "Lock screen: title above the keypad when the app has no PIN yet.")
             attemptsText = nil
-            errorText = String(localized: "Verify your recovery phrase to set a new PIN.", comment: "")
+            errorText = String(localized: "Verify your recovery phrase to set a new PIN.",
+ comment: "Lock screen: error text when the PIN can no longer be used and the user must enter the recovery phrase.")
             return
         }
 
@@ -150,15 +152,18 @@ final class LockScreenViewModel: ObservableObject {
         isScanEnabled = canEnterPin
 
         if canEnterPin {
-            title = String(localized: "Enter PIN", comment: "")
+            title = String(localized: "Enter PIN",
+ comment: "PIN prompt and lock screen: title above the PIN keypad, a verb phrase: type the app PIN.")
             attemptsText = precheck.attemptsMessage
             errorText = nil
         } else {
-            title = String(localized: "Wallet disabled", comment: "")
+            title = String(localized: "Wallet disabled",
+ comment: "Lock screen: title above the keypad after too many wrong PINs; the wallet can only be recovered with the recovery phrase.")
             attemptsText = nil
             errorText = precheck.shouldLockout && !pinUnreadable
                 ? service.lockoutErrorMessage
-                : String(localized: "Authentication is unvailable", comment: "")
+                : String(localized: "Authentication is unvailable",
+ comment: "Lock screen: error under the PIN field when the stored PIN could not be read from the device.")
         }
 
         if !isKeypadEnabled, !isRejecting {

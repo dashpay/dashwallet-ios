@@ -30,6 +30,13 @@ enum LockScreenUnlockMode: Int {
 @objc(DWLockScreenViewControllerDelegate)
 protocol LockScreenViewControllerDelegate: AnyObject {
     func lockScreenViewControllerDidUnlock(_ controller: LockScreenViewController)
+    /// A code scanned on the lock screen, held for the unlock (it replaces what is held): at the first unlock whose
+    /// session is still current, whichever of the lock screen's own unlocks (keypad or biometrics) the holder uses, it is
+    /// routed like a link (`DWExternalSendLauncher`): refused while a send runs, and held again only if the app locks
+    /// during the route and nothing else was held meanwhile (`holdForUnlock:`). It has no lifetime yet (#1634).
+    @objc(lockScreenViewController:didHoldScannedInputForUnlock:)
+    func lockScreenViewController(_ controller: LockScreenViewController,
+                                  didHoldScannedInputForUnlock paymentInput: DWPaymentInput)
     /// The support-assisted global wipe has already completed successfully.
     func lockScreenViewControllerDidWipe(_ controller: LockScreenViewController)
 }
@@ -37,8 +44,8 @@ protocol LockScreenViewControllerDelegate: AnyObject {
 /// Hosts `LockScreenView` for `DWAppRootViewController`, and runs what the
 /// screen starts: Forgot PIN, Quick Receive and Scan to Send.
 ///
-/// A `DWBasePayViewController`, as the Objective-C screen it replaces was:
-/// Scan to Send pays from here, before the wallet is unlocked.
+/// A `DWBasePayViewController`, which runs the scanner: a code scanned here is
+/// held, and paid only after the unlock.
 @objc(DWLockScreenViewController)
 final class LockScreenViewController: DWBasePayViewController, NavigationFullscreenable {
     @objc var unlockMode: LockScreenUnlockMode = .instantly
@@ -52,6 +59,21 @@ final class LockScreenViewController: DWBasePayViewController, NavigationFullscr
         controller.unlockMode = unlockMode
         controller.payModel = payModel
         return controller
+    }
+
+    // MARK: Scan to Send
+
+    /// The app is still locked here: the Send flow shows the source balances, so the wallet is unlocked first and
+    /// Send opens over the unlocked app. Opening Send on the lock window would leave it there after the app locks again.
+    /// No merchant is contacted while the app is locked: a scanned payment request is fetched by Send after the unlock.
+    override func defersPaymentRequests() -> Bool { true }
+
+    /// The root holds the scan before anything is asked, and the lock screen's own unlock opens it: the keypad on screen,
+    /// or biometrics when the holder left them enabled (offered right away, as the login button does). A separate PIN
+    /// prompt is not started: it would sit under the lock window while the keypad above it unlocks without the scan.
+    override func presentScannedPaymentInput(_ paymentInput: DWPaymentInput) {
+        delegate?.lockScreenViewController(self, didHoldScannedInputForUnlock: paymentInput)
+        viewModel.authenticateUsingBiometrics()
     }
 
     /// Sends from the lock screen keep the balance hidden.
@@ -154,13 +176,16 @@ final class LockScreenViewController: DWBasePayViewController, NavigationFullscr
 
         let sheet = UIAlertController(title: nil, message: nil,
                                       preferredStyle: UIDevice.current.userInterfaceIdiom == .pad ? .alert : .actionSheet)
-        sheet.addAction(UIAlertAction(title: String(localized: "Reset PIN", comment: ""), style: .default) { [weak self] _ in
+        sheet.addAction(UIAlertAction(title: String(localized: "Reset PIN",
+ comment: "Lock screen menu item and recovery phrase screen title, a verb phrase: set a new app PIN using the recovery phrase."), style: .default) { [weak self] _ in
             self?.presentRecovery(action: .resetPin)
         })
-        sheet.addAction(UIAlertAction(title: String(localized: "Wipe All Wallets", comment: ""), style: .destructive) { [weak self] _ in
+        sheet.addAction(UIAlertAction(title: String(localized: "Wipe All Wallets",
+ comment: "Lock screen menu item and screen title, a verb phrase: delete every wallet stored on this device."), style: .destructive) { [weak self] _ in
             self?.confirmWipe()
         })
-        sheet.addAction(UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel) { [weak self] _ in
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel",
+ comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel) { [weak self] _ in
             self?.viewModel.startCheckingAuthState()
         })
         present(sheet, animated: true)
@@ -174,24 +199,19 @@ final class LockScreenViewController: DWBasePayViewController, NavigationFullscr
         )
     }
 
-    /// The recovery phrase screen, full screen with Cancel on the right: the
-    /// shared navigation controller clears the left items of a root screen.
+    /// The recovery phrase screen, full screen: it is the root of a modal
+    /// stack, so its close element leaves it.
     private func presentRecovery(action: DWRecoverAction) {
-        let controller = DWRecoverViewController()
+        let controller = RecoverWalletViewController()
         controller.action = action
         controller.delegate = self
-        controller.navigationItem.rightBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .cancel, target: self, action: #selector(cancelRecovery))
+        controller.closeHandler = { [weak self] in self?.dismissAndResume() }
         presentFullScreen(controller)
-    }
-
-    @objc private func cancelRecovery() {
-        dismissAndResume()
     }
 
     private func presentSetNewPin() {
         // Forgot PIN changes an existing PIN; with no PIN record it sets the first.
-        let controller = DWSetPinViewController(intent: viewModel.hasPinSet ? .changePin : .setPin)
+        let controller = SetPinViewController(intent: viewModel.hasPinSet ? .changePin : .setPin)
         controller.delegate = self
         presentFullScreen(controller)
     }
@@ -209,17 +229,17 @@ final class LockScreenViewController: DWBasePayViewController, NavigationFullscr
     }
 }
 
-// MARK: - DWRecoverViewControllerDelegate
+// MARK: - RecoverWalletViewControllerDelegate
 
-extension LockScreenViewController: DWRecoverViewControllerDelegate {
-    func recoverViewControllerDidVerifyPhrase(forPinReset controller: DWRecoverViewController) {
+extension LockScreenViewController: RecoverWalletViewControllerDelegate {
+    func recoverViewControllerDidVerifyPhrase(forPinReset controller: RecoverWalletViewController) {
         // Ownership proven, wallet untouched: set a new PIN, which unlocks.
         dismiss(animated: true) { [weak self] in
             self?.presentSetNewPin()
         }
     }
 
-    func recoverViewControllerDidWipe(_ controller: DWRecoverViewController) {
+    func recoverViewControllerDidWipe(_ controller: RecoverWalletViewController) {
         guard controller.action == .supportWipe else {
             assertionFailure("ResetPin recovery never wipes")
             dismissAndResume()
@@ -231,24 +251,24 @@ extension LockScreenViewController: DWRecoverViewControllerDelegate {
         }
     }
 
-    func recoverViewControllerDidRecoverWallet(_ controller: DWRecoverViewController,
+    func recoverViewControllerDidRecoverWallet(_ controller: RecoverWalletViewController,
                                                recover recoverCommand: DWRecoverWalletCommand) {
         assertionFailure("ResetPin recovery never recovers a wallet")
         dismissAndResume()
     }
 }
 
-// MARK: - DWSetPinViewControllerDelegate
+// MARK: - SetPinViewControllerDelegate
 
-extension LockScreenViewController: DWSetPinViewControllerDelegate {
-    func setPinViewControllerDidSetPin(_ controller: DWSetPinViewController) {
+extension LockScreenViewController: SetPinViewControllerDelegate {
+    func setPinViewControllerDidSetPin(_ controller: SetPinViewController) {
         dismiss(animated: true) { [weak self] in
             guard let self else { return }
             self.delegate?.lockScreenViewControllerDidUnlock(self)
         }
     }
 
-    func setPinViewControllerDidCancel(_ controller: DWSetPinViewController) {
+    func setPinViewControllerDidCancel(_ controller: SetPinViewController) {
         // The phrase was proven but no new PIN set: back to the lock screen,
         // where the old PIN still works, or Set PIN is offered again.
         dismissAndResume()

@@ -38,6 +38,9 @@ final class WalletLifecycleOverlayPresenter {
     private var cancellables = Set<AnyCancellable>()
     private var openingDelay: Task<Void, Never>?
     private(set) var lockScreenVisible = false
+    /// The app resigned active and the root has not yet decided whether the lock comes up for the next activation
+    /// (`setLockScreenVisible` decides). Until it has, `lockScreenVisible` is the previous activation's answer.
+    private(set) var lockDecisionPending = false
     private var applicationActive = false
     /// Set around every PIN gate a card runs (the migration card's Export
     /// Logs, the wallet-open card's Backup recovery phrase and Reset). The
@@ -79,9 +82,22 @@ final class WalletLifecycleOverlayPresenter {
 
     /// Called synchronously by the existing root controller before showing
     /// PIN and after its dismissal, including roots installed after onboarding.
+    /// A decision made while the app is not active (an unlock animation that ends after it resigned) is not the next
+    /// activation's: the pending mark stays until the root decides again while active.
     func setLockScreenVisible(_ visible: Bool) {
         lockScreenVisible = visible
+        if isApplicationActive() { lockDecisionPending = false }
         updateVisibility()
+    }
+
+    /// Whether the app is active, read live: `applicationActive` follows the notifications only once `ensureActive`
+    /// subscribed, which the root's lock decisions do not wait for. Replaced in tests.
+    var isApplicationActive: () -> Bool = { UIApplication.shared.applicationState == .active }
+
+    /// Called synchronously by the root controller when the app resigns active: the lock state is undecided until
+    /// the root's next `setLockScreenVisible`.
+    func markLockDecisionPending() {
+        lockDecisionPending = true
     }
 
     func setAuthenticationPromptVisible(_ visible: Bool) {
@@ -168,6 +184,10 @@ final class WalletLifecycleOverlayPresenter {
 final class WalletLifecycleOverlayBridge: NSObject {
     @objc static func setLockScreenVisible(_ visible: Bool) {
         WalletLifecycleOverlayPresenter.shared.setLockScreenVisible(visible)
+    }
+
+    @objc static func markLockDecisionPending() {
+        WalletLifecycleOverlayPresenter.shared.markLockDecisionPending()
     }
 
     /// Begin the wipe phase and show its blocking card; nil `title` falls
@@ -355,10 +375,10 @@ final class WalletLifecycleOverlayViewModel: ObservableObject {
     /// export; with no PIN on record the export fails closed.
     func exportDiagnosticLogs(authenticated: Bool = false) {
         guard !isBusy else { return }
-        let title = String(localized: "Export Logs", comment: "Log export")
+        let title = String(localized: "Export Logs", comment: "Wallet loading screen: title of the PIN prompt before the diagnostic logs are exported. A verb phrase.")
         if authenticated,
            !requirePin(for: title, message: String(
-               localized: "Unlock with your wallet PIN to export logs.", comment: "Log export")) {
+               localized: "Unlock with your wallet PIN to export logs.", comment: "Wallet preparation › Help: PIN prompt message before the app logs are exported.")) {
             return
         }
         isExportingLogs = true
@@ -370,7 +390,8 @@ final class WalletLifecycleOverlayViewModel: ObservableObject {
                     self.isExportingLogs = false
                     if outcome != .cancelled {
                         self.actionFailure = ActionFailure(
-                            title: title, message: String(localized: "Authentication failed", comment: ""))
+                            title: title, message: String(localized: "Authentication failed",
+                                comment: "Wallet preparation screen › Export Logs: error when the PIN or biometric check before the export failed."))
                     }
                     return
                 }
@@ -398,8 +419,9 @@ final class WalletLifecycleOverlayViewModel: ObservableObject {
     func backupRecoveryPhrase() {
         guard !isBusy,
               requirePin(
-                  for: String(localized: "Backup recovery phrase", comment: "Wallet preparation"),
-                  message: String(localized: "Unlock with your wallet PIN to continue.", comment: "Wallet preparation"))
+                  for: String(localized: "Backup recovery phrase",
+                      comment: "Wallet preparation (the wallet cannot open): button and PIN prompt title, a verb phrase: view and write down the recovery phrase."),
+                  message: String(localized: "Unlock with your wallet PIN to continue.", comment: "PIN prompt message before a protected wallet action (backup, reset, send)."))
         else { return }
         recoveryPhraseFlow.beginGlobal()
     }
@@ -430,10 +452,11 @@ final class WalletLifecycleOverlayViewModel: ObservableObject {
     /// or a failure card with the current diagnostic.
     func resetWalletData() {
         guard !isBusy, canResetWalletData else { return }
-        let title = String(localized: "Reset wallet data and rescan", comment: "Wallet preparation")
+        let title = String(localized: "Reset wallet data and rescan",
+            comment: "Wallet preparation (the wallet cannot open): button and PIN prompt title, a verb phrase: delete local wallet data and scan the blockchain again.")
         guard requirePin(
             for: title,
-            message: String(localized: "Unlock with your wallet PIN to continue.", comment: "Wallet preparation"))
+            message: String(localized: "Unlock with your wallet PIN to continue.", comment: "PIN prompt message before a protected wallet action (backup, reset, send)."))
         else { return }
         Task { [weak self] in
             guard let self else { return }
@@ -441,7 +464,8 @@ final class WalletLifecycleOverlayViewModel: ObservableObject {
             guard outcome == .ok else {
                 if outcome != .cancelled {
                     self.actionFailure = ActionFailure(
-                        title: title, message: String(localized: "Authentication failed", comment: ""))
+                        title: title, message: String(localized: "Authentication failed",
+                            comment: "Wallet preparation screen › Reset wallet data and rescan: error when the PIN check before the reset failed."))
                 }
                 return
             }
@@ -464,7 +488,7 @@ final class WalletLifecycleOverlayViewModel: ObservableObject {
                     title: title,
                     message: String(
                         localized: "The wallet data on this device could not be reset. Try again or contact support for help.",
-                        comment: "Wallet preparation"))
+                        comment: "Wallet preparation: error message when resetting the local wallet data failed."))
             }
             self.resetPending = false
         }
@@ -534,16 +558,17 @@ struct WalletLifecycleOverlayView: View {
                 EmptyView()
             case .resettingLocalStores:
                 progressCard(
-                    title: String(localized: "Resetting wallet data…", comment: "Wallet preparation"),
-                    subtitle: String(localized: "Please keep the app open.", comment: "Wallet preparation"))
+                    title: String(localized: "Resetting wallet data…", comment: "Wallet preparation: progress title while the local wallet data is reset."),
+                    subtitle: String(localized: "Please keep the app open.", comment: "Wallet preparation: progress subtitle while the wallet is being opened or its data reset."))
             case .openingWallet, .migratingLegacyWallet:
                 progressCard(
-                    title: String(localized: "Preparing your wallet…", comment: "Wallet preparation"),
-                    subtitle: String(localized: "Please keep the app open.", comment: "Wallet preparation"))
+                    title: String(localized: "Preparing your wallet…", comment: "App launch: progress title while the wallet opens or moves from the previous app version."),
+                    subtitle: String(localized: "Please keep the app open.", comment: "Wallet preparation: progress subtitle while the wallet is being opened or its data reset."))
             case let .failedWalletOpen(failure):
                 card {
                     failureHeader(title: failure.title, message: failure.message)
-                    actionButton(String(localized: "Try Again", comment: ""), prominent: true) {
+                    actionButton(String(localized: "Try Again",
+                        comment: "Wallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again."), prominent: true) {
                         viewModel.retryWalletOpen()
                     }
                     .disabled(viewModel.isBusy)
@@ -554,7 +579,8 @@ struct WalletLifecycleOverlayView: View {
                 // No Create/Recover here: the wallet is still in the keychain.
                 card {
                     failureHeader(title: failure.title, message: failure.message)
-                    actionButton(String(localized: "Try Again", comment: ""), prominent: true) {
+                    actionButton(String(localized: "Try Again",
+                        comment: "Wallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again."), prominent: true) {
                         viewModel.retryLegacyMigration()
                     }
                     .disabled(viewModel.isExportingLogs)
@@ -562,38 +588,40 @@ struct WalletLifecycleOverlayView: View {
                 }
             case let .switchingNetwork(_, to):
                 progressCard(
-                    title: String(localized: "Switching to \(WalletEnvironment.displayName(of: to))…", comment: "Network switch overlay"),
+                    title: String(localized: "Switching to \(WalletEnvironment.displayName(of: to))…",
+                        comment: "Settings › Network switch: progress title. %@ = the network's name (e.g. Mainnet or Testnet)."),
                     subtitle: String(
                         localized: "Preparing the wallet on the selected network…",
-                        comment: "Network switch overlay"))
+                        comment: "Settings › Network switch: progress subtitle while the wallet opens on the other network (mainnet or testnet)."))
             case let .switchingWallet(targetName):
                 progressCard(
-                    title: String(localized: "Switching wallet…", comment: "Wallets"),
+                    title: String(localized: "Switching wallet…", comment: "Settings › Wallets: progress title while another wallet opens."),
                     subtitle: targetName)
             case .removingWallet:
                 progressCard(
-                    title: String(localized: "Removing wallet…", comment: "Wallets"),
+                    title: String(localized: "Removing wallet…", comment: "Settings › Wallets: progress title while a wallet is removed from this device."),
                     subtitle: nil)
             case let .addingWallet(isImport):
                 progressCard(
                     title: isImport
-                        ? String(localized: "Importing wallet…", comment: "Wallets")
-                        : String(localized: "Creating wallet…", comment: "Wallets"),
+                        ? String(localized: "Importing wallet…", comment: "Settings › Wallets: progress title while a wallet is added from its recovery phrase.")
+                        : String(localized: "Creating wallet…", comment: "Settings › Wallets: progress title while a new wallet is created."),
                     subtitle: String(
                         localized: "Preparing your wallet. This may take a few seconds.",
-                        comment: "Wallets"))
+                        comment: "Settings › Wallets: progress subtitle while a wallet is created or added."))
             case let .wiping(title):
                 // Falls back to the Delete All copy — the same key the root
                 // controller's HUD used, so translations carry over.
                 progressCard(
-                    title: title ?? String(localized: "Deleting All Wallets…", comment: ""),
+                    title: title ?? String(localized: "Deleting All Wallets…", comment: "Progress text while every wallet stored on this device is being deleted."),
                     subtitle: nil)
             case let .failedNetworkSwitch(from, target, message):
                 card {
                     preparationFailureHeader(
-                        title: String(localized: "Switching to \(WalletEnvironment.displayName(of: target)) failed", comment: "Network switch overlay"),
+                        title: String(localized: "Switching to \(WalletEnvironment.displayName(of: target)) failed",
+                            comment: "Settings › Network switch: error title. %@ = the network's name (e.g. Mainnet or Testnet)."),
                         message: message)
-                    actionButton(String(localized: "Retry", comment: ""), prominent: true) {
+                    actionButton(String(localized: "Retry", comment: "Button, a verb: try the failed action again."), prominent: true) {
                         viewModel.retryNetworkSwitch(to: target)
                     }
                     .disabled(viewModel.isBusy)
@@ -601,7 +629,8 @@ struct WalletLifecycleOverlayView: View {
                     // switch began, so a way back must exist even when the
                     // destination keeps failing.
                     if from != target {
-                        actionButton(String(localized: "Switch Back", comment: "Wallets"), prominent: false) {
+                        actionButton(String(localized: "Switch Back",
+                            comment: "Wallet or network switch failure screen: button, a verb phrase: return to the previous wallet or network."), prominent: false) {
                             viewModel.retryNetworkSwitch(to: from)
                         }
                         .disabled(viewModel.isBusy)
@@ -612,14 +641,15 @@ struct WalletLifecycleOverlayView: View {
             case let .failedWalletSwitch(targetId, targetName, previousId, message):
                 card {
                     preparationFailureHeader(
-                        title: String(localized: "Switching wallet failed", comment: "Wallets"),
+                        title: String(localized: "Switching wallet failed", comment: "Settings › Wallets: error title when another wallet could not be opened."),
                         message: message)
-                    actionButton(String(localized: "Retry", comment: ""), prominent: true) {
+                    actionButton(String(localized: "Retry", comment: "Button, a verb: try the failed action again."), prominent: true) {
                         viewModel.retryWalletSwitch(to: targetId, targetName: targetName)
                     }
                     .disabled(viewModel.isExportingLogs)
                     if let previousId {
-                        actionButton(String(localized: "Switch Back", comment: "Wallets"), prominent: false) {
+                        actionButton(String(localized: "Switch Back",
+                            comment: "Wallet or network switch failure screen: button, a verb phrase: return to the previous wallet or network."), prominent: false) {
                             viewModel.switchBack(to: previousId)
                         }
                         .disabled(viewModel.isExportingLogs)
@@ -629,9 +659,9 @@ struct WalletLifecycleOverlayView: View {
             case let .failedWalletRemoval(message):
                 card {
                     failureHeader(
-                        title: String(localized: "Removing wallet failed", comment: "Wallets"),
+                        title: String(localized: "Removing wallet failed", comment: "Settings › Wallets: error title when a wallet could not be removed from this device."),
                         message: message)
-                    actionButton(String(localized: "OK", comment: ""), prominent: true) {
+                    actionButton(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), prominent: true) {
                         viewModel.dismissRemovalFailure()
                     }
                 }
@@ -652,22 +682,23 @@ struct WalletLifecycleOverlayView: View {
             get: { viewModel.actionFailure != nil },
             set: { if !$0 { viewModel.actionFailure = nil } }
         )) {
-            Button(String(localized: "OK", comment: "")) { viewModel.actionFailure = nil }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { viewModel.actionFailure = nil }
         } message: {
             Text(viewModel.actionFailure?.message ?? "")
         }
         .alert(
-            String(localized: "Reset wallet data and rescan?", comment: "Wallet preparation"),
+            String(localized: "Reset wallet data and rescan?", comment: "Wallet preparation: confirmation alert title before the local wallet data is reset."),
             isPresented: $viewModel.isConfirmingReset
         ) {
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
-            Button(String(localized: "Reset and Rescan", comment: "Wallet preparation"), role: .destructive) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
+            Button(String(localized: "Reset and Rescan",
+                comment: "Wallet preparation: destructive confirmation button, a verb phrase: delete the local wallet data and scan the blockchain again."), role: .destructive) {
                 viewModel.resetWalletData()
             }
         } message: {
             Text(String(
                 localized: "Resets local wallet data for every network. Your wallet keys stay on this device, and a full rescan restores your funds and transaction history. Custom wallet names and manually tracked masternodes and their labels must be recreated; a recovery phrase backup does not preserve them. The rescan can take a while.",
-                comment: "Wallet preparation"))
+                comment: "Wallet preparation: message of the 'Reset wallet data and rescan?' alert. Rescan = reading the blockchain again; masternodes = Dash network servers."))
         }
         .recoveryPhraseFlowAlert(viewModel.recoveryPhraseFlow)
     }
@@ -677,13 +708,15 @@ struct WalletLifecycleOverlayView: View {
     /// only when the record and the keychain inventory allow it.
     @ViewBuilder
     private var walletRecoveryActions: some View {
-        actionButton(String(localized: "Backup recovery phrase", comment: "Wallet preparation"), prominent: false) {
+        actionButton(String(localized: "Backup recovery phrase",
+            comment: "Wallet preparation (the wallet cannot open): button and PIN prompt title, a verb phrase: view and write down the recovery phrase."), prominent: false) {
             viewModel.backupRecoveryPhrase()
         }
         .disabled(viewModel.isBusy)
         if viewModel.canResetWalletData {
             actionButton(
-                String(localized: "Reset wallet data and rescan", comment: "Wallet preparation"),
+                String(localized: "Reset wallet data and rescan",
+                    comment: "Wallet preparation (the wallet cannot open): button and PIN prompt title, a verb phrase: delete local wallet data and scan the blockchain again."),
                 prominent: false, role: .destructive
             ) {
                 viewModel.requestResetWalletData()
@@ -700,14 +733,16 @@ struct WalletLifecycleOverlayView: View {
     private func preparationHelp(authenticatedExport: Bool) -> some View {
         if viewModel.preparationFailure != nil {
             if viewModel.isExportingLogs {
-                SwiftUI.ProgressView(String(localized: "Preparing logs…", comment: "Log export progress"))
+                SwiftUI.ProgressView(String(localized: "Preparing logs…", comment: "Wallet preparation › Help: progress text while the app logs are being prepared for export."))
             } else {
-                actionButton(String(localized: "Export Logs", comment: "Log export"), prominent: false) {
+                actionButton(String(localized: "Export Logs",
+                    comment: "Wallet loading screen, after the wallet failed to load: button that exports the diagnostic logs. A verb phrase."), prominent: false) {
                     viewModel.exportDiagnosticLogs(authenticated: authenticatedExport)
                 }
                 .disabled(viewModel.isBusy)
             }
-            actionButton(String(localized: "Help", comment: ""), prominent: false) {
+            actionButton(String(localized: "Help",
+                comment: "Wallet preparation (shown when the wallet cannot open): button and screen title, a noun: help and contact support."), prominent: false) {
                 viewModel.showPreparationHelp()
             }
             .disabled(viewModel.isBusy)

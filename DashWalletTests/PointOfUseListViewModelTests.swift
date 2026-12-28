@@ -11,6 +11,7 @@
 import Combine
 import CoreLocation
 import MapKit
+import class SQLite.Connection
 import XCTest
 @testable import dashpay
 
@@ -201,10 +202,20 @@ final class PointOfUseListViewModelTests: XCTestCase {
         XCTAssertEqual(editing.radius, .five)
     }
 
-    func testFilterScreenWithoutFiltersStartsWithOnlyTheSegmentSort() {
+    func testFilterScreenWithoutFiltersStartsWithTheSegmentDefaults() {
         let viewModel = makeViewModel(segments: [segment(tag: MerchantsListSegment.nearby.rawValue)])
 
-        XCTAssertEqual(viewModel.filtersForEditing, PointOfUseListFilters(sortBy: .distance))
+        XCTAssertEqual(viewModel.filtersForEditing, .defaults(sortBy: .distance))
+        XCTAssertEqual(viewModel.defaultFilters, .defaults(sortBy: .distance))
+    }
+
+    func testDefaultsOfASegmentWithoutPaymentOrCardTypeGroupsNameNeither() {
+        let viewModel = makeViewModel(segments: [segment(tag: 0, groups: [.sortBy]), segment(tag: 2, groups: [.sortBy])])
+        _ = viewModel.selectSegment(at: 1, searchBounds: { _ in self.bounds })
+
+        XCTAssertNil(viewModel.filters?.merchantPaymentTypes)
+        XCTAssertNil(viewModel.filters?.denominationType)
+        XCTAssertNil(viewModel.defaultFilters.merchantPaymentTypes)
     }
 
     // MARK: - Results count
@@ -351,10 +362,16 @@ final class PointOfUseListViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.isSyncBannerVisible)
     }
 
-    func testSyncBannerHidesWhenTheDatabaseUpdates() {
+    func testSyncBannerHidesWhenTheDatabaseUpdatesToAReadableFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("explore-\(UUID().uuidString).db")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         let notificationCenter = NotificationCenter()
-        let viewModel = makeViewModel(segments: [segment(tag: 0)], notificationCenter: notificationCenter)
+        let viewModel = makeViewModel(segments: [segment(tag: 0)], databaseURL: url, notificationCenter: notificationCenter)
         viewModel.refreshSyncBanner()
+        XCTAssertTrue(viewModel.isSyncBannerVisible)
+        let db = try Connection(url.path)
+        try db.execute("CREATE TABLE merchant (merchantId TEXT NOT NULL)")
+        try db.execute("CREATE TABLE gift_card_providers (merchantId TEXT, provider TEXT, savingsPercentage INTEGER, denominationsType TEXT, sourceId TEXT, active INTEGER)")
         let hidden = expectation(description: "banner hidden")
         viewModel.$isSyncBannerVisible
             .dropFirst()
@@ -364,6 +381,17 @@ final class PointOfUseListViewModelTests: XCTestCase {
         notificationCenter.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
 
         wait(for: [hidden], timeout: 1)
+    }
+
+    /// A failed install announces the update too, to reopen the connection; with no file the banner stays.
+    func testSyncBannerStaysWhenTheUpdateLeavesNoFile() {
+        let notificationCenter = NotificationCenter()
+        let viewModel = makeViewModel(segments: [segment(tag: 0)], notificationCenter: notificationCenter)
+        viewModel.refreshSyncBanner()
+
+        notificationCenter.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+
+        XCTAssertTrue(viewModel.isSyncBannerVisible)
     }
 
     func testADatabaseUpdateClearsEverySegment() async {
@@ -388,6 +416,99 @@ final class PointOfUseListViewModelTests: XCTestCase {
         notificationCenter.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
 
         await fulfillment(of: [cleared], timeout: 3)
+    }
+
+    // MARK: - Rows
+
+    func testAnOnlineMerchantRowHasNoDistance() {
+        location.isAuthorized = true
+        location.currentLocation = CLLocation(latitude: 40.0, longitude: -74.0)
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+
+        let row = viewModel.rowModel(for: place(1, at: (40.01, -74.0), category: .merchant(merchantInfo(type: .online))))
+
+        XCTAssertNil(row.subtitle)
+    }
+
+    func testAPhysicalMerchantRowMeasuresFromTheDevice() {
+        location.isAuthorized = true
+        location.currentLocation = CLLocation(latitude: 40.0, longitude: -74.0)
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+
+        let row = viewModel.rowModel(for: place(1, at: (40.01, -74.0), category: .merchant(merchantInfo(type: .physical))))
+
+        XCTAssertEqual(row.subtitle, distanceText(from: (40.0, -74.0), to: (40.01, -74.0)))
+    }
+
+    func testAMerchantRowMeasuresFromThePannedMapCenter() {
+        location.isAuthorized = true
+        location.currentLocation = CLLocation(latitude: 40.0, longitude: -74.0)
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+        viewModel.mapDidMove(center: CLLocationCoordinate2D(latitude: 41.0, longitude: -74.0), bounds: bounds)
+
+        let row = viewModel.rowModel(for: place(1, at: (41.02, -74.0), category: .merchant(merchantInfo(type: .physical))))
+
+        XCTAssertEqual(row.subtitle, distanceText(from: (41.0, -74.0), to: (41.02, -74.0)))
+    }
+
+    func testAMerchantRowHasNoDistanceWithoutLocation() {
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+
+        let row = viewModel.rowModel(for: place(1, at: (40.01, -74.0), category: .merchant(merchantInfo(type: .physical))))
+
+        XCTAssertNil(row.subtitle)
+    }
+
+    func testAMerchantRowShowsTheBestProviderDiscount() {
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+        let providers = [ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "ctx", savingsPercentage: 400, isEnabled: true),
+                         ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "piggy", savingsPercentage: 1000, isEnabled: true)]
+
+        let row = viewModel.rowModel(for: place(1, category: .merchant(merchantInfo(paymentMethod: .giftCard,
+                                                                                    providers: providers))))
+
+        XCTAssertEqual(row.accessory, .merchant(savings: "~10%", paymentMethod: .giftCard))
+    }
+
+    /// The merchant-level discount is in basis points too; the old cell read
+    /// it as a percentage and showed nothing.
+    func testAMerchantRowFallsBackToTheMerchantDiscount() {
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+
+        let row = viewModel.rowModel(for: place(1, category: .merchant(merchantInfo(savings: 500))))
+
+        XCTAssertEqual(row.accessory, .merchant(savings: "~5%", paymentMethod: .dash))
+    }
+
+    func testAMerchantRowWithoutADiscountShowsOnlyThePaymentMethod() {
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+
+        let row = viewModel.rowModel(for: place(1, category: .merchant(merchantInfo())))
+
+        XCTAssertEqual(row.accessory, .merchant(savings: nil, paymentMethod: .dash))
+    }
+
+    func testAtmRowsTagTheOperationsTheyOffer() {
+        let viewModel = makeViewModel(segments: [segment(tag: 0)])
+        func tags(_ type: ExplorePointOfUse.Atm.`Type`) -> PointOfUseRowModel.Accessory {
+            viewModel.rowModel(for: place(1, category: .atm(.init(manufacturer: "m", type: type)))).accessory
+        }
+
+        XCTAssertEqual(tags(.buy), .atm(buy: true, sell: false))
+        XCTAssertEqual(tags(.sell), .atm(buy: false, sell: true))
+        XCTAssertEqual(tags(.buySell), .atm(buy: true, sell: true))
+    }
+
+    func testAnAtmRowShowsDistanceAndOperator() {
+        let viewModel = makeViewModel(segments: [segment(tag: 0)])
+        let atm = place(1, at: (40.01, -74.0), category: .atm(.init(manufacturer: "m", type: .buy)), source: "CoinFlip")
+
+        XCTAssertEqual(viewModel.rowModel(for: atm).subtitle, "CoinFlip")
+
+        location.isAuthorized = true
+        location.currentLocation = CLLocation(latitude: 40.0, longitude: -74.0)
+        XCTAssertEqual(viewModel.rowModel(for: atm).subtitle,
+                       "\(distanceText(from: (40.0, -74.0), to: (40.01, -74.0))) • CoinFlip")
     }
 
     // MARK: - Stale responses
@@ -576,6 +697,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
                                segments: [PointOfUseListSegment],
                                initialIndex: Int = 0,
                                initialFilters: PointOfUseListFilters? = nil,
+                               databaseURL: URL? = nil,
                                notificationCenter: NotificationCenter = NotificationCenter()) -> PointOfUseListViewModel {
         let configuration = PointOfUseListConfiguration(kind: kind,
                                                         segments: segments,
@@ -587,7 +709,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
             .appendingPathComponent("no-explore-\(UUID().uuidString).db")
         return PointOfUseListViewModel(configuration: configuration,
                                        location: location,
-                                       databaseURL: missingDatabase,
+                                       databaseURL: databaseURL ?? missingDatabase,
                                        notificationCenter: notificationCenter)
     }
 
@@ -614,16 +736,40 @@ final class PointOfUseListViewModelTests: XCTestCase {
                          showReversedLocation: Bool = false,
                          sortOptions: [PointOfUseListFilters.SortBy] = [.name, .distance],
                          items: [ExplorePointOfUse] = [],
-                         provider: PointOfUseDataProvider? = nil) -> PointOfUseListSegment {
+                         provider: PointOfUseDataProvider? = nil,
+                         groups: [PointOfUseListFiltersGroup] = [.paymentType, .denominationType]) -> PointOfUseListSegment {
         PointOfUseListSegment(tag: tag,
                               title: "Segment \(tag)",
                               showMap: showMap,
                               showLocationServiceSettings: false,
                               showReversedLocation: showReversedLocation,
                               dataProvider: provider ?? StubDataProvider(items: items),
-                              filterGroups: [],
+                              filterGroups: groups,
                               territoriesDataSource: nil,
                               sortOptions: sortOptions)
+    }
+
+    private func merchantInfo(type: ExplorePointOfUse.Merchant.`Type` = .online,
+                              paymentMethod: ExplorePointOfUse.Merchant.PaymentMethod = .dash,
+                              savings: Int = 0,
+                              providers: [ExplorePointOfUse.Merchant.GiftCardProviderInfo] = []) -> ExplorePointOfUse.Merchant {
+        ExplorePointOfUse.Merchant(merchantId: "m", paymentMethod: paymentMethod, type: type, deeplink: nil,
+                                   savingsBasisPoints: savings, denominationsType: nil, redeemType: nil,
+                                   giftCardProviders: providers)
+    }
+
+    private func place(_ id: Int64, at coordinate: (Double, Double)? = nil, category: ExplorePointOfUse.Category,
+                       source: String? = nil) -> ExplorePointOfUse {
+        ExplorePointOfUse(id: id, name: "Place \(id)", category: category, active: true, city: nil, territory: nil,
+                          address1: nil, address2: nil, address3: nil, address4: nil,
+                          latitude: coordinate?.0, longitude: coordinate?.1,
+                          website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: source)
+    }
+
+    private func distanceText(from origin: (Double, Double), to target: (Double, Double)) -> String {
+        let meters = CLLocation(latitude: target.0, longitude: target.1)
+            .distance(from: CLLocation(latitude: origin.0, longitude: origin.1))
+        return ExploreDash.distanceFormatter.string(from: Measurement(value: floor(meters), unit: UnitLength.meters))
     }
 
     private func atm(_ id: Int64) -> ExplorePointOfUse {

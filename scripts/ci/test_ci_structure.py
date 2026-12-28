@@ -53,6 +53,8 @@ LINT_CHECK_STEPS = ("Self-test of the empty-test-run guard", "Self-test of the w
                     "CI structure tests", "actionlint", "Workflow policy")
 BUILD_MARKERS = ("build_ios.sh", "xcodebuild build", "xcodebuild archive")
 IGNORE_FILES = (".shellcheckrc", ".github/actionlint.yaml", ".github/actionlint.yml")
+# actionlint does not list GitHub's Xcode 27 runner labels yet (#1867); declaring them is the one config it may carry.
+ACTIONLINT_RUNNER_LABELS = ("xcode-27",)
 WAIVER = re.compile(r"#\s*shellcheck\s+disable=")
 WAIVER_WITH_REASON = re.compile(r"#\s*shellcheck\s+disable=SC\d+(,SC\d+)*\s+#\s*\S")
 
@@ -156,8 +158,25 @@ def check_lint_secret_free(workflow_lint):
     return problems
 
 
+def actionlint_config_declares_only_runner_labels(path):
+    try:
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError, OSError):
+        return False
+    labels = config["self-hosted-runner"]["labels"] if isinstance(config, dict) and list(config) == ["self-hosted-runner"] \
+        and isinstance(config["self-hosted-runner"], dict) and list(config["self-hosted-runner"]) == ["labels"] else None
+    return isinstance(labels, list) and bool(labels) and all(label in ACTIONLINT_RUNNER_LABELS for label in labels)
+
+
 def check_no_ignore_files(root, policy_texts):
-    problems = ["{} exists".format(rel) for rel in IGNORE_FILES if (root / rel).exists()]
+    problems = []
+    for rel in IGNORE_FILES:
+        path = root / rel
+        if not path.exists():
+            continue
+        if rel == ".github/actionlint.yaml" and actionlint_config_declares_only_runner_labels(path):
+            continue
+        problems.append("{} exists".format(rel))
     for rel, text in policy_texts.items():
         for number, line in enumerate(text.splitlines(), 1):
             if WAIVER.search(line) and not WAIVER_WITH_REASON.search(line):
@@ -201,15 +220,50 @@ def check_toolchain_first(doc, before_secrets):
     return problems
 
 
-def check_per_commit_runs(unit_tests):
+RUN_FILTERS = ("paths", "paths-ignore", "branches", "branches-ignore")
+
+
+def check_run_triggers(doc):
+    """Runs on every pull request, on every develop push and by hand: no path or branch filter."""
+    found, problems = triggers(doc), []
+    if "pull_request" not in found:
+        problems.append("no pull_request trigger")
+    elif set(found["pull_request"] or {}) & set(RUN_FILTERS):
+        problems.append("pull_request has a filter, so some pull requests get no result")
+    push = found.get("push") or {}
+    if "develop" not in (push.get("branches") or []):
+        problems.append("no push trigger on develop")
+    if set(push) & {"paths", "paths-ignore"}:
+        problems.append("push has a path filter, so some develop commits get no result")
+    if "workflow_dispatch" not in found:
+        problems.append("no workflow_dispatch trigger")
+    return problems
+
+
+def check_superseded_runs(unit_tests):
     concurrency, problems = unit_tests.get("concurrency", {}), []
     group = concurrency.get("group", "")
-    if "github.sha" not in group or "github.event_name != 'pull_request'" not in group:
-        problems.append("the group does not add the commit for non-pull-request runs: {}".format(group))
+    expected = ("unit-tests-${{ github.ref }}"
+                "${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.sha) || '' }}")
+    if group != expected:
+        problems.append("the group is not the ref, plus the commit for dispatch runs only: {}".format(group))
+    if concurrency.get("cancel-in-progress") != "${{ github.event_name == 'pull_request' }}":
+        problems.append("cancel-in-progress is not limited to pull requests, so a started develop run can be cancelled")
+    return problems
+
+
+STATIC_CHECKS = ".github/workflows/static-checks.yml"
+
+
+def check_static_checks_per_commit(static_checks):
+    concurrency, problems = static_checks.get("concurrency", {}), []
+    expected = ("static-checks-${{ github.ref }}"
+                "${{ github.event_name != 'pull_request' && format('-{0}', github.sha) || '' }}")
+    if concurrency.get("group") != expected:
+        problems.append("the group is not the ref, plus the commit for non-pull-request runs: {}".format(
+            concurrency.get("group")))
     if concurrency.get("cancel-in-progress") != "${{ github.event_name == 'pull_request' }}":
         problems.append("cancel-in-progress is not limited to pull requests")
-    if "develop" not in ((triggers(unit_tests).get("push") or {}).get("branches") or []):
-        problems.append("no push trigger on develop")
     return problems
 
 
@@ -339,6 +393,26 @@ class StaticChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / ".shellcheckrc").write_text("disable=SC2086\n", encoding="utf-8")
             self.assertNotEqual(check_no_ignore_files(Path(tmp), {}), [])
+        for text, allowed in (("self-hosted-runner:\n  labels:\n    - xcode-27\n", True),
+                              ("self-hosted-runner:\n  labels: [xcode-27, xcode-27-xlarge]\n", False),
+                              ("self-hosted-runner:\n  labels: [xcode-27\n", False),
+                              ("self-hosted-runner:\n  labels: [my-runner]\n", False),
+                              ("self-hosted-runner:\n  labels: [xcode-27]\n  extra: 1\n", False),
+                              ("self-hosted-runner:\n  labels: []\n", False),
+                              ("paths:\n  .github/workflows/**:\n    ignore: ['.*']\n", False),
+                              ("self-hosted-runner:\n  labels: [xcode-27]\nignore: ['.*']\n", False)):
+            with self.subTest(config=text), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / ".github").mkdir()
+                (Path(tmp) / ".github/actionlint.yaml").write_text(text, encoding="utf-8")
+                self.assertEqual(check_no_ignore_files(Path(tmp), {}) == [], allowed)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".github").mkdir()
+            (Path(tmp) / ".github/actionlint.yaml").write_bytes(b"\xff\xfe")
+            self.assertNotEqual(check_no_ignore_files(Path(tmp), {}), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".github").mkdir()
+            (Path(tmp) / ".github/actionlint.yml").write_text("self-hosted-runner:\n  labels: [xcode-27]\n", encoding="utf-8")
+            self.assertNotEqual(check_no_ignore_files(Path(tmp), {}), [])
 
     def test_both_workflows_build_the_same_cache_key_from_the_single_sources(self):
         unit, release = load(UNIT_TESTS), load(RELEASE)
@@ -364,11 +438,45 @@ class StaticChecks(unittest.TestCase):
         late_rust = with_steps(unit, CACHE_STEP, lambda s: move(s, RUST_INSTALL_STEP, len(s) - 1))
         self.assertNotEqual(check_toolchain_first(late_rust, False), [], "the check missed a late Rust install")
 
-    def test_develop_runs_are_grouped_per_commit(self):
+    def test_a_burst_of_pushes_leaves_one_pending_run_and_never_cancels_a_started_develop_run(self):
         unit = load(UNIT_TESTS)
-        broken = copy.deepcopy(unit)
-        broken["concurrency"]["group"] = "unit-tests-${{ github.ref }}"
-        self.assert_holds_and_catches(check_per_commit_runs, (unit,), (broken,))
+        shared_dispatch = copy.deepcopy(unit)
+        shared_dispatch["concurrency"]["group"] = "unit-tests-${{ github.ref }}"
+        per_commit_pushes = copy.deepcopy(unit)
+        per_commit_pushes["concurrency"]["group"] = "unit-tests-${{ github.sha }}${{ github.event_name == 'workflow_dispatch' && '-d' || '' }}"
+        cancels_develop = copy.deepcopy(unit)
+        cancels_develop["concurrency"]["cancel-in-progress"] = True
+        self.assertEqual(check_superseded_runs(unit), [])
+        for broken in (shared_dispatch, per_commit_pushes, cancels_develop):
+            self.assertNotEqual(check_superseded_runs(broken), [], "the check missed a broken copy")
+
+    def test_each_run_workflow_keeps_its_triggers(self):
+        for path in (UNIT_TESTS, STATIC_CHECKS):
+            doc = load(path)
+            self.assertEqual(check_run_triggers(doc), [], path)
+            for trigger in ("pull_request", "push", "workflow_dispatch"):
+                broken = copy.deepcopy(doc)
+                del broken[True][trigger]
+                self.assertNotEqual(check_run_triggers(broken), [], "{} lost {}".format(path, trigger))
+            filtered = copy.deepcopy(doc)
+            filtered[True]["pull_request"] = {"paths": [".github/**"]}
+            self.assertNotEqual(check_run_triggers(filtered), [], "{} filters pull_request".format(path))
+            filtered_push = copy.deepcopy(doc)
+            filtered_push[True]["push"]["paths"] = ["DashWallet/**"]
+            self.assertNotEqual(check_run_triggers(filtered_push), [], "{} filters the develop push".format(path))
+            typed = copy.deepcopy(doc)
+            typed[True]["pull_request"] = {"types": ["opened", "synchronize", "reopened"]}
+            self.assertEqual(check_run_triggers(typed), [], "{}: types is not a filter".format(path))
+
+    def test_every_develop_commit_keeps_its_own_static_checks_run(self):
+        static = load(STATIC_CHECKS)
+        shared = copy.deepcopy(static)
+        shared["concurrency"]["group"] = "static-checks-${{ github.ref }}"
+        cancels = copy.deepcopy(static)
+        cancels["concurrency"]["cancel-in-progress"] = True
+        self.assertEqual(check_static_checks_per_commit(static), [])
+        for broken in (shared, cancels):
+            self.assertNotEqual(check_static_checks_per_commit(broken), [], "the check missed a broken copy")
 
     def test_pr_template_has_one_pre_merge_release_run_item(self):
         template = read(PR_TEMPLATE)

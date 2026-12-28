@@ -38,6 +38,9 @@ protocol WalletSending {
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend
     /// Broadcast a previously-prepared tx; returns the display-order txid hex.
     func broadcast(_ prepared: PreparedSend) async throws -> String
+    /// Throws if the wallet or network that signed `prepared` is no longer the active one: before the merchant or the
+    /// network sees the bytes, and before the PIN is asked for them.
+    func refuseIfSignerChanged(_ prepared: PreparedSend) throws
 }
 
 /// The wallet's own next receive address, for `Payment.refund_to`. nil ⇒ send empty refund_to.
@@ -75,6 +78,13 @@ final class BIP70SendGuard {
         lock.lock()
         claimed = false
         lock.unlock()
+    }
+
+    /// Whether a send holds the claim, or spent it: the request cannot be built again while it does.
+    var isClaimed: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return claimed
     }
 }
 
@@ -151,6 +161,13 @@ struct Confirmation {
     }
 }
 
+/// A signed transaction for a `Confirmation`, not yet POSTed or broadcast. It carries the confirmation's
+/// single-use claim from `buildForSend` to `postAndBroadcast`.
+struct BuiltSend {
+    let confirmation: Confirmation
+    let prepared: PreparedSend
+}
+
 /// Outcome of a completed send: the tx was broadcast; the merchant round-trip was attempted.
 struct SendResult {
     /// Display-order txid hex — logging / UI / callback only (NOT the CTX authoritative txid).
@@ -182,19 +199,23 @@ final class BIP70PaymentService {
     /// When true, allow unsigned (`pki_type == "none"`) requests. Invalid SIGNED requests are
     /// always blocked regardless of this flag.
     private let allowUntrustedUnsigned: Bool
+    /// The time `postAndBroadcast` re-checks expiry against once the merchant acknowledged the Payment.
+    private let clock: () -> Date
 
     init(transport: PaymentProtocolTransporting = PaymentProtocolTransport(requiresHTTPS: false),
          verifier: PaymentRequestVerifier = PaymentRequestVerifier(),
          wallet: WalletSending,
          receiveAddress: ReceiveAddressProviding,
          auth: SendAuthorizing,
-         allowUntrustedUnsigned: Bool = true) {
+         allowUntrustedUnsigned: Bool = true,
+         clock: @escaping () -> Date = Date.init) {
         self.transport = transport
         self.verifier = verifier
         self.wallet = wallet
         self.receiveAddress = receiveAddress
         self.auth = auth
         self.allowUntrustedUnsigned = allowUntrustedUnsigned
+        self.clock = clock
     }
 
     // MARK: Prepare (no build, no spend)
@@ -249,16 +270,30 @@ final class BIP70PaymentService {
         let recipients = try ScriptAddressCodec.resolveOutputs(details.outputs, network: network)
         guard !recipients.isEmpty else { throw BIP70Error.malformedRequest }
 
-        // A request whose outputs do not sum within UInt64 is malformed, not a crash.
+        // A merchant-controlled total: checked, and within the coin supply.
         var amount: UInt64 = 0
         for recipient in recipients {
-            let (sum, overflowed) = amount.addingReportingOverflow(recipient.amount)
-            guard !overflowed else { throw BIP70Error.malformedRequest }
+            let (sum, overflow) = amount.addingReportingOverflow(recipient.amount)
+            guard !overflow, sum <= kMaxDashSupplyDuffs else { throw BIP70Error.malformedRequest }
             amount = sum
+        }
+        // A payment_url the wallet can't post to is refused, not taken for none: without it the
+        // send would skip the merchant's acknowledgement.
+        var paymentURL: URL?
+        if let raw = details.paymentURL {
+            // Taken as written: a URL Foundation had to repair is not the merchant's endpoint.
+            guard let url = URL(string: raw), url.absoluteString == raw, url.host?.isEmpty == false,
+                  ["http", "https"].contains(url.scheme?.lowercased()) else {
+                throw BIP70Error.malformedRequest
+            }
+            paymentURL = url
         }
         // The fee is charged on top, so the total must fit too.
         let estimatedFee = Self.estimatedFee(recipientCount: recipients.count)
         guard !amount.addingReportingOverflow(estimatedFee).overflow else { throw BIP70Error.malformedRequest }
+        DWLogger.log("BIP70: request fetched — signed: \(request.pkiType != "none"), outputs: \(recipients.count), "
+            + "expires: \(Self.expiryDescription(details.expires, now: now)), "
+            + "payment URL: \(details.paymentURL != nil)")
         return Confirmation(
             merchantName: verdict.commonName,
             isSecure: verdict.isSecure,
@@ -266,7 +301,7 @@ final class BIP70PaymentService {
             amount: amount,
             estimatedFee: estimatedFee,
             network: network,
-            paymentURL: details.paymentURL.flatMap { URL(string: $0) },
+            paymentURL: paymentURL,
             scheme: scheme,
             merchantData: details.merchantData,
             memo: details.memo,
@@ -293,8 +328,17 @@ final class BIP70PaymentService {
     func confirmAndSend(_ confirmation: Confirmation,
                         now: Date = Date(),
                         awaitAcceptance: Bool = true) async throws -> SendResult {
+        let built = try await buildForSend(confirmation, now: now)
+        return try await postAndBroadcast(built, now: now, awaitAcceptance: awaitAcceptance)
+    }
+
+    /// The first half of the send: the pre-spend checks, the single-use claim and build + sign. Nothing is
+    /// POSTed or broadcast, so a throw releases the claim and the caller can retry. The returned `BuiltSend`
+    /// holds the claim until `postAndBroadcast` consumes it.
+    func buildForSend(_ confirmation: Confirmation, now: Date = Date()) async throws -> BuiltSend {
 
         // 1. Expiry re-check at send time (the user may have lingered on the confirm screen).
+        DWLogger.log("BIP70: sending — request expires: \(Self.expiryDescription(confirmation.request.details.expires, now: now))")
         try Self.assertNotExpired(confirmation.request.details.expires, now: now)
 
         // 2. A signed merchant request with nowhere to POST is invalid.
@@ -314,6 +358,35 @@ final class BIP70PaymentService {
             confirmation.sendGuard.reset()
             throw error
         }
+        return BuiltSend(confirmation: confirmation, prepared: prepared)
+    }
+
+    /// Throws if the wallet or network that signed `built` is no longer the active one.
+    func refuseIfSignerChanged(_ built: BuiltSend) throws {
+        try wallet.refuseIfSignerChanged(built.prepared)
+    }
+
+    /// Throws `expired` if `built`'s request expired by `clock`: Confirm's Send checks it before its prompt.
+    func refuseIfExpired(_ built: BuiltSend) throws {
+        try Self.assertNotExpired(built.confirmation.request.details.expires, now: clock())
+    }
+
+    /// The second half of the send: POST the Payment, then broadcast. Spends the claim `buildForSend` took.
+    /// Re-checks expiry first: Confirm builds when it opens and this runs at the tap, so the request may have
+    /// expired in between. An expired request releases the claim with nothing POSTed or broadcast. Checks it again
+    /// by `clock` once the merchant acknowledged the Payment: a request that expired during the POST is not
+    /// broadcast, and as the merchant holds the signed bytes it throws `failedAfterAcknowledgement`.
+    func postAndBroadcast(_ built: BuiltSend, now: Date = Date(),
+                          awaitAcceptance: Bool = true) async throws -> SendResult {
+        let confirmation = built.confirmation
+        let prepared = built.prepared
+
+        do {
+            try Self.assertNotExpired(confirmation.request.details.expires, now: now)
+        } catch {
+            confirmation.sendGuard.reset()
+            throw error
+        }
 
         // The preview priced one input; a build spending more can cost more than the user
         // approved. Refuse it before the merchant or the network sees it. Dropping `prepared`
@@ -322,6 +395,15 @@ final class BIP70PaymentService {
             confirmation.sendGuard.reset()
             logger.info("BIP70: built fee \(prepared.fee, privacy: .private) above the approved \(confirmation.estimatedFee, privacy: .private); refused before sending")
             throw BIP70Error.feeAboveConfirmed(builtFee: prepared.fee)
+        }
+
+        // The signing wallet and network are still the active ones, before the merchant sees the bytes: the merchant
+        // can broadcast them, so a refusal at the broadcast would come too late.
+        do {
+            try wallet.refuseIfSignerChanged(prepared)
+        } catch {
+            confirmation.sendGuard.reset()
+            throw error
         }
 
         // 5. Merchant round-trip BEFORE broadcast, if there's a payment_url. A decoded ACK is
@@ -337,10 +419,16 @@ final class BIP70PaymentService {
                                   transactions: [prepared.txData],
                                   refundTo: refundTo,
                                   memo: nil)
+            let posted = Date()
             do {
                 let ack = try await transport.postPayment(payment, to: url, scheme: confirmation.scheme)
                 ackMemo = ack.memo
+                DWLogger.log("BIP70: payment \(prepared.txHashDisplay.map { String(format: "%02x", $0) }.joined()) "
+                    + "(fee \(prepared.fee) duffs) acknowledged in \(Self.milliseconds(since: posted)) ms, "
+                    + "memo: \(ack.memo?.isEmpty == false)")
             } catch {
+                DWLogger.log("BIP70: payment not acknowledged after \(Self.milliseconds(since: posted)) ms: "
+                    + AppLogMessage.errorSummary(error))
                 confirmation.sendGuard.reset()
                 // Carry the tx hash out with the failure. The caveat above is not hypothetical:
                 // losing the network between the POST and its response leaves the merchant
@@ -349,6 +437,12 @@ final class BIP70PaymentService {
                 throw BIP70Error.paymentNotAcknowledged(
                     txHashDisplay: prepared.txHashDisplay,
                     reason: AppLogMessage.errorSummary(error))
+            }
+            do {
+                try Self.assertNotExpired(confirmation.request.details.expires, now: clock())
+            } catch {
+                throw BIP70Error.failedAfterAcknowledgement(
+                    txHashDisplay: prepared.txHashDisplay, reason: error.localizedDescription)
             }
         }
 
@@ -361,7 +455,17 @@ final class BIP70PaymentService {
 
         let txidHexDisplay: String
         if awaitAcceptance || !acknowledged {
-            txidHexDisplay = try await wallet.broadcast(prepared)
+            do {
+                txidHexDisplay = try await wallet.broadcast(prepared)
+            } catch let error as BIP70Error {
+                throw error
+            } catch {
+                // After the merchant's ACK any broadcast error leaves the spend committed, so type it
+                // as such instead of letting the underlying error's own kind decide the outcome.
+                guard acknowledged else { throw error }
+                throw BIP70Error.failedAfterAcknowledgement(
+                    txHashDisplay: prepared.txHashDisplay, reason: error.localizedDescription)
+            }
         } else {
             // The merchant already acknowledged the signed bytes, so the spend is committed
             // whatever the network verdict turns out to be. Hand the broadcast off and report
@@ -462,6 +566,20 @@ final class BIP70PaymentService {
     }
 
     // MARK: Helpers
+
+    /// How long a request has left, for the log: "never", "expired 12 s ago" or "in 840 s".
+    /// Any `expires` the merchant sends is printable: the arithmetic is in Double, so no value traps.
+    static func expiryDescription(_ expires: UInt64, now: Date) -> String {
+        guard expires > 0 else { return "never" }
+        let left = Double(expires) - now.timeIntervalSince1970
+        return left < 0
+            ? "expired \(String(format: "%.0f", -left)) s ago"
+            : "in \(String(format: "%.0f", left)) s"
+    }
+
+    private static func milliseconds(since start: Date) -> Int {
+        Int(Date().timeIntervalSince(start) * 1000)
+    }
 
     /// `Payment.refund_to` = our own receive address as a single P2PKH output for the full amount.
     /// A nil/undecodable receive address yields an empty refund_to (valid BIP70), not a failure.

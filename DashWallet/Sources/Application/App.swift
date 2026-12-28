@@ -103,6 +103,11 @@ final class App {
     func cleanUp() {
         TransactionMetadataDAOImpl.shared.deleteAll()
         AddressUserInfoDAOImpl.shared.deleteAll()
+        // The wallets were recorded before their deletion. A process killed before this ends leaves them to the
+        // reconciler's launch pass.
+        Task { @MainActor in
+            await DashSpendRepositoryFactory.shared.cardsRelayOrderReconciler.finishWipes()
+        }
     #if DASHPAY
         // Which of your masternodes voted on what is wallet-scoped history.
         VoteHistoryDAOImpl.shared.deleteAll()

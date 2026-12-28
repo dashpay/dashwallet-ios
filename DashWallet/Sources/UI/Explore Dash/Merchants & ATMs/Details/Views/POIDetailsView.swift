@@ -35,13 +35,14 @@ struct POIDetailsView: View {
     var buyGiftCardHandler: ((GiftCardProvider) -> Void)?
     var showAllLocationsActionBlock: (() -> Void)?
 
-    init(merchant: ExplorePointOfUse, isShowAllHidden: Bool = false, searchRadius: Double? = nil, searchCenterCoordinate: CLLocationCoordinate2D? = nil) {
+    init(merchant: ExplorePointOfUse, isShowAllHidden: Bool = false, searchRadius: Double? = nil, searchCenterCoordinate: CLLocationCoordinate2D? = nil,
+         viewModel: POIDetailsViewModel? = nil) {
         self.merchant = merchant
         self.isShowAllHidden = isShowAllHidden
         self.searchRadius = searchRadius
         self.searchCenterCoordinate = searchCenterCoordinate
 
-        self._viewModel = StateObject(wrappedValue: POIDetailsViewModel(merchant: merchant, searchRadius: searchRadius, searchCenterCoordinate: searchCenterCoordinate))
+        self._viewModel = StateObject(wrappedValue: viewModel ?? POIDetailsViewModel(merchant: merchant, searchRadius: searchRadius, searchCenterCoordinate: searchCenterCoordinate))
     }
     
     var body: some View {
@@ -56,10 +57,12 @@ struct POIDetailsView: View {
                     }
 
                     if case .merchant(let m) = merchant.category, m.paymentMethod == .giftCard {
-                        if viewModel.showProviderPicker {
-                            providerSectionView
-                        } else {
-                            singleProviderInfoView
+                        if viewModel.showsProviderBlock {
+                            if viewModel.showProviderPicker {
+                                providerSectionView
+                            } else {
+                                singleProviderInfoView
+                            }
                         }
                     }
 
@@ -163,7 +166,8 @@ struct POIDetailsView: View {
     private var locationCardView: some View {
         HStack(spacing: 20) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(String(localized: "Address", comment: "Explore Dash"))
+                Text(String(localized: "Address",
+                    comment: "Explore › Merchants and ATMs › place details: caption above the street address of the place. A noun, a postal address."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
 
@@ -222,7 +226,7 @@ struct POIDetailsView: View {
         Button(action: callAction) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Phone", comment: ""))
+                    Text(String(localized: "Phone", comment: "Explore › Where to Spend › Merchant details: label above the merchant's phone number, a noun."))
                         .font(.caption)
                         .foregroundColor(.dash.secondaryText)
                     
@@ -243,7 +247,7 @@ struct POIDetailsView: View {
         Button(action: websiteAction) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Website", comment: ""))
+                    Text(String(localized: "Website", comment: "Explore › Merchant details: label above the merchant's website address, a noun."))
                         .font(.caption)
                         .foregroundColor(.dash.secondaryText)
                             
@@ -267,7 +271,9 @@ struct POIDetailsView: View {
             showAllLocationsActionBlock?()
         }) {
             HStack {
-                Text(viewModel.locationCount > 0 ? "\(String(localized: "Show all locations", comment: "Explore Dash")) (\(viewModel.locationCount))" : String(localized: "Show all locations", comment: "Explore Dash"))
+                Text(viewModel.locationCount > 0
+                    ? "\(String(localized: "Show all locations", comment: "Merchant details: button that lists all of the merchant's locations.")) (\(viewModel.locationCount))"
+                    : String(localized: "Show all locations", comment: "Merchant details: button that lists all of the merchant's locations."))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(.dash.primaryText)
 
@@ -292,7 +298,8 @@ struct POIDetailsView: View {
     
     private var providerSectionView: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(String(localized: "Select gift card provider", comment: "DashSpend"))
+            Text(String(localized: "Select gift card provider",
+                comment: "Explore › Where to Spend › Merchant details: label above the list of gift card sellers for this merchant."))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
                 .padding(.horizontal, 16)
@@ -309,70 +316,64 @@ struct POIDetailsView: View {
     }
     
     
+    @ViewBuilder
     private var singleProviderInfoView: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(viewModel.selectedProvider?.displayName ?? "")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.dash.primaryText)
+        if let state = viewModel.singleProviderState {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    // A disabled entry greys its name, as a disabled picker row does; the status keeps its full
+                    // contrast, since it says why «Buy» is unavailable.
+                    Text(state.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(state.isEnabled ? .dash.primaryText : .dash.secondaryText)
 
-                if let selectedProvider = viewModel.selectedProvider,
-                   let providerData = viewModel.supportedProviders[selectedProvider] {
-                    Text(providerStatusText(for: selectedProvider, isFixed: providerData.isFixed))
+                    Text(state.statusText)
                         .font(.system(size: 13))
                         .foregroundColor(.dash.secondaryText)
                 }
-            }
 
-            Spacer()
+                Spacer()
 
-            if let selectedProvider = viewModel.selectedProvider,
-               let providerData = viewModel.supportedProviders[selectedProvider],
-               providerData.discount > 0 {
-                Text(formatDiscount(providerData.discount))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.dash.primaryText)
+                if let text = state.figure?.text {
+                    Text(text)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.dash.primaryText)
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Color.gray.opacity(0.1))
+            .cornerRadius(10)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(state.accessibilityLabel)
+            .accessibilityValue(state.accessibilityValue)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Color.gray.opacity(0.1))
-        .cornerRadius(10)
     }
 
     // MARK: - Helper Views
 
     @ViewBuilder
     private func providerRow(for provider: GiftCardProvider) -> some View {
-        let providerData = viewModel.supportedProviders[provider] ?? (isFixed: false, discount: 0)
-        let discount = providerData.discount
-
-        RadioButtonRow(
-            title: provider.displayName,
-            subtitle: providerStatusText(for: provider, isFixed: providerData.isFixed),
-            trailingText: discount > 0 ? formatDiscount(discount) : nil,
-            isSelected: viewModel.selectedProvider == provider,
-            style: .radio
-        ) {
-            viewModel.selectProvider(provider)
+        if let state = viewModel.providerRowState(for: provider) {
+            RadioButtonRow(
+                title: state.title,
+                subtitle: state.statusText,
+                trailingText: state.figure?.text,
+                isSelected: state.isSelected,
+                style: .radio
+            ) {
+                viewModel.selectProvider(provider)
+            }
+            .disabled(!state.isEnabled)
+            .accessibilityLabel(state.accessibilityLabel)
+            .accessibilityValue(state.accessibilityValue)
+            .background(state.isSelected ? Color.dash.blue.opacity(0.05) : Color.clear)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(state.isSelected ? Color.dash.blue : Color.dash.secondaryText.opacity(0.2), lineWidth: 1)
+            )
+            .cornerRadius(12)
         }
-        .background(viewModel.selectedProvider == provider ? Color.dash.blue.opacity(0.05) : Color.clear)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(viewModel.selectedProvider == provider ? Color.dash.blue : Color.dash.secondaryText.opacity(0.2), lineWidth: 1)
-        )
-        .cornerRadius(12)
-    }
-
-    private func providerStatusText(for provider: GiftCardProvider, isFixed: Bool) -> String {
-        // Check provider-specific availability
-        // For CTX provider, check if merchant is enabled
-        if provider == .ctx && !viewModel.merchantEnabled {
-            return String(localized: "Temporarily unavailable", comment: "DashSpend")
-        }
-
-        // For other providers or when merchant is enabled, show denomination type
-        return isFixed ? String(localized: "Fixed amounts", comment: "DashSpend") : String(localized: "Flexible amounts", comment: "DashSpend")
     }
 
     // MARK: - Country Restriction View
@@ -380,7 +381,8 @@ struct POIDetailsView: View {
     @ViewBuilder
     private var countryRestrictionView: some View {
         if case .merchant(let m) = merchant.category, m.paymentMethod == .giftCard {
-            Text(String(localized: "This card works only in the United States.", comment: "DashSpend"))
+            Text(String(localized: "This card works only in the United States.",
+                comment: "Explore › Where to Spend › Merchant details: note under a merchant paid with gift cards."))
                 .font(.system(size: 13))
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
@@ -406,11 +408,12 @@ struct POIDetailsView: View {
     
     @ViewBuilder
     private var loginStatusView: some View {
-        if case .merchant(let m) = merchant.category, 
+        if case .merchant(let m) = merchant.category,
            m.paymentMethod == .giftCard,
-           viewModel.isUserSignedIn {
+           viewModel.showsLoginRow,
+           let loginText = viewModel.loginRowText {
             HStack(spacing: 6) {
-                Text(providerLoginText)
+                Text(loginText)
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
                     .lineLimit(1)
@@ -418,14 +421,18 @@ struct POIDetailsView: View {
                 
                 Button(action: {
                     if let selectedProvider = viewModel.selectedProvider {
-                        viewModel.logout(provider: selectedProvider)
+                        viewModel.requestLogout(provider: selectedProvider)
                     }
                 }) {
-                    Text(String(localized: "Log Out", comment: "Log out button"))
+                    Text(String(localized: "Log Out", comment: "Explore › Where to Spend › Merchant details: button, a verb: sign out of the gift card provider's account."))
                         .font(.system(size: 13))
                         .foregroundColor(.dash.secondaryText)
                         .underline()
                 }
+                .disabled(!viewModel.isLogOutEnabled)
+                .opacity(viewModel.isLogOutEnabled ? 1 : 0.4)
+                .fixedSize()
+                .layoutPriority(1)
             }
             .frame(height: 20)
         }
@@ -449,9 +456,9 @@ struct POIDetailsView: View {
     
     private var buttonTitle: String {
         if case .merchant(let m) = merchant.category, m.paymentMethod == .giftCard {
-            return String(localized: "Buy a Gift Card", comment: "")
+            return String(localized: "Buy a Gift Card", comment: "Explore › Where to Spend › Merchant details: main button for a merchant paid with gift cards.")
         } else {
-            return String(localized: "Pay with Dash", comment: "")
+            return String(localized: "Pay with Dash", comment: "Explore › Where to Spend › Merchant details: main button for a merchant that accepts Dash directly.")
         }
     }
     
@@ -476,36 +483,10 @@ struct POIDetailsView: View {
             return true
         }
 
-        return viewModel.merchantEnabled &&
+        return viewModel.providerAllowsBuy &&
+               viewModel.selectedProviderIsAvailable &&
                viewModel.networkStatus == .online &&
                viewModel.syncState == .syncDone
-    }
-    
-    private var providerLoginText: String {
-        let providerName = viewModel.selectedProvider?.displayName ?? ""
-        if let email = viewModel.userEmail, !email.isEmpty {
-            let maskedEmail = maskEmail(email)
-            return "\(providerName): " + String(localized: "Logged in as \(maskedEmail)", comment: "")
-        } else {
-            return "\(providerName): " + String(localized: "Logged in", comment: "")
-        }
-    }
-    
-    // MARK: - Helper Methods
-    
-    private func maskEmail(_ email: String) -> String {
-        let components = email.components(separatedBy: "@")
-        guard components.count == 2 else { return email }
-        
-        let username = components[0]
-        let domain = components[1]
-        
-        if username.count <= 1 {
-            return "******@\(domain)"
-        }
-        
-        let firstChar = String(username.prefix(1))
-        return "\(firstChar)******@\(domain)"
     }
     
     // MARK: - Actions
@@ -531,18 +512,17 @@ struct POIDetailsView: View {
     }
     
     private func payAction() {
-        if case .merchant(let m) = merchant.category, let deeplink = m.deeplink, let url = URL(string: deeplink),
-           UIApplication.shared.canOpenURL(url) {
+        switch viewModel.buyAction {
+        case .openDeeplink(let url):
             UIApplication.shared.open(url)
-        } else if case .merchant(let m) = merchant.category, m.paymentMethod == .giftCard,
-                  let selectedProvider = viewModel.selectedProvider {
-            if viewModel.isUserSignedIn {
-                buyGiftCardHandler?(selectedProvider)
-            } else {
-                dashSpendAuthHandler?(selectedProvider)
-            }
-        } else {
+        case .buyGiftCard(let provider):
+            buyGiftCardHandler?(provider)
+        case .signIn(let provider):
+            dashSpendAuthHandler?(provider)
+        case .payWithDash:
             payWithDashHandler?()
+        case .none:
+            break
         }
     }
     
@@ -551,7 +531,8 @@ struct POIDetailsView: View {
     private var atmButtonsView: some View {
         HStack(spacing: 5) {
             DashButton(
-                text: String(localized: "Buy Dash", comment: ""),
+                text: String(localized: "Buy Dash",
+                    comment: "A verb phrase, buy Dash: a menu item and screen title on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore."),
                 style: .filled,
                 size: .large,
                 action: payAction
@@ -561,7 +542,8 @@ struct POIDetailsView: View {
             if case .atm(let atm) = merchant.category, 
                atm.type == .buySell || atm.type == .sell {
                 DashButton(
-                    text: String(localized: "Sell Dash", comment: ""),
+                    text: String(localized: "Sell Dash",
+                        comment: "A verb phrase, sell Dash: a menu item on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore."),
                     style: .filled,
                     size: .large,
                     action: { sellDashHandler?() }
@@ -571,13 +553,6 @@ struct POIDetailsView: View {
         .frame(height: 48)
     }
     
-    /// Format discount percentage with appropriate decimal places
-    /// - Parameter discountBasisPoints: Discount in basis points (e.g., 50 = 0.5%, 1000 = 10%)
-    /// - Returns: Formatted string (e.g., "-0.5%", "-10%")
-    private func formatDiscount(_ discountBasisPoints: Int) -> String {
-        return PercentageFormatter.format(basisPoints: discountBasisPoints, includeSign: true)
-    }
-
     private var separatorView: some View {
         Rectangle()
             .fill(Color.dash.primaryText.opacity(0.3))
@@ -604,12 +579,14 @@ extension ExplorePointOfUse {
                         .init(
                             providerId: "piggycards",
                             savingsPercentage: 150,
-                            denominationsType: "Flexible"
+                            denominationsType: "Flexible",
+                            isEnabled: true
                         ),
                         .init(
                             providerId: "ctx",
                             savingsPercentage: 100,
-                            denominationsType: "Flexible"
+                            denominationsType: "Flexible",
+                            isEnabled: true
                         ),
                     ]
                 )
@@ -630,6 +607,122 @@ extension ExplorePointOfUse {
             source: "preview"
         )
     }
+}
+
+private extension ExplorePointOfUse {
+    /// A gift card merchant that lists the given provider ids, for previews.
+    static func previewGiftCardMerchant(providerIds: [String], cardsRelayEnabled: Bool = true) -> ExplorePointOfUse {
+        ExplorePointOfUse(
+            id: 2, name: "Burger King",
+            category: .merchant(.init(
+                merchantId: "burger-king-123", paymentMethod: .giftCard, type: .online, deeplink: nil,
+                savingsBasisPoints: 150, denominationsType: "Flexible", redeemType: "online",
+                giftCardProviders: providerIds.map { id in
+                    .init(providerId: id, savingsPercentage: 150, denominationsType: "Flexible",
+                          isEnabled: id == "cardsrelay" ? cardsRelayEnabled : true)
+                })),
+            active: true, city: nil, territory: nil, address1: nil, address2: nil, address3: nil, address4: nil,
+            latitude: nil, longitude: nil, website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: "preview")
+    }
+}
+
+private extension GiftCardProvider {
+    /// The explore database id of the provider, for previews.
+    var previewId: String {
+        switch self {
+        case .ctx: return "ctx"
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards: return "piggycards"
+        #endif
+        case .cardsRelay: return "cardsrelay"
+        }
+    }
+}
+
+@MainActor
+private func previewDetails(providers: [(provider: GiftCardProvider, isFixed: Bool, discount: Int)],
+                            selected: GiftCardProvider?,
+                            email: String? = nil,
+                            isSignedIn: Bool = false,
+                            isSigningOut: Bool = false,
+                            isRemovalPending: Bool = false,
+                            cardsRelayEnabled: Bool = true) -> some View {
+    let merchant = ExplorePointOfUse.previewGiftCardMerchant(providerIds: providers.map { $0.provider.previewId },
+                                                             cardsRelayEnabled: cardsRelayEnabled)
+    let viewModel = POIDetailsViewModel.preview(merchant: merchant, providers: providers, selected: selected, email: email,
+                                                isSignedIn: isSignedIn, isSigningOut: isSigningOut,
+                                                isRemovalPending: isRemovalPending)
+    return POIDetailsView(merchant: merchant, viewModel: viewModel)
+        .background(Color.dash.primaryBackground)
+}
+
+#Preview("Default: CardsRelay signed out, CTX offered") {
+    previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay)
+}
+
+#Preview("Three rows: CardsRelay last") {
+    #if PIGGYCARDS_ENABLED
+    previewDetails(providers: [(.ctx, false, 500), (.piggyCards, true, 300), (.cardsRelay, true, 150)], selected: .ctx)
+    #else
+    previewDetails(providers: [(.ctx, false, 500), (.cardsRelay, true, 150)], selected: .ctx)
+    #endif
+}
+
+#Preview("Premium CardsRelay row") {
+    previewDetails(providers: [(.ctx, false, 500), (.cardsRelay, true, -920)], selected: .ctx)
+}
+
+#Preview("Disabled CardsRelay row") {
+    previewDetails(providers: [(.ctx, false, 500), (.cardsRelay, true, 1000)], selected: .ctx, cardsRelayEnabled: false)
+}
+
+#Preview("Single provider: CardsRelay") {
+    previewDetails(providers: [(.cardsRelay, true, 1000)], selected: .cardsRelay)
+}
+
+#Preview("Single provider: disabled CardsRelay, Buy unavailable") {
+    previewDetails(providers: [(.cardsRelay, true, 1000)], selected: nil, cardsRelayEnabled: false)
+}
+
+#Preview("Single provider: disabled CardsRelay, signed in, no Log Out") {
+    previewDetails(providers: [(.cardsRelay, true, 1000)], selected: nil, email: "jane.doe@example.com",
+                   isSignedIn: true, cardsRelayEnabled: false)
+}
+
+#Preview("Premium CTX row") {
+    previewDetails(providers: [(.ctx, false, -250), (.cardsRelay, true, 150)], selected: .ctx)
+}
+
+#Preview("Single provider") {
+    previewDetails(providers: [(.cardsRelay, false, 0)], selected: .cardsRelay)
+}
+
+#Preview("Signed in") {
+    previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay,
+                   email: "jane.doe@example.com", isSignedIn: true)
+}
+
+#Preview("Signed in, long email") {
+    previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay,
+                   email: "a.very.long.email.address.for.the.test@a-very-long-domain-name.example.com", isSignedIn: true)
+}
+
+#Preview("Signing out") {
+    previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay,
+                   email: "jane.doe@example.com", isSignedIn: true, isSigningOut: true)
+}
+
+#Preview("Removal pending") {
+    previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay,
+                   isSignedIn: true, isRemovalPending: true)
+}
+
+#Preview("Mainnet: CTX only") {
+    previewDetails(providers: [(.ctx, false, 100)], selected: .ctx)
+}
+
+#Preview("No provider") {
+    previewDetails(providers: [], selected: nil)
 }
 
 #Preview("Merchant details") {

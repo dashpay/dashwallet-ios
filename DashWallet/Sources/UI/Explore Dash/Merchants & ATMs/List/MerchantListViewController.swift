@@ -73,11 +73,11 @@ extension MerchantsListSegment {
     var title: String {
         switch self {
         case .online:
-            return String(localized: "Online", comment: "Online")
+            return String(localized: "Online", comment: "Explore › Where to Spend: segment tab, an adjective: merchants that sell online. Keep it short.")
         case .nearby:
-            return String(localized: "Nearby", comment: "Nearby")
+            return String(localized: "Nearby", comment: "Explore › Where to Spend: segment tab, an adverb: merchants close to the user. Keep it short.")
         case .all:
-            return String(localized: "All", comment: "All")
+            return String(localized: "All", comment: "Explore › Where to Spend: segment tab, show every merchant. Keep it short.")
         }
     }
 
@@ -130,8 +130,7 @@ class MerchantListViewController: ExplorePointOfUseListViewController {
                 cell.separatorInset = UIEdgeInsets(top: 0, left: 2000, bottom: 0, right: 0)
                 locationOffCell = itemCell
             } else {
-                let cell = super.tableView(tableView, cellForRowAt: indexPath) as! PointOfUseItemCell
-                return cell
+                return super.tableView(tableView, cellForRowAt: indexPath)
             }
         default:
             return super.tableView(tableView, cellForRowAt: indexPath)
@@ -177,7 +176,7 @@ class MerchantListViewController: ExplorePointOfUseListViewController {
         case .items:
             return (currentSegment.showLocationServiceSettings && DWLocationManager.shared.isPermissionDenied)
                 ? tableView.frame.size.height
-                : 56.0
+                : super.tableView(tableView, heightForRowAt: indexPath)
         default:
             return super.tableView(tableView, heightForRowAt: indexPath)
         }
@@ -221,14 +220,6 @@ class MerchantListViewController: ExplorePointOfUseListViewController {
         if isMovingFromParent || isBeingDismissed {
             viewModel.screenDidClose()
         }
-    }
-
-    override func configureHierarchy() {
-//        title = NSLocalizedString("Where to Spend", comment: "");
-
-        super.configureHierarchy()
-
-        tableView.register(MerchantItemCell.self, forCellReuseIdentifier: MerchantItemCell.reuseIdentifier)
     }
 
     override func viewDidLoad() {

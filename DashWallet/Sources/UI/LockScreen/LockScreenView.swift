@@ -105,8 +105,10 @@ struct LockScreenView: View {
             LockScreenPinInput(viewModel: viewModel)
             Button(action: onForgotPin) {
                 Text(viewModel.hasPinSet
-                    ? String(localized: "Forgot PIN?", comment: "")
-                    : String(localized: "Set PIN", comment: ""))
+                    ? String(localized: "Forgot PIN?",
+ comment: "Lock screen: button under the PIN keypad that starts resetting the PIN with the recovery phrase.")
+                    : String(localized: "Set PIN",
+ comment: "Lock screen: button when the app has no PIN, a verb phrase: set an app PIN using the recovery phrase."))
                     .font(.system(.body))
                     .foregroundColor(.white)
                     .frame(minHeight: 54)
@@ -118,7 +120,8 @@ struct LockScreenView: View {
     private var actions: some View {
         HStack(spacing: 4) {
             LockScreenActionButton(
-                title: String(localized: "Quick Receive", comment: ""),
+                title: String(localized: "Quick Receive",
+ comment: "Lock screen: button that shows a receiving address QR code without unlocking the app."),
                 image: "icon_lock_receive",
                 action: onQuickReceive
             )
@@ -132,7 +135,8 @@ struct LockScreenView: View {
                 .accessibilityIdentifier("lock_biometric_login_button")
             }
             LockScreenActionButton(
-                title: String(localized: "Scan to Send", comment: ""),
+                title: String(localized: "Scan to Send",
+ comment: "Lock screen: button that opens the QR scanner to pay, a verb phrase."),
                 image: "icon_lock_scan_to_pay",
                 action: onScanToSend
             )
@@ -146,9 +150,11 @@ struct LockScreenView: View {
     private var biometricButton: (title: String, image: String)? {
         switch viewModel.biometryType {
         case .faceID:
-            return (String(localized: "Login with Face ID", comment: ""), "icon_lock_faceid")
+            return (String(localized: "Login with Face ID",
+ comment: "Lock screen button and the biometric login setup screen title: unlock the app with Face ID. Face ID is an Apple name, keep as is."), "icon_lock_faceid")
         case .touchID:
-            return (String(localized: "Login with Touch ID", comment: ""), "icon_lock_touchid")
+            return (String(localized: "Login with Touch ID",
+ comment: "Lock screen button and the biometric login setup screen title: unlock the app with Touch ID. Touch ID is an Apple name, keep as is."), "icon_lock_touchid")
         default:
             return nil
         }

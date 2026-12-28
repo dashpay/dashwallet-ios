@@ -186,6 +186,36 @@ struct PiggyCardsOrderGiftCard: Codable {
         case claimLink  // Changed to camelCase
         case answer
     }
+
+    /// The orders endpoint sends the barcode link as `barcodelink`, all lowercase (Android reads
+    /// that key); `barcodeLink` is still read for cards stored or sent with that spelling.
+    private enum WireKeys: String, CodingKey {
+        case barcodelink
+    }
+
+    init(name: String, claimCode: String?, claimPin: String?, barcodeLink: String?,
+         cardStatus: String, claimLink: String?, answer: String?) {
+        self.name = name
+        self.claimCode = claimCode
+        self.claimPin = claimPin
+        self.barcodeLink = barcodeLink
+        self.cardStatus = cardStatus
+        self.claimLink = claimLink
+        self.answer = answer
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let wire = try decoder.container(keyedBy: WireKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        claimCode = try container.decodeIfPresent(String.self, forKey: .claimCode)
+        claimPin = try container.decodeIfPresent(String.self, forKey: .claimPin)
+        barcodeLink = try wire.decodeIfPresent(String.self, forKey: .barcodelink)
+            ?? container.decodeIfPresent(String.self, forKey: .barcodeLink)
+        cardStatus = try container.decode(String.self, forKey: .cardStatus)
+        claimLink = try container.decodeIfPresent(String.self, forKey: .claimLink)
+        answer = try container.decodeIfPresent(String.self, forKey: .answer)
+    }
 }
 
 // MARK: - Brand Models
