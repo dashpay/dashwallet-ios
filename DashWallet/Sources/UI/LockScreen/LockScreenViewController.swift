@@ -89,10 +89,6 @@ final class LockScreenViewController: DWBasePayViewController, NavigationFullscr
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        // A field of the app under the lock window keeps its keyboard over this
-        // screen, and typing would go to it: take the keyboard down.
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-
         viewModel.onUnlock = { [weak self] in
             guard let self else { return }
             self.delegate?.lockScreenViewControllerDidUnlock(self)

@@ -15,7 +15,7 @@
 //  limitations under the License.
 //
 
-import LocalAuthentication
+import DashUIKit
 import LocalAuthentication
 import SwiftUI
 
@@ -29,8 +29,6 @@ struct LockScreenView: View {
     let onForgotPin: () -> Void
     let onQuickReceive: () -> Void
     let onScanToSend: () -> Void
-
-    @FocusState private var hasKeyboardFocus: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -57,21 +55,14 @@ struct LockScreenView: View {
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
         }
-        // Typing on a hardware keyboard, as the old PIN field took it.
-        .focusable()
-        .focused($hasKeyboardFocus)
-        .focusEffectDisabled()
-        // Fresh presses only: a held key must not count as several entries.
-        .onKeyPress(characters: .decimalDigits, phases: .down) { press in
-            guard let digit = press.characters.first?.wholeNumberValue else { return .ignored }
-            viewModel.enter(digit: digit)
-            return .handled
+        // Typing on a hardware keyboard, as the old PIN field took it: one
+        // hidden text responder with no software keyboard, which also takes the
+        // keyboard from whatever is under the lock screen.
+        .background {
+            LockScreenHardwareKeyboard(viewModel: viewModel)
+                .frame(width: 1, height: 1)
+                .accessibilityHidden(true)
         }
-        .onKeyPress(keys: [.delete, KeyEquivalent("\u{7F}")]) { _ in
-            viewModel.deleteBackward()
-            return .handled
-        }
-        .onAppear { hasKeyboardFocus = true }
     }
 
     /// The PIN sits in the middle of the area above the keypad — measured
@@ -202,6 +193,36 @@ private struct LockScreenTopLayout: Layout {
         let lowestTop = bounds.maxY - actionsHeight - Self.panelGap - panelHeight
         let panelTop = max(bounds.minY + logoHeight, min(bounds.midY - panelHeight / 2, lowestTop))
         panel.place(at: CGPoint(x: bounds.midX, y: panelTop), anchor: .top, proposal: width)
+    }
+}
+
+// MARK: - LockScreenHardwareKeyboard
+
+/// Hardware digits and Backspace for the PIN. The field takes them only while
+/// the lock screen is frontmost, so nothing is entered under a sheet or alert.
+private struct LockScreenHardwareKeyboard: UIViewRepresentable {
+    let viewModel: LockScreenViewModel
+
+    func makeUIView(context: Context) -> HardwareNumericKeyboardTextField {
+        let field = HardwareNumericKeyboardTextField()
+        configure(field)
+        return field
+    }
+
+    func updateUIView(_ field: HardwareNumericKeyboardTextField, context: Context) {
+        configure(field)
+    }
+
+    private func configure(_ field: HardwareNumericKeyboardTextField) {
+        field.inputEnabled = viewModel.isKeypadEnabled
+        field.onKey = { key in
+            if key == NumericKeyboardLocaleSupport.deleteKey {
+                viewModel.deleteBackward()
+            } else if let digit = Int(key) {
+                viewModel.enter(digit: digit)
+            }
+        }
+        field.syncFirstResponderState()
     }
 }
 
