@@ -140,7 +140,7 @@ struct TransferCost: Equatable {
         case .limit:
             return String(
                 localized: "Up to \(amount)",
-                comment: "Send from Platform confirmation: the fee or the total is a limit; the placeholder is an amount with its currency")
+                comment: "Confirm sheet of a payment or transfer: the value of the fee or total row, the most the user can be charged. %@ = an amount with its currency.")
         case .estimate:
             return "~ " + amount
         case .drainEstimate:

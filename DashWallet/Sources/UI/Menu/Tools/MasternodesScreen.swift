@@ -321,11 +321,11 @@ struct MasternodesScreen: View {
 
                 if viewModel.trackedUnreadable {
                     Section(String(localized: "Tracked", comment: "Masternodes: section title, an adjective: masternodes the user added to watch, that are not the wallet's own.")) {
-                        Text(String(localized: "Couldn't read your tracked masternodes.", comment: "Tracked masternodes"))
+                        Text(String(localized: "Couldn't read your tracked masternodes.", comment: "Masternodes › Tracked section: error when the list of masternodes the user added to watch could not be read."))
                             .font(.subheadline)
                             .foregroundColor(Color.dash.secondaryText)
 
-                        Button(String(localized: "Try again", comment: "Tracked masternodes")) {
+                        Button(String(localized: "Try again", comment: "Masternodes › Tracked section: button, a verb: read the list of watched masternodes again after it failed.")) {
                             viewModel.load()
                         }
                         .font(.subheadline)

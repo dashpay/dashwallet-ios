@@ -88,7 +88,7 @@ final class LocalNetworkSettingsViewModel: ObservableObject {
             ? nil
             : String(
                 localized: "Enter a web address, for example \(LocalNetworkConfiguration.defaultQuorumURL).",
-                comment: "Local network settings")
+                comment: "Settings › Local Network Settings: error under the Quorum list URL field when its text is not a web address. %@ = the default web address.")
         chainLabelError = Self.chainLabelError(typedLabel)
         guard quorumURLError == nil, chainLabelError == nil else {
             statusMessage = nil
@@ -105,11 +105,11 @@ final class LocalNetworkSettingsViewModel: ObservableObject {
         if !WalletEnvironment.isLocal {
             statusMessage = String(
                 localized: "Saved. The values apply when you switch to Local.",
-                comment: "Local network settings")
+                comment: "Settings › Local Network Settings: status after saving, when the app is on another network now. Local = the name of the local network in the Network menu.")
         } else if isChange() {
             statusMessage = String(
                 localized: "Saved. The wallet is reconnecting to the local network with the new settings.",
-                comment: "Local network settings")
+                comment: "Settings › Local Network Settings: status after saving while the app is on the local network and reconnects with the new values.")
         } else {
             statusMessage = String(localized: "Saved.", comment: "Settings › Local Network Settings: status after saving when nothing that affects the connection changed.")
         }
@@ -150,9 +150,9 @@ final class LocalNetworkSettingsViewModel: ObservableObject {
     private static func chainLabelError(_ label: String) -> String? {
         switch DevnetConfiguration.chainNameProblem(label) {
         case .whitespace:
-            return String(localized: "The chain label cannot contain spaces.", comment: "Local network settings")
+            return String(localized: "The chain label cannot contain spaces.", comment: "Settings › Local Network Settings: error under the Chain label field. Chain label = the name the user gives the local network's blockchain.")
         case .slash:
-            return String(localized: "The chain label cannot contain a slash.", comment: "Local network settings")
+            return String(localized: "The chain label cannot contain a slash.", comment: "Settings › Local Network Settings: error under the Chain label field. Slash = the character /. Chain label = the name the user gives the local network's blockchain.")
         case nil:
             return nil
         }
@@ -167,26 +167,26 @@ struct LocalNetworkSettingsScreen: View {
 
     var body: some View {
         NetworkSettingsPage(
-            title: String(localized: "Local Network Settings", comment: "Local network settings"),
+            title: String(localized: "Local Network Settings", comment: "Settings › Local Network Settings: screen title; the screen sets up the connection to a private test network on the developer's own computer."),
             onBack: onBack
         ) {
             NetworkSettingsField(
-                title: String(localized: "Quorum list URL", comment: "Local network settings"),
+                title: String(localized: "Quorum list URL", comment: "Settings › Local Network Settings: title of the field for the web address of the service that lists the network's nodes. Quorum is a technical term."),
                 placeholder: LocalNetworkConfiguration.defaultQuorumURL,
                 text: $viewModel.quorumURL,
                 keyboard: .URL,
                 helper: String(
                     localized: "Address of the local network's quorum list service. The wallet reads the Core and Platform nodes from it. Leave it empty for the default.",
-                    comment: "Local network settings"),
+                    comment: "Settings › Local Network Settings: help under the Quorum list URL field. Address = a web address. Core and Platform are names of the two Dash layers."),
                 error: viewModel.quorumURLError)
 
             NetworkSettingsField(
-                title: String(localized: "Chain label", comment: "Local network settings"),
+                title: String(localized: "Chain label", comment: "Settings › Local Network Settings: title of the field for a name the user gives the local network's blockchain. A noun."),
                 placeholder: LocalNetworkConfiguration.defaultChainLabel,
                 text: $viewModel.chainLabel,
                 helper: String(
                     localized: "Each label keeps its own wallet data. After the local network is reset, enter a new label: the old data does not match the new chain.",
-                    comment: "Local network settings"),
+                    comment: "Settings › Local Network Settings: help under the Chain label field. Reset = the network was started again from nothing; chain = its blockchain."),
                 error: viewModel.chainLabelError)
 
             NetworkSettingsSaveSection(
@@ -203,7 +203,7 @@ struct LocalNetworkSettingsScreen: View {
 
     private var nodes: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(String(localized: "Nodes of the local network", comment: "Local network settings"))
+            Text(String(localized: "Nodes of the local network", comment: "Settings › Local Network Settings: heading of the list of the network's nodes (servers) the app found."))
                 .dashFont(.subheadMedium)
                 .foregroundColor(Color.dash.primaryText)
 
@@ -220,7 +220,7 @@ struct LocalNetworkSettingsScreen: View {
             case let .unreachable(quorumURL):
                 Text(String(
                     localized: "No nodes answered at \(quorumURL). Start the local network or check the address.",
-                    comment: "Local network settings"))
+                    comment: "Settings › Local Network Settings: error shown instead of the list of nodes (servers). %@ = the web address of the service that lists them."))
                     .dashFont(.caption1)
                     .foregroundColor(Color.dash.errorText)
                     .fixedSize(horizontal: false, vertical: true)
