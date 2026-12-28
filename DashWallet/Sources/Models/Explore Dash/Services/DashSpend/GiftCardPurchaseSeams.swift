@@ -40,6 +40,13 @@ extension CTXSpendRepository: CTXGiftCardOrdering {}
 
 extension CardsRelayRepository: GiftCardProviderSession {}
 
+/// Reads one CardsRelay card's live merchant details.
+protocol CardsRelayCatalogueReading {
+    func merchant(id: String) async throws -> CardsRelayMerchant
+}
+
+extension CardsRelayAPI: CardsRelayCatalogueReading {}
+
 /// The PiggyCards calls the purchase screen makes.
 @MainActor
 protocol PiggyCardsGiftCardOrdering: GiftCardProviderSession {
@@ -119,7 +126,7 @@ final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
             txMetadata.service = ServiceName.piggyCards.rawValue
         #endif
         case .cardsRelay:
-            // TODO(MO-1187): a CardsRelay purchase is recorded once ordering exists; until then none reaches here.
+            // TODO(MO-1189): a CardsRelay purchase is recorded once ordering exists; until then none reaches here.
             DWLogger.log("Gift card not recorded: CardsRelay purchases are not supported yet")
             return
         }

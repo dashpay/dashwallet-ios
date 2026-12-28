@@ -361769,6 +361769,9 @@
         }
       }
     },
+    "One card per order" : {
+      "comment" : "DashSpend › Buy gift card screen: note under the list when the merchant sells only one card per order and that card is chosen."
+    },
     "One masternode that votes with this key is registered to a wallet in this app and was not added. Its voting key cannot be added separately." : {
       "comment" : "Username voting › Add your voting keys: notice after adding a key; one of its masternodes belongs to a wallet already in this app and was skipped.",
       "localizations" : {
@@ -401030,6 +401033,9 @@
           }
         }
       }
+    },
+    "Premium" : {
+      "comment" : "DashSpend › Confirm purchase sheet: row title, a noun: the percentage the user pays above the gift card's value."
     },
     "Preparing logs…" : {
       "comment" : "Wallet preparation › Help: progress text while the app logs are being prepared for export.",
@@ -576393,6 +576399,9 @@
         }
       }
     },
+    "This gift card is sold out. Please try again later or choose a different merchant." : {
+      "comment" : "DashSpend › Buy gift card screen: error shown when every amount of the gift card is sold out."
+    },
     "This identity cannot take another key." : {
       "comment" : "DashConnect: error message when the user's Dash Platform identity has no room for another key.",
       "localizations" : {
@@ -686330,6 +686339,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You are buying a %1$@ gift card for %2$@ (%3$@%% discount)"
+          }
+        }
+      }
+    },
+    "You are buying a %@ gift card for %@ (%@%% premium)" : {
+      "comment" : "DashSpend › Buy gift card: First %@ = the card value (e.g. $50.00), second %@ = the price the user pays (e.g. $50.75), third %@ = the premium number.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You are buying a %1$@ gift card for %2$@ (%3$@%% premium)"
           }
         }
       }

@@ -2,9 +2,6 @@
 
 **Owner:** romchornyi · Introduced in the PR listed below · Decisions: [ADR-0110](../../adr/0110-turn-the-live-merchant-details-into-one-pure-cardsrelay-offer.md) one pure CardsRelay offer from the live merchant details; [ADR-0111](../../adr/0111-gate-cardsrelays-pay-on-a-load-state-of-its-own-and-re-read-it-on-every-appearance.md) Pay gated on a load state of its own, re-read on every appearance; [ADR-0112](../../adr/0112-compute-one-cardsrelay-price-half-a-cent-up-and-use-it-everywhere.md) one CardsRelay price, half a cent up, used everywhere
 
-**Status:** the offer and the percentage format are in; the screens that use them follow in the next PR of the
-stack, and this page describes the whole feature.
-
 ## Why
 
 CardsRelay is the third DashSpend gift-card provider (epic MO-1181). CardsRelay merchant details (MO-1185)
@@ -69,5 +66,5 @@ loaded successfully (AC-10), and the balance check counts the price, not the fac
 
 ## Operational notes
 
-- No database migration, no feature flag, no new endpoint: `CardsRelayAPI.merchant(id:)` (MO-1198) is read unchanged.
+- No database migration, no feature flag, no new endpoint: `CardsRelayAPI.merchant(id:)` (MO-1198) keeps its shape and now refuses an answer for another card.
 - Rollback: revert the PR.

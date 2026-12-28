@@ -174,8 +174,9 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         }
         switch provider {
         case .cardsRelay:
-            // Buying from CardsRelay is not offered yet: a signed-in or still-held session leaves Buy disabled.
-            return isUserSignedIn || isRemovalPending ? .none : .signIn(provider)
+            // A session whose removal did not finish leaves Buy disabled until the log-out completes.
+            if isRemovalPending { return .none }
+            return isUserSignedIn ? .buyGiftCard(provider) : .signIn(provider)
         case .ctx:
             return isUserSignedIn ? .buyGiftCard(provider) : .signIn(provider)
         #if PIGGYCARDS_ENABLED
@@ -248,7 +249,7 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
     func destinationAfterSignIn(provider: GiftCardProvider) -> SignInDestination {
         switch provider {
         case .cardsRelay:
-            return .merchantDetails
+            return .payment
         case .ctx:
             return .payment
         #if PIGGYCARDS_ENABLED
