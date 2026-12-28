@@ -1732,12 +1732,15 @@ final class SendAmountViewModel: ObservableObject {
             }
             if self.isContact {
                 // The fee shows; the funding stays pending, and Continue off, until feature 1 answered for this amount.
-                self.facts.fee = estimatedFee.map { .known($0) } ?? .failed
+                // A fee that could not be read stays pending until the answer below: the fee failure is the
+                // operation's last word, after the hold is read again, never shown for an amount a newer one replaced.
+                if let estimatedFee { self.facts.fee = .known(estimatedFee) }
                 await self.checkContactSource(
                     route: route, amount: amount, isMax: isMax || self.facts.max == .unplanned)
                 guard !Task.isCancelled else { return }
-                // Any Max with no plan is a refusal, whatever feature 1's check answered (nothing found, or no plan).
-                let refusedAfterCheck = self.contactPlanRefusal != nil || self.contactMaxRefusal != nil
+                // Any Max with no plan is a refusal, whatever feature 1's check answered (nothing found, or no plan);
+                // so is the estimate's own refusal, which a hold that began during the check may have caused too.
+                let refusedAfterCheck = refused || self.contactPlanRefusal != nil || self.contactMaxRefusal != nil
                     || self.facts.max == .unplanned
                 guard !(await self.isSourceHeldNow(ifRefused: refusedAfterCheck, after: "feature 1's check")),
                       !Task.isCancelled else { return }

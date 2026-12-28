@@ -435,7 +435,7 @@ final class SendAmountViewModelTests: XCTestCase {
                                      chainSynced: chainSyncGate.eraseToAnyPublisher(),
                                      decimalSeparator: decimalSeparator,
                                      contactSmallestFee: { [unowned self] in contactSmallestFee },
-                                     contactPlanChecks: NoContactPlanRefusals(),
+                                     contactPlanChecks: contactPlans,
                                      sourceReadability: readability.eraseToAnyPublisher())
         vm.typingDebounce = .zero
         vm.onContinue = { [unowned self] request in continued.append(request) }
@@ -446,11 +446,17 @@ final class SendAmountViewModelTests: XCTestCase {
     /// The smallest transfer fee a contact's Send reads, in credits; nil when it cannot be read.
     private var contactSmallestFee: UInt64?
 
-    /// Feature 1's planner for a contact's paying account that refuses nothing and reads nothing.
+    /// Feature 1's planner for a contact's paying account, for every view model `makeVM` makes.
+    private let contactPlans = NoContactPlanRefusals()
+
+    /// Feature 1's planner for a contact's paying account that refuses nothing and reads nothing; `onCheck` runs while
+    /// it is asked about an amount.
     @MainActor
     private final class NoContactPlanRefusals: ContactSourcePlanChecking {
+        var onCheck: (() -> Void)?
         func outcome(route: SendRoute, amount: IdentityShieldedSpendAmount) async -> IdentityShieldedPlanOutcome? {
-            nil
+            onCheck?()
+            return nil
         }
         func spendableCredits(route: SendRoute) async -> UInt64? { nil }
         func maxRefusal(route: SendRoute) async -> ContactPrepareRefusal? { nil }
@@ -507,6 +513,27 @@ final class SendAmountViewModelTests: XCTestCase {
 
         XCTAssertEqual(vm.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: fee))
         XCTAssertFalse(vm.isContinueEnabled)
+    }
+
+    /// A contact's fee that could not be read is the operation's last word: a hold that begins while feature 1 is asked
+    /// shows the source not read, with no fee failure from the estimate before it.
+    func testAContactsUnreadFeeIsNotAFailureWhenAHoldBeginsDuringItsCheck() async throws {
+        contactSmallestFee = 1_000
+        balances.table = [.core: oneDash, .shielded: oneDash, .platform: oneDash]
+        estimator.results[.shieldedToContact] = .unavailable
+        let contact = ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))
+        let vm = await makeVM(Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))))
+        XCTAssertEqual(vm.source, .shielded)
+        contactPlans.onCheck = { [unowned self] in
+            balances.heldSources = [.shielded]
+            XCTAssertFalse(vm.isFeeFailureDialogPresented, "no fee failure while feature 1 is asked")
+        }
+
+        await vm.setAmountText("0.01")
+
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
     }
     #endif
 
