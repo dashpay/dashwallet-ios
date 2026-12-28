@@ -154,7 +154,11 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
                     // step the cover leaves with the setup it covers:
                     // `setupViewControllerDidFinish` replaces the root.
                     self.show(next, animated: false)
-                    if next != nil { self.hideRestoreOverlay() }
+                    if next != nil {
+                        self.hideRestoreOverlay()
+                        UIAccessibility.post(notification: .screenChanged,
+                                             argument: self.navigationController?.topViewController?.view)
+                    }
                 } else {
                     self.show(next)
                 }
