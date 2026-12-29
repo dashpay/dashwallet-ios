@@ -216026,7 +216026,7 @@
       }
     },
     "Fetching rates…" : {
-      "comment" : "Balance\nShown in place of a money amount in the local currency while the exchange rates are still loading.",
+      "comment" : "Shown in place of a money amount in the local currency while the exchange rates are still loading.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528670,7 +528670,7 @@
       }
     },
     "The currency of this merchant's gift cards could not be confirmed, so nothing can be bought right now. Please try again." : {
-      "comment" : "DashSpend"
+      "comment" : "DashSpend › Buy gift card screen: error when the gift card provider did not confirm which currency the merchant's cards are in. A Try Again button follows."
     },
     "The Dash arrives at the recipient's address after the network processes the withdrawal — this can take up to 10 minutes." : {
       "comment" : "Send › Confirm sheet: note on a withdrawal from Platform to Core: the Dash arrives after the network processes it, which can take up to 10 minutes.",
@@ -536413,10 +536413,10 @@
       }
     },
     "The gift card provider answered for a different card value than the one ordered. Nothing was sent. Please try again or contact support." : {
-      "comment" : "DashSpend"
+      "comment" : "DashSpend › Buy gift card screen: error when the gift card provider's order is for another card value than the one ordered. Nothing was paid."
     },
     "The gift card provider answered in a different currency than the one ordered. Nothing was sent. Please try again or contact support." : {
-      "comment" : "DashSpend"
+      "comment" : "DashSpend › Buy gift card screen: error when the gift card provider's order is in another currency than the one ordered. Nothing was paid."
     },
     "The gift card provider returned an invalid payment address. Nothing was sent. Please try again or contact support." : {
       "comment" : "DashSpend: error message when the provider's Dash address is not valid; the payment was stopped.",
@@ -566294,7 +566294,7 @@
       }
     },
     "There is no exchange rate for this gift card's currency right now, so it cannot be bought. Please try again later." : {
-      "comment" : "DashSpend"
+      "comment" : "DashSpend › Buy gift card screen: error when the wallet has no exchange rate for the currency of the merchant's gift cards."
     },
     "There is no identity to pay from" : {
       "comment" : "Send › Select source: reason the Identity source is unavailable, the user has no identity."
@@ -583165,9 +583165,6 @@
           }
         }
       }
-    },
-    "This merchant sells one gift card per order. Please choose a single card." : {
-      "comment" : "DashSpend"
     },
     "This name is already in an active network vote. Your request joins it as another contender." : {
       "comment" : "Username marketplace: contested label already has an active vote",

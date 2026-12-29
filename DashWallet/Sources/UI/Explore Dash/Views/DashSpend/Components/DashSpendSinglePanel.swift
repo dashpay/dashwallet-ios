@@ -50,7 +50,8 @@ struct DashSpendRetryButton: View {
             .font(.caption)
             .fontWeight(.semibold)
             .foregroundColor(Color.dash.blue)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
 

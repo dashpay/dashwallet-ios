@@ -51,7 +51,8 @@ The rows already on devices have no currency. All of them were bought while ever
   while it is still being polled. Rows that are no longer polled stay NULL, which reads as USD.
 - **`price`:** unchanged — the card value the buyer confirmed, as a decimal string.
 
-PiggyCards sells in USD and stores `USD`.
+PiggyCards sells in USD and stores `USD`. CardsRelay sells in USD and stores no currency (NULL,
+read as USD).
 
 ## Consequences
 
@@ -59,7 +60,8 @@ PiggyCards sells in USD and stores `USD`.
   reads columns by name.
 - A NULL currency is ambiguous in principle ("USD" or "unknown"). It is safe only because no card in
   another currency could be bought before the column existed. A later writer that saves a non-USD
-  card without a currency would show it in dollars; the purchase path always passes one.
+  card without a currency would show it in dollars; the CTX and PiggyCards purchase paths always pass
+  one, and CardsRelay's cards are in USD.
 - The column holds what the wallet ordered, not what the provider reported. The purchase stops
   before payment when the provider's answer names another currency, so the two cannot differ for a
   paid card.

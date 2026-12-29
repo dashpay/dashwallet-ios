@@ -227,7 +227,7 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
                 updateAllCardsSubject()
             }
         } catch {
-            print(error)
+            logger.error("GiftCardsDAO: currency backfill failed: \(error)")
         }
     }
 

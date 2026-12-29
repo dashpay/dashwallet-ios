@@ -292,7 +292,16 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// The currency of the cards: for CTX the one CTX confirmed, nil until it has and when
     /// it could not. Amounts are shown without a currency meanwhile. PiggyCards sells in USD.
     var cardCurrency: String? {
-        provider == .ctx ? currencyLoads.confirmed : GiftCardCurrency.usd
+        switch provider {
+        case .ctx:
+            return currencyLoads.confirmed
+        case .cardsRelay:
+            return GiftCardCurrency.usd
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return GiftCardCurrency.usd
+        #endif
+        }
     }
 
     var currencySymbol: String {
@@ -407,8 +416,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     }
 
     /// Closes a confirmation that shows another amount or other cards than the screen now has.
+    /// CTX only: CardsRelay and PiggyCards keep their sheet as before.
     private func closeConfirmationUnlessItShows(cart: [Decimal: Int]?) {
-        guard case .confirm(let shown) = purchaseSheet,
+        guard provider == .ctx, case .confirm(let shown) = purchaseSheet,
               !CTXGiftCardOrder.confirmationShows(price: shown.price, quantities: shown.quantities,
                                                   amount: amount, cart: cart) else { return }
         purchaseSheet = nil
@@ -596,7 +606,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// there is no error. The single panels pass nil: `showCost`. CardsRelay on either also needs a `payablePrice`, so
     /// the line never falls back to the face value.
     func showsCostLine(cart: [Decimal: Int]?) -> Bool {
-        let shown = cart.map { !$0.isEmpty && error == nil } ?? showCost
+        let shown = cart.map { !$0.isEmpty && canShowCost } ?? showCost
         guard shown, formError == nil else { return false }
         switch provider {
         case .cardsRelay: return payablePrice != nil
@@ -864,7 +874,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     func exchangeRatesDidChange() {
         let ownsError = error == nil || error is GiftCardPurchaseBlock
             || (error as? SendAmountError)?.isFundsVerdict == true
-        guard ownsError, !Self.isResyncingWallet else { return }
+        guard ownsError, !Self.isResyncingWallet, !isScreenGone, !isProcessingPayment else { return }
         if error == nil {
             error = purchaseBlock
         } else {
@@ -941,15 +951,14 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
     }
 
-    /// The one-card order CTX is asked for. Throws when the selection is several cards, the
-    /// price is not an amount above zero that the currency can hold (it is never rounded to
-    /// fit), or the merchant's confirmed terms do not sell a card of that price.
+    /// The one-card order CTX is asked for. Throws `invalidAmount` when the selection is not one card of `price`,
+    /// the price is not an amount above zero that the currency can hold (it is never rounded to fit), or the
+    /// merchant's confirmed terms do not sell a card of that price. A cart of several cards is refused before
+    /// this by `cartTotalCap`.
     private func ctxOrder(price: Decimal, quantities: [Decimal: Int], currency: String) throws -> CTXGiftCardOrder {
         let order: CTXGiftCardOrder
         do {
             order = try CTXGiftCardOrder(price: price, quantities: quantities, currency: currency)
-        } catch CTXGiftCardOrder.Refusal.notOneCard {
-            throw Self.oneCardPerOrderError
         } catch {
             throw DashSpendError.invalidAmount
         }
@@ -963,22 +972,17 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         .customError(GiftCardPurchaseBlock.currencyUnconfirmed.localizedDescription)
     }
 
-    static var oneCardPerOrderError: DashSpendError {
-        .customError(String(localized: "This merchant sells one gift card per order. Please choose a single card.",
-                            comment: "DashSpend"))
-    }
-
     /// The provider's answer names another currency than the one ordered.
     static var currencyMismatchError: DashSpendError {
         .customError(String(
             localized: "The gift card provider answered in a different currency than the one ordered. Nothing was sent. Please try again or contact support.",
-            comment: "DashSpend"))
+            comment: "DashSpend › Buy gift card screen: error when the gift card provider's order is in another currency than the one ordered. Nothing was paid."))
     }
 
     static var cardValueMismatchError: DashSpendError {
         .customError(String(
             localized: "The gift card provider answered for a different card value than the one ordered. Nothing was sent. Please try again or contact support.",
-            comment: "DashSpend"))
+            comment: "DashSpend › Buy gift card screen: error when the gift card provider's order is for another card value than the one ordered. Nothing was paid."))
     }
 
     /// Closes the purchase sheet on the buyer's Cancel or swipe. A price change is declined.
@@ -1485,6 +1489,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         // the purchase for both.
         isScreenGone = true
         cardsRelayGeneration += 1
+        isReconnectRetryPending = false
+        reconnectRetries?.cancel()
+        reconnectRetries = nil
         unknownOrderEnd?.cancel()
         resolvePriceChange(pay: false)
     }
@@ -1548,10 +1555,20 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
     /// What blocks every purchase now. Nothing while the first load of a CTX merchant runs:
     /// the screen is loading then, and nothing can be bought before it ends.
+    /// CTX only: PiggyCards and CardsRelay are in US dollars, and their Confirm checks the rate as before.
     private var purchaseBlock: GiftCardPurchaseBlock? {
-        if provider == .ctx, currencyLoads.state == .loading { return nil }
-        return GiftCardPurchaseBlock.check(currency: cardCurrency, rate: { exchangeRate($0).price },
-                                           ratesAreFetching: ratesAreFetching())
+        switch provider {
+        case .ctx:
+            if currencyLoads.state == .loading { return nil }
+            return GiftCardPurchaseBlock.check(currency: cardCurrency, rate: { exchangeRate($0).price },
+                                               ratesAreFetching: ratesAreFetching())
+        case .cardsRelay:
+            return nil
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return nil
+        #endif
+        }
     }
 
 
@@ -1683,7 +1700,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         cardsRelayLoadState = .loaded(offer)
 
         let shown = offer.denominations.filter { $0.state != .leftOut }
-        let newDenominations = shown.compactMap { $0.amount.decimal }
+        let newDenominations = shown.compactMap { $0.amount.decimal.map { Decimal(NSDecimalNumber(decimal: $0).intValue) } }
         var inventory: [Int: Int] = [:]
         for denomination in shown where denomination.state == .soldOut {
             if let value = denomination.amount.decimal { inventory[NSDecimalNumber(decimal: value).intValue] = 0 }
@@ -2002,10 +2019,14 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                                             denominations: merchantInfo.denominations) {
                 answer = (terms, Decimal(merchantInfo.discount) / Decimal(10000))
                 finding = .currency(terms.currency)
+            } else {
+                failure = DashSpendError.invalidMerchant
             }
-        } catch DashSpendError.parsingError, DashSpendError.invalidMerchant {
-            // CTX answered: with something that cannot be read, or that it has no such merchant.
+        } catch DashSpendError.invalidMerchant {
+            // CTX answered that it has no such merchant.
+            failure = DashSpendError.invalidMerchant
         } catch {
+            // CTX was not reached, or its body could not be read: a confirmed currency stays.
             finding = .noAnswer
             failure = error
         }
@@ -2105,7 +2126,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         // Not before the first load has begun: opening the screen online reports the network
         // first, and that load is about to start by itself.
         let hasLoadToFollow = isLoading || currencyLoads.state == .unknown
-        if status == .online, provider == .ctx, cardCurrency == nil, hasLoadToFollow {
+        if status == .online, !isScreenGone, provider == .ctx, cardCurrency == nil, hasLoadToFollow {
             isReconnectRetryPending = true
             if reconnectRetries == nil {
                 reconnectRetries = Task { [weak self] in
@@ -2123,6 +2144,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     private func runReconnectRetries() async {
         while isReconnectRetryPending {
             for await loading in $isLoading.values where !loading { break }
+            guard !Task.isCancelled, !isScreenGone else { return }
             isReconnectRetryPending = false
             guard cardCurrency == nil else { return }
             await updateMerchantInfo()
@@ -2256,13 +2278,13 @@ extension GiftCardPurchaseBlock: LocalizedError {
         case .currencyUnconfirmed:
             return String(
                 localized: "The currency of this merchant's gift cards could not be confirmed, so nothing can be bought right now. Please try again.",
-                comment: "DashSpend")
+                comment: "DashSpend › Buy gift card screen: error when the gift card provider did not confirm which currency the merchant's cards are in. A Try Again button follows.")
         case .ratesFetching:
-            return String(localized: "Fetching rates…", comment: "Balance")
+            return String(localized: "Fetching rates…", comment: "Shown in place of a money amount in the local currency while the exchange rates are still loading.")
         case .rateMissing:
             return String(
                 localized: "There is no exchange rate for this gift card's currency right now, so it cannot be bought. Please try again later.",
-                comment: "DashSpend")
+                comment: "DashSpend › Buy gift card screen: error when the wallet has no exchange rate for the currency of the merchant's gift cards.")
         }
     }
 }

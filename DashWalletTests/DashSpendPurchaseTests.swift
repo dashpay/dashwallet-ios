@@ -925,7 +925,7 @@ final class DashSpendPurchaseTests: XCTestCase {
 
         viewModel.input = "25"
         XCTAssertEqual(viewModel.error as? GiftCardPurchaseBlock, .ratesFetching)
-        XCTAssertEqual(viewModel.error?.localizedDescription, String(localized: "Fetching rates…", comment: "Balance"))
+        XCTAssertEqual(viewModel.error?.localizedDescription, String(localized: "Fetching rates…", comment: "Shown in place of a money amount in the local currency while the exchange rates are still loading."))
 
         rates.prices = Self.rates
         rates.areFetching = false
@@ -966,6 +966,108 @@ final class DashSpendPurchaseTests: XCTestCase {
         guard case .confirm(let snapshot)? = viewModel.purchaseSheet else { return XCTFail("the Confirm sheet did not open") }
         XCTAssertEqual(snapshot.approval.fiatAmount, unrounded)
         XCTAssertEqual(snapshot.approval.amount, 60_812_500)
+    }
+
+    // MARK: PiggyCards keeps develop's form
+
+    private func piggyCardsViewModel(rate price: Decimal?) -> OnlineDashSpendPayViewModel {
+        let rate = GiftCardPaymentGuard.ExchangeRate(price: price, retrievedAt: Int(Date().timeIntervalSince1970))
+        let viewModel = OnlineDashSpendPayViewModel(
+            merchant: merchant(piggyCardsSavings: 0), provider: .piggyCards,
+            exchangeRate: { _ in rate }, ratesAreFetching: { price == nil },
+            dependencies: .init(
+            ctx: ctx, piggyCards: piggyCards, cardsRelay: cardsRelay, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
+            payments: payments, purchases: recorder,
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") }))
+        viewModel.sendableDuffs = .max
+        return viewModel
+    }
+
+    /// The card currency's rate block is CTX's: a PiggyCards form without rates shows no block, and its Confirm
+    /// refuses the purchase as on develop.
+    func testAPiggyCardsFormWithoutRatesIsNotBlockedBeforeConfirm() {
+        let viewModel = piggyCardsViewModel(rate: nil)
+        viewModel.input = "25"
+        XCTAssertFalse(viewModel.error is GiftCardPurchaseBlock, "\(String(describing: viewModel.error))")
+        viewModel.exchangeRatesDidChange()
+        XCTAssertFalse(viewModel.error is GiftCardPurchaseBlock, "\(String(describing: viewModel.error))")
+        XCTAssertThrowsError(try viewModel.beginPurchase(price: 25))
+    }
+
+    /// A PiggyCards confirmation is not closed by a change of the amount under it, as on develop.
+    func testAPiggyCardsConfirmationStaysWhenTheAmountChanges() throws {
+        let viewModel = piggyCardsViewModel(rate: 40)
+        viewModel.input = "25"
+        try viewModel.beginPurchase(price: 25)
+        viewModel.input = "30"
+        guard case .confirm? = viewModel.purchaseSheet else { return XCTFail("the confirmation was closed") }
+    }
+
+    // MARK: CTX, the currency on the form
+
+    /// A fixed CTX card chosen during the first load shows no cost line until CTX confirms the currency.
+    func testAFixedCardShowsNoCostLineBeforeTheCurrencyIsConfirmed() async {
+        let viewModel = ctxViewModel()
+        viewModel.sendableDuffs = .max
+        XCTAssertNil(viewModel.cardCurrency)
+        XCTAssertFalse(viewModel.showsCostLine(cart: [25: 1]))
+
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP", type: "fixed",
+                                                                     denominations: ["10", "25"]))
+        await viewModel.updateMerchantInfo()
+        viewModel.updateTotalAmount(25, quantities: [25: 1])
+        XCTAssertTrue(viewModel.showsCostLine(cart: [25: 1]))
+    }
+
+    /// The cost line and the limits are written in the card currency.
+    func testTheCostLineAndTheLimitsAreInTheCardCurrency() async {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP", savings: 1000))
+        viewModel.sendableDuffs = .max
+        viewModel.input = "100"
+        let pounds = { GiftCardCurrency.string($0, currency: "GBP") }
+        XCTAssertTrue(viewModel.costMessage.contains(pounds(100)), viewModel.costMessage)
+        XCTAssertTrue(viewModel.costMessage.contains(pounds(90)), viewModel.costMessage)
+        XCTAssertTrue(viewModel.minimumLimitMessage.contains(pounds(5)), viewModel.minimumLimitMessage)
+        XCTAssertTrue(viewModel.maximumLimitMessage.contains(pounds(500)), viewModel.maximumLimitMessage)
+    }
+
+    /// A refresh whose body cannot be read is no answer: the confirmed currency and the selection stay. CTX
+    /// answering that it has no such merchant is an answer, and it leaves the currency unconfirmed.
+    func testARefreshThatCannotBeReadKeepsTheConfirmedCurrency() async {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        let resets = viewModel.selectionResets
+
+        ctx.merchantAnswer = .failure(DashSpendError.parsingError)
+        await viewModel.updateMerchantInfo()
+        XCTAssertEqual(viewModel.cardCurrency, "GBP")
+        XCTAssertEqual(viewModel.selectionResets, resets)
+
+        ctx.merchantAnswer = .failure(DashSpendError.invalidMerchant)
+        await viewModel.updateMerchantInfo()
+        XCTAssertNil(viewModel.cardCurrency)
+    }
+
+    /// Once the screen is gone, a rate change leaves the form alone and a pending reconnect retry loads nothing.
+    func testNothingFollowsOnceTheScreenIsGone() async throws {
+        let rates = Rates(Self.rates)
+        let loaded = ctxViewModel(live: rates)
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP"))
+        await loaded.updateMerchantInfo()
+        loaded.unsubscribeFromAll()
+        rates.prices["GBP"] = nil
+        loaded.exchangeRatesDidChange()
+        XCTAssertNil(loaded.error)
+
+        let viewModel = ctxViewModel()
+        ctx.holdsMerchantCalls = true
+        let first = Task { await viewModel.updateMerchantInfo() }
+        try await waitForHeldMerchantCalls(1)
+        viewModel.networkStatusDidChange?(.online)
+        viewModel.unsubscribeFromAll()
+        ctx.answerMerchantCall(0, with: StubCTXRepository.merchantJSON(currency: nil))
+        await first.value
+        for _ in 0..<400 { await Task.yield() }
+        XCTAssertEqual(ctx.heldMerchantCalls.count, 1)
     }
 
     // MARK: CTX, a change of the rate

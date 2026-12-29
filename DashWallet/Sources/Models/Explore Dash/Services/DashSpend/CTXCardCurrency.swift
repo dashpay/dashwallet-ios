@@ -31,8 +31,8 @@ struct CTXMerchantTerms: Equatable {
 
     /// Nil when the answer cannot be used to buy a card: it names no usable currency, one of
     /// its amounts is not a plain number the currency can hold, or the amounts do not make
-    /// the terms of its type: at least one card value above zero for `fixed`; a minimum and
-    /// a maximum above zero and not below it for `min-max` and `min-max-major`, both whole
+    /// the terms of its type: at least one card value above zero for `fixed`; for `min-max` and
+    /// `min-max-major` a maximum above zero and a minimum not above it (zero allowed), both whole
     /// amounts for the latter.
     init?(currency: String?, denominationsType: String, denominations: [String]) {
         guard let currency = GiftCardCurrency.normalize(currency) else { return nil }

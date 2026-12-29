@@ -625,10 +625,10 @@ class GiftCardDetailsViewModel: ObservableObject {
                 + "currency: \(AppLogMessage.singleLine(response.cryptoCurrency ?? "", maxLength: 16)), "
                 + "created: \(AppLogMessage.singleLine(response.created ?? "nil", maxLength: 40))")
 
-            // A card saved without a currency gets the one CTX holds for its order.
+            // A card saved without a currency gets the card currency CTX names for its order; the payment
+            // currency is not the card's, and a card CTX names none for stays as it is (USD).
             if giftCard.currency == nil,
-               let currency = GiftCardCurrency.normalize(response.cardFiatCurrency)
-                   ?? GiftCardCurrency.normalize(response.fiatCurrency) {
+               let currency = GiftCardCurrency.normalize(response.cardFiatCurrency) {
                 await giftCardsDAO.backfillCurrency(txId: txId, currency: currency)
             }
 
