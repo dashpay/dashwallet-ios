@@ -46,11 +46,7 @@ struct ExternalSendFlowScreen: View {
         if let send = flow.sendViewModel {
             SendAmountScreen(
                 viewModel: send, onBack: flow.backFromSend,
-                onSelectSource: {
-                    // The tap is a touch as it lands, before the picker's Task runs (MO-1239 AC-1).
-                    send.lockSource(.sourcePicker)
-                    Task { await flow.showSelectSource() }
-                })
+                onSelectSource: flow.selectSourceTapped)
                 .toolbar(.hidden, for: .navigationBar)
         }
     }

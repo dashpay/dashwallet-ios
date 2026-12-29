@@ -212,12 +212,6 @@ final class SendAmountViewModelContactTests: XCTestCase {
     private var smallestFee: UInt64? = 114_140_001
     private let identity = Identity()
     private let fees = Fees()
-    /// The runtime started or the identity's snapshot changed (`contactSourceInputsChanged`).
-    private let inputsChanged = PassthroughSubject<Void, Never>()
-    /// The runtime, the wallet or the network changed (`contactSourceScopeEnded`).
-    private let scopeEnded = PassthroughSubject<String, Never>()
-    /// The active-wallet generation Send reads.
-    private var generation: UInt64 = 1
     /// Reads of the smallest transfer fee so far.
     private var feeReads = 0
     private var logged: [String] = []
@@ -252,10 +246,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
                 return smallestFee
             }, contactPlanChecks: planChecks,
             sourceReadability: states.readability, log: { [unowned self] in logged.append($0) },
-            announce: { [unowned self] in announced.append($0) },
-            contactSourceInputsChanged: inputsChanged.eraseToAnyPublisher(),
-            contactSourceScopeEnded: scopeEnded.eraseToAnyPublisher(),
-            walletGeneration: { [unowned self] in generation })
+            announce: { [unowned self] in announced.append($0) })
         return vm
     }
 
@@ -454,50 +445,101 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertEqual(announced, [Self.switchAnnouncement])
     }
 
-    /// The Current identity turns known: the runtime's start (or the snapshot's change) asks again, and that read
-    /// moves Send once; a second event changes nothing.
-    func testTheIdentitysEventMovesOnceAndNeverBack() async throws {
-        balances.identityShielded = 200_000
-        let vm = try makeVM()
-        identity.isKnown = false
-        await vm.load()
-        XCTAssertEqual(vm.source, .shielded)
-        identity.isKnown = true
-        inputsChanged.send()
-        await waitUntil { vm.source == .identityShielded }
-        XCTAssertEqual(vm.source, .identityShielded)
-        balances.identityShielded = 1_000
-        inputsChanged.send()
-        await settle()
-        XCTAssertEqual(vm.source, .identityShielded)
-        XCTAssertEqual(announced, [Self.switchAnnouncement])
+    /// Roman, 2026-12-29 (option b): a Send opened while the Current identity is not read (the runtime stopped or
+    /// switching) stays on Shielded; the identity turning known later, of any wallet, moves nothing.
+    func testASendOpenedWithAnUnknownIdentityNeverMoves() async throws {
+        for walletByte: UInt8 in [0x0A, 0x0B] {
+            balances.identityShielded = 200_000
+            logged = []
+            let vm = try makeVM()
+            identity.isKnown = false
+            await vm.load()
+            XCTAssertEqual(vm.source, .shielded)
+            XCTAssertTrue(logged.contains { $0.contains("the Current identity was not read when Send opened") },
+                          "\(logged)")
+            identity.isKnown = true
+            identity.walletId = Data(repeating: walletByte, count: 32)
+            balances.identityShielded = nil
+            states.deliverEvents()
+            balances.identityShielded = 300_000
+            states.deliverEvents()
+            await settle()
+            XCTAssertEqual(vm.source, .shielded, "wallet \(walletByte)")
+            vm.close()
+        }
+        XCTAssertTrue(announced.isEmpty)
     }
 
-    /// The fee turns readable with no read of the source: its event asks again and moves Send once.
-    func testTheFeesEventMovesOnce() async throws {
-        smallestFee = nil
-        balances.identityShielded = 200_000
-        let vm = try makeVM()
-        await vm.load()
-        XCTAssertEqual(vm.source, .shielded)
-        smallestFee = 114_140_001
-        inputsChanged.send()
-        await waitUntil { vm.source == .identityShielded }
-        inputsChanged.send()
-        await settle()
-        XCTAssertEqual(vm.source, .identityShielded)
-        XCTAssertEqual(announced, [Self.switchAnnouncement])
-    }
-
-    /// Nothing is asked on a timer: while Send waits, the fee is read again only on an event.
+    /// Nothing is asked on a timer: a waiting Send reads the fee and Identity Shielded again only on an event. Waits
+    /// past the two-second recheck this replaced.
     func testAWaitingSendDoesNotPoll() async throws {
         smallestFee = nil
         let vm = try makeVM()
         await vm.load()
-        let reads = feeReads
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertEqual(feeReads, reads, "no read without an event")
+        let fees = feeReads
+        let reads = balances.identityShieldedReads
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        XCTAssertEqual(feeReads, fees, "no fee read without an event")
+        XCTAssertEqual(balances.identityShieldedReads, reads, "no balance read without an event")
         XCTAssertEqual(vm.source, .shielded)
+    }
+
+    /// A Shielded estimate still running when Send moves never lands: its refusal is not shown on Identity Shielded.
+    func testAShieldedEstimateInFlightAcrossTheMoveIsDropped() async throws {
+        let vm = try await shieldedForAnUnreadBalance(linkedDuffs: 1_000_000)
+        await waitUntil { planChecks.calls.last == .shieldedToContact && vm.isContinueEnabled }
+        // A reread of Shielded whose feature 1 check is held, with a refusal.
+        planChecks.outcome = .refusedMissing(5_000_000_000)
+        planChecks.hold = true
+        states.startHold(.shielded)
+        states.deliverEvents()
+        await waitUntil { vm.state == .sourceNotRead }
+        states.endHold(.shielded)
+        states.deliverEvents()
+        await waitUntil { planChecks.isHeld }
+        XCTAssertTrue(planChecks.isHeld)
+        planChecks.hold = false
+        planChecks.outcome = nil
+        balances.identityShielded = 2_000_000
+        states.deliverEvents()
+        await waitUntil { vm.source == .identityShielded && planChecks.calls.last == .identityShieldedToContact }
+        planChecks.release()
+        await settle()
+        XCTAssertEqual(vm.source, .identityShielded)
+        XCTAssertNil(vm.amountErrorMessage, "Shielded's held refusal did not land")
+        await waitUntil { vm.isContinueEnabled }
+        XCTAssertTrue(vm.isContinueEnabled)
+    }
+
+    /// Close ends the wait: a read already running when Send closes adopts and logs nothing.
+    func testCloseEndsTheWaitWithNothingAfterIt() async throws {
+        let vm = try await shieldedForAnUnreadBalance()
+        balances.holdNextIdentityShieldedRead = true
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await waitUntil { balances.isIdentityShieldedReadHeld }
+        vm.close()
+        logged = []
+        identity.id = "other"
+        vm.lockSource(.sheetOnTop)
+        balances.releaseIdentityShieldedRead()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(logged.isEmpty, "\(logged)")
+        XCTAssertTrue(announced.isEmpty)
+    }
+
+    /// Every action through `perform` locks at once, before its own Task runs.
+    func testPerformLocksBeforeItsTaskRuns() throws {
+        let actions: [SendUserAction] = [
+            .keypad("0"), .max, .continuing, .unit(.fiat), .tryAgain, .closeFeeDialog, .payViaCore,
+        ]
+        for action in actions {
+            let vm = try makeVM()
+            vm.perform(action)
+            XCTAssertEqual(vm.sourceLock, action.touch, "\(action)")
+            vm.close()
+        }
     }
 
     /// Known at load: a read of another wallet's identity, even with the same id, moves nothing.
@@ -507,22 +549,6 @@ final class SendAmountViewModelContactTests: XCTestCase {
         balances.identityShielded = 200_000
         states.deliverEvents()
         await waitUntil { logged.contains { $0.contains("Current identity changed") } }
-        XCTAssertEqual(vm.source, .shielded)
-        XCTAssertTrue(announced.isEmpty)
-    }
-
-    /// Not known at load: a runtime, wallet or network change ends the wait; an identity read after it moves nothing.
-    func testAScopeChangeEndsAWaitForAnUnknownIdentity() async throws {
-        balances.identityShielded = 200_000
-        let vm = try makeVM()
-        identity.isKnown = false
-        await vm.load()
-        scopeEnded.send("the wallet changed")
-        XCTAssertTrue(logged.contains { $0.contains("the wallet changed before the Current identity was read") },
-                      "\(logged)")
-        identity.isKnown = true
-        inputsChanged.send()
-        await settle()
         XCTAssertEqual(vm.source, .shielded)
         XCTAssertTrue(announced.isEmpty)
     }
@@ -539,27 +565,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertEqual(vm.source, .shielded, "no move under the dialog")
         vm.perform(.closeFeeDialog)
         XCTAssertTrue(logged.contains { $0.contains("closing the fee dialog") }, "\(logged)")
-        inputsChanged.send()
         await settle()
-        XCTAssertEqual(vm.source, .shielded)
-        XCTAssertTrue(announced.isEmpty)
-    }
-
-    /// Not known at load: the first identity read scopes the wait; another identity read later ends it.
-    func testTheFirstIdentityReadScopesAWaitThatBeganWithoutOne() async throws {
-        smallestFee = nil
-        balances.identityShielded = 200_000
-        let vm = try makeVM()
-        identity.isKnown = false
-        await vm.load()
-        identity.isKnown = true
-        inputsChanged.send()
-        await settle()
-        XCTAssertEqual(vm.source, .shielded, "the fee is not read yet")
-        identity.id = "other"
-        smallestFee = 114_140_001
-        inputsChanged.send()
-        await waitUntil { logged.contains { $0.contains("Current identity changed") } }
         XCTAssertEqual(vm.source, .shielded)
         XCTAssertTrue(announced.isEmpty)
     }
@@ -575,22 +581,6 @@ final class SendAmountViewModelContactTests: XCTestCase {
         identity.id = "other"
         balances.releaseIdentityShieldedRead()
         await waitUntil { logged.contains { $0.contains("Current identity changed") } }
-        XCTAssertEqual(vm.source, .shielded)
-        XCTAssertTrue(announced.isEmpty)
-    }
-
-    /// A wallet change whose notification Send never heard (it came during the load) still ends the wait: the
-    /// active-wallet generation read when Send opened has moved.
-    func testAWalletChangeSendDidNotHearMovesNothing() async throws {
-        balances.identityShielded = 200_000
-        let vm = try makeVM()
-        identity.isKnown = false
-        await vm.load()
-        generation += 1
-        identity.isKnown = true
-        identity.walletId = Data(repeating: 0x0B, count: 32)
-        inputsChanged.send()
-        await waitUntil { logged.contains { $0.contains("the wallet changed since Send opened") } }
         XCTAssertEqual(vm.source, .shielded)
         XCTAssertTrue(announced.isEmpty)
     }
@@ -635,7 +625,6 @@ final class SendAmountViewModelContactTests: XCTestCase {
             XCTAssertTrue(logged.contains { $0.contains("stays on shielded, \(touch.logName)") }, "\(touch): \(logged)")
             balances.identityShielded = 200_000
             states.deliverEvents()
-            inputsChanged.send()
             await settle()
             XCTAssertEqual(vm.source, .shielded, "\(touch)")
             vm.close()

@@ -310,6 +310,12 @@ final class ExternalSendFlow: ObservableObject {
         addressViewModel?.reopen()
     }
 
+    /// The From row's tap: a touch of Send as it lands, before the picker's own Task runs (MO-1239 AC-1).
+    func selectSourceTapped() {
+        sendViewModel?.lockSource(.sourcePicker)
+        Task { await showSelectSource() }
+    }
+
     func showSelectSource() async {
         guard !isEnded, let sendViewModel, let destination else { return }
         abandonPreparation()

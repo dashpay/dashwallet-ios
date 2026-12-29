@@ -443,24 +443,16 @@ final class SendAmountViewModel: ObservableObject {
     private var didLoad = false
     /// `load` has applied the starting source, or a pick overtook it.
     private var isStartingSourceSettled = false
-    /// A contact's Send started on Shielded only because Identity Shielded's balance, the transfer fee or the Current
-    /// identity was not read yet: the first real read may still move it to Identity Shielded, once
-    /// (`switchToIdentityShieldedIfDue`, MO-1239 AC-1). Ends with that read's answer, either way, or the first touch.
+    /// A contact's Send with a Current identity known at open started on Shielded only because Identity Shielded's
+    /// balance or the transfer fee was not read yet: the first real read may still move it to Identity Shielded, once
+    /// (`switchToIdentityShieldedIfDue`, MO-1239 AC-1). Ends with that read's answer, either way, the first touch, or
+    /// `close()`. A Send whose identity is not known at open never waits: it stays on Shielded.
     private var awaitsContactSourceRead = false
     /// The holder's first touch of Send (`lockSource`); nil while untouched. From then on the source on screen changes
     /// only by a pick.
-    private var sourceLock: SourceTouch?
+    private(set) var sourceLock: SourceTouch?
     /// Posts a VoiceOver announcement.
     private let announce: (String) -> Void
-    /// The wait's Current identity is known (at load, or by the wait's first known read): a switch needs the same
-    /// identity of the same wallet. Not known yet, the wait ends when the runtime, the wallet or the network changes.
-    private var contactSourceIdentityKnownAtWait = false
-    /// The active-wallet generation (`SwiftDashSDKWalletRuntime.activeWalletGeneration`) when Send opened, and its
-    /// reader: a wallet, network or store change since then ends the wait, whenever its notification lands.
-    private let openedWalletGeneration: UInt64
-    private let walletGeneration: @MainActor () -> UInt64
-    private var contactSourceInputsCancellable: AnyCancellable?
-    private var contactSourceScopeCancellable: AnyCancellable?
     /// A sync ended before the starting source was settled.
     private var rereadsWhenStartingSourceSettles = false
     /// Sources that turned readable when Send could not answer at once: while a read ran, before the starting source
@@ -493,13 +485,8 @@ final class SendAmountViewModel: ObservableObject {
          contacts: EstablishedContactChecking = LiveEstablishedContacts(),
          contactsChanged: AnyPublisher<Void, Never>? = nil,
          log: @escaping (String) -> Void = { DWLogger.log($0) },
-         announce: @escaping (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) },
-         contactSourceInputsChanged: AnyPublisher<Void, Never>? = nil,
-         contactSourceScopeEnded: AnyPublisher<String, Never>? = nil,
-         walletGeneration: @escaping @MainActor () -> UInt64 = { SwiftDashSDKWalletRuntime.activeWalletGeneration }) {
+         announce: @escaping (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }) {
         self.destination = destination
-        self.walletGeneration = walletGeneration
-        openedWalletGeneration = walletGeneration()
         self.announce = announce
         self.contacts = contacts
         self.log = log
@@ -528,42 +515,6 @@ final class SendAmountViewModel: ObservableObject {
             }
         contactsChangedCancellable = (contactsChanged ?? Self.liveContactsChanged)
             .sink { [weak self] in self?.updatePayViaCore() }
-        contactSourceInputsCancellable = (contactSourceInputsChanged ?? Self.liveContactSourceInputsChanged)
-            .sink { [weak self] in
-                guard let self, awaitsContactSourceRead else { return }
-                Task { await self.switchToIdentityShieldedIfDue() }
-            }
-        contactSourceScopeCancellable = (contactSourceScopeEnded ?? Self.liveContactSourceScopeEnded)
-            .sink { [weak self] reason in
-                guard let self, awaitsContactSourceRead, !contactSourceIdentityKnownAtWait else { return }
-                endContactSourceWait("stays on shielded, \(reason) before the Current identity was read")
-            }
-    }
-
-    /// The transfer fee and the Current identity may have turned readable: the runtime started (its manager estimates
-    /// the fee, its wallet names the identity), or the identity's snapshot changed (`DWCurrentUserIdentityInfo`
-    /// rebuilds it on the registration bridge's change too).
-    private static var liveContactSourceInputsChanged: AnyPublisher<Void, Never> {
-        Publishers.Merge3(
-            NotificationCenter.default.publisher(for: SwiftDashSDKHost.runtimeDidStartNotification),
-            NotificationCenter.default.publisher(for: .DWDashPayRegistrationStatusUpdated),
-            NotificationCenter.default.publisher(for: DWIdentityRegistrationBridge.stateChangedNotification))
-            .map { _ in () }
-            .receive(on: DispatchQueue.main)
-            .eraseToAnyPublisher()
-    }
-
-    /// The runtime, the wallet or the network changed: an identity read after it is not the one Send opened for.
-    private static var liveContactSourceScopeEnded: AnyPublisher<String, Never> {
-        Publishers.Merge3(
-            NotificationCenter.default.publisher(for: SwiftDashSDKHost.runtimeDidStopNotification)
-                .map { _ in "the runtime stopped" },
-            NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
-                .map { _ in "the wallet changed" },
-            NotificationCenter.default.publisher(for: NSNotification.Name.DWCurrentNetworkDidChange)
-                .map { _ in "the network changed" })
-            .receive(on: DispatchQueue.main)
-            .eraseToAnyPublisher()
     }
 
     private static var liveContactsChanged: AnyPublisher<Void, Never> {
@@ -1075,33 +1026,26 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// `load` started a contact's Send on Shielded for a read that is missing: the first real read decides once more,
-    /// unless the holder touched Send first. Asked on Identity Shielded's readable event, on a fee read for the first
-    /// time, and when the runtime starts or the identity's snapshot changes (`contactSourceInputsChanged`). A fee that
-    /// keeps failing with the runtime up has no event: Send stays on Shielded.
+    /// unless the holder touched Send first. Only with the Current identity known at open (Roman, 2026-12-29: a Send
+    /// opened while the runtime is stopped or switching stays on Shielded). Asked on Identity Shielded's readable event
+    /// and on a fee read for the first time; a fee that keeps failing has no event, and Send stays on Shielded.
     private func awaitContactSourceRead() {
         if let sourceLock {
             log("Contact payment Send: stays on shielded, \(sourceLock.logName) before Identity Shielded was read")
             return
         }
+        guard pairFacts.isIdentityKnown else {
+            log("Contact payment Send: stays on shielded, the Current identity was not read when Send opened")
+            return
+        }
         awaitsContactSourceRead = true
-        contactSourceIdentityKnownAtWait = pairFacts.isIdentityKnown
     }
 
-    /// Reads the Current identity and checks it is the one the wait is for (its id and wallet); the first known read of
-    /// a wait that began without one is adopted and scopes the wait from then on. Another identity ends the wait.
+    /// Reads the Current identity and checks it is the one Send opened for (its id and wallet). Another identity ends
+    /// the wait; one not known now keeps it.
     private func isContactSourceIdentityInScope() async -> Bool {
         let identity = SendPairFacts(read: await currentIdentity.currentIdentityRead())
-        guard awaitsContactSourceRead else { return false }
-        guard walletGeneration() == openedWalletGeneration else {
-            endContactSourceWait("stays on shielded, the wallet changed since Send opened")
-            return false
-        }
-        guard identity.isIdentityKnown else { return false }
-        guard contactSourceIdentityKnownAtWait else {
-            adopt(identity)
-            contactSourceIdentityKnownAtWait = true
-            return true
-        }
+        guard awaitsContactSourceRead, identity.isIdentityKnown else { return false }
         guard identity.ownIdentityID == pairFacts.ownIdentityID,
               identity.ownIdentityWalletId == pairFacts.ownIdentityWalletId else {
             endContactSourceWait("stays on shielded, the Current identity changed since Send opened")
@@ -1400,6 +1344,8 @@ final class SendAmountViewModel: ObservableObject {
     /// after it, so nothing keeps asking the wallet or the SDK for a screen that is gone.
     func close() {
         isClosed = true
+        // A wait ends with the screen: nothing is read, adopted or logged for it afterwards.
+        awaitsContactSourceRead = false
         sourceTask?.cancel()
         amountTask?.cancel()
         fundingLimitRead?.cancel()

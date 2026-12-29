@@ -299,6 +299,24 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.fetcher.fetched, [])
     }
 
+    /// MO-1239 AC-1: opening Send touches nothing; the From row's tap locks Send's source as it lands, before the
+    /// picker's Task runs, and the picker's step locks it too (`step.didSet`).
+    func testTheFromTapAndThePickerLockTheSource() async throws {
+        let harness = makeHarness()
+        await harness.flow.start(destination: coreDestination())
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        XCTAssertNil(send.sourceLock, "opening Send is no touch")
+        harness.flow.selectSourceTapped()
+        XCTAssertEqual(send.sourceLock, .sourcePicker, "locked before the picker's Task")
+
+        let other = makeHarness()
+        await other.flow.start(destination: coreDestination())
+        let otherSend = try XCTUnwrap(other.flow.sendViewModel)
+        await other.flow.showSelectSource()
+        XCTAssertEqual(other.flow.step, .selectSource)
+        XCTAssertEqual(otherSend.sourceLock, .sourcePicker, "the picker's step locks")
+    }
+
     func testStartWithAnIdentityIDOpensAddressCheckingBeforeSend() async throws {
         let harness = makeHarness()
         harness.lookup.suspends = true
