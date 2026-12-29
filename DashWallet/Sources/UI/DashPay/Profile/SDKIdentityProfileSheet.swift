@@ -144,10 +144,7 @@ struct SDKIdentityProfileSheet: View {
                 reloadIdentitySnapshot()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-                reloadIdentitySnapshot()
-                // Restart the view-owned task; SwiftUI cancels it on dismissal
-                // and on wallet/identity changes through the request context.
-                balanceRefreshAttempt += 1
+                refreshBalance()
             }
             .onReceive(NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)) { _ in
                 restartIdentityLoading()
@@ -187,6 +184,14 @@ struct SDKIdentityProfileSheet: View {
         identityLoadAttempt += 1
         DWCurrentUserIdentityInfo.shared.retryNameRefresh()
         reloadIdentitySnapshot()
+    }
+
+    /// Shows the stored balance at once, then reads it from the network.
+    private func refreshBalance() {
+        reloadIdentitySnapshot()
+        // Restart the view-owned task; SwiftUI cancels it on dismissal
+        // and on wallet/identity changes through the request context.
+        balanceRefreshAttempt += 1
     }
 
     private func reloadIdentitySnapshot() {
@@ -339,7 +344,9 @@ struct SDKIdentityProfileSheet: View {
                 localized: "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits.",
                 comment: "SDK identity profile sheet — explains the identity credit balance"))
         }
-        .sheet(isPresented: $showingTopUp) {
+        // The sheet can change the balance without `onToppedUp`: it finishes an
+        // earlier payment, and a refused top-up can still go through.
+        .sheet(isPresented: $showingTopUp, onDismiss: refreshBalance) {
             if let identityIdData {
                 IdentityTopUpSheet(
                     identityId: identityIdData,
