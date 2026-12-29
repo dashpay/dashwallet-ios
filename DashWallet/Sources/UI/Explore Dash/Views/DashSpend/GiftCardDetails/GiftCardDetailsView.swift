@@ -149,6 +149,9 @@ struct GiftCardDetailsView: View {
             transactionDetailsSection
                 .disabled((viewModel.uiState.isOnItsWay || viewModel.uiState.cardsRelay != nil)
                     && viewModel.uiState.transaction == nil)
+            if viewModel.uiState.cardsRelay?.orderHelpUrl != nil {
+                orderHelpSection
+            }
             if viewModel.uiState.showsContactSupport {
                 contactSupportSection
             }
@@ -217,6 +220,16 @@ struct GiftCardDetailsView: View {
     private var contactSupportSection: some View {
         detailsRow(String(localized: "Contact Support", comment: "DashSpend › Gift card details: row title, a verb phrase: write to the support team about this purchase.")) {
             Task { await viewModel.contactCardsRelaySupport() }
+        }
+    }
+
+    private var orderHelpSection: some View {
+        detailsRow(String(localized: "Order help", comment: "DashSpend › Gift card details: row title, a noun: opens the gift card provider's web page with help about this order.")) {
+            Task {
+                if let url = await viewModel.openCardsRelayOrderHelp() {
+                    GiftCardSheetFeedback.copyUnopenedPage(url)
+                }
+            }
         }
     }
 
@@ -373,6 +386,20 @@ enum GiftCardSheetFeedback {
                           comment: "DashSpend › Gift card details: short message after the gift card link was copied because it cannot be opened."))
     }
 
+    /// A web page the device will not open stays reachable: the user gets its address.
+    static func copyUnopenedPage(_ url: URL) {
+        UIPasteboard.general.setItems(
+            [[UTType.utf8PlainText.identifier: url.absoluteString]],
+            options: [
+                .localOnly: true,
+                .expirationDate: Date().addingTimeInterval(clipboardLifetime),
+            ]
+        )
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        showNotice(String(localized: "Can't open the page. Link copied.",
+                          comment: "DashSpend › Gift card details: short message after a web page could not be opened in the browser and its link was copied."))
+    }
+
     static func hideNotice() {
         noticeView?.dw_hideInfoHUD()
     }
@@ -402,6 +429,12 @@ enum GiftCardSheetFeedback {
 
 #Preview("CardsRelay card on its way") {
     GiftCardDetailsView(previewViewModel: .previewOnItsWayCard())
+}
+
+#Preview("CardsRelay order help") {
+    var state = CardsRelayCardState(order: .refunded)
+    state.orderId = "ord_preview"
+    return GiftCardDetailsView(previewViewModel: .previewCardsRelayCard(state))
 }
 
 #Preview("CardsRelay refunded") {

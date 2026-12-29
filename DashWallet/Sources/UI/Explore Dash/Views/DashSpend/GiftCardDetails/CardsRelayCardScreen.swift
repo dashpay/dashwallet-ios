@@ -32,6 +32,11 @@ struct CardsRelayCardState: Equatable {
     /// Given by CardsRelay for a refunded order, else `nil`.
     var refundAmount: String?
     var refundTxId: String?
+    /// CardsRelay's id of the order; `nil` while the device holds none.
+    var orderId: String?
+
+    /// The help page of this order, offered in every state once its id is known.
+    var orderHelpUrl: URL? { orderId.flatMap(CardsRelayConstants.orderHelpUrl) }
 
     struct Message: Equatable {
         let title: String
@@ -157,9 +162,11 @@ final class CardsRelayCardScreen: ObservableObject {
     private let makeWatch: (CardsRelayOrderWatch.Purchase) -> CardsRelayOrderWatch
     private let email: () -> String?
     private let openURL: (URL) async -> Bool
+    private let didReadStore: () async -> Void
 
     private let log: @Sendable (String) -> Void
     private var isShown = false
+    private var reloading: Task<Void, Never>?
     private var isAppActive = true
     private var purchase: CardsRelayOrderWatch.Purchase?
     private var watch: CardsRelayOrderWatch?
@@ -176,6 +183,7 @@ final class CardsRelayCardScreen: ObservableObject {
          },
          now: @escaping () -> Date = { Date() },
          email: @escaping () -> String? = { nil }, openURL: @escaping (URL) async -> Bool = { _ in false },
+         didReadStore: @escaping () async -> Void = {},
          sleep: @escaping (TimeInterval) async -> Void = {
              try? await Task.sleep(for: .seconds($0), clock: .continuous)
          },
@@ -189,6 +197,7 @@ final class CardsRelayCardScreen: ObservableObject {
         self.now = now
         self.email = email
         self.openURL = openURL
+        self.didReadStore = didReadStore
         self.sleep = sleep
         self.log = log
         self.makeWatch = makeWatch
@@ -234,6 +243,15 @@ final class CardsRelayCardScreen: ObservableObject {
         } ?? false
         guard let url = draft.url(email: isPurchaseActive ? email() : nil, appVersion: version) else { return false }
         return await openURL(url)
+    }
+
+    /// Opens CardsRelay's help page of this order in the browser.
+    /// - Returns: the page's address when the device could not open it.
+    func openOrderHelp() async -> URL? {
+        guard let url = state.orderHelpUrl else { return nil }
+        let isOpened = await openURL(url)
+        log("order help opened=\(isOpened)")
+        return isOpened ? nil : url
     }
 
     /// The card view is on screen.
@@ -324,17 +342,38 @@ final class CardsRelayCardScreen: ObservableObject {
         }
     }
 
+    /// Reloads run one after another, so that one started earlier, before a wipe for one, never puts back what a
+    /// later one took away.
     private func reload() async {
+        let previous = reloading
+        let next = Task { [weak self] in
+            await previous?.value
+            await self?.readAndShow()
+        }
+        reloading = next
+        await next.value
+    }
+
+    private func readAndShow() async {
+        // Saved at the purchase, so it is known before CardsRelay was asked, and whatever the read says.
+        var savedOrderId = state.orderId
         do {
-            show(try await store.read(payment: payment))
+            savedOrderId = try await store.order(payment: payment)?.id
+        } catch {}
+        do {
+            let read = try await store.read(payment: payment)
+            await didReadStore()
+            show(read, savedOrderId: savedOrderId)
         } catch {
+            state.orderId = savedOrderId ?? state.orderId
             // A read that fails keeps what the screen shows; with nothing shown yet, nothing is said of the order.
             if state.order == nil, state.cards.isEmpty { state.isUnreadable = true }
         }
     }
 
-    private func show(_ read: CardsRelayOrderRead?) {
+    private func show(_ read: CardsRelayOrderRead?, savedOrderId: String?) {
         var next = CardsRelayCardState(notice: condition, cards: read?.cards ?? [])
+        next.orderId = read?.orderId ?? savedOrderId
         if next.cards.isEmpty {
             let order = CardsRelayOrderState(status: read?.status, reason: read?.reason)
             next.order = order

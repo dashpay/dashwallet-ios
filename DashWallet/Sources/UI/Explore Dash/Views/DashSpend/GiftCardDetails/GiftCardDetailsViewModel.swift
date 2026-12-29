@@ -259,6 +259,7 @@ class GiftCardDetailsViewModel: ObservableObject {
     private var isAppActive: Bool
     /// Counts the times the card view was shown, so an answer meant for an earlier visit is told from this one.
     private var cardViewVisits = 0
+    private var isOpeningOrderHelp = false
     /// The card value in USD, for the support draft.
     private var purchaseAmount: Decimal = 0
 
@@ -361,6 +362,17 @@ class GiftCardDetailsViewModel: ObservableObject {
         let visit = cardViewVisits
         let isOpened = await cardsRelay?.contactSupport(merchant: uiState.merchantName, amount: purchaseAmount) ?? false
         if !isOpened, isCardViewShown, visit == cardViewVisits { showsSupportAddress = true }
+    }
+
+    /// - Returns: the address to hand to the user when the page did not open. A card view left meanwhile gets none.
+    func openCardsRelayOrderHelp() async -> URL? {
+        // A second tap while the first is on its way opens and says nothing more.
+        guard !isOpeningOrderHelp else { return nil }
+        isOpeningOrderHelp = true
+        defer { isOpeningOrderHelp = false }
+        let visit = cardViewVisits
+        let unopened = await cardsRelay?.openOrderHelp()
+        return isCardViewShown && visit == cardViewVisits ? unopened : nil
     }
 
     private func observeCardsRelay() {

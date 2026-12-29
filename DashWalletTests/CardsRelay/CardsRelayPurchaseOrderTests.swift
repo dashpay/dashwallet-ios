@@ -181,7 +181,7 @@ final class CardsRelayPurchaseOrderTests: XCTestCase {
     }
 
     func testARefusalCarriesItsMessage() async throws {
-        for error in [CardsRelayError.outOfStock(inputs: [], available: 0), .orderRefused, .unpaidOrdersPaused,
+        for error in [CardsRelayError.outOfStock(inputs: [], available: 0), .orderRefused, .unpaidOrdersPaused(retryAfter: nil),
                       .rateLimited(retryAfter: 30), .clientUnknown] {
             let world = try makeWorld()
             world.orders.answers = [.failure(error)]

@@ -105412,6 +105412,9 @@
         }
       }
     },
+    "Can't open the page. Link copied." : {
+      "comment" : "DashSpend › Gift card details: short message after a web page could not be opened in the browser and its link was copied."
+    },
     "Can't receive contact requests" : {
       "comment" : "DashPay › Add contact: status of a found user whose account cannot receive contact requests yet.",
       "localizations" : {
@@ -136275,7 +136278,7 @@
       }
     },
     "Contact Support" : {
-      "comment" : "DashSpend › Buy gift card screen: button, a verb phrase: write a message to the support team.\nDashSpend › Buy gift card screen: title of the dialog that shows the support email address when no email app can open.\nDashSpend › Gift card details: row title, a verb phrase: write to the support team about this purchase.\nWallet preparation › Help: button, a verb phrase: write a message to the support team.",
+      "comment" : "DashSpend › Buy gift card screen: button, a verb phrase: write a message to the support team.\nDashSpend › Buy gift card screen: title of the dialog that shows the support email addresses when no email app can open.\nDashSpend › Gift card details: row title, a verb phrase: write to the support team about this purchase.\nWallet preparation › Help: button, a verb phrase: write a message to the support team.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -140270,7 +140273,7 @@
       }
     },
     "Copied" : {
-      "comment" : "DashSpend › Buy gift card screen: toast after the support email address was copied. Copied is a past participle.\nShown after something is copied to the clipboard. A past participle: it has been copied.",
+      "comment" : "DashSpend › Buy gift card screen: toast after the support email addresses were copied. Copied is a past participle.\nShown after something is copied to the clipboard. A past participle: it has been copied.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -140798,8 +140801,8 @@
     "Copy %@" : {
       "comment" : "DashSpend › Gift card details: VoiceOver label of the copy button next to a row, a verb. %@ = the row's title, such as Card number."
     },
-    "Copy address" : {
-      "comment" : "DashSpend: copies the support email"
+    "Copy addresses" : {
+      "comment" : "DashSpend › Buy gift card screen: button that copies the two support email addresses."
     },
     "Copy challenge code" : {
       "comment" : "DashSpend › Redeem gift card web page: VoiceOver label of the copy button. Challenge code = a code the gift card page asks for."
@@ -325802,6 +325805,9 @@
     "New CardsRelay orders are paused because earlier ones were not paid. Please contact support." : {
       "comment" : "DashSpend › Buy gift card screen: error text when CardsRelay pauses new orders because earlier ones were not paid. CardsRelay = the gift card provider."
     },
+    "New CardsRelay orders are paused because earlier ones were not paid. Try again in %@ or contact support." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when CardsRelay pauses new orders because earlier ones were not paid and says for how long. CardsRelay = the gift card provider. %@ = the time left as m:ss or h:mm:ss."
+    },
     "New contenders" : {
       "comment" : "Username marketplace: until when other identities can join the contest",
       "localizations" : {
@@ -367388,6 +367394,9 @@
           }
         }
       }
+    },
+    "Order help" : {
+      "comment" : "DashSpend › Gift card details: row title, a noun: opens the gift card provider's web page with help about this order."
     },
     "Order preview" : {
       "comment" : "Dash DEX › Order preview: screen title; it shows the swap before it is confirmed. Order = a swap request.",
@@ -709134,7 +709143,7 @@
       }
     },
     "Your device can't open an email draft. Write to %@." : {
-      "comment" : "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the support email address."
+      "comment" : "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the two support email addresses, separated by a comma."
     },
     "Your device time is %@ by %lld seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin." : {
       "comment" : "Home: warning when the device clock is off. %@ = 'ahead' or 'behind' (translated apart), %lld = seconds. 'Set time automatically' is an iOS setting.",

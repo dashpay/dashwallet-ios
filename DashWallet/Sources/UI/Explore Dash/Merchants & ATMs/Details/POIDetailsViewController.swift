@@ -31,6 +31,7 @@ class POIDetailsViewController: UIViewController {
     private let searchRadius: Double?
     private let searchCenterCoordinate: CLLocationCoordinate2D?
     internal let currentFilters: PointOfUseListFilters?
+    private let hidesDistance: Bool
 
     @objc public var payWithDashHandler: (()->())?
     @objc var sellDashHandler: (()->())?
@@ -62,13 +63,15 @@ class POIDetailsViewController: UIViewController {
         isShowAllHidden: Bool = true,
         searchRadius: Double? = nil,
         searchCenterCoordinate: CLLocationCoordinate2D? = nil,
-        currentFilters: PointOfUseListFilters? = nil
+        currentFilters: PointOfUseListFilters? = nil,
+        hidesDistance: Bool = false
     ) {
         self.pointOfUse = pointOfUse
         self.isShowAllHidden = isShowAllHidden
         self.searchRadius = searchRadius
         self.searchCenterCoordinate = searchCenterCoordinate
         self.currentFilters = currentFilters
+        self.hidesDistance = hidesDistance
 
         super.init(nibName: nil, bundle: nil)
     }
@@ -335,6 +338,7 @@ extension POIDetailsViewController {
         let effectiveRadius = searchRadius ?? kDefaultRadius
 
         var detailsView = POIDetailsView(merchant: pointOfUse, isShowAllHidden: isShowAllHidden, searchRadius: effectiveRadius, searchCenterCoordinate: searchCenterCoordinate, viewModel: detailsViewModel)
+        detailsView.hidesDistance = hidesDistance
         detailsView.payWithDashHandler = { [weak self] in
             self?.performAfterDismissingDetailsSheetIfNeeded {
                 self?.payWithDashHandler?()
@@ -657,6 +661,8 @@ extension POIDetailsViewController {
 
 extension ExplorePointOfUse {
     var showMap: Bool {
+        // A merchant whose stores nobody lists has no coordinates: there is nothing to put on a map.
+        guard latitude != nil, longitude != nil else { return false }
         guard case .merchant(let m) = category, m.type == .online else { return true }
 
         return false

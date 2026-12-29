@@ -18,7 +18,7 @@
 import DashUIKit
 import SwiftUI
 
-/// SCR-10: the support address, for a device that cannot open an email draft.
+/// SCR-10: the support addresses, for a device that cannot open an email draft.
 struct CardsRelaySupportAddressDialog: View {
     let onCopy: () -> Void
     let onClose: () -> Void
@@ -27,11 +27,11 @@ struct CardsRelaySupportAddressDialog: View {
         LegacyModalDialog(
             style: .warning,
             icon: .system("exclamationmark.triangle.fill"),
-            heading: String(localized: "Contact Support", comment: "DashSpend › Buy gift card screen: title of the dialog that shows the support email address when no email app can open."),
+            heading: String(localized: "Contact Support", comment: "DashSpend › Buy gift card screen: title of the dialog that shows the support email addresses when no email app can open."),
             textBlock1: String(
-                localized: "Your device can't open an email draft. Write to \(CardsRelaySupportDraft.supportEmail).",
-                comment: "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the support email address."),
-            positiveButtonText: String(localized: "Copy address", comment: "DashSpend: copies the support email"),
+                localized: "Your device can't open an email draft. Write to \(CardsRelaySupportDraft.supportAddresses).",
+                comment: "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the two support email addresses, separated by a comma."),
+            positiveButtonText: String(localized: "Copy addresses", comment: "DashSpend › Buy gift card screen: button that copies the two support email addresses."),
             positiveButtonAction: onCopy,
             negativeButtonText: String(localized: "Close", comment: "DashSpend › Buy gift card screen: button that closes the dialog, a verb."),
             negativeButtonAction: onClose
@@ -43,15 +43,15 @@ struct CardsRelaySupportAddressDialog: View {
 }
 
 extension CardsRelaySupportAddressDialog {
-    /// Puts the support address on the pasteboard and says so.
+    /// Puts the support addresses on the pasteboard and says so.
     static func copyAddress() {
-        UIPasteboard.general.string = CardsRelaySupportDraft.supportEmail
+        UIPasteboard.general.string = CardsRelaySupportDraft.supportAddresses
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?
             .rootViewController?.topController().view
-            .dw_showInfoHUD(withText: String(localized: "Copied", comment: "DashSpend › Buy gift card screen: toast after the support email address was copied. Copied is a past participle."))
+            .dw_showInfoHUD(withText: String(localized: "Copied", comment: "DashSpend › Buy gift card screen: toast after the support email addresses were copied. Copied is a past participle."))
     }
 }
 
-#Preview {
+#Preview("No mail app") {
     CardsRelaySupportAddressDialog(onCopy: {}, onClose: {})
 }

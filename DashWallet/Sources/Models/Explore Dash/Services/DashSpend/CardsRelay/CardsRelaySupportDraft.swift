@@ -18,11 +18,14 @@
 
 import Foundation
 
-/// The email to DCG support about a CardsRelay purchase, refused or paid: what the wallet user sees and can edit
+/// The email to CardsRelay and DCG support about a CardsRelay purchase, refused or paid: what the wallet user sees and can edit
 /// before sending.
 /// It has no field for an address, a key or a credential.
 struct CardsRelaySupportDraft: Equatable {
-    static let supportEmail = "support@dash.org"
+    /// CardsRelay's own address and DCG's: CardsRelay is who can find an order or lift a block.
+    static let supportEmails = ["dash@support.cardsrelay.com", "support@dash.org"]
+    /// Both as one text, for a wallet user to read or paste into an email's recipients.
+    static let supportAddresses = supportEmails.joined(separator: ", ")
 
     let merchant: String
     /// The card value in USD.
@@ -61,7 +64,7 @@ struct CardsRelaySupportDraft: Equatable {
         guard let subject = Self.encoded(title), let text = Self.encoded(body) else {
             return nil
         }
-        return URL(string: "mailto:\(Self.supportEmail)?subject=\(subject)&body=\(text)")
+        return URL(string: "mailto:\(Self.supportEmails.joined(separator: ","))?subject=\(subject)&body=\(text)")
     }
 
     /// Everything but letters, digits and `-._~` is percent-encoded, so no «&», «+» or line break of a value ends it.
