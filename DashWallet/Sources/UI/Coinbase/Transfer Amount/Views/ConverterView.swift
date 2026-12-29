@@ -108,9 +108,6 @@ class ConverterView: UIView {
     }
 
     @objc
-    func fromViewTapAction() { }
-
-    @objc
     func swapAction() {
         updateView()
 
@@ -141,10 +138,8 @@ extension ConverterView {
         rightContainer.backgroundColor = .clear
         addSubview(rightContainer)
 
-        let tapGesture = UITapGestureRecognizer(target: self, action: #selector(fromViewTapAction))
         fromView = SourceItemView(frame: .zero)
         fromView.isChevronHidden = isChevronHidden
-        fromView.addGestureRecognizer(tapGesture)
         fromView.translatesAutoresizingMaskIntoConstraints = false
         rightContainer.addArrangedSubview(fromView)
 
