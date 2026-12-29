@@ -65,14 +65,16 @@ final class ReceivedPrivatePayments: ObservableObject {
             }
         })
     }
+}
 
-    /// Whom the address was given to that the note was paid to; nil when the list was not read or lacks the note.
-    func origin(forNoteCommitment commitment: Data) -> PaidShieldedAddress? {
-        received?.payments.first { $0.noteCommitment == commitment }?.paidTo
+extension ReceivedShieldedPayments {
+    /// The payments these notes hold, by the notes' commitments.
+    func payments(withNotes commitments: Set<Data>) -> [ReceivedShieldedPayment] {
+        payments.filter { commitments.contains($0.noteCommitment) }
     }
 
     /// The payments to an address the identity gave this contact.
     func payments(ofContact contactId: Data) -> [ReceivedShieldedPayment] {
-        received?.payments.filter { $0.paidTo == .ofContact(contactId) } ?? []
+        payments.filter { $0.paidTo == .ofContact(contactId) }
     }
 }

@@ -522,6 +522,8 @@ final class SwiftDashSDKContactsService: ObservableObject {
         }
         // What the read settled is not all in the stored rows.
         lastRequestStatesRead = .distantPast
+        // Only now may the wallet name the contact a private address was given to.
+        PlatformAddressSyncCoordinator.shared.receivedPrivatePayments.refresh()
     }
 
     /// The background read: a failure is logged, and the next one is due as

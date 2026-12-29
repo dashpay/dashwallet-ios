@@ -38,6 +38,7 @@ struct ContactProfileSheet: View {
     @State private var noteText = ""
     @State private var isHidden = false
     @State private var payments: [SwiftDashSDKContactsService.ContactPayment] = []
+    @StateObject private var privatePayments: ContactPrivatePaymentsModel
     /// Payment txid (display hex) → the resolved wallet `Transaction`,
     /// for the rows whose on-chain tx exists in this wallet's store.
     /// A payment absent here (H1 loss, or a received tx not yet synced)
@@ -68,6 +69,9 @@ struct ContactProfileSheet: View {
 
     init(contact: ContactItem) {
         _contact = State(initialValue: contact)
+        _privatePayments = StateObject(wrappedValue: ContactPrivatePaymentsModel(
+            contactId: contact.contactIdentityId,
+            payments: PlatformAddressSyncCoordinator.shared.receivedPrivatePayments))
     }
 
     var body: some View {
@@ -560,8 +564,11 @@ struct ContactProfileSheet: View {
                 .font(.system(size: 12))
                 .foregroundColor(.dash.tertiaryText)
             if activityEntries.isEmpty {
-                Text(String(localized: "No payments with this contact yet",
-                    comment: "DashPay › Contact profile: text in the Activity section when there are no payments with this contact."))
+                Text(privatePayments.isComplete
+                    ? String(localized: "No payments with this contact yet",
+                        comment: "DashPay › Contact profile: text in the Activity section when there are no payments with this contact.")
+                    : String(localized: "Private payments are still being read.",
+                        comment: "DashPay › Contact profile › Activity: in place of 'No payments with this contact yet' while the wallet has not finished reading private payments."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
                     .padding(.top, 2)
@@ -570,6 +577,8 @@ struct ContactProfileSheet: View {
                     switch entry {
                     case .payment(let payment):
                         paymentRow(payment)
+                    case .receivedPrivately(let payment):
+                        receivedPrivatelyRow(payment)
                     case .request(let request):
                         requestRow(request)
                     }
@@ -592,11 +601,15 @@ struct ContactProfileSheet: View {
     /// contact the user had just added.
     private enum ActivityEntry: Identifiable {
         case payment(SwiftDashSDKContactsService.ContactPayment)
+        /// Came to the private address the user gave this contact.
+        case receivedPrivately(ContactPrivatePaymentsModel.Payment)
         case request(RequestEvent)
 
-        var date: Date {
+        /// nil when the wallet does not know it.
+        var date: Date? {
             switch self {
             case .payment(let payment): payment.date
+            case .receivedPrivately(let payment): payment.date
             case .request(let request): request.date
             }
         }
@@ -604,6 +617,7 @@ struct ContactProfileSheet: View {
         var id: String {
             switch self {
             case .payment(let payment): "payment-\(payment.id)"
+            case .receivedPrivately(let payment): "private-\(payment.id.map { String(format: "%02x", $0) }.joined())"
             case .request(let request): "request-\(request.id)"
             }
         }
@@ -651,8 +665,9 @@ struct ContactProfileSheet: View {
 
     private var activityEntries: [ActivityEntry] {
         let entries = payments.map { ActivityEntry.payment($0) }
+            + privatePayments.received.map { ActivityEntry.receivedPrivately($0) }
             + requestEvents.map { ActivityEntry.request($0) }
-        return entries.sorted { $0.date > $1.date }
+        return entries.sorted { ContactPrivatePaymentsModel.isNewer($0.date, than: $1.date) }
     }
 
     /// Wording matches the notifications screen key-for-key so the same event
@@ -743,6 +758,39 @@ struct ContactProfileSheet: View {
                 selectedPaymentId = payment.id
             }
         }
+    }
+
+    /// A payment that came to the private address the user gave this contact.
+    /// It says that, and not that the contact paid: anyone who knows the address can.
+    private func receivedPrivatelyRow(_ payment: ContactPrivatePaymentsModel.Payment) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill")
+                .foregroundColor(.dashGreen)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "+\(payment.amountDuffs.formattedDashAmountWithoutCurrencySymbol) DASH")
+                    .scaledSystemFont(size: 14, weight: .medium, relativeTo: .body)
+                    .foregroundColor(.dash.primaryText)
+                Text(String(localized: "Received privately",
+                    comment: "DashPay › Contact profile › Activity row title: a payment that came to the private address this contact was given. Past participle."))
+                    .scaledSystemFont(size: 12, relativeTo: .caption)
+                    .foregroundColor(.dash.secondaryText)
+                if payment.needsOthersToSpend {
+                    Text(PrivatePaymentOrigin.needsOthersText)
+                        .scaledSystemFont(size: 12, relativeTo: .caption)
+                        .foregroundColor(.dash.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            Text(payment.date?.formatted(date: .abbreviated, time: .omitted)
+                ?? String(localized: "Date not known",
+                    comment: "DashPay › Contact profile › Activity: in place of the date of a private payment found after the wallet was restored."))
+                .scaledSystemFont(size: 12, relativeTo: .caption)
+                .foregroundColor(.dash.tertiaryText)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
     }
 
     /// Fetch the payment history and resolve each row's on-chain tx

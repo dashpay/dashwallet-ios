@@ -83,6 +83,8 @@ struct ShieldedActivityItem: Identifiable {
 
     let entryId: Data
     let accountIndex: UInt32
+    /// The commitments of the row's notes.
+    let noteCommitments: Set<Data>
     let kind: Kind
     let direction: Direction
     let status: Status
@@ -174,6 +176,7 @@ struct ShieldedActivityItem: Identifiable {
         let effectiveKind = kindOverride ?? Kind(rawValue: row.kindTag) ?? .unknown
         entryId = row.entryId
         accountIndex = row.accountIndex
+        noteCommitments = SwiftDashSDKWalletSource.noteCmxs(of: row)
         kind = effectiveKind
         direction = effectiveKind == .moveToShielded
             ? .selfTransfer : Direction(rawValue: row.direction) ?? .selfTransfer
@@ -196,6 +199,12 @@ struct ShieldedActivityItem: Identifiable {
     }
 
     // MARK: Display
+
+    /// Whether the payment came to the private balance of the user's identity,
+    /// which is not the Shielded balance (account 0, the only other one the app has).
+    var isIdentityReceipt: Bool {
+        kind == .received && accountIndex != ShieldedOwnMovePairing.shieldedAccount
+    }
 
     var title: String {
         if isAwaitingTransparentReceipt || (kind == .withdrawal && !isExternalDestination) {
@@ -285,6 +294,8 @@ struct ShieldedActivityItem: Identifiable {
             return String(
                 localized: "Network fee",
                 comment: "Home › Shielded activity › details: row label: the fee paid to the network for this operation.")
+        case .received where isIdentityReceipt:
+            return IdentityShieldedBalance.name
         case .received, .identityCreate, .shieldedSpend, .unknown:
             return String(localized: "Shielded",
                 comment: "Home › Shielded activity: Type value of a row and its details; names the private Shielded balance the funds belong to. Used as a name; keep it short.")
@@ -464,13 +475,31 @@ struct ShieldedActivityHistoryRow: View {
     let onSelect: () -> Void
 
     var body: some View {
+        if item.isIdentityReceipt {
+            // Closes most of the room the row leaves under its own texts.
+            VStack(alignment: .leading, spacing: -10) {
+                row
+                PrivatePaymentOriginLines(notes: item.noteCommitments)
+                    // Under the row's texts, past its icon.
+                    .padding(EdgeInsets(top: 0, leading: 56, bottom: 12, trailing: 10))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onSelect) // a11y-ignore: A11Y012 VoiceOver reads this text as part of the row's button; a second button would be left out of it
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         Group {
             if let amount = item.signedDashAmount {
                 DashUIKit.TransactionView(
                     iconView: icon,
                     secondaryIcon: item.secondarySystemIcon.map { DashIconSource.system($0) },
                     title: item.title,
-                    subtitle: item.shortTimeString,
+                    subtitle: item.shortTimeString.isEmpty ? nil : item.shortTimeString,
                     details: item.detailsText,
                     dashAmount: amount,
                     amountSign: item.showsDirectionSign ? .always : .none,
@@ -598,6 +627,12 @@ struct ShieldedActivityDetailsView: View {
                     .font(.title2)
                     .foregroundColor(.dash.secondaryText)
                     .padding(.top, 4)
+            }
+
+            if item.isIdentityReceipt {
+                PrivatePaymentOriginLines(notes: item.noteCommitments, alignment: .center)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 8)
             }
 
             VStack(spacing: 0) {
