@@ -26,6 +26,8 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
     private var transactionDate: Date?
     /// Holds the transaction's date back until cancelled.
     private var isDateSlow = false
+    private var holdsNextOpen = false
+    private var heldOpen: CheckedContinuation<Void, Never>?
     private var holdsNextRead = false
     private var heldRead: CheckedContinuation<Void, Never>?
 
@@ -33,6 +35,8 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         try await super.setUp()
         transactionDate = nil
         isDateSlow = false
+        holdsNextOpen = false
+        heldOpen = nil
         holdsNextRead = false
         heldRead = nil
         opened = []
@@ -52,6 +56,10 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
             email: { "reader@example.com" },
             openURL: { [unowned self] url in
                 opened.append(url)
+                if holdsNextOpen {
+                    holdsNextOpen = false
+                    await withCheckedContinuation { heldOpen = $0 }
+                }
                 return canOpen
             },
             didReadStore: { [unowned self] in
@@ -131,9 +139,19 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         let unopened = await details.openCardsRelayOrderHelp()
         XCTAssertEqual(unopened, try XCTUnwrap(details.uiState.cardsRelay?.orderHelpUrl))
 
+        holdsNextOpen = true
+        let late = Task { await details.openCardsRelayOrderHelp() }
+        try await settle()
+        let asked = self.opened.count
+        let second = await details.openCardsRelayOrderHelp()
+        XCTAssertNil(second)
+        XCTAssertEqual(self.opened.count, asked, "a second tap asks nothing")
+
         details.cardViewDisappeared()
-        let late = await details.openCardsRelayOrderHelp()
-        XCTAssertNil(late, "nothing is said over another screen")
+        details.cardViewAppeared()
+        try XCTUnwrap(heldOpen).resume()
+        let answer = await late.value
+        XCTAssertNil(answer, "the card view was left meanwhile")
         details.stopObserving()
     }
 
