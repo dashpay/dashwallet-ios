@@ -363,7 +363,7 @@ final class CardsRelayCardScreen: ObservableObject {
             await didReadStore()
             show(read, savedOrderId: savedOrderId)
         } catch {
-            state.orderId = savedOrderId
+            state.orderId = savedOrderId ?? state.orderId
             // A read that fails keeps what the screen shows; with nothing shown yet, nothing is said of the order.
             if state.order == nil, state.cards.isEmpty { state.isUnreadable = true }
         }
