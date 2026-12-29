@@ -239,6 +239,14 @@ struct MainMenuScreen: View {
                     .padding(.horizontal, 20)
                 }
 
+                if let card = viewModel.identityShieldedCard {
+                    IdentityShieldedCard(model: card)
+                        // The Profile row above, when there is one, has the space between the two.
+                        .padding(.top, viewModel.profileUsername == nil ? 20 : 0)
+                        .padding(.bottom, 20)
+                        .padding(.horizontal, 20)
+                }
+
                 if viewModel.showJoinDashpay {
                     JoinDashPayMenuItem(
                         viewModel: joinDPViewModel,
@@ -364,6 +372,7 @@ struct MainMenuScreen: View {
             viewModel.buildMenuSections()
             viewModel.refreshProfileUsername()
             #if DASHPAY
+            viewModel.refreshIdentityShieldedCard()
             // A vote can resolve while the user sits on this screen, and this
             // check is what notices. It was only triggered from Home, so More
             // kept showing "Voting" — or nothing — long after the result.
