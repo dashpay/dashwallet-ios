@@ -70,12 +70,6 @@ class ConverterView: UIView {
         }
     }
 
-    public var isChevronHidden = true {
-        didSet {
-            fromView.isChevronHidden = isChevronHidden
-        }
-    }
-
     public var isSwappingAllowed = true {
         didSet {
             swapGesture.isEnabled = isSwappingAllowed
@@ -101,10 +95,6 @@ class ConverterView: UIView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    public func reloadView() {
-        updateView()
     }
 
     @objc
@@ -139,7 +129,6 @@ extension ConverterView {
         addSubview(rightContainer)
 
         fromView = SourceItemView(frame: .zero)
-        fromView.isChevronHidden = isChevronHidden
         fromView.translatesAutoresizingMaskIntoConstraints = false
         rightContainer.addArrangedSubview(fromView)
 
@@ -214,14 +203,7 @@ private enum Source {
 // MARK: - SourceItemView
 
 private final class SourceItemView: UIView {
-    var isChevronHidden = true {
-        didSet {
-            chevronView?.isHidden = isChevronHidden
-        }
-    }
-
     private var sourceView: SourceView!
-    private var chevronView: UIImageView!
 
     override var intrinsicContentSize: CGSize { .init(width: SourceItemView.noIntrinsicMetric, height: 54.0) }
 
@@ -250,12 +232,6 @@ private final class SourceItemView: UIView {
         sourceView = SourceView(frame: .zero)
         sourceView.translatesAutoresizingMaskIntoConstraints = false
         stackView.addArrangedSubview(sourceView)
-
-        chevronView = UIImageView(image: UIImage(systemName: "chevron.right"))
-        chevronView.translatesAutoresizingMaskIntoConstraints = false
-        chevronView.tintColor = .dw_secondaryText()
-        chevronView.isHidden = isChevronHidden
-        stackView.addArrangedSubview(chevronView)
 
         NSLayoutConstraint.activate([
             stackView.topAnchor.constraint(equalTo: topAnchor),
@@ -305,10 +281,7 @@ final class SourceView: UIView {
     }
 
     public func update(with item: SourceViewDataProvider?, isBalanceHidden: Bool) {
-        guard let item else {
-            titleLabel.text = String(localized: "Select the coin", comment: "Coinbase › Convert Crypto: shown in the converter instead of a coin name until a coin is chosen.")
-            return
-        }
+        guard let item else { return }
 
         switch item.image {
         case .asset(let name):

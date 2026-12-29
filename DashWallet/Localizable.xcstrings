@@ -120436,7 +120436,7 @@
       }
     },
     "Coinbase Fee" : {
-      "comment" : "Coinbase › Buy Dash and Convert Crypto order preview: row title, the fee Coinbase charges for the order.",
+      "comment" : "Coinbase › Buy Dash order preview: row title, the fee Coinbase charges for the order.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -467164,6 +467164,7 @@
     },
     "Select the coin" : {
       "comment" : "Coinbase › Convert Crypto: shown in the converter instead of a coin name until a coin is chosen.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -607153,7 +607154,7 @@
       }
     },
     "Total" : {
-      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.\nCoinbase › Convert crypto › Order preview: row title, the total amount, fees included.\nDash DEX › Order preview: label of the row with the total amount. Noun.\nPayments › Internal transfer › Confirm sheet: label of the row with the amount plus fee. Noun, the total sum.\nSend › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.\nSend › Confirm sheet: row label of the total, the amount plus the network fee.\nSend › Confirm sheet: row label of the total, the amount plus the network fee. Noun.\nSettings › Security › Wallets › accounts: label above an account's total balance, confirmed plus unconfirmed.\nUphold › Transfer › Confirm: row title, the total amount, fees included.",
+      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.\nDash DEX › Order preview: label of the row with the total amount. Noun.\nPayments › Internal transfer › Confirm sheet: label of the row with the amount plus fee. Noun, the total sum.\nSend › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.\nSend › Confirm sheet: row label of the total, the amount plus the network fee.\nSend › Confirm sheet: row label of the total, the amount plus the network fee. Noun.\nSettings › Security › Wallets › accounts: label above an account's total balance, confirmed plus unconfirmed.\nUphold › Transfer › Confirm: row title, the total amount, fees included.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
