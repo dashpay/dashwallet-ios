@@ -443,7 +443,7 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             refused("CRYPTO_UNAVAILABLE", 422, Fixtures.errorCryptoUnavailable, .cryptoUnavailable),
             refused("MERCHANT_DISABLED", 422, Fixtures.errorMerchantDisabled, .merchantDisabled),
             refused("ORDER_REFUSED", 403, Fixtures.errorOrderRefused, .orderRefused),
-            refused("UNPAID_ORDERS_BLOCK", 403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused),
+            refused("UNPAID_ORDERS_BLOCK", 403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused(retryAfter: nil)),
             refused("IDEMPOTENCY_CONFLICT", 409, Fixtures.errorIdempotencyConflict, .idempotencyConflict),
             refused("CLIENT_UNKNOWN", 400, Fixtures.errorClientUnknown, .clientUnknown),
             refused("METHOD_NOT_ALLOWED", 405, Fixtures.errorMethodNotAllowed, .methodNotAllowed),

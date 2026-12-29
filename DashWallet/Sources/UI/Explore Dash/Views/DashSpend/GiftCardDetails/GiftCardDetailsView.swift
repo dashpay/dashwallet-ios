@@ -149,6 +149,9 @@ struct GiftCardDetailsView: View {
             transactionDetailsSection
                 .disabled((viewModel.uiState.isOnItsWay || viewModel.uiState.cardsRelay != nil)
                     && viewModel.uiState.transaction == nil)
+            if viewModel.uiState.cardsRelay?.orderHelpUrl != nil {
+                orderHelpSection
+            }
             if viewModel.uiState.showsContactSupport {
                 contactSupportSection
             }
@@ -217,6 +220,12 @@ struct GiftCardDetailsView: View {
     private var contactSupportSection: some View {
         detailsRow(String(localized: "Contact Support", comment: "DashSpend › Gift card details: row title, a verb phrase: write to the support team about this purchase.")) {
             Task { await viewModel.contactCardsRelaySupport() }
+        }
+    }
+
+    private var orderHelpSection: some View {
+        detailsRow(String(localized: "Order help", comment: "DashSpend › Gift card details: row title, a noun: opens the gift card provider's web page with help about this order.")) {
+            Task { await viewModel.openCardsRelayOrderHelp() }
         }
     }
 

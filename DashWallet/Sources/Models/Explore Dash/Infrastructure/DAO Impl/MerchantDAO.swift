@@ -547,15 +547,13 @@ extension MerchantDAO {
         return nil
     }
 
-    func onlineMerchants(query: String?, onlineOnly: Bool, userPoint: CLLocationCoordinate2D?, sortBy: PointOfUseListFilters.SortBy?,
+    func onlineMerchants(query: String?, userPoint: CLLocationCoordinate2D?, sortBy: PointOfUseListFilters.SortBy?,
                          paymentMethods: [PointOfUseListFilters.SpendingOptions]?, denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
                          completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
-        // When onlineOnly is true, only include pure online merchants
-        // When onlineOnly is false, include both online and onlineAndPhysical merchants
-        let types: [ExplorePointOfUse.Merchant.`Type`] = onlineOnly ? [.online] : [.online, .onlineAndPhysical]
-
-        items(query: query, bounds: nil, userLocation: userPoint, types: types,
-              paymentMethods: paymentMethods, sortBy: sortBy, territory: nil, denominationType: denominationType, offset: offset, completion: completion)
+        // Everything that sells online, a merchant with stores too. Never by distance: it would put the merchants
+        // with a store first and the online-only ones last.
+        items(query: query, bounds: nil, userLocation: userPoint, types: [.online, .onlineAndPhysical],
+              paymentMethods: paymentMethods, sortBy: sortBy == .discount ? .discount : .name, territory: nil, denominationType: denominationType, offset: offset, completion: completion)
     }
 
     func nearbyMerchants(by query: String?, in bounds: ExploreMapBounds?, userPoint: CLLocationCoordinate2D?,

@@ -29,6 +29,13 @@ enum CardsRelayConstants {
     /// CardsRelay's terms and conditions: a fixed address in the app, never one taken from the explore data.
     static let termsUrl = "https://cardsrelay.com/terms"
 
+    /// CardsRelay's help page of one order.
+    static func orderHelpUrl(orderId: String) -> URL? {
+        var parts = URLComponents(string: "https://cardsrelay.com/order-help")
+        parts?.queryItems = [URLQueryItem(name: "orderId", value: orderId)]
+        return parts?.url
+    }
+
     /// Time limit for every call except a renewal send.
     static let ordinaryTimeout: TimeInterval = 60
 

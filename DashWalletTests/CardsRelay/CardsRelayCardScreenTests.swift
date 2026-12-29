@@ -98,6 +98,30 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         XCTAssertFalse(GiftCardDetailsUIState().showsContactSupport)
     }
 
+    func testOrderHelpOpensThePageOfTheSavedOrder() async throws {
+        try await saveOrder()
+        let screen = makeScreen()
+        try await settle()
+        let id = try await store.order(payment: payment)?.id
+        let page = "https://cardsrelay.com/order-help?orderId=\(try XCTUnwrap(id))"
+        XCTAssertEqual(screen.state.orderHelpUrl?.absoluteString, page)
+        await screen.openOrderHelp()
+        XCTAssertEqual(opened.map(\.absoluteString), [page])
+    }
+
+    func testOrderHelpIsNotOfferedWithoutAnOrderId() async throws {
+        let screen = makeScreen()
+        try await settle()
+        XCTAssertNil(screen.state.orderHelpUrl)
+        await screen.openOrderHelp()
+        XCTAssertEqual(opened, [])
+    }
+
+    func testAnOrderIdCannotChangeTheHelpAddress() {
+        XCTAssertEqual(CardsRelayConstants.orderHelpUrl(orderId: "a&b=c#d")?.absoluteString,
+                       "https://cardsrelay.com/order-help?orderId=a%26b%3Dc%23d")
+    }
+
     func testWithNothingStoredThePurchaseIsTheWalletsThatOpenedTheScreen() async throws {
         isDateSlow = false
         let screen = makeScreen()

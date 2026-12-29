@@ -36,11 +36,8 @@ struct CardsRelayRefusalMessage: Equatable {
             self.init(text: String(
                 localized: "CardsRelay declined this order. Nothing was sent. Please contact support.",
                 comment: "DashSpend › Buy gift card screen: error text when CardsRelay refused the order. CardsRelay = the gift card provider."), offersSupport: true)
-        case .unpaidOrdersPaused:
-            self.init(text: String(
-                localized:
-                "New CardsRelay orders are paused because earlier ones were not paid. Please contact support.",
-                comment: "DashSpend › Buy gift card screen: error text when CardsRelay pauses new orders because earlier ones were not paid. CardsRelay = the gift card provider."), offersSupport: true)
+        case .unpaidOrdersPaused(let retryAfter):
+            self.init(text: Self.pausedText(retryAfter: retryAfter), offersSupport: true)
         case .dailyLimitReached:
             self.init(text: String(localized: "You've reached today's limit. Please try again tomorrow.",
                                    comment: "DashSpend › Buy gift card screen: error text when the daily purchase limit of the gift card provider is reached."), offersSupport: true)
@@ -76,6 +73,25 @@ struct CardsRelayRefusalMessage: Equatable {
         self.text = text
         self.offersSupport = offersSupport
         self.readsMerchantAgain = readsMerchantAgain
+    }
+
+    private static func pausedText(retryAfter: Int?) -> String {
+        guard let retryAfter, retryAfter > 0 else {
+            return String(
+                localized:
+                "New CardsRelay orders are paused because earlier ones were not paid. Please contact support.",
+                comment: "DashSpend › Buy gift card screen: error text when CardsRelay pauses new orders because earlier ones were not paid. CardsRelay = the gift card provider.")
+        }
+        let time = DashSpendUserAuthViewModel.countdownText(seconds: retryAfter)
+        return String(
+            localized: """
+            New CardsRelay orders are paused because earlier ones were not paid. Try again in \(time) or contact \
+            support.
+            """,
+            comment: """
+            DashSpend › Buy gift card screen: error text when CardsRelay pauses new orders because earlier ones were \
+            not paid and says for how long. CardsRelay = the gift card provider. %@ = the time left as m:ss or h:mm:ss.
+            """)
     }
 
     /// Four whole sentences, one per set of limits CardsRelay names.

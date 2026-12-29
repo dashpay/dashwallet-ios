@@ -133,7 +133,7 @@ class OnlineMerchantsDataProvider: PointOfUseDataProvider {
             return
         }
 
-        fetch(by: query, onlineOnly: true, userPoint: userPoint, with: filters, offset: 0) { [weak self] result in
+        fetch(by: query, userPoint: userPoint, with: filters, offset: 0) { [weak self] result in
             // Online rows ignore the map, so no bounds are recorded.
             self?.handleFirstPage(request: request, result: result, query: query, bounds: nil, userPoint: userPoint, filters: filters,
                                   completion: completion)
@@ -142,16 +142,16 @@ class OnlineMerchantsDataProvider: PointOfUseDataProvider {
 
     override func nextPage(completion: @escaping (Swift.Result<[ExplorePointOfUse], Error>) -> Void) {
         let request = beginRequest()
-        fetch(by: lastQuery, onlineOnly: true, userPoint: lastUserPoint, with: lastFilters,
+        fetch(by: lastQuery, userPoint: lastUserPoint, with: lastFilters,
               offset: nextOffset) { [weak self] result in
             self?.handle(request: request, result: result, appending: true, completion: completion)
         }
     }
 
-    private func fetch(by query: String?, onlineOnly: Bool, userPoint: CLLocationCoordinate2D?,
+    private func fetch(by query: String?, userPoint: CLLocationCoordinate2D?,
                        with filters: PointOfUseListFilters?, offset: Int,
                        completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
-        dataSource.onlineMerchants(query: query, onlineOnly: onlineOnly, paymentMethods: filters?.merchantPaymentTypes,
+        dataSource.onlineMerchants(query: query, paymentMethods: filters?.merchantPaymentTypes,
                                    sortBy: filters?.sortBy, userPoint: userPoint, denominationType: filters?.denominationType, offset: offset) { result in
             completion(result)
         }

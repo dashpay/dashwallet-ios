@@ -325802,6 +325802,9 @@
     "New CardsRelay orders are paused because earlier ones were not paid. Please contact support." : {
       "comment" : "DashSpend › Buy gift card screen: error text when CardsRelay pauses new orders because earlier ones were not paid. CardsRelay = the gift card provider."
     },
+    "New CardsRelay orders are paused because earlier ones were not paid. Try again in %@ or contact support." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when CardsRelay pauses new orders because earlier ones were not paid and says for how long. CardsRelay = the gift card provider. %@ = the time left as m:ss or h:mm:ss."
+    },
     "New contenders" : {
       "comment" : "Username marketplace: until when other identities can join the contest",
       "localizations" : {
@@ -367388,6 +367391,9 @@
           }
         }
       }
+    },
+    "Order help" : {
+      "comment" : "DashSpend › Gift card details: row title, a noun: opens the gift card provider's web page with help about this order."
     },
     "Order preview" : {
       "comment" : "Dash DEX › Order preview: screen title; it shows the swap before it is confirmed. Order = a swap request.",
@@ -709134,7 +709140,7 @@
       }
     },
     "Your device can't open an email draft. Write to %@." : {
-      "comment" : "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the support email address."
+      "comment" : "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the two support email addresses, separated by a comma."
     },
     "Your device time is %@ by %lld seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin." : {
       "comment" : "Home: warning when the device clock is off. %@ = 'ahead' or 'behind' (translated apart), %lld = seconds. 'Set time automatically' is an iOS setting.",

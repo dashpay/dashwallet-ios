@@ -32,6 +32,11 @@ struct CardsRelayCardState: Equatable {
     /// Given by CardsRelay for a refunded order, else `nil`.
     var refundAmount: String?
     var refundTxId: String?
+    /// CardsRelay's id of the order; `nil` while the device holds none.
+    var orderId: String?
+
+    /// The help page of this order, offered in every state once its id is known.
+    var orderHelpUrl: URL? { orderId.flatMap(CardsRelayConstants.orderHelpUrl) }
 
     struct Message: Equatable {
         let title: String
@@ -162,6 +167,8 @@ final class CardsRelayCardScreen: ObservableObject {
     private var isShown = false
     private var isAppActive = true
     private var purchase: CardsRelayOrderWatch.Purchase?
+    /// The id of the order saved at the purchase, known before CardsRelay was ever asked about it.
+    private var savedOrderId: String?
     private var watch: CardsRelayOrderWatch?
     private var isResolved = false
     private var resolving: Task<Void, Never>?
@@ -236,6 +243,13 @@ final class CardsRelayCardScreen: ObservableObject {
         return await openURL(url)
     }
 
+    /// Opens CardsRelay's help page of this order in the browser.
+    func openOrderHelp() async {
+        guard let url = state.orderHelpUrl else { return }
+        let isOpened = await openURL(url)
+        log("order help opened=\(isOpened)")
+    }
+
     /// The card view is on screen.
     func appear() {
         isShown = true
@@ -271,6 +285,7 @@ final class CardsRelayCardScreen: ObservableObject {
         } catch {
             return false
         }
+        savedOrderId = saved?.id
         var paidAt = saved?.paidAt
         if paidAt == nil { paidAt = await transactionDate(payment) }
         if let walletId = saved?.walletId ?? read?.walletId ?? openedUnder.walletId {
@@ -335,6 +350,7 @@ final class CardsRelayCardScreen: ObservableObject {
 
     private func show(_ read: CardsRelayOrderRead?) {
         var next = CardsRelayCardState(notice: condition, cards: read?.cards ?? [])
+        next.orderId = read?.orderId ?? savedOrderId
         if next.cards.isEmpty {
             let order = CardsRelayOrderState(status: read?.status, reason: read?.reason)
             next.order = order

@@ -363,6 +363,10 @@ class GiftCardDetailsViewModel: ObservableObject {
         if !isOpened, isCardViewShown, visit == cardViewVisits { showsSupportAddress = true }
     }
 
+    func openCardsRelayOrderHelp() async {
+        await cardsRelay?.openOrderHelp()
+    }
+
     private func observeCardsRelay() {
         guard cardsRelay == nil else { return }
         let screen = makeCardsRelayScreen(txId, openedUnder)
