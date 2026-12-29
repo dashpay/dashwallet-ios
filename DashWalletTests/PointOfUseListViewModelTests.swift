@@ -458,7 +458,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
     func testAnOnlineMerchantRowHasNoDistance() {
         location.isAuthorized = true
         location.currentLocation = CLLocation(latitude: 40.0, longitude: -74.0)
-        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: MerchantsListSegment.all.rawValue)])
 
         let row = viewModel.rowModel(for: place(1, at: (40.01, -74.0), category: .merchant(merchantInfo(type: .online))))
 
@@ -487,7 +487,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
     }
 
     func testAMerchantRowHasNoDistanceWithoutLocation() {
-        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: MerchantsListSegment.all.rawValue)])
 
         let row = viewModel.rowModel(for: place(1, at: (40.01, -74.0), category: .merchant(merchantInfo(type: .physical))))
 

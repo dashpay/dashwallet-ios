@@ -100,7 +100,7 @@ struct POIDetailsView: View {
                 }
 
                 // Show all locations button (only if more than 1 location)
-                if !isShowAllHidden && shouldShowLocationView && viewModel.locationCount > 1 {
+                if !isShowAllHidden && viewModel.locationCount > 1 {
                     showAllLocationsButton
                         .padding(.top, 16)
                         .transition(.opacity.combined(with: .move(edge: .top)))
