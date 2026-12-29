@@ -117,6 +117,9 @@ struct SendFailedContent: Equatable {
     let reason: String
     /// "Nothing was sent. Your money is still in your <source> balance."
     let info: String
+    /// Whether the same payment can be tried again from here. False for a contact who cannot be paid now: the payment
+    /// is opened anew from the contact, which reads their address again.
+    var offersRetry = true
 }
 
 /// Where a send outcome goes after Confirm (SCR-09, SCR-10).
@@ -129,7 +132,8 @@ enum SendOutcomeDestination: Equatable {
     /// Nothing was sent, because earlier payments for the same are unfinished: `UnfinishedLocksWarningSheet`, whose Pay
     /// anyway starts the payment again. The content says the same once the screens are gone.
     case unfinishedLocks(UnfinishedLocksRefusal, SendFailedContent)
-    /// Send failed, with Retry. It and `unfinishedLocks` are the only destinations with a way to send again (ADR-0040).
+    /// Send failed, with Retry unless the content offers none (`SendFailedContent.offersRetry`). It and
+    /// `unfinishedLocks` are the only destinations with a way to send again (ADR-0040).
     case sendFailed(SendFailedContent)
 }
 
@@ -153,11 +157,12 @@ struct SendOutcomeRouter {
         case .lockHeld(let lock):
             return .lockHeld(lock)
         case .notSent(let reason):
-            let content = SendFailedContent(
+            var content = SendFailedContent(
                 title: String(localized: "Send failed", comment: "Send › Send failed sheet: title, the payment did not go through."),
                 reason: reason.localizedMessage,
                 info: String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "Send › Send failed sheet: message. %@ = the name of the balance the payment came from, Core, Shielded, Platform or Identity."))
             if case .earlierPaymentUnfinished(let refusal?) = reason { return .unfinishedLocks(refusal, content) }
+            if case .contact = reason { content.offersRetry = false }
             return .sendFailed(content)
         }
     }

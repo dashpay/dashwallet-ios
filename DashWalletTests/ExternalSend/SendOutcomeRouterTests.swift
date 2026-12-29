@@ -28,11 +28,14 @@ final class SendOutcomeRouterTests: XCTestCase {
         .offline, .rejected, .earlierPaymentPending, .earlierPaymentUnfinished(nil), .signingKeyUnavailable, .belowMinimum,
         .platformRecipient(.retired), .platformRecipient(.notActiveYet), .platformRecipient(.versionUnknown), .failed
     ]
+    private let contactReasons: [NotSentReason] = [
+        .contact(.addressChanged), .contact(.noAddress), .contact(.requestsNotRead), .contact(.earlierPaymentConfirming)
+    ]
 
     // `SendRoute` is not `CaseIterable`; the list is explicit so a new route is a conscious test change.
     private let allRoutes: [SendRoute] = [
         .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform,
-        .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+        .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity,
         .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
         .identityToCore, .identityToPlatform, .identityToIdentity
     ]
@@ -136,7 +139,7 @@ final class SendOutcomeRouterTests: XCTestCase {
 
     /// Retry lives only on Send failed (ADR-0040).
     private func offersRetry(_ destination: SendOutcomeDestination) -> Bool {
-        if case .sendFailed = destination { return true }
+        if case .sendFailed(let content) = destination { return content.offersRetry }
         return false
     }
 
@@ -194,7 +197,7 @@ final class SendOutcomeRouterTests: XCTestCase {
     // MARK: - notSent
 
     func testNotSentShowsSendFailedWithTheReasonsMessage() {
-        for reason in allReasons {
+        for reason in allReasons + contactReasons {
             let content = failed(reason, request())
             XCTAssertEqual(content?.title, "Send failed", "\(reason)")
             XCTAssertEqual(content?.reason, reason.localizedMessage, "\(reason)")
@@ -210,6 +213,17 @@ final class SendOutcomeRouterTests: XCTestCase {
         for reason in allReasons {
             XCTAssertTrue(offersRetry(router.destination(for: .notSent(reason), request: request())), "\(reason)")
         }
+    }
+
+    /// The payment is opened anew from the contact, which reads their address again (ADR-0129).
+    func testAContactWhoCannotBePaidNowOffersNoRetry() {
+        for reason in contactReasons {
+            let content = failed(reason, request(.shieldedToContact))
+            XCTAssertEqual(content?.offersRetry, false, "\(reason)")
+            XCTAssertEqual(content?.info, "Nothing was sent. Your money is still in your Shielded balance.", "\(reason)")
+        }
+        XCTAssertEqual(Set(contactReasons.map(\.localizedMessage)).count, contactReasons.count)
+        XCTAssertEqual(failed(.failed, request(.shieldedToContact))?.offersRetry, true, "another failure of the same payment")
     }
 
     func testNotSentNamesTheSourceTheMoneyIsStillIn() {

@@ -178,7 +178,7 @@ enum DestinationParser {
                 return .success(Destination(type: destination.type, text: destination.text,
                                             isScriptForm: destination.isScriptForm, amountDuffs: link.amount,
                                             label: link.label, message: link.message))
-            case .paymentRequest:
+            case .paymentRequest, .dashPayContact:
                 return .failure(.invalid)
             }
         }

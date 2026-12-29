@@ -85,7 +85,7 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
 
     private let allRoutes: [SendRoute] = [
         .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform,
-        .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+        .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity,
         .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
         .identityToCore, .identityToPlatform, .identityToIdentity
     ]
@@ -174,6 +174,8 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
         XCTAssertEqual(result, .fee(7_001))
         XCTAssertEqual(sources.shieldedCalls.map(\.kind), [.transfer])
         XCTAssertEqual(sources.shieldedCalls.map(\.numActions), [2])
+        let toContact = await estimate(.shieldedToContact, sources)
+        XCTAssertEqual(toContact, result, "a contact's address is a Shielded one")
     }
 
     func testShieldedToPlatformIsTheUnshieldFloorOfTwoActionsInDuffs() async {

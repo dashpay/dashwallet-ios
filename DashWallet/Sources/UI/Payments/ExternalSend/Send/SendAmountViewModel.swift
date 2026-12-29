@@ -62,7 +62,7 @@ struct SendAmountRequest: Equatable {
             if route == .coreToIdentity, !isIdentityKnown { return .unknownToSite }
             guard isOwnIdentityDestination else { return .someoneElse }
             return ownIdentityWalletId.map { .spendingWallet($0) } ?? .unknownToSite
-        case .coreAddress, .shieldedAddress, .platformAddress, .paymentRequest:
+        case .coreAddress, .shieldedAddress, .platformAddress, .paymentRequest, .dashPayContact:
             return .unknownToSite
         }
     }
@@ -286,6 +286,7 @@ final class SendAmountViewModel: ObservableObject {
         case .platformAddress: return String(localized: "Platform address", comment: "Send › Enter amount: caption of the destination, an address on Dash Platform. Noun.")
         case .identityID: return String(localized: "Identity", comment: "Send › Enter amount: caption of the destination, an identity, an account on Dash Platform. Noun.")
         case .paymentRequest: return String(localized: "Payment request", comment: "Send › Enter amount: caption of the destination, a payment request opened from a link or scan. Noun.")
+        case .dashPayContact(let contact): return contact.name
         }
     }
 
@@ -299,7 +300,7 @@ final class SendAmountViewModel: ObservableObject {
     var destinationIcon: DashUIKit.DashIconSource {
         switch destination.type {
         case .coreAddress, .paymentRequest: return DashIcon.Menu.dashLogoSquare.source
-        case .shieldedAddress: return DashIcon.Features.shield.source
+        case .shieldedAddress, .dashPayContact: return DashIcon.Features.shield.source
         case .platformAddress: return DashIcon.Features.platform.source
         case .identityID: return DashIcon.Features.identity.source
         }
@@ -404,6 +405,24 @@ final class SendAmountViewModel: ObservableObject {
         return Self.reserveWarningText
     }
 
+    /// The recipient is a contact, whom only the Shielded balance pays: the source cannot be changed.
+    var isSourceFixed: Bool { destination.contact != nil }
+    /// Under the cards: why the source cannot be changed. The warning about a small amount takes its place, because the
+    /// two together do not fit above the keypad.
+    var fixedSourceCaption: String? {
+        isSourceFixed && contactFeeWarning == nil ? UnavailableReason.onlyShieldedPaysContact.localizedMessage : nil
+    }
+
+    /// The fee a contact pays to move one payment alone: that of the smallest Shielded transfer, which is what the
+    /// estimate for this route prices. A Max's own fee is another one, for the notes it spends.
+    @Published private var contactMoveFee: UInt64?
+
+    /// The contact could not move the amount alone. Said, not refused: it is still theirs.
+    var contactFeeWarning: String? {
+        guard destination.contact != nil, amountDuffs > 0, let contactMoveFee, amountDuffs <= contactMoveFee else { return nil }
+        return Self.contactFeeWarningText
+    }
+
     var isAmountLocked: Bool { SendPairPolicy.isPaymentRequest(destination) }
     var isMaxVisible: Bool { !isAmountLocked }
     var isKeypadVisible: Bool { !isAmountLocked }
@@ -444,7 +463,11 @@ final class SendAmountViewModel: ObservableObject {
         case .ready:
             if isMax { return maxPlanNotice }
             // A live verdict (an earlier spend still confirming) wins over the last Continue's reason.
-            if facts.funding == .waitsForEarlierPayment { return NotSentReason.earlierPaymentPending.localizedMessage }
+            if facts.funding == .waitsForEarlierPayment {
+                let reason: NotSentReason =
+                    destination.contact == nil ? .earlierPaymentPending : .contact(.earlierPaymentConfirming)
+                return reason.localizedMessage
+            }
             return confirmRefusalReason
         case .amountEmpty, .estimating, .maxUnavailable, .identityUnverified, .recipientRefused:
             return nil
@@ -924,6 +947,8 @@ final class SendAmountViewModel: ObservableObject {
     // swiftlint:disable line_length
     static let reserveWarningText = String(
         localized: "This leaves less than the DashPay reserve. DashPay actions, like contact requests and profile updates, may stop working.", comment: "Send › Enter amount: warning that the amount leaves less than the DashPay reserve, which DashPay actions need.")
+    static let contactFeeWarningText = String(
+        localized: "This amount is smaller than the fee your contact pays to use it. They can use it only together with other payments.", comment: "Send › Enter amount: warning when a contact is paid privately with a very small amount; the payment can still be sent. 'They' = the contact, 'it' = the amount.")
     // swiftlint:enable line_length
 
     /// The address with its first six and last five characters; a payment request names its host.
@@ -1350,6 +1375,7 @@ final class SendAmountViewModel: ObservableObject {
                 result = .fee(reused)
             } else {
                 result = await self.feeEstimator.estimate(route: route, amount: amount)
+                if route == .shieldedToContact, case .fee(let fee, _) = result { self.contactMoveFee = fee }
             }
             let fundable = await self.maxPlanner.canFund(
                 route: route, destination: self.destination, amount: amount, isMax: isMax,

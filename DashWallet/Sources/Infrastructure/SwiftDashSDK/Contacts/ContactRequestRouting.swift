@@ -241,6 +241,8 @@ struct ContactRequestState: Equatable, Sendable {
     var sentKind: ContactRequestKind = .unknown
     var receivedKind: ContactRequestKind = .unknown
     var hold: ContactHold?
+    /// The wallet holds a private address the contact's latest request gave.
+    var holdsPrivateAddress = false
 
     /// The kind a row of `relationship` shows: of the user's own request while
     /// it is the only one, and of the contact's otherwise.

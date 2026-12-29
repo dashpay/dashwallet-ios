@@ -17,8 +17,9 @@
 import DashUIKit
 import SwiftUI
 
-/// SCR-10 Send failed. Draws the content the router produced; Close and Retry are the flow's callbacks. While
-/// `isRetrying` (a payment request is fetched again) Retry is disabled and shows its progress.
+/// SCR-10 Send failed. Draws the content the router produced; Close and Retry are the flow's callbacks, and a content
+/// without a Retry (`offersRetry`) shows Close alone. While `isRetrying` (a payment request is fetched again) Retry is
+/// disabled and shows its progress.
 struct SendFailedSheet: View {
     let content: SendFailedContent
     var isRetrying = false
@@ -63,15 +64,17 @@ struct SendFailedSheet: View {
                     style: .tintedGray,
                     action: onClose)
                     .accessibilityIdentifier("send_failed_close")
-                DashUIKit.DashButton(
-                    text: String(localized: "Retry", comment: "Send › Send failed sheet: button, a verb: go back to Send and try the payment again."),
-                    isEnabled: !isRetrying,
-                    isLoading: isRetrying,
-                    fillsWidth: true,
-                    size: .large,
-                    style: .filledBlue,
-                    action: onRetry)
-                    .accessibilityIdentifier("send_failed_retry")
+                if content.offersRetry {
+                    DashUIKit.DashButton(
+                        text: String(localized: "Retry", comment: "Send › Send failed sheet: button, a verb: go back to Send and try the payment again."),
+                        isEnabled: !isRetrying,
+                        isLoading: isRetrying,
+                        fillsWidth: true,
+                        size: .large,
+                        style: .filledBlue,
+                        action: onRetry)
+                        .accessibilityIdentifier("send_failed_retry")
+                }
             }
         }
         .padding(.horizontal, 20)
@@ -100,6 +103,14 @@ private func previewSheet(_ reason: NotSentReason, source: String = "Core") -> s
 #Preview("Failed, earlier payment pending") { previewSheet(.earlierPaymentPending) }
 
 #Preview("Failed, generic") { previewSheet(.failed) }
+
+#Preview("A contact's address changed, no Retry") {
+    let content = SendFailedContent(
+        title: "Send failed", reason: ContactPaymentRefusal.addressChanged.localizedMessage,
+        info: "Nothing was sent. Your money is still in your Shielded balance.", offersRetry: false)
+    return Color.dash.primaryBackground.ignoresSafeArea()
+        .sheet(isPresented: .constant(true)) { SendFailedSheet(content: content, onClose: {}, onRetry: {}) }
+}
 
 #Preview("Retry could not fetch the request") {
     let content = SendFailedContent(

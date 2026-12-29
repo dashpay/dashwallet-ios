@@ -484,6 +484,9 @@ enum NotSentReason: Equatable {
     /// The network does not credit the recipient's type of Platform address, or its version is not known
     /// (`PlatformRecipientPolicy`): refused before anything was built, or by the network with no credits moved.
     case platformRecipient(PlatformRecipientPolicy.Refusal)
+    /// A contact who is paid privately must not be paid now, as the wallet's own state says: refused before anything
+    /// was built, with nothing sent.
+    case contact(ContactPaymentRefusal)
     case failed
 
     var category: String {
@@ -502,6 +505,7 @@ enum NotSentReason: Equatable {
         case .balanceChanged: return "balanceChanged"
         case .identityUnverified: return "identityUnverified"
         case .platformRecipient(let refusal): return "platformRecipient.\(refusal)"
+        case .contact(let refusal): return "contact.\(refusal)"
         case .failed: return "failed"
         }
     }
@@ -560,6 +564,8 @@ enum NotSentReason: Equatable {
             return String(localized: "Can't check this identity right now. Try again.", comment: "Send › Enter amount or Confirm: message when the app cannot yet tell whose the recipient identity is, so nothing was sent; Try again checks it again.")
         case .platformRecipient(let refusal):
             return refusal.localizedDescription
+        case .contact(let refusal):
+            return refusal.localizedMessage
         case .failed:
             return String(
                 localized: "The payment failed. Your funds were not sent.",

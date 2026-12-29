@@ -1214,6 +1214,10 @@ final class SendViewModel: ObservableObject {
     /// step and in the open review, which disables its Send meanwhile.
     var contactUnavailableMessage: String? {
         if isContactRecipientGone { return Self.contactGoneMessage }
+        // The contact turned private while this step, which pays from Core, was open.
+        if contactRecipient?.payability == .privateOnly {
+            return UnavailableReason.onlyShieldedPaysContact.localizedMessage
+        }
         return contactRecipient?.payability.unavailableMessage
     }
 

@@ -68813,6 +68813,9 @@
     "An earlier payment for the same is unfinished, so this one was not sent. You can finish it from your transaction history." : {
       "comment" : "Send › Send failed sheet, identity top-up and username registration: message when an earlier top-up or registration payment from Core was paid but did not finish, so the wallet refused to pay a second time. 'finish it' = finish the earlier payment."
     },
+    "An earlier payment from Shielded is still being confirmed. Nothing was sent. Try again when it has settled." : {
+      "comment" : "Send › Enter amount and Send failed sheet: why a contact cannot be paid privately while an earlier payment from the private Shielded balance is not confirmed. 'it' = the earlier payment."
+    },
     "An earlier payment is no longer unfinished and may have gone through. Check your identity before you pay again." : {
       "comment" : "Unfinished earlier payment warning: message after 'Pay anyway' when the earlier payment changed meanwhile, so nothing was paid. Identity = the user's identity on Dash Platform."
     },
@@ -364697,6 +364700,9 @@
         }
       }
     },
+    "Only your Shielded balance can pay this contact." : {
+      "comment" : "Send › Enter amount: caption under the From and To cards when the recipient is a contact who is paid privately; the source cannot be changed. Shielded = the private balance."
+    },
     "Open %@" : {
       "comment" : "DashConnect › return step after a sign-in: button, a verb, that opens the app's website. %@ = a web address (e.g. yap.pr).",
       "localizations" : {
@@ -375822,6 +375828,9 @@
           }
         }
       }
+    },
+    "Pay privately" : {
+      "comment" : "DashPay › Contact profile: button, a verb: opens Send with this contact as the fixed recipient, paid from the private Shielded balance."
     },
     "Pay to usernames" : {
       "comment" : "DashPay › Join DashPay sheet: title of a feature in the list; the user can send Dash to a username instead of an address.",
@@ -476266,6 +476275,9 @@
         }
       }
     },
+    "Sent privately" : {
+      "comment" : "DashPay › Contact profile › Activity row title: a payment the user sent to this contact's private address. Past participle."
+    },
     "Sent to" : {
       "comment" : "Transaction details: row title before the DashPay contact who got this payment.\nTransaction details: row title before the addresses this payment was sent to.",
       "localizations" : {
@@ -562455,6 +562467,9 @@
         }
       }
     },
+    "The wallet hasn't finished reading contact requests, so it can't tell whether this contact's private address is current." : {
+      "comment" : "DashPay › Contact profile, and Send › Send failed sheet: why this contact cannot be paid privately right now; on the profile a 'Try again' button follows."
+    },
     "The wallet is finishing it right now." : {
       "comment" : "Unfinished earlier payment warning: second sentence of an earlier payment's status while the wallet itself is finishing it."
     },
@@ -571571,6 +571586,9 @@
     "This amount is outside what Platform allows for a withdrawal after the Core fee." : {
       "comment" : "Send › Enter amount: error when the amount is outside what Platform allows for a withdrawal to Core after the Core fee."
     },
+    "This amount is smaller than the fee your contact pays to use it. They can use it only together with other payments." : {
+      "comment" : "Send › Enter amount: warning when a contact is paid privately with a very small amount; the payment can still be sent. 'They' = the contact, 'it' = the amount."
+    },
     "This amount is sold out. Please choose another amount or provider." : {
       "comment" : "DashSpend › Buy gift card screen: error text when the chosen gift card amount is sold out."
     },
@@ -574915,8 +574933,8 @@
         }
       }
     },
-    "This contact can only be paid privately. This version of the app can't do that yet." : {
-      "comment" : "DashPay › Contact profile and Send to contact: why there is no Pay button for a contact added with a private contact request. Privately = from the private Shielded balance."
+    "This contact gave no private address, so it can't be paid privately. A new contact request from them can add one." : {
+      "comment" : "DashPay › Contact profile, and Send › Send failed sheet: why a contact added with a private request cannot be paid. 'one' = a private address."
     },
     "This contact is not in your contacts any more." : {
       "comment" : "Send to contact: the contact was removed, or another wallet was opened, while the amount step was open",
@@ -575709,6 +575727,9 @@
           }
         }
       }
+    },
+    "This contact's private address changed. Nothing was sent. Open the payment again to pay the new address." : {
+      "comment" : "Send › Send failed sheet: message when the contact replaced their private address while the payment to them was open."
     },
     "This DashConnect QR is for %@, but this wallet currently supports %@ only." : {
       "comment" : "DashConnect: error after scanning a QR code for another Dash network. First %@ = the code's network (e.g. Mainnet), second %@ = this wallet's network.",
@@ -621599,7 +621620,7 @@
       }
     },
     "Try again" : {
-      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nMasternodes › Tracked section: button, a verb: read the list of watched masternodes again after it failed.\nSend › Address step: button, a verb: repeat the check of the entered address or Identity ID that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.",
+      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nDashPay › Contact profile: button, a verb: read the contact requests again.\nMasternodes › Tracked section: button, a verb: read the list of watched masternodes again after it failed.\nSend › Address step: button, a verb: repeat the check of the entered address or Identity ID that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -702437,8 +702458,8 @@
         }
       }
     },
-    "You're already connected. This contact can only be paid privately. This version of the app can't do that yet." : {
-      "comment" : "DashPay › Add contact › user preview sheet: explanation when the user is already a contact, added with a private contact request. Privately = from the private Shielded balance."
+    "You're already connected — you can pay this contact privately from your Shielded balance." : {
+      "comment" : "DashPay › Add contact › user preview sheet: explanation when the user is already a contact, added with a private contact request. Shielded = the wallet's private balance."
     },
     "You've reached today's limit. Please try again tomorrow." : {
       "comment" : "DashSpend › Buy gift card screen: error text when the daily purchase limit of the gift card provider is reached."

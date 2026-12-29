@@ -123,6 +123,7 @@ where they disagree, ADR-0001 wins.
 | [0126](0126-send-contact-requests-by-the-sdks-route-and-pay-private-ones-from-shielded.md) | Send contact requests by the SDK's route and pay for private ones from Shielded, only after the user agrees | platform | Proposed | |
 | [0127](0127-let-only-the-sdks-refusal-warn-about-an-unfinished-identity-payment.md) | Let only the SDK's refusal warn about an unfinished identity payment, and always offer to pay anyway | payments | Proposed | |
 | [0128](0128-keep-the-identitys-private-balance-apart-and-move-it-only-when-the-user-says-so.md) | Keep the identity's private balance apart from Shielded and move it only when the user says so | payments | Proposed | |
+| [0129](0129-pay-a-private-contact-from-shielded-alone-at-the-address-their-latest-request-gave.md) | Pay a private contact from Shielded alone, at the address their latest request gave | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

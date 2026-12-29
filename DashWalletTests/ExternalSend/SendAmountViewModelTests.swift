@@ -475,6 +475,64 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(platform.destinationTypeText, "Platform address")
     }
 
+    // MARK: - A contact paid privately (ADR-0129)
+
+    private var contact: Destination {
+        destination(.dashPayContact(ContactTarget(identityId: Data([7]), username: "bob", name: "Bob")), text: "shielded-" + coreText)
+    }
+
+    func testAContactIsNamedAndPaidFromShieldedOnlyWithTheReason() async {
+        let vm = await makeVM(contact)
+        XCTAssertEqual(vm.destinationTypeText, "Bob")
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertEqual(vm.route, .shieldedToContact)
+        XCTAssertTrue(vm.isSourceFixed)
+        XCTAssertEqual(vm.fixedSourceCaption, UnavailableReason.onlyShieldedPaysContact.localizedMessage)
+        XCTAssertNil(vm.sourceChangedNotice, "Shielded is not a change of the source")
+
+        let address = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText))
+        XCTAssertFalse(address.isSourceFixed)
+        XCTAssertNil(address.fixedSourceCaption)
+    }
+
+    /// The contact pays the fee of moving the payment out of their private balance: an amount up to it is said to be
+    /// of use only with other payments, and still goes.
+    func testAnAmountAContactCannotMoveAloneIsWarnedAboutAndNotRefused() async {
+        estimator.results[.shieldedToContact] = .fee(3_500)
+        planner.fundingCheck = .fundable
+        let vm = await makeVM(contact)
+        XCTAssertNil(vm.contactFeeWarning, "no amount yet")
+        await vm.setAmountText("0.000035")
+        XCTAssertEqual(vm.contactFeeWarning, SendAmountViewModel.contactFeeWarningText)
+        XCTAssertNil(vm.fixedSourceCaption, "the warning takes its place")
+        XCTAssertTrue(vm.isContinueEnabled)
+        await vm.proceed()
+        XCTAssertEqual(continued.map(\.route), [.shieldedToContact])
+        await vm.setAmountText("0.00003501")
+        XCTAssertNil(vm.contactFeeWarning)
+        XCTAssertNotNil(vm.fixedSourceCaption)
+
+        estimator.results[.shieldedToShielded] = .fee(3_500)
+        let address = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText), pinned: .shielded)
+        await address.setAmountText("0.000035")
+        XCTAssertNil(address.contactFeeWarning, "whose address it is, is not known")
+    }
+
+    /// An unread fee says nothing about the amount.
+    func testNoWarningAboutAContactsFeeThatCouldNotBeRead() async {
+        estimator.results[.shieldedToContact] = .unavailable
+        let vm = await makeVM(contact)
+        await vm.setAmountText("0.000001")
+        XCTAssertNil(vm.contactFeeWarning)
+    }
+
+    func testAnEarlierSpendConfirmingSaysThatNoContactCanBePaidUntilIt() async {
+        planner.limits[.shieldedToContact] = .earlierSpendWaiting
+        let vm = await makeVM(contact)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.amountErrorMessage, ContactPaymentRefusal.earlierPaymentConfirming.localizedMessage)
+    }
+
     /// A link's `label=` and `message=` are the sender's text: both are labelled unverified unless they are a verified
     /// merchant's, the label is cut to the To title's length without splitting a spelled-out character, and the note
     /// is put on one line and capped, as a payment request's note is.

@@ -46,7 +46,8 @@ extension SendRoute {
         case .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return true
         case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
-             .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToCore, .platformToPlatform:
+             .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToCore,
+             .platformToPlatform:
             return false
         }
     }
@@ -59,8 +60,8 @@ extension SendRoute {
         case .platformToPlatform:
             return .transfer
         case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
-             .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToIdentity, .identityToCore,
-             .identityToPlatform, .identityToIdentity:
+             .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
         }
     }
@@ -129,7 +130,7 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
             return try await sources.coreSendFeeDuffs(amountDuffs: amount)
         case .coreToShielded, .coreToIdentity, .coreToPlatform:
             preconditionFailure("\(route) is estimated by assetLockEstimate")
-        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
+        case .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity:
             return try await shieldedSourceFee(route: route)
         case .platformToCore:
             let (credits, overflow) = amount.multipliedReportingOverflow(

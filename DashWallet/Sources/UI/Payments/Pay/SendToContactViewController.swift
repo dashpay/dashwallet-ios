@@ -28,7 +28,10 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
         let screen = SendToContactPickerScreen(
             viewModel: viewModel,
             onBack: { [weak self] in self?.navigationController?.popViewController(animated: true) },
-            onSelect: { [weak self] contact in self?.pushAmountStep(for: contact) })
+            onSelect: { [weak self] contact in self?.pushAmountStep(for: contact) },
+            onPayPrivately: { [weak self] contact, address in
+                ExternalSendHostController.present(contact: ContactTarget(contact), address: address, from: self)
+            })
         return UIHostingController(rootView: screen)
     }()
 

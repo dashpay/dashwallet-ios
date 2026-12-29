@@ -778,8 +778,8 @@ struct AddContactPreviewSheet: View {
                 comment: "DashPay › Add contact › user preview sheet: explanation when this user has sent a contact request. %@ = the other user's username.")
         case .established:
             if contact?.payability == .privateOnly {
-                return String(localized: "You're already connected. This contact can only be paid privately. This version of the app can't do that yet.",
-                    comment: "DashPay › Add contact › user preview sheet: explanation when the user is already a contact, added with a private contact request. Privately = from the private Shielded balance.")
+                return String(localized: "You're already connected — you can pay this contact privately from your Shielded balance.",
+                    comment: "DashPay › Add contact › user preview sheet: explanation when the user is already a contact, added with a private contact request. Shielded = the wallet's private balance.")
             }
             return String(localized: "You're already connected — you can pay each other directly by username.",
                 comment: "DashPay › Add contact › user preview sheet: explanation when the user is already a contact.")
