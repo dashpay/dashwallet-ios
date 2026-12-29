@@ -797,8 +797,10 @@ final class IdentityTopUpViewModel: ObservableObject {
     /// Whether the top-up that failed with `error` may have been submitted, so
     /// that another one could pay twice. Of the wallet's own errors only one
     /// the SDK classed as not sent rules that out; one it gave no class does
-    /// not.
+    /// not. A top-up refused beside an earlier unfinished one sent nothing
+    /// whatever its class, which is the earlier lock's (`UnfinishedLocksRefusal`).
     nonisolated static func isOutcomeUnknown(_ error: Error) -> Bool {
+        if UnfinishedLocksRefusal.isRefusal(error) { return false }
         switch error {
         case SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
              PlatformWalletError.shieldedSpendUnconfirmed, is CancellationError:

@@ -518,9 +518,12 @@ enum AssetLockFeeQuote {
 /// an unclassified failure may have sent. Neither does a not-sent refusal that
 /// another payment may have caused (`PlatformWalletError.mayBeBlockedByAnotherPayment`):
 /// that payment may be this same one and may still pay the recipient, so every
-/// screen shows it in progress (ADR-0040).
+/// screen shows it in progress (ADR-0040). One such refusal is exact and proves it: a registration or top-up refused
+/// beside an earlier unfinished asset lock (`UnfinishedLocksRefusal`) names that lock, so it is read before the class,
+/// which may be the earlier lock's `.lockHeld`.
 enum SpendFailureProof {
     static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
+        if UnfinishedLocksRefusal.isRefusal(error) { return true }
         if let delivery = rustClass(of: error)?.delivery, delivery != .notSent { return false }
         guard afterSpendCall else { return true }
         switch AssetLockInputLimit.innermost(error) {

@@ -68809,6 +68809,9 @@
         }
       }
     },
+    "An earlier payment for the same is unfinished, so this one was not sent. You can finish it from your transaction history." : {
+      "comment" : "Send › Send failed sheet, identity top-up and username registration: message when an earlier top-up or registration payment from Core was paid but did not finish, so the wallet refused to pay a second time. 'finish it' = finish the earlier payment."
+    },
     "An earlier payment is still being processed. Try again in a moment." : {
       "comment" : "Send › Send failed sheet: message when an earlier payment blocks this one."
     },
