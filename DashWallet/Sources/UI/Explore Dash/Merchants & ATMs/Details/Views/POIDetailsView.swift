@@ -720,7 +720,7 @@ private func previewDetails(providers: [(provider: GiftCardProvider, isFixed: Bo
                    isSignedIn: true, isRemovalPending: true)
 }
 
-#Preview("Mainnet: CTX only") {
+#Preview("CTX only") {
     previewDetails(providers: [(.ctx, false, 100)], selected: .ctx)
 }
 

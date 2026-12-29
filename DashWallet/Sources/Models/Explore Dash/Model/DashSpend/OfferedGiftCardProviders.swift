@@ -32,9 +32,9 @@ struct OfferedGiftCardProviders {
             #endif
             case .cardsRelay:
                 switch network {
-                case .testnet:
+                case .testnet, .mainnet:
                     return true
-                case .mainnet, .devnet:
+                case .devnet:
                     return false
                 }
             }
