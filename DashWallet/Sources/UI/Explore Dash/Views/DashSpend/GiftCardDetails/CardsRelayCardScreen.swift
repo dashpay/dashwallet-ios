@@ -246,10 +246,12 @@ final class CardsRelayCardScreen: ObservableObject {
     }
 
     /// Opens CardsRelay's help page of this order in the browser.
-    func openOrderHelp() async {
-        guard let url = state.orderHelpUrl else { return }
+    /// - Returns: the page's address when the device could not open it.
+    func openOrderHelp() async -> URL? {
+        guard let url = state.orderHelpUrl else { return nil }
         let isOpened = await openURL(url)
         log("order help opened=\(isOpened)")
+        return isOpened ? nil : url
     }
 
     /// The card view is on screen.

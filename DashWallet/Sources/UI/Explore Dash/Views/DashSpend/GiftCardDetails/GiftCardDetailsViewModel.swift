@@ -363,8 +363,11 @@ class GiftCardDetailsViewModel: ObservableObject {
         if !isOpened, isCardViewShown, visit == cardViewVisits { showsSupportAddress = true }
     }
 
-    func openCardsRelayOrderHelp() async {
-        await cardsRelay?.openOrderHelp()
+    /// - Returns: the address to hand to the user when the page did not open. A card view left meanwhile gets none.
+    func openCardsRelayOrderHelp() async -> URL? {
+        let visit = cardViewVisits
+        let unopened = await cardsRelay?.openOrderHelp()
+        return isCardViewShown && visit == cardViewVisits ? unopened : nil
     }
 
     private func observeCardsRelay() {

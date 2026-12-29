@@ -225,7 +225,11 @@ struct GiftCardDetailsView: View {
 
     private var orderHelpSection: some View {
         detailsRow(String(localized: "Order help", comment: "DashSpend › Gift card details: row title, a noun: opens the gift card provider's web page with help about this order.")) {
-            Task { await viewModel.openCardsRelayOrderHelp() }
+            Task {
+                if let url = await viewModel.openCardsRelayOrderHelp() {
+                    GiftCardSheetFeedback.copyUnopenedPage(url)
+                }
+            }
         }
     }
 
@@ -380,6 +384,20 @@ enum GiftCardSheetFeedback {
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
         showNotice(String(localized: "Link copied. Contact support to redeem.",
                           comment: "DashSpend › Gift card details: short message after the gift card link was copied because it cannot be opened."))
+    }
+
+    /// A web page the device will not open stays reachable: the user gets its address.
+    static func copyUnopenedPage(_ url: URL) {
+        UIPasteboard.general.setItems(
+            [[UTType.utf8PlainText.identifier: url.absoluteString]],
+            options: [
+                .localOnly: true,
+                .expirationDate: Date().addingTimeInterval(clipboardLifetime),
+            ]
+        )
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        showNotice(String(localized: "Can't open the page. Link copied.",
+                          comment: "DashSpend › Gift card details: short message after a web page could not be opened in the browser and its link was copied."))
     }
 
     static func hideNotice() {

@@ -105412,6 +105412,9 @@
         }
       }
     },
+    "Can't open the page. Link copied." : {
+      "comment" : "DashSpend › Gift card details: short message after a web page could not be opened in the browser and its link was copied."
+    },
     "Can't receive contact requests" : {
       "comment" : "DashPay › Add contact: status of a found user whose account cannot receive contact requests yet.",
       "localizations" : {

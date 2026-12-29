@@ -114,15 +114,34 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         let id = try await store.order(payment: payment)?.id
         let page = "https://cardsrelay.com/order-help?orderId=\(try XCTUnwrap(id))"
         XCTAssertEqual(screen.state.orderHelpUrl?.absoluteString, page)
-        await screen.openOrderHelp()
+        _ = await screen.openOrderHelp()
         XCTAssertEqual(opened.map(\.absoluteString), [page])
+    }
+
+    func testAHelpPageThatCannotBeOpenedIsHandedBack() async throws {
+        try await saveOrder()
+        let details = try await details(provider: "CardsRelay") {}
+        details.cardViewAppeared()
+        try await settle()
+        canOpen = true
+        let opened = await details.openCardsRelayOrderHelp()
+        XCTAssertNil(opened)
+
+        canOpen = false
+        let unopened = await details.openCardsRelayOrderHelp()
+        XCTAssertEqual(unopened, try XCTUnwrap(details.uiState.cardsRelay?.orderHelpUrl))
+
+        details.cardViewDisappeared()
+        let late = await details.openCardsRelayOrderHelp()
+        XCTAssertNil(late, "nothing is said over another screen")
+        details.stopObserving()
     }
 
     func testOrderHelpIsNotOfferedWithoutAnOrderId() async throws {
         let screen = makeScreen()
         try await settle()
         XCTAssertNil(screen.state.orderHelpUrl)
-        await screen.openOrderHelp()
+        _ = await screen.openOrderHelp()
         XCTAssertEqual(opened, [])
     }
 
@@ -199,7 +218,7 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         try await record(order)
         try await settle()
 
-        await screen.openOrderHelp()
+        _ = await screen.openOrderHelp()
         XCTAssertEqual(opened, [try XCTUnwrap(CardsRelayConstants.orderHelpUrl(orderId: order.id))])
     }
 

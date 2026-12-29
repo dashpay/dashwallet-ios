@@ -25,7 +25,8 @@ appeared and nothing was said about a payment that was too small, an order that 
   app version and sign-in email. It goes to dash@support.cardsrelay.com and support@dash.org. It never holds a card
   number or PIN. Without a mail app a dialog gives the addresses.
 - **Order help** is offered in every state once the order id is known and opens CardsRelay's page of that order
-  (`cardsrelay.com/order-help?orderId=…`) in the browser.
+  (`cardsrelay.com/order-help?orderId=…`) in the browser. A device that cannot open it gets the link copied and a
+  short message.
 - **CTX and PiggyCards** look and behave as before.
 
 Migration `20261222120000` adds the table `cardsrelay_order_reads` and an index on the saved orders' transaction id. Not
