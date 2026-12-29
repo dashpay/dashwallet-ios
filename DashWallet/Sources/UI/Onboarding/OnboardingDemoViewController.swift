@@ -138,9 +138,11 @@ final class OnboardingDemoViewController: UIViewController {
             onInteractionChange?(true)
             return
         }
-        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+        let queued = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
             self?.onInteractionChange?(true)
         }
+        // Refused, the completion never runs: the carousel must not stay held.
+        if !queued { onInteractionChange?(true) }
     }
 
     private func dismissModalController(completion: @escaping () -> Void) {
