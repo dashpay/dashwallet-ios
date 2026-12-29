@@ -26,11 +26,15 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
     private var transactionDate: Date?
     /// Holds the transaction's date back until cancelled.
     private var isDateSlow = false
+    private var holdsNextRead = false
+    private var heldRead: CheckedContinuation<Void, Never>?
 
     override func setUp() async throws {
         try await super.setUp()
         transactionDate = nil
         isDateSlow = false
+        holdsNextRead = false
+        heldRead = nil
         opened = []
         canOpen = true
     }
@@ -49,6 +53,11 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
             openURL: { [unowned self] url in
                 opened.append(url)
                 return canOpen
+            },
+            didReadStore: { [unowned self] in
+                guard holdsNextRead else { return }
+                holdsNextRead = false
+                await withCheckedContinuation { heldRead = $0 }
             },
             // Holds until cancelled, so every check counted here was started by the screen.
             sleep: { _ in try? await Task.sleep(for: .seconds(3600)) },
@@ -135,6 +144,38 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         try await settle()
 
         XCTAssertNil(screen.state.orderHelpUrl)
+    }
+
+    func testAReadStartedBeforeAWipeAndFinishedAfterItShowsNothing() async throws {
+        try await saveOrder()
+        try await record(.fixture(status: .rejected, reason: .cancelled))
+        let screen = makeScreen()
+        try await settle()
+        let saved = try await store.order(payment: payment)
+        holdsNextRead = true
+        NotificationCenter.default.post(name: CardsRelayOrderStore.readsDidChange, object: nil)
+        try await settle()
+
+        try await store.deleteOrders(ofWallet: try XCTUnwrap(saved?.walletId))
+        try await settle()
+        try XCTUnwrap(heldRead).resume()
+        try await settle()
+
+        XCTAssertNil(screen.state.orderHelpUrl)
+        XCTAssertNotEqual(screen.state.order, .cancelled)
+    }
+
+    func testOrderHelpAppearsWhenTheOrderIsRead() async throws {
+        let screen = makeScreen()
+        try await settle()
+        XCTAssertNil(screen.state.orderHelpUrl)
+
+        let order = CardsRelayOrder.fixture(status: .rejected, reason: .cancelled)
+        try await record(order)
+        try await settle()
+
+        await screen.openOrderHelp()
+        XCTAssertEqual(opened, [try XCTUnwrap(CardsRelayConstants.orderHelpUrl(orderId: order.id))])
     }
 
     func testAnEmptyOrderIdHasNoHelpPageAndAPlusStaysAPlus() {

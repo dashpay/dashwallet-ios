@@ -162,9 +162,12 @@ final class CardsRelayCardScreen: ObservableObject {
     private let makeWatch: (CardsRelayOrderWatch.Purchase) -> CardsRelayOrderWatch
     private let email: () -> String?
     private let openURL: (URL) async -> Bool
+    private let didReadStore: () async -> Void
 
     private let log: @Sendable (String) -> Void
     private var isShown = false
+    /// Counts the reloads: only the latest one shows what it read.
+    private var reloads = 0
     private var isAppActive = true
     private var purchase: CardsRelayOrderWatch.Purchase?
     private var watch: CardsRelayOrderWatch?
@@ -181,6 +184,7 @@ final class CardsRelayCardScreen: ObservableObject {
          },
          now: @escaping () -> Date = { Date() },
          email: @escaping () -> String? = { nil }, openURL: @escaping (URL) async -> Bool = { _ in false },
+         didReadStore: @escaping () async -> Void = {},
          sleep: @escaping (TimeInterval) async -> Void = {
              try? await Task.sleep(for: .seconds($0), clock: .continuous)
          },
@@ -194,6 +198,7 @@ final class CardsRelayCardScreen: ObservableObject {
         self.now = now
         self.email = email
         self.openURL = openURL
+        self.didReadStore = didReadStore
         self.sleep = sleep
         self.log = log
         self.makeWatch = makeWatch
@@ -337,11 +342,18 @@ final class CardsRelayCardScreen: ObservableObject {
     }
 
     private func reload() async {
+        reloads += 1
+        let latest = reloads
         // Saved at the purchase, so it is known before CardsRelay was asked, and whatever the read says.
         let savedOrderId = (try? await store.order(payment: payment))?.id
         do {
-            show(try await store.read(payment: payment), savedOrderId: savedOrderId)
+            let read = try await store.read(payment: payment)
+            await didReadStore()
+            // One that started earlier, before a wipe for one, must not put back what a later one took away.
+            guard latest == reloads else { return }
+            show(read, savedOrderId: savedOrderId)
         } catch {
+            guard latest == reloads else { return }
             state.orderId = savedOrderId ?? state.orderId
             // A read that fails keeps what the screen shows; with nothing shown yet, nothing is said of the order.
             if state.order == nil, state.cards.isEmpty { state.isUnreadable = true }
