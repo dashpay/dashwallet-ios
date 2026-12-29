@@ -58,3 +58,9 @@ struct UnfinishedLocksRefusal: Equatable {
         return UnfinishedLocksRefusal(payment: payment, walletId: walletId, outPoints: outPoints)
     }
 }
+
+/// A payment that ended in `refusal`, thrown on where the SDK's error alone
+/// would lose what the payment was for.
+struct UnfinishedLocksRefused: Error {
+    let refusal: UnfinishedLocksRefusal
+}

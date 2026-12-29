@@ -32,6 +32,10 @@ extension View {
 
 private struct InternalTransferToastModifier: ViewModifier {
     @ObservedObject var runner: InternalTransferRunner
+    /// The sheet notice now drawn. It trails `runner.notice` while another
+    /// screen covers this one: a refusal can come back while the payment screen
+    /// is still closing, and UIKit drops a sheet presented then.
+    @State private var sheetNotice: InternalTransferRunner.Notice?
 
     /// How long a progress or success notice stays up. A failure has no
     /// timer: its reason is the one thing the history will not show, so it
@@ -43,7 +47,7 @@ private struct InternalTransferToastModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
-                if let notice = runner.notice, notice.coinConsolidationCheck == nil {
+                if let notice = runner.notice, !notice.isSheet {
                     DashUIKit.Toast(
                         style: style(for: notice),
                         message: message(for: notice),
@@ -65,9 +69,11 @@ private struct InternalTransferToastModifier: ViewModifier {
             }
             // The input-limit outcome is the shared sheet, not a toast: it
             // offers to combine the coins, which the user retries after.
-            .coreCoinConsolidationSheet(check: Binding(
-                get: { runner.notice?.coinConsolidationCheck },
-                set: { if $0 == nil, runner.notice?.coinConsolidationCheck != nil { runner.notice = nil } }))
+            .coreCoinConsolidationSheet(check: sheet(\.coinConsolidationCheck))
+            .unfinishedLocksWarningSheet(
+                refusal: sheet(\.unfinishedLocksRefusal),
+                payAgain: { Task { await runner.startAgain() } })
+            .task(id: runner.notice) { await showSheetNotice() }
             .animation(.easeInOut(duration: 0.3), value: runner.notice)
             .task(id: runner.notice) {
                 guard let remaining = runner.notice?.remainingDisplayTime(
@@ -87,6 +93,37 @@ private struct InternalTransferToastModifier: ViewModifier {
             }
     }
 
+    /// What one of the sheets is drawn for; closing it clears the notice.
+    private func sheet<Value>(_ subject: KeyPath<InternalTransferRunner.Notice, Value?>) -> Binding<Value?> {
+        Binding(
+            get: { sheetNotice?[keyPath: subject] },
+            set: { value in
+                guard value == nil, let closed = sheetNotice, closed[keyPath: subject] != nil else { return }
+                sheetNotice = nil
+                dismiss(closed)
+            })
+    }
+
+    /// Draws the runner's sheet notice once nothing covers this screen.
+    private func showSheetNotice() async {
+        guard let notice = runner.notice, notice.isSheet else {
+            sheetNotice = nil
+            return
+        }
+        guard sheetNotice != notice else { return }
+        while Self.isCovered {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+        }
+        sheetNotice = notice
+    }
+
+    /// A screen is presented over the app's root, or is still closing.
+    private static var isCovered: Bool {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return window?.rootViewController.map { $0.presentedViewController != nil } ?? true
+    }
+
     /// Closes the notice this toast was drawn for, not whatever has replaced
     /// it since — a newer outcome must not be swept away by a stale tap.
     private func dismiss(_ notice: InternalTransferRunner.Notice) {
@@ -100,7 +137,7 @@ private struct InternalTransferToastModifier: ViewModifier {
         case .started: return .loading
         case .busy, .drainPending, .submitted: return .warning
         case .succeeded: return .success
-        case .failed, .needsCoinConsolidation: return .error
+        case .failed, .needsCoinConsolidation, .refusedBesideUnfinishedLocks: return .error
         }
     }
 
@@ -130,6 +167,8 @@ private struct InternalTransferToastModifier: ViewModifier {
             return reason
         case .needsCoinConsolidation:
             return AssetLockInputLimit.message
+        case .refusedBesideUnfinishedLocks(let refusal):
+            return NotSentReason.earlierPaymentUnfinished(refusal).localizedMessage
         }
     }
 }

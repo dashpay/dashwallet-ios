@@ -46508,6 +46508,7 @@
     },
     "A top-up hasn't finished" : {
       "comment" : "DashPay › Create username: title of the alert when an earlier payment of credits to the user's identity has not arrived yet. Top-up = adding credits.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -68812,14 +68813,30 @@
     "An earlier payment for the same is unfinished, so this one was not sent. You can finish it from your transaction history." : {
       "comment" : "Send › Send failed sheet, identity top-up and username registration: message when an earlier top-up or registration payment from Core was paid but did not finish, so the wallet refused to pay a second time. 'finish it' = finish the earlier payment."
     },
+    "An earlier payment is no longer unfinished and may have gone through. Check your identity before you pay again." : {
+      "comment" : "Unfinished earlier payment warning: message after 'Pay anyway' when the earlier payment changed meanwhile, so nothing was paid. Identity = the user's identity on Dash Platform."
+    },
     "An earlier payment is still being processed. Try again in a moment." : {
       "comment" : "Send › Send failed sheet: message when an earlier payment blocks this one."
+    },
+    "An earlier registration payment is unfinished" : {
+      "comment" : "Unfinished earlier payment warning: title, one earlier payment for registering an identity was made but the registration has not finished."
+    },
+    "An earlier registration payment may have gone through" : {
+      "comment" : "Unfinished earlier payment warning: title, one earlier payment for registering an identity is no longer unfinished."
+    },
+    "An earlier top-up is unfinished" : {
+      "comment" : "Unfinished earlier payment warning: title, one earlier payment of credits to an identity was paid but has not arrived. Top-up = adding credits."
+    },
+    "An earlier top-up may have gone through" : {
+      "comment" : "Unfinished earlier payment warning: title, one earlier payment of credits to an identity is no longer unfinished. Top-up = adding credits."
     },
     "An earlier top-up of your identity from Shielded is still being confirmed. Nothing was sent now. Try again in a few minutes." : {
       "comment" : "DashPay: existing identity top-up before a username"
     },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
       "comment" : "DashPay › Create username: text of the alert 'A top-up hasn't finished'. Top-up = adding credits to the identity; Platform = Dash Platform.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -118395,7 +118412,7 @@
       }
     },
     "Close" : {
-      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › Buy gift card screen: button that closes the dialog, a verb.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nSend › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network.\nSend › Enter amount › fee error dialog: button, a verb: closes the dialog.\nSend › Finish transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nSend › Send failed sheet: button, a verb: closes the sheet.\nSend › Sent details screen: button, a verb: closes the screen.\nToast message at the bottom of a screen: VoiceOver label of the X button that closes the message.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.",
+      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › Buy gift card screen: button that closes the dialog, a verb.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nSend › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network.\nSend › Enter amount › fee error dialog: button, a verb: closes the dialog.\nSend › Finish transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nSend › Send failed sheet: button, a verb: closes the sheet.\nSend › Sent details screen: button, a verb: closes the screen.\nToast message at the bottom of a screen: VoiceOver label of the X button that closes the message.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.\nUnfinished earlier payment warning: button, a verb: closes the sheet and leaves everything as it is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -137149,6 +137166,7 @@
     },
     "Continue anyway" : {
       "comment" : "DashPay › Create username: button in the alert 'A top-up hasn't finished': go on and pay again.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -194798,8 +194816,20 @@
         }
       }
     },
+    "Earlier registration payments are unfinished" : {
+      "comment" : "Unfinished earlier payment warning: title, several earlier payments for registering an identity were made but the registration has not finished."
+    },
+    "Earlier registration payments may have gone through" : {
+      "comment" : "Unfinished earlier payment warning: title, several earlier payments for registering an identity are no longer unfinished."
+    },
     "Earlier request not confirmed" : {
       "comment" : "DashPay › Add contact: title of a message; an earlier contact request to the same person still waits for the network."
+    },
+    "Earlier top-ups are unfinished" : {
+      "comment" : "Unfinished earlier payment warning: title, several earlier payments of credits to an identity were paid but have not arrived. Top-up = adding credits."
+    },
+    "Earlier top-ups may have gone through" : {
+      "comment" : "Unfinished earlier payment warning: title, several earlier payments of credits to an identity are no longer unfinished. Top-up = adding credits."
     },
     "Earliest app hash" : {
       "comment" : "Node status: row: app hash of the oldest block kept, a fingerprint of the Platform state after it.",
@@ -221701,7 +221731,7 @@
       }
     },
     "Finish" : {
-      "comment" : "Send › Finish transfer sheet: button, a verb: finish the held transfer now."
+      "comment" : "Send › Finish transfer sheet: button, a verb: finish the held transfer now.\nUnfinished earlier payment warning: button, a verb: finish this earlier payment now instead of paying again."
     },
     "Finish now" : {
       "comment" : "Finish shielded transfer sheet: button, a verb: completes the unfinished transfer now.",
@@ -223807,6 +223837,9 @@
           }
         }
       }
+    },
+    "Finished" : {
+      "comment" : "Unfinished earlier payment warning: status of an earlier payment the user has just finished. Past participle."
     },
     "Finishing %1$d of %2$d…" : {
       "comment" : "Sync Info › Core Sync Status › Unfinished Transfers: button label while finishing. %1$d = how many are done, %2$d = how many in all.",
@@ -273087,6 +273120,9 @@
         }
       }
     },
+    "It can't be finished in this wallet." : {
+      "comment" : "Unfinished earlier payment warning: second sentence of an earlier payment's status when this wallet has no way to finish it."
+    },
     "It could be the code from the SMS on your phone. If not, enter the code from the authentication app." : {
       "comment" : "Coinbase › Two-factor code screen: hint under the code field, where to find the code.",
       "localizations" : {
@@ -275775,6 +275811,9 @@
           }
         }
       }
+    },
+    "Its state could not be read. It may still go through." : {
+      "comment" : "Unfinished earlier payment warning: status of an earlier payment when the wallet could not read it."
     },
     "Join DashPay" : {
       "comment" : "DashPay row and invitation card on Home: title inviting the user to join DashPay (create a username). DashPay is the product name.",
@@ -334603,6 +334642,9 @@
         }
       }
     },
+    "No longer unfinished: it may have gone through. Check your identity before you pay again." : {
+      "comment" : "Unfinished earlier payment warning: status of an earlier payment the wallet no longer lists as unfinished."
+    },
     "No longer yours" : {
       "comment" : "Username marketplace: names that were sold or transferred away",
       "localizations" : {
@@ -359071,6 +359113,9 @@
         }
       }
     },
+    "Nothing was paid. Try again in a moment." : {
+      "comment" : "Unfinished earlier payment warning: error after 'Pay anyway' when the wallet could not start the new payment."
+    },
     "Nothing was sent" : {
       "comment" : "Usernames: confirm the funding source",
       "localizations" : {
@@ -372521,6 +372566,12 @@
     "Paid from your Shielded balance." : {
       "comment" : "DashPay › Add contact › user preview sheet: note under the network fee of a private contact request. Shielded = the wallet's private balance."
     },
+    "Paid, but not credited yet" : {
+      "comment" : "Unfinished earlier payment warning: status of an earlier payment the Dash network confirmed, but whose credits have not reached the identity."
+    },
+    "Paid, it is not known whether it was credited" : {
+      "comment" : "Unfinished earlier payment warning: status of an earlier payment found again after a restore; the wallet does not know whether its credits reached the identity."
+    },
     "Password" : {
       "comment" : "DashSpend › sign in to the gift card provider: placeholder of the field for the one-time code sent by email.",
       "localizations" : {
@@ -374417,6 +374468,9 @@
           }
         }
       }
+    },
+    "Pay anyway" : {
+      "comment" : "Unfinished earlier payment warning: button, a verb: make the new payment although the earlier one may still go through."
     },
     "Pay from" : {
       "comment" : "Identity top-up sheet — funding source picker label",
@@ -401270,6 +401324,9 @@
     },
     "Premium" : {
       "comment" : "DashSpend › Confirm purchase sheet: row title, a noun: the percentage the user pays above the gift card's value."
+    },
+    "Prepared, not confirmed as sent" : {
+      "comment" : "Unfinished earlier payment warning: status of an earlier payment that was prepared but may not have been sent to the network."
     },
     "Preparing logs…" : {
       "comment" : "Wallet preparation › Help: progress text while the app logs are being prepared for export.",
@@ -431930,6 +431987,9 @@
           }
         }
       }
+    },
+    "Registration of your identity" : {
+      "comment" : "Unfinished earlier payment warning: what an earlier payment was for: registering the user's identity on Dash Platform."
     },
     "Registration was interrupted" : {
       "comment" : "Usernames — the app closed before the registration finished",
@@ -476946,6 +477006,9 @@
           }
         }
       }
+    },
+    "Sent, waiting for the network's confirmation" : {
+      "comment" : "Unfinished earlier payment warning: status of an earlier payment that was sent and is not confirmed by the Dash network yet."
     },
     "Sequence" : {
       "comment" : "Transaction details › Raw transaction: row label of an input's sequence number, a technical field.",
@@ -535266,6 +535329,12 @@
         }
       }
     },
+    "The earlier top-up is finished" : {
+      "comment" : "Unfinished earlier payment warning: title after the user finished the one earlier payment of credits to an identity. Top-up = adding credits."
+    },
+    "The earlier top-ups are finished" : {
+      "comment" : "Unfinished earlier payment warning: title after the user finished all the earlier payments of credits to an identity. Top-up = adding credits."
+    },
     "The evonode didn't answer in time." : {
       "comment" : "Masternodes › Node status: error title when the evonode (a Dash Platform server) did not answer before the timeout.",
       "localizations" : {
@@ -562329,6 +562398,9 @@
         }
       }
     },
+    "The wallet is finishing it right now." : {
+      "comment" : "Unfinished earlier payment warning: second sentence of an earlier payment's status while the wallet itself is finishing it."
+    },
     "The wallet is reloading after a transaction was removed. Try again in a moment, or restart the app if it never finishes." : {
       "comment" : "Refused while the wallet reloads after a removed transaction",
       "localizations" : {
@@ -586250,6 +586322,15 @@
         }
       }
     },
+    "This payment was not sent. If the earlier one went through, a new one pays a second time." : {
+      "comment" : "Unfinished earlier payment warning: text under the title when the earlier payment is no longer unfinished."
+    },
+    "This payment was not sent. The earlier one may still go through, and then a new one pays a second time." : {
+      "comment" : "Unfinished earlier payment warning: text under the title. 'The earlier one' = the earlier payment that is not finished."
+    },
+    "This payment was not sent. The earlier one went through, so a new one is paid on top of it." : {
+      "comment" : "Unfinished earlier payment warning: text under the title after the user finished the earlier payment."
+    },
     "This payment was not started. Try again once the other one finishes." : {
       "comment" : "Send › scan or link: message under 'Another payment is in progress': the new payment was not started."
     },
@@ -606975,6 +607056,12 @@
         }
       }
     },
+    "Top-up of identity %@" : {
+      "comment" : "Unfinished earlier payment warning: what an earlier payment was for: adding credits to someone else's identity. %@ = the shortened id of that identity."
+    },
+    "Top-up of your identity" : {
+      "comment" : "Unfinished earlier payment warning: what an earlier payment was for: adding credits to the user's own identity."
+    },
     "Top-up your credits to continue making changes to your profile and adding contacts" : {
       "comment" : "DashPay › Edit profile › Save, credits warning: text when few credits are left. Top up = add credits.",
       "localizations" : {
@@ -610919,6 +611006,9 @@
           }
         }
       }
+    },
+    "Transaction %@" : {
+      "comment" : "Unfinished earlier payment warning: line that names the earlier payment's transaction. %@ = its shortened id."
     },
     "Transaction history isn't available" : {
       "comment" : "Home › Balance info sheet › Platform balance: an item in the Cons list (a disadvantage).",

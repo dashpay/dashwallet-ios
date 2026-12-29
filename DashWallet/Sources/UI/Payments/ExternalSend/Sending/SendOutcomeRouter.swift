@@ -126,7 +126,10 @@ enum SendOutcomeDestination: Equatable {
     case infoToast(title: String, message: String)
     /// The lock-held sheet: Finish resumes the lock, Close leaves it for the transaction details.
     case lockHeld(HeldAssetLock)
-    /// The only destination with Retry (ADR-0040).
+    /// Nothing was sent, because earlier payments for the same are unfinished: `UnfinishedLocksWarningSheet`, whose Pay
+    /// anyway starts the payment again. The content says the same once the screens are gone.
+    case unfinishedLocks(UnfinishedLocksRefusal, SendFailedContent)
+    /// Send failed, with Retry. It and `unfinishedLocks` are the only destinations with a way to send again (ADR-0040).
     case sendFailed(SendFailedContent)
 }
 
@@ -150,10 +153,12 @@ struct SendOutcomeRouter {
         case .lockHeld(let lock):
             return .lockHeld(lock)
         case .notSent(let reason):
-            return .sendFailed(SendFailedContent(
+            let content = SendFailedContent(
                 title: String(localized: "Send failed", comment: "Send › Send failed sheet: title, the payment did not go through."),
                 reason: reason.localizedMessage,
-                info: String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "Send › Send failed sheet: message. %@ = the name of the balance the payment came from, Core, Shielded, Platform or Identity.")))
+                info: String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "Send › Send failed sheet: message. %@ = the name of the balance the payment came from, Core, Shielded, Platform or Identity."))
+            if case .earlierPaymentUnfinished(let refusal?) = reason { return .unfinishedLocks(refusal, content) }
+            return .sendFailed(content)
         }
     }
 }

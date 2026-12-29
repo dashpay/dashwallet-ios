@@ -253,7 +253,7 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         case .closed:
             switch flow.step {
             // A held-lock sheet ends as `leftHeldLock`, never `.closed` (`ExternalSendFlow.finish`).
-            case .sent, .sendFailed, .lockHeld: dismissAll()
+            case .sent, .sendFailed, .lockHeld, .unfinishedLocks: dismissAll()
             case .none, .address, .send, .selectSource, .confirm: leave()
             }
         case let .toast(title, message):

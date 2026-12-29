@@ -121,7 +121,7 @@ final class UnfinishedLocksRefusalTests: XCTestCase {
                 XCTFail("\(String(describing: payment))")
                 continue
             }
-            XCTAssertEqual(reason, .earlierPaymentUnfinished)
+            XCTAssertEqual(reason, .earlierPaymentUnfinished(nil))
         }
     }
 
@@ -139,10 +139,45 @@ final class UnfinishedLocksRefusalTests: XCTestCase {
         }
     }
 
+    /// Send keeps the identity the refusal alone does not name, so its warning can finish or pay beside the locks.
+    func testARefusedCoreSendCarriesItsIdentityToTheOutcome() throws {
+        let expected = UnfinishedLocksRefusal(
+            payment: .topUp(identityId: Self.identityId), walletId: Self.walletId, outPoints: [Self.first, Self.second])
+        let result = try XCTUnwrap(LiveCoreTwoStepSend.refusedBesideUnfinishedLocks(
+            after: refusal(Self.held), identityId: Self.identityId, walletId: Self.walletId))
+        guard case .failed(let error, let recorded) = result else { return XCTFail("\(result)") }
+        XCTAssertFalse(recorded)
+        guard case .notSent(.earlierPaymentUnfinished(let carried)) = SendOutcome(error: error) else {
+            return XCTFail("\(SendOutcome(error: error))")
+        }
+        XCTAssertEqual(carried, expected)
+        XCTAssertNil(LiveCoreTwoStepSend.refusedBesideUnfinishedLocks(
+            after: PlatformWalletError.assetLockNotTracked("x"), identityId: Self.identityId, walletId: Self.walletId))
+    }
+
+    // MARK: - The lock a registration finishes
+
+    /// The lock the user chose is finished, not the one the wallet's own lookup finds; without a choice the lookup decides.
+    @MainActor
+    func testARegistrationFinishesTheLockTheUserChose() {
+        let found = Coordinator.RegistrationRecoveryLock(outPointHex: Self.second.outPointHex, statusRaw: 3)
+        var lookups = 0
+        let lookup = { () -> Coordinator.RegistrationRecoveryLock? in lookups += 1; return found }
+
+        let chosen = Coordinator.registrationRecoveryLock(resuming: Self.first, lookup: lookup)
+        XCTAssertEqual(chosen?.outPointHex, Self.first.outPointHex)
+        XCTAssertNil(chosen?.statusRaw)
+        XCTAssertEqual(lookups, 0)
+
+        XCTAssertEqual(
+            Coordinator.registrationRecoveryLock(resuming: nil, lookup: lookup)?.outPointHex, Self.second.outPointHex)
+        XCTAssertEqual(lookups, 1)
+    }
+
     // MARK: - Words
 
     func testEveryScreenSaysThatAnEarlierPaymentIsUnfinished() {
-        let sentence = NotSentReason.earlierPaymentUnfinished.localizedMessage
+        let sentence = NotSentReason.earlierPaymentUnfinished(nil).localizedMessage
         XCTAssertTrue(sentence.contains("was not sent"), sentence)
         XCTAssertNotEqual(sentence, NotSentReason.earlierPaymentPending.localizedMessage)
         for error in allForms {

@@ -25,7 +25,7 @@ final class SendOutcomeRouterTests: XCTestCase {
     private let router = SendOutcomeRouter()
 
     private let allReasons: [NotSentReason] = [
-        .offline, .rejected, .earlierPaymentPending, .earlierPaymentUnfinished, .signingKeyUnavailable, .belowMinimum,
+        .offline, .rejected, .earlierPaymentPending, .earlierPaymentUnfinished(nil), .signingKeyUnavailable, .belowMinimum,
         .platformRecipient(.retired), .platformRecipient(.notActiveYet), .platformRecipient(.versionUnknown), .failed
     ]
 
@@ -55,6 +55,19 @@ final class SendOutcomeRouterTests: XCTestCase {
             return nil
         }
         return content
+    }
+
+    // MARK: - refused beside unfinished earlier payments
+
+    /// The warning takes the place of Send failed; the words of Send failed go along for a host that is gone.
+    func testARefusalThatNamesItsLocksOpensTheWarning() throws {
+        let refusal = UnfinishedLocksRefusal(
+            payment: .topUp(identityId: Data(count: 32)), walletId: Data(count: 32), outPoints: [])
+        let request = request(.coreToIdentity)
+        let content = try XCTUnwrap(failed(.earlierPaymentUnfinished(nil), request))
+        XCTAssertEqual(
+            router.destination(for: .notSent(.earlierPaymentUnfinished(refusal)), request: request),
+            .unfinishedLocks(refusal, content))
     }
 
     // MARK: - sent

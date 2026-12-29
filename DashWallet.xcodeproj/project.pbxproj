@@ -4064,6 +4064,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		51DFA7FB2FA8EAF2001EDB3A /* Components */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Components; sourceTree = "<group>"; };
 		5CA4D5E1A0000000000000C1 /* CardsRelay */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "DashWallet/Sources/Models/Explore Dash/Services/DashSpend/CardsRelay"; sourceTree = SOURCE_ROOT; };
 		5CA4D5E1A0000000000000D1 /* UnfinishedLocks */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = DashWallet/Sources/Infrastructure/SwiftDashSDK/UnfinishedLocks; sourceTree = SOURCE_ROOT; };
+		5CA4D5E1A0000000000000D3 /* UnfinishedLocks */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = DashWallet/Sources/UI/Payments/UnfinishedLocks; sourceTree = SOURCE_ROOT; };
 		5CA4D5E1A0000000000000D2 /* UnfinishedLocksTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = DashWalletTests/UnfinishedLocks; sourceTree = SOURCE_ROOT; };
 		5CA4D5E1A0000000000000C2 /* CardsRelayTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = DashWalletTests/CardsRelay; sourceTree = SOURCE_ROOT; };
 		5D01A11CE5B0000000000001 /* Notifications */ = {
@@ -5270,6 +5271,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				2A8B9E5722FF6F2900FF8653 /* Pay */,
 				6916981A49557073ABA80EAB /* Landing */,
 				0529717581A09721B3115957 /* InternalTransfer */,
+				5CA4D5E1A0000000000000D3 /* UnfinishedLocks */,
 			);
 			path = Payments;
 			sourceTree = "<group>";
@@ -9019,6 +9021,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				51DFA7FB2FA8EAF2001EDB3A /* Components */,
 				5CA4D5E1A0000000000000C1 /* CardsRelay */,
 				5CA4D5E1A0000000000000D1 /* UnfinishedLocks */,
+				5CA4D5E1A0000000000000D3 /* UnfinishedLocks */,
 				5D01A11CE5B0000000000001 /* Notifications */,
 			);
 			name = dashwallet;
@@ -9133,6 +9136,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				51DFA7FB2FA8EAF2001EDB3A /* Components */,
 				5CA4D5E1A0000000000000C1 /* CardsRelay */,
 				5CA4D5E1A0000000000000D1 /* UnfinishedLocks */,
+				5CA4D5E1A0000000000000D3 /* UnfinishedLocks */,
 				5D01A11CE5B0000000000001 /* Notifications */,
 			);
 			name = dashpay;

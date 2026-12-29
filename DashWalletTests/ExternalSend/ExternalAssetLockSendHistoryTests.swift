@@ -437,40 +437,6 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         }
     }
 
-    /// A pending unbound top-up counts as the checked identity's unfinished top-up only when its resume pays that
-    /// identity: it records it. One that records none is refused by the resume and blocks no username funding.
-    @MainActor
-    func testAnUnfinishedTopUpIsOnlyOneThatPaysTheCheckedIdentity() throws {
-        let schema = DashModelContainer.schema
-        let container = try ModelContainer(
-            for: schema,
-            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
-        func pending(_ recipient: Data?, checking checked: Data? = Data(repeating: 9, count: 32)) throws -> Bool {
-            for row in try container.mainContext.fetch(FetchDescriptor<PersistentAssetLock>()) {
-                container.mainContext.delete(row)
-            }
-            container.mainContext.insert(PersistentAssetLock(
-                outPointHex: "\(String(repeating: "c3", count: 32)):0", walletId: walletId, transactionBytes: Data(),
-                fundingTypeRaw: 2, identityIndexRaw: 0, amountDuffs: Int64(amount), statusRaw: 2,
-                identityRecipient: recipient))
-            try container.mainContext.save()
-            return DWIdentityRegistrationCoordinator.hasUnfinishedIdentityTopUp(
-                walletId: walletId, identityId: checked, modelContainer: container)
-        }
-        XCTAssertTrue(try pending(identityId), "pays the checked identity")
-        // An unknown identity counts any lock that records a recipient, as the bound branch counts any index.
-        XCTAssertTrue(try pending(identityId, checking: nil), "unknown identity, a recorded recipient")
-        XCTAssertFalse(try pending(nil, checking: nil), "unknown identity, no recorded recipient")
-        // Platform reported it already spent: unsettled, no longer an unfinished top-up (the row stays pending).
-        let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
-        let reported = Data(Data(hex: String(repeating: "c3", count: 32))!.reversed())
-        AssetLockProbeStore.shared.record(txid: reported, vout: 0, walletIdHex: walletIdHex)
-        defer { AssetLockProbeStore.shared.clearForWallet(walletIdHex: walletIdHex) }
-        XCTAssertFalse(try pending(identityId), "reported already spent")
-        XCTAssertFalse(try pending(nil), "records no identity: the resume refuses it, so it blocks nothing")
-        XCTAssertFalse(try pending(Data(repeating: 4, count: 32)), "pays someone else's identity")
-    }
-
     /// A burst of lock saves publishes one snapshot, and each lock's recorded recipients are read once however many
     /// refreshes run.
     @MainActor

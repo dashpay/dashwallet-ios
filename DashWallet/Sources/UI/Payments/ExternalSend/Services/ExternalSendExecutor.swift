@@ -2782,7 +2782,8 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             }
             return .completed
         } catch {
-            return Self.identityTopUpFailure(after: error)
+            return Self.refusedBesideUnfinishedLocks(after: error, identityId: identityId, walletId: wallet.walletId)
+                ?? Self.identityTopUpFailure(after: error)
         }
     }
 
@@ -2812,7 +2813,8 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
                 DWLogger.log("External send: Core top-up of another identity failed with its asset lock held")
                 return held
             }
-            return Self.identityTopUpFailure(after: error)
+            return Self.refusedBesideUnfinishedLocks(after: error, identityId: identityId, walletId: wallet.walletId)
+                ?? Self.identityTopUpFailure(after: error)
         }
     }
 
@@ -2920,6 +2922,13 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     static let coreTopUpMinimumRefusal = MinimumAmountRefusal(
         minimumCredits: DWIdentityRegistrationCoordinator.minimumCoreTopUpDuffs
             * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+
+    /// A Core top-up the SDK refused beside earlier unfinished ones of the same identity: no lock of this send exists,
+    /// and the refusal keeps the identity for the warning. nil for any other error.
+    static func refusedBesideUnfinishedLocks(after error: Error, identityId: Data, walletId: Data) -> CoreTwoStepResult? {
+        UnfinishedLocksRefusal.refusal(in: error, payment: .topUp(identityId: identityId), walletId: walletId)
+            .map { .failed(UnfinishedLocksRefused(refusal: $0), assetLockRecorded: false) }
+    }
 
     /// What a Core top-up that threw `error` reports. `toIdentity` passes a 32-byte identity id, so the SDK's
     /// invalid-parameter refusal is its minimum-amount check when the wallet classes it not sent (`lockMayExist`).

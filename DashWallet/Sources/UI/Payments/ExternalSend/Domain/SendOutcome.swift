@@ -99,6 +99,8 @@ enum SendOutcome {
             self = .notSent(.balanceChanged)
         } else if let refused = error as? ShieldedSpendPlanRefused {
             self = .notSent(refused.reason)
+        } else if let refused = error as? UnfinishedLocksRefused {
+            self = .notSent(.earlierPaymentUnfinished(refused.refusal))
         } else if let refusal = PlatformRecipientPolicy.Refusal(refusing: error) {
             self = .notSent(.platformRecipient(refusal))
         } else if error is MinimumAmountRefusal {
@@ -307,7 +309,7 @@ enum SendOutcome {
             return .notSent(.failed)
         // An earlier top-up of the same identity is unfinished: refused before anything was built.
         case .unfinishedAssetLocks:
-            return .notSent(.earlierPaymentUnfinished)
+            return .notSent(.earlierPaymentUnfinished(nil))
         // In progress when unclassified: the wallet classes a nonce mismatch maybe sent.
         case .addressNonceMismatch:
             return .inFlight
@@ -456,8 +458,9 @@ enum NotSentReason: Equatable {
     case rejected
     case earlierPaymentPending
     /// An earlier asset lock for the same purpose is unfinished (`UnfinishedLocksRefusal`), so the payment was
-    /// refused before anything was built. Waiting does not lift it: the earlier payment has to be finished.
-    case earlierPaymentUnfinished
+    /// refused before anything was built. Waiting does not lift it: the earlier payment has to be finished, or the
+    /// holder agrees to pay beside it. Carries the refusal where the identity it topped up is known.
+    case earlierPaymentUnfinished(UnfinishedLocksRefusal?)
     case signingKeyUnavailable
     case identityNotFound
     case belowMinimum

@@ -32,6 +32,8 @@ final class ExternalSendFlow: ObservableObject {
         case sendFailed(SendFailedContent)
         /// The money is held in an asset lock; `lockHeldViewModel` draws it.
         case lockHeld
+        /// Nothing was sent: earlier payments to the same identity are unfinished.
+        case unfinishedLocks(UnfinishedLocksRefusal)
         case sent(SendSuccessView)
     }
 
@@ -337,6 +339,20 @@ final class ExternalSendFlow: ObservableObject {
         finish(.closed)
     }
 
+    /// Close on the warning about unfinished earlier payments: nothing was sent, as after Send failed.
+    func closeFromUnfinishedLocks() {
+        finish(.closed)
+    }
+
+    /// Pay anyway on that warning: the same payment again, as Send's Continue starts it, so its fee is read, Confirm
+    /// shows it and the PIN is asked again. A Send that cannot continue any more keeps the holder there.
+    func payAgainBesideUnfinishedLocks() {
+        guard !isEnded, case .unfinishedLocks = step, let sendViewModel else { return }
+        confirmViewModel = nil
+        step = .send
+        Task { await sendViewModel.proceed() }
+    }
+
     /// The holder's Close, and every dismissal of the host but one while a send runs (`detach()`). A flow that
     /// already ended reports nothing. Returns how it ended (nil when it had ended already): a host that left the
     /// screen reads the held lock's notice from it, as it no longer handles a finish.
@@ -589,6 +605,12 @@ final class ExternalSendFlow: ObservableObject {
             if case .notSent(.platformRecipient) = outcome, let sendViewModel {
                 Task { await sendViewModel.confirmReportedRecipientRefused() }
             }
+        case let .unfinishedLocks(refusal, content):
+            if isDetached {
+                finish(.failedAfterLeaving(content))
+                return
+            }
+            step = .unfinishedLocks(refusal)
         case .lockHeld(let lock):
             // The host left while the send ran: the holder finishes the lock from its transaction details.
             if isDetached {
@@ -636,7 +658,7 @@ final class ExternalSendFlow: ObservableObject {
         switch router.destination(for: outcome, request: request, hasTransaction: txidWire != nil) {
         case .success(let shown):
             finish = .success(shown, txidWire: txidWire, callbackURL: recorder.lastSent?.callbackURL)
-        case .sendFailed(let content):
+        case .sendFailed(let content), .unfinishedLocks(_, let content):
             finish = .failedAfterLeaving(content)
         case .lockHeld:
             finish = .leftHeldLock(finishing: false)

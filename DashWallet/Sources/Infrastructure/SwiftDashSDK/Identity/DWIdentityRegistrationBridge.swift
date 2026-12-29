@@ -198,6 +198,11 @@ public final class DWIdentityRegistrationBridge: NSObject {
     /// nil otherwise. Same lifecycle.
     var authorizedShieldedFeeCredits: UInt64?
 
+    /// The paid registration lock the user chose to finish
+    /// (`UnfinishedLocksWarningSheet`), for the next `startCreateUsername`
+    /// only: that call takes it.
+    var resumingRegistrationLock: AssetLockBuiltOutPoint?
+
     /// Proof-of-identity link the user chose to publish with a contested
     /// submission, in the same shape as `pendingTemporaryUsername`: written by
     /// the form right before submit, carried into the coordinator, cleared on
@@ -266,6 +271,8 @@ public final class DWIdentityRegistrationBridge: NSObject {
         let verificationURL = sanitizedVerificationURL(for: username)
         let authorizedTopUpDuffs = authorizedTopUpDuffs
         let authorizedShieldedFeeCredits = authorizedShieldedFeeCredits
+        let resumingLock = resumingRegistrationLock
+        resumingRegistrationLock = nil
         Self.logger.info("🪪 IDENT-BRIDGE :: startCreateUsername contested=\(DWContestedNameStatusService.isContestedLabel(username)) funding=\(source.logLabel, privacy: .public) temporary=\(temporaryUsername == nil ? "none" : "set", privacy: .public) verified=\(verificationURL != nil, privacy: .public)")
         Task { @MainActor in
             do {
@@ -275,7 +282,8 @@ public final class DWIdentityRegistrationBridge: NSObject {
                     temporaryUsername: temporaryUsername,
                     verificationURL: verificationURL,
                     authorizedTopUpDuffs: authorizedTopUpDuffs,
-                    authorizedShieldedFeeCredits: authorizedShieldedFeeCredits)
+                    authorizedShieldedFeeCredits: authorizedShieldedFeeCredits,
+                    resumingLock: resumingLock)
                 let hex = identityId.map { String(format: "%02x", $0) }.joined()
                 completion(hex, nil)
             } catch {
