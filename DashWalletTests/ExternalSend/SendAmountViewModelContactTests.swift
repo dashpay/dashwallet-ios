@@ -157,7 +157,10 @@ final class SendAmountViewModelContactTests: XCTestCase {
     /// The Current identity Send reads, at each read; nil is none.
     private final class Identity: CurrentIdentityReading {
         var id: String? = "own"
+        /// False: the read does not know the Current identity yet (`CurrentIdentityRead.unknown`).
+        var isKnown = true
         func currentIdentity() async -> SelectSourceIdentity? { id.map { SelectSourceIdentity(id: $0, username: "me") } }
+        func currentIdentityRead() async -> CurrentIdentityRead { isKnown ? .known(await currentIdentity()) : .unknown }
     }
 
     @MainActor
@@ -220,7 +223,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
     }
 
     /// `linkedDuffs`: the amount a link filled in, as a `dash:` link's to a contact.
-    private func makeVM(linkedDuffs: UInt64? = nil) throws -> SendAmountViewModel {
+    private func makeVM(linkedDuffs: UInt64? = nil,
+                        recheckInterval: Duration = .seconds(60)) throws -> SendAmountViewModel {
         let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice",
                                           alias: "Alice Smith", createdAt: Date(timeIntervalSince1970: 1))
         let target = try XCTUnwrap(ContactTarget(contact: contact))
@@ -232,7 +236,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
             initialRestoreSync: Just(false).eraseToAnyPublisher(), initialRestoreSyncNow: { false },
             decimalSeparator: ".", contactSmallestFee: { [unowned self] in smallestFee }, contactPlanChecks: planChecks,
             sourceReadability: states.readability, log: { [unowned self] in logged.append($0) },
-            announce: { [unowned self] in announced.append($0) })
+            announce: { [unowned self] in announced.append($0) }, contactSourceRecheckInterval: recheckInterval)
         return vm
     }
 
@@ -426,6 +430,24 @@ final class SendAmountViewModelContactTests: XCTestCase {
         // Shielded turning readable reads it again, and the fee with it.
         balances.shielded = 30_000_000
         states.deliverEvents()
+        await waitUntil { vm.source == .identityShielded }
+        XCTAssertEqual(vm.source, .identityShielded)
+        XCTAssertEqual(announced, [Self.switchAnnouncement])
+    }
+
+    /// The Current identity and the fee announce nothing when they turn readable: Send asks again on its own, and the
+    /// first read that has them decides.
+    func testAnIdentityReadLaterWithNoEventIsAskedAgain() async throws {
+        smallestFee = nil
+        balances.identityShielded = 200_000
+        let vm = try makeVM(recheckInterval: .milliseconds(20))
+        identity.isKnown = false
+        await vm.load()
+        XCTAssertEqual(vm.source, .shielded)
+        identity.isKnown = true
+        await settle()
+        XCTAssertEqual(vm.source, .shielded, "the fee is still not read")
+        smallestFee = 114_140_001
         await waitUntil { vm.source == .identityShielded }
         XCTAssertEqual(vm.source, .identityShielded)
         XCTAssertEqual(announced, [Self.switchAnnouncement])

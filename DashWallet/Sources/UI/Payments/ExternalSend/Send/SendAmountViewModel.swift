@@ -416,6 +416,11 @@ final class SendAmountViewModel: ObservableObject {
     private var sourceLock: SourceTouch?
     /// Posts a VoiceOver announcement.
     private let announce: (String) -> Void
+    /// How often a Send that awaits a read decides again (`awaitContactSourceRead`): neither the transfer fee nor the
+    /// Current identity announces that it became readable.
+    private let contactSourceRecheckInterval: Duration
+    /// The periodic decision while `awaitsContactSourceRead`; ends with it or with `close()`.
+    private var contactSourceRecheck: Task<Void, Never>?
     /// A sync ended before the starting source was settled.
     private var rereadsWhenStartingSourceSettles = false
     /// Sources that turned readable when Send could not answer at once: while a read ran, before the starting source
@@ -448,9 +453,11 @@ final class SendAmountViewModel: ObservableObject {
          contacts: EstablishedContactChecking = LiveEstablishedContacts(),
          contactsChanged: AnyPublisher<Void, Never>? = nil,
          log: @escaping (String) -> Void = { DWLogger.log($0) },
-         announce: @escaping (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }) {
+         announce: @escaping (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) },
+         contactSourceRecheckInterval: Duration = .seconds(2)) {
         self.destination = destination
         self.announce = announce
+        self.contactSourceRecheckInterval = contactSourceRecheckInterval
         self.contacts = contacts
         self.log = log
         self.contactSmallestFee = contactSmallestFee
@@ -988,13 +995,23 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// `load` started a contact's Send on Shielded for a read that is missing: the first real read decides once more,
-    /// unless the holder touched Send first.
+    /// unless the holder touched Send first. Identity Shielded's readable event and a fee read for the first time ask
+    /// at once; every `contactSourceRecheckInterval` it is asked again too, as nothing announces the fee or the Current
+    /// identity turning readable, until a read decides, a touch, or `close()`.
     private func awaitContactSourceRead() {
         if let sourceLock {
             log("Contact payment Send: stays on shielded, \(sourceLock.logName) before Identity Shielded was read")
             return
         }
         awaitsContactSourceRead = true
+        let interval = contactSourceRecheckInterval
+        contactSourceRecheck = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: interval)
+                guard let self, !Task.isCancelled, self.awaitsContactSourceRead, !self.isClosed else { return }
+                await self.switchToIdentityShieldedIfDue()
+            }
+        }
     }
 
     /// The holder touched Send (`SourceTouch`): the source on screen stays; only a pick changes it from now on
@@ -1261,6 +1278,7 @@ final class SendAmountViewModel: ObservableObject {
     /// after it, so nothing keeps asking the wallet or the SDK for a screen that is gone.
     func close() {
         isClosed = true
+        contactSourceRecheck?.cancel()
         sourceTask?.cancel()
         amountTask?.cancel()
         fundingLimitRead?.cancel()
