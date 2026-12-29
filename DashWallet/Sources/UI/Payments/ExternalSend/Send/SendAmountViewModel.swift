@@ -452,8 +452,8 @@ final class SendAmountViewModel: ObservableObject {
     private var sourceLock: SourceTouch?
     /// Posts a VoiceOver announcement.
     private let announce: (String) -> Void
-    /// `awaitsContactSourceRead` began with the Current identity known: a switch needs the same identity of the same
-    /// wallet. Not known, the wait ends when the runtime, the wallet or the network changes.
+    /// The wait's Current identity is known (at load, or by the wait's first known read): a switch needs the same
+    /// identity of the same wallet. Not known yet, the wait ends when the runtime, the wallet or the network changes.
     private var contactSourceIdentityKnownAtWait = false
     private var contactSourceInputsCancellable: AnyCancellable?
     private var contactSourceScopeCancellable: AnyCancellable?
@@ -534,11 +534,13 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// The transfer fee and the Current identity may have turned readable: the runtime started (its manager estimates
-    /// the fee, its wallet names the identity) or the identity's snapshot changed.
+    /// the fee, its wallet names the identity), or the identity's snapshot changed (`DWCurrentUserIdentityInfo`
+    /// rebuilds it on the registration bridge's change too).
     private static var liveContactSourceInputsChanged: AnyPublisher<Void, Never> {
-        Publishers.Merge(
+        Publishers.Merge3(
             NotificationCenter.default.publisher(for: SwiftDashSDKHost.runtimeDidStartNotification),
-            NotificationCenter.default.publisher(for: .DWDashPayRegistrationStatusUpdated))
+            NotificationCenter.default.publisher(for: .DWDashPayRegistrationStatusUpdated),
+            NotificationCenter.default.publisher(for: DWIdentityRegistrationBridge.stateChangedNotification))
             .map { _ in () }
             .receive(on: DispatchQueue.main)
             .eraseToAnyPublisher()
@@ -1078,6 +1080,25 @@ final class SendAmountViewModel: ObservableObject {
         contactSourceIdentityKnownAtWait = pairFacts.isIdentityKnown
     }
 
+    /// Reads the Current identity and checks it is the one the wait is for (its id and wallet); the first known read of
+    /// a wait that began without one is adopted and scopes the wait from then on. Another identity ends the wait.
+    private func isContactSourceIdentityInScope() async -> Bool {
+        let identity = SendPairFacts(read: await currentIdentity.currentIdentityRead())
+        guard awaitsContactSourceRead else { return false }
+        guard identity.isIdentityKnown else { return false }
+        guard contactSourceIdentityKnownAtWait else {
+            adopt(identity)
+            contactSourceIdentityKnownAtWait = true
+            return true
+        }
+        guard identity.ownIdentityID == pairFacts.ownIdentityID,
+              identity.ownIdentityWalletId == pairFacts.ownIdentityWalletId else {
+            endContactSourceWait("stays on shielded, the Current identity changed since Send opened")
+            return false
+        }
+        return true
+    }
+
     /// Ends the wait without a move; logged once.
     private func endContactSourceWait(_ reason: String) {
         guard awaitsContactSourceRead else { return }
@@ -1126,20 +1147,11 @@ final class SendAmountViewModel: ObservableObject {
     /// the minimum are its own.
     private func switchToIdentityShieldedIfDue() async {
         guard canSwitchNow else { return }
-        let identity = SendPairFacts(read: await currentIdentity.currentIdentityRead())
-        guard canSwitchNow else { return }
-        if contactSourceIdentityKnownAtWait {
-            guard identity.isIdentityKnown else { return }
-            guard identity.ownIdentityID == pairFacts.ownIdentityID,
-                  identity.ownIdentityWalletId == pairFacts.ownIdentityWalletId else {
-                endContactSourceWait("stays on shielded, the Current identity changed since Send opened")
-                return
-            }
-        } else {
-            adopt(identity)
-        }
+        guard await isContactSourceIdentityInScope(), canSwitchNow else { return }
         let verdict = await contactSourceVerdict()
         guard canSwitchNow, verdict.isDecided else { return }
+        // The balance just read is the Current identity's: it must still be the one Send waits for.
+        guard await isContactSourceIdentityInScope(), canSwitchNow else { return }
         guard verdict.source == .identityShielded else {
             endContactSourceWait("stays on shielded, \(verdict.reason)")
             return
@@ -1788,6 +1800,10 @@ final class SendAmountViewModel: ObservableObject {
                         && (facts.funding == .ok || facts.funding == .refused
                             || facts.funding == .waitsForEarlierPayment) {
             isFeeFailureStreakReported = false
+            // The dialog closing on its own is no touch: a read it held the move for is asked again.
+            if isFeeFailureDialogPresented, awaitsContactSourceRead {
+                Task { await self.switchToIdentityShieldedIfDue() }
+            }
             isFeeFailureDialogPresented = false
         }
     }

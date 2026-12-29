@@ -542,6 +542,60 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertTrue(announced.isEmpty)
     }
 
+    /// Not known at load: the first identity read scopes the wait; another identity read later ends it.
+    func testTheFirstIdentityReadScopesAWaitThatBeganWithoutOne() async throws {
+        smallestFee = nil
+        balances.identityShielded = 200_000
+        let vm = try makeVM()
+        identity.isKnown = false
+        await vm.load()
+        identity.isKnown = true
+        inputsChanged.send()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded, "the fee is not read yet")
+        identity.id = "other"
+        smallestFee = 114_140_001
+        inputsChanged.send()
+        await waitUntil { logged.contains { $0.contains("Current identity changed") } }
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+    }
+
+    /// The Current identity changes while Identity Shielded's balance is read: that balance is not the one Send waits
+    /// for, nothing moves.
+    func testAnIdentityChangeDuringTheBalanceReadMovesNothing() async throws {
+        let vm = try await shieldedForAnUnreadBalance()
+        balances.holdNextIdentityShieldedRead = true
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await waitUntil { balances.isIdentityShieldedReadHeld }
+        identity.id = "other"
+        balances.releaseIdentityShieldedRead()
+        await waitUntil { logged.contains { $0.contains("Current identity changed") } }
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+    }
+
+    /// The fee-failure dialog closing on its own (an estimate answered) is no touch: the read it held is asked again.
+    func testADialogThatClosesOnItsOwnLetsTheHeldReadMove() async throws {
+        fees.fails = true
+        let vm = try await shieldedForAnUnreadBalance(linkedDuffs: 1_000_000)
+        await waitUntil { vm.isFeeFailureDialogPresented }
+        balances.identityShielded = 2_000_000
+        states.deliverEvents()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded, "held by the dialog")
+        fees.fails = false
+        states.startHold(.shielded)
+        states.deliverEvents()
+        await waitUntil { vm.state == .sourceNotRead }
+        states.endHold(.shielded)
+        states.deliverEvents()
+        await waitUntil { vm.source == .identityShielded }
+        XCTAssertEqual(vm.source, .identityShielded)
+        XCTAssertEqual(announced, [Self.switchAnnouncement])
+    }
+
     /// Every touch locks: each action on the screen (through `perform`) and each sheet or picker the flow opens. The
     /// table covers every `SourceTouch`.
     func testEveryTouchKeepsShielded() async throws {
