@@ -17,7 +17,7 @@
 //  limitations under the License.
 
 @testable import dashpay
-import SwiftDashSDK
+@testable import SwiftDashSDK
 import XCTest
 
 /// AC-14: the one incoming payment that may be named a refund without CardsRelay's transaction id.
