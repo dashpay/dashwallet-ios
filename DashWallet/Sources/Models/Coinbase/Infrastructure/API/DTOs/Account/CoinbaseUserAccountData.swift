@@ -24,12 +24,6 @@ struct CoinbaseUserAccountData: Codable, Identifiable {
     let rewards: Rewards?
     let rewardsApy: String?
 
-    var iconURL: URL {
-        let code = currency.code.lowercased()
-        let urlString = "https://raw.githubusercontent.com/jsupa/crypto-icons/main/icons/\(code).png"
-        return URL(string: urlString) ?? URL(fileURLWithPath: "/")
-    }
-
     var balanceString: String {
         balance.amount
     }
