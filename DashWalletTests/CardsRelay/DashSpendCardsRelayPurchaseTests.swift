@@ -136,7 +136,8 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
                            provider: GiftCardProvider = .cardsRelay,
                            clock: @escaping () -> Date = { Date() }) async -> DashSpendPayViewModel {
         catalogue = CountingCatalogue(merchant ?? fixedCard(["10", "25", "50"]))
-        let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
+        // Dated by the test's clock: a rate recorded after it is not fresh.
+        let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(clock().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: session, piggyCards: session, cardsRelay: session, cardsRelayCatalogue: catalogue,
             payments: SendCoinsService(sendToAddress: { _, _, _, _ in throw DashSpendError.networkError }),
