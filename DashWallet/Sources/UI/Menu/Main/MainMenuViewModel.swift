@@ -17,6 +17,7 @@
 
 import Combine
 import DashUIKit
+import SwiftDashSDK
 import SwiftUI
 
 enum MainMenuNavigationDestination {
@@ -63,7 +64,10 @@ class MainMenuViewModel: ObservableObject {
     @Published private(set) var profileUsername: String?
     /// The private balance of the wallet's identity; nil without an identity.
     @Published private(set) var identityShieldedCard: IdentityShieldedCardModel?
+    /// The open "Move to Shielded" sheet.
+    @Published var identityShieldedMove: IdentityShieldedMoveViewModel?
     private let identityShielded: IdentityShieldedAccountStore
+    private let receivedPayments: ReceivedPrivatePayments
     #endif
 
     weak var delegate: MainMenuViewModelDelegate?
@@ -92,9 +96,12 @@ class MainMenuViewModel: ObservableObject {
     init(dashPayModel: DWDashPayProtocol? = nil,
          dashPayReady: DWDashPayReadyProtocol? = nil,
          userProfileModel: CurrentUserProfileModel? = nil,
-         identityShielded store: IdentityShieldedAccountStore? = nil) {
+         identityShielded store: IdentityShieldedAccountStore? = nil,
+         receivedPayments payments: ReceivedPrivatePayments? = nil) {
         let identityShielded = store ?? PlatformAddressSyncCoordinator.shared.identityShielded
+        let receivedPayments = payments ?? PlatformAddressSyncCoordinator.shared.receivedPrivatePayments
         self.identityShielded = identityShielded
+        self.receivedPayments = receivedPayments
         self.dashPayModel = dashPayModel
         self.dashPayReady = dashPayReady
         self.userProfileModel = userProfileModel
@@ -109,9 +116,10 @@ class MainMenuViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .assign(to: &$isSyncing)
 
-        Publishers.CombineLatest3(identityShielded.$scope, identityShielded.$state, identityShielded.$heldCredits)
-            .sink { [weak self] scope, state, held in
-                self?.showIdentityShielded(hasIdentity: scope != nil, state: state, heldCredits: held)
+        Publishers.CombineLatest4(
+            identityShielded.$scope, identityShielded.$state, identityShielded.$heldCredits, receivedPayments.$received)
+            .sink { [weak self] scope, state, held, received in
+                self?.showIdentityShielded(hasIdentity: scope != nil, state: state, heldCredits: held, received: received)
             }
             .store(in: &cancellableBag)
 
@@ -149,12 +157,18 @@ class MainMenuViewModel: ObservableObject {
     func refreshIdentityShieldedCard() {
         showIdentityShielded(
             hasIdentity: identityShielded.scope != nil, state: identityShielded.state,
-            heldCredits: identityShielded.heldCredits)
+            heldCredits: identityShielded.heldCredits, received: receivedPayments.received)
     }
 
-    private func showIdentityShielded(hasIdentity: Bool, state: IdentityShieldedState, heldCredits: UInt64) {
+    func openIdentityShieldedMove() {
+        identityShieldedMove = .live(store: identityShielded)
+    }
+
+    private func showIdentityShielded(
+        hasIdentity: Bool, state: IdentityShieldedState, heldCredits: UInt64, received: ReceivedShieldedPayments?
+    ) {
         identityShieldedCard = IdentityShieldedCardModel(
-            hasIdentity: hasIdentity, state: state, heldCredits: heldCredits,
+            hasIdentity: hasIdentity, state: state, heldCredits: heldCredits, received: received,
             isBalanceHidden: DWGlobalOptions.sharedInstance().balanceHidden)
     }
 

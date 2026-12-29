@@ -71,6 +71,8 @@ struct ShieldedSpendQuote: Equatable {
     }
 
     let walletId: Data
+    /// The SDK account that pays: 0 for the Shielded balance.
+    let account: UInt32
     let purpose: Purpose
     /// What the user asked the recipient to receive.
     let recipientCredits: UInt64
@@ -86,32 +88,32 @@ struct ShieldedSpendQuote: Equatable {
     /// wallet holds now. Nothing is reserved or sent.
     @MainActor
     static func make(
-        on sdk: ShieldedPoolSpending, walletId: Data, purpose: Purpose, recipientCredits: UInt64
+        on sdk: ShieldedPoolSpending, walletId: Data, account: UInt32 = 0, purpose: Purpose, recipientCredits: UInt64
     ) async throws -> ShieldedSpendQuote {
         let plan: ShieldedSpendPlan
         switch purpose {
         case .withdrawal(let coreAddress):
             plan = try await sdk.shieldedPlanWithdrawal(
-                walletId: walletId, account: 0, toCoreAddress: coreAddress,
+                walletId: walletId, account: account, toCoreAddress: coreAddress,
                 amount: .exact(WithdrawalCoreFee.grossCredits(forRecipientCredits: recipientCredits)),
                 coreFeePerByte: WithdrawalCoreFee.ratePerByte)
         case .transfer:
-            plan = try await planned(.transfer, on: sdk, walletId: walletId, credits: recipientCredits)
+            plan = try await planned(.transfer, on: sdk, walletId: walletId, account: account, credits: recipientCredits)
         case .unshield:
-            plan = try await planned(.unshield, on: sdk, walletId: walletId, credits: recipientCredits)
+            plan = try await planned(.unshield, on: sdk, walletId: walletId, account: account, credits: recipientCredits)
         case .identityTopUp:
-            plan = try await planned(.identityTopUp, on: sdk, walletId: walletId, credits: recipientCredits)
+            plan = try await planned(.identityTopUp, on: sdk, walletId: walletId, account: account, credits: recipientCredits)
         }
         return ShieldedSpendQuote(
-            walletId: walletId, purpose: purpose, recipientCredits: recipientCredits, plan: plan)
+            walletId: walletId, account: account, purpose: purpose, recipientCredits: recipientCredits, plan: plan)
     }
 
     @MainActor
     private static func planned(
-        _ kind: ShieldedSpendKind, on sdk: ShieldedPoolSpending, walletId: Data, credits: UInt64
+        _ kind: ShieldedSpendKind, on sdk: ShieldedPoolSpending, walletId: Data, account: UInt32, credits: UInt64
     ) async throws -> ShieldedSpendPlan {
         try await sdk.shieldedPlanSpend(
-            walletId: walletId, account: 0, kind: kind, amount: .exact(credits), coreFeePerByte: nil)
+            walletId: walletId, account: account, kind: kind, amount: .exact(credits), coreFeePerByte: nil)
     }
 
     /// `make` for the active wallet.
@@ -139,7 +141,7 @@ struct ShieldedSpendQuote: Equatable {
     @MainActor
     func renewed(on sdk: ShieldedPoolSpending) async throws -> ShieldedSpendQuote {
         let now = try await Self.make(
-            on: sdk, walletId: walletId, purpose: purpose, recipientCredits: recipientCredits)
+            on: sdk, walletId: walletId, account: account, purpose: purpose, recipientCredits: recipientCredits)
         guard now.plan.totalDebited == plan.totalDebited else {
             throw ShieldedTransferCoordinator.CoordinatorError.shieldedFeeChanged(now)
         }
@@ -228,12 +230,12 @@ enum ShieldedPoolSpend {
     /// `PlatformWalletError.shieldedPlanChanged` with nothing reserved or sent
     /// when the wallet's notes no longer select it.
     static func run(on sdk: ShieldedPoolSpending, quote: ShieldedSpendQuote, recipient: Recipient) async throws {
-        try await run(on: sdk, walletId: quote.walletId, plan: quote.plan, recipient: recipient)
+        try await run(on: sdk, walletId: quote.walletId, account: quote.account, plan: quote.plan, recipient: recipient)
     }
 
-    /// Runs exactly `plan` for `walletId`, as `run(on:quote:recipient:)` does.
+    /// Runs exactly `plan` from `account` of `walletId`, as `run(on:quote:recipient:)` does.
     static func run(
-        on sdk: ShieldedPoolSpending, walletId: Data, plan: ShieldedSpendPlan, recipient: Recipient
+        on sdk: ShieldedPoolSpending, walletId: Data, account: UInt32 = 0, plan: ShieldedSpendPlan, recipient: Recipient
     ) async throws {
         // Per-operation Orchard spend authority (seedless shielded bind); the
         // SDK holds the resolver alive across the FFI call.
@@ -241,19 +243,19 @@ enum ShieldedPoolSpend {
         switch recipient {
         case .shielded(let raw43):
             try await sdk.shieldedTransfer(
-                walletId: walletId, resolver: resolver, account: 0,
+                walletId: walletId, resolver: resolver, account: account,
                 recipientRaw43: raw43, amount: plan.amount, memo: nil, plan: plan)
         case .platform(let address):
             try await sdk.shieldedUnshield(
-                walletId: walletId, resolver: resolver, account: 0,
+                walletId: walletId, resolver: resolver, account: account,
                 toPlatformAddress: address, amount: plan.amount, plan: plan)
         case .core(let address):
             try await sdk.shieldedWithdraw(
-                walletId: walletId, resolver: resolver, account: 0,
+                walletId: walletId, resolver: resolver, account: account,
                 toCoreAddress: address, amount: plan.amount, coreFeePerByte: plan.coreFeePerByte, plan: plan)
         case .identity(let id):
             try await sdk.shieldedIdentityTopUpFromPool(
-                walletId: walletId, resolver: resolver, account: 0,
+                walletId: walletId, resolver: resolver, account: account,
                 identityId: id, amount: plan.amount, plan: plan)
         }
     }

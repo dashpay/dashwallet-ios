@@ -18,6 +18,7 @@
 //
 
 import DashUIKit
+import SwiftDashSDK
 import SwiftUI
 
 /// What the More card says about the private balance of the wallet's identity.
@@ -30,11 +31,27 @@ struct IdentityShieldedCardModel: Equatable {
         case notKnown
     }
 
+    /// What the card offers for the balance.
+    enum Move: Equatable {
+        /// Nothing to move, or nothing to say about it yet.
+        case none
+        case offered
+        /// The wallet has not looked through the whole account yet.
+        case syncing
+        /// The fee takes all of it.
+        case belowFee(duffs: UInt64)
+    }
+
     let balance: Balance
     let heldNote: String?
+    let move: Move
 
+    /// `received` is the SDK's last list of the account's payments, which says what a move could take along.
     /// nil while the wallet has no identity, or it is not known whether it has one.
-    init?(hasIdentity: Bool, state: IdentityShieldedState, heldCredits: UInt64, isBalanceHidden: Bool) {
+    init?(
+        hasIdentity: Bool, state: IdentityShieldedState, heldCredits: UInt64, received: ReceivedShieldedPayments?,
+        isBalanceHidden: Bool
+    ) {
         guard hasIdentity else { return nil }
         switch state {
         case .noIdentity:
@@ -47,18 +64,28 @@ struct IdentityShieldedCardModel: Equatable {
             balance = isBalanceHidden ? .hidden : .known(duffs: credits / PlatformCreditsFormatter.creditsPerDuff)
         }
         heldNote = isBalanceHidden ? nil : ShieldedHeldAmount.text(heldCredits: heldCredits)
+        move = Self.offer(credits: state.credits ?? 0, heldCredits: heldCredits, received: received)
+    }
+
+    private static func offer(credits: UInt64, heldCredits: UInt64, received: ReceivedShieldedPayments?) -> Move {
+        // While a payment holds a part of the account, another move waits for it.
+        guard credits > 0, heldCredits == 0, let received else { return .none }
+        // The SDK then counts nothing as movable, which does not mean that the balance is too small.
+        guard received.isAccountProved, received.isEstablished else { return .syncing }
+        guard received.movableCredits == 0 else { return .offered }
+        return .belowFee(duffs: PlatformWithdrawalAmountPolicy.minimumDuffs(received.loneTransferFee))
     }
 }
 
 /// More › "Identity Shielded": the balance private payments from contacts arrive in.
 struct IdentityShieldedCard: View {
     let model: IdentityShieldedCardModel
+    let onMove: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(String(localized: "Identity Shielded",
-                    comment: "More › card title, and the source label of a Home history row: the private balance of the user's identity, separate from the wallet's Shielded balance. A balance name, noun."))
+                Text(IdentityShieldedBalance.name)
                     .font(.subheadline.weight(.medium))
                     .foregroundColor(Color.dash.primaryText)
                 Spacer(minLength: 8)
@@ -71,16 +98,50 @@ struct IdentityShieldedCard: View {
                 .foregroundColor(Color.dash.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if let heldNote = model.heldNote {
-                Text(heldNote)
-                    .font(.footnote)
-                    .foregroundColor(Color.dash.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                note(heldNote)
             }
+            move
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .modifier(MenuViewModifier())
         .accessibilityIdentifier("more_identity_shielded")
+    }
+
+    @ViewBuilder
+    private var move: some View {
+        switch model.move {
+        case .none:
+            EmptyView()
+        case .offered:
+            DashUIKit.DashButton(
+                text: String(localized: "Move to Shielded",
+                    comment: "More › Identity Shielded card button, and the title of the sheet it opens: moves this balance to the wallet's own Shielded balance. Verb."),
+                fillsWidth: true,
+                size: .medium,
+                style: .tintedBlue,
+                action: onMove)
+                .padding(.top, 8)
+                .accessibilityIdentifier("more_identity_shielded_move")
+        case .syncing:
+            note(Self.syncingText)
+        case .belowFee(let duffs):
+            let fee = "\(duffs.formattedDashAmountWithoutCurrencySymbol) DASH"
+            note(String(localized: "This balance is smaller than the fee to move it (\(fee)). It can be moved once more has arrived.",
+                comment: "More › Identity Shielded card: why there is no Move button. %@ = the network fee with its currency sign, e.g. 0.0002 DASH."))
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundColor(Color.dash.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private static var syncingText: String {
+        String(localized: "Syncing…",
+            comment: "More › Identity Shielded card: stands in place of the amount while the wallet looks for this balance. A status, present participle.")
     }
 
     @ViewBuilder
@@ -95,8 +156,7 @@ struct IdentityShieldedCard: View {
                 .accessibilityLabel(Text(String(localized: "Balance hidden",
                     comment: "More › Identity Shielded card: VoiceOver label of the crossed-out eye shown in place of the amount while the user hides balances. A status.")))
         case .syncing:
-            status(String(localized: "Syncing…",
-                comment: "More › Identity Shielded card: stands in place of the amount while the wallet looks for this balance. A status, present participle."))
+            status(Self.syncingText)
         case .notKnown:
             status(String(localized: "Balance not known yet",
                 comment: "More › Identity Shielded card: stands in place of the amount when the wallet could not read this balance. A status."))
@@ -115,8 +175,8 @@ struct IdentityShieldedCard: View {
     VStack(spacing: 20) {
         ForEach(Array([IdentityShieldedState.available(credits: 10_000_000_000), .syncing, .unknown].enumerated()), id: \.offset) { _, state in
             if let model = IdentityShieldedCardModel(
-                hasIdentity: true, state: state, heldCredits: 0, isBalanceHidden: false) {
-                IdentityShieldedCard(model: model)
+                hasIdentity: true, state: state, heldCredits: 0, received: nil, isBalanceHidden: false) {
+                IdentityShieldedCard(model: model, onMove: {})
             }
         }
     }

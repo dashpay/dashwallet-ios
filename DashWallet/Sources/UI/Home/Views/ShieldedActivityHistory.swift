@@ -59,6 +59,9 @@ struct ShieldedActivityItem: Identifiable {
         case privateContactRequest = 14 // a private contact request or answer, paid from shielded
         /// A kind this app has no name for. No row the SDK stores carries it.
         case unknown = -1
+        /// The user's own move from the identity's private balance to the
+        /// Shielded balance. The SDK stores it as `sent`; `ShieldedOwnMovePairing` tells it.
+        case moveToShielded = -2
 
         /// The kinds that pay the network's fee and nothing else: the row's
         /// amount is that fee.
@@ -172,7 +175,8 @@ struct ShieldedActivityItem: Identifiable {
         entryId = row.entryId
         accountIndex = row.accountIndex
         kind = effectiveKind
-        direction = Direction(rawValue: row.direction) ?? .selfTransfer
+        direction = effectiveKind == .moveToShielded
+            ? .selfTransfer : Direction(rawValue: row.direction) ?? .selfTransfer
         status = awaitingReceipt ? .pending : storedStatus
         amountDuffs = (amountCreditsOverride ?? Self.recordedAmountCredits(of: row)).map { $0 / 1000 }
         // The fee is the whole amount of these kinds, so it is not listed again.
@@ -211,6 +215,9 @@ struct ShieldedActivityItem: Identifiable {
             return isExternalDestination
                 ? String(localized: "Sent", comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.")
                 : String(localized: "Unshielded", comment: "Shielded activity: funds moved out of the private shielded balance")
+        case .moveToShielded:
+            return String(localized: "Moved to Shielded",
+                comment: "Home › history row title: the user's own move from the Identity Shielded balance to the Shielded balance. Past participle, not a command.")
         case .identityCreate:
             return String(localized: "Identity registration", comment: "Asset lock funding a DashPay identity registration")
         case .shieldedSpend:
@@ -272,6 +279,8 @@ struct ShieldedActivityItem: Identifiable {
                 return String(localized: "Shielded",
                     comment: "Home › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.")
             }
+        case .moveToShielded:
+            return IdentityShieldedBalance.name
         case .privateDocumentCreate, .privateContactRequest:
             return String(
                 localized: "Network fee",
@@ -305,12 +314,12 @@ struct ShieldedActivityItem: Identifiable {
             return isExternalDestination ? "arrow.up" : "person.crop.circle.fill"
         case .shieldFromIdentity:
             return isExternalDestination ? "arrow.up" : nil
-        case .shield, .shieldFromAssetLock: return nil
+        case .shield, .shieldFromAssetLock, .moveToShielded: return nil
         }
     }
 
     /// Internal moves between the user's own balances (Platform ↔
-    /// Shielded). The recorded direction reflects the shielded pool's
+    /// Shielded, the identity's private balance → Shielded). The recorded direction reflects the shielded pool's
     /// perspective (a shield is "incoming"), but no funds were gained
     /// or lost — these render signless, like self-transfers. An
     /// unshield or withdrawal to an EXTERNAL address is real money
@@ -318,7 +327,7 @@ struct ShieldedActivityItem: Identifiable {
     /// being an own-initiated one.
     var isInternalMove: Bool {
         switch kind {
-        case .shield, .shieldFromAssetLock:
+        case .shield, .shieldFromAssetLock, .moveToShielded:
             return true
         case .unshield, .withdrawal, .shieldFromIdentity, .identityTopUp:
             return !isExternalDestination
@@ -345,6 +354,7 @@ struct ShieldedActivityItem: Identifiable {
         switch kind {
         case .shield: return (platform, shielded)
         case .shieldFromAssetLock: return (transparent, shielded)
+        case .moveToShielded: return (IdentityShieldedBalance.name, shielded)
         case .unshield, .withdrawal:
             if isExternalDestination {
                 let fallback = String(localized: "External address", comment: "Shielded activity: destination outside this wallet whose exact address is unknown")
