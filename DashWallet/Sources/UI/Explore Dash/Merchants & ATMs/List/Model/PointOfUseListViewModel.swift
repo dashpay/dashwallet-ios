@@ -45,6 +45,8 @@ struct PointOfUseDetailsRequest {
     let searchRadius: Double?
     let searchCenterCoordinate: CLLocationCoordinate2D?
     let filters: PointOfUseListFilters?
+    /// Opened from the Online list, whose row stands for no particular store: no distance to one is shown.
+    var hidesDistance = false
 }
 
 // MARK: - PointOfUseRowModel
@@ -454,7 +456,8 @@ final class PointOfUseListViewModel: ObservableObject {
                 isShowAllHidden: merchant.type == .online,
                 searchRadius: searchRadius,
                 searchCenterCoordinate: isOnlineList ? nil : model.searchCenterCoordinate,
-                filters: model.filters)
+                filters: model.filters,
+                hidesDistance: isOnlineList)
         }
     }
 

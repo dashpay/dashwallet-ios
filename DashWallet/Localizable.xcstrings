@@ -140270,7 +140270,7 @@
       }
     },
     "Copied" : {
-      "comment" : "DashSpend › Buy gift card screen: toast after the support email address was copied. Copied is a past participle.\nShown after something is copied to the clipboard. A past participle: it has been copied.",
+      "comment" : "DashSpend › Buy gift card screen: toast after the support email addresses were copied. Copied is a past participle.\nShown after something is copied to the clipboard. A past participle: it has been copied.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

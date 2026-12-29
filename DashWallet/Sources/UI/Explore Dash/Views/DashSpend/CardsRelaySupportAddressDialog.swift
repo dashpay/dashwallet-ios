@@ -48,10 +48,10 @@ extension CardsRelaySupportAddressDialog {
         UIPasteboard.general.string = CardsRelaySupportDraft.supportAddresses
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?
             .rootViewController?.topController().view
-            .dw_showInfoHUD(withText: String(localized: "Copied", comment: "DashSpend › Buy gift card screen: toast after the support email address was copied. Copied is a past participle."))
+            .dw_showInfoHUD(withText: String(localized: "Copied", comment: "DashSpend › Buy gift card screen: toast after the support email addresses were copied. Copied is a past participle."))
     }
 }
 
-#Preview {
+#Preview("No mail app") {
     CardsRelaySupportAddressDialog(onCopy: {}, onClose: {})
 }

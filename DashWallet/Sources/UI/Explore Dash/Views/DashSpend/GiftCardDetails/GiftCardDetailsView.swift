@@ -413,6 +413,12 @@ enum GiftCardSheetFeedback {
     GiftCardDetailsView(previewViewModel: .previewOnItsWayCard())
 }
 
+#Preview("CardsRelay order help") {
+    var state = CardsRelayCardState(order: .refunded)
+    state.orderId = "ord_preview"
+    return GiftCardDetailsView(previewViewModel: .previewCardsRelayCard(state))
+}
+
 #Preview("CardsRelay refunded") {
     GiftCardDetailsView(previewViewModel: .previewCardsRelayCard(CardsRelayCardState(
         order: .refunded, refundAmount: "0.4999", refundTxId: String(repeating: "ab", count: 32))))

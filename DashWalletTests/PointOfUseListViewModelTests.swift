@@ -327,6 +327,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
 
         XCTAssertEqual(request?.searchRadius, .greatestFiniteMagnitude)
         XCTAssertEqual(request?.isShowAllHidden, false)
+        XCTAssertEqual(request?.hidesDistance, false)
     }
 
     func testMerchantDetailsOnNearbyUseTheFilterRadius() {
@@ -366,6 +367,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
 
         XCTAssertNil(viewModel.rowModel(for: store).subtitle)
         XCTAssertNil(viewModel.detailsRequest(for: store)?.searchCenterCoordinate)
+        XCTAssertEqual(viewModel.detailsRequest(for: store)?.hidesDistance, true)
     }
 
     func testAMerchantWithoutCoordinatesHasNoMap() {

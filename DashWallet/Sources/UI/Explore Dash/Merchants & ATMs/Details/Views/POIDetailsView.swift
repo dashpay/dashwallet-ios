@@ -28,6 +28,8 @@ struct POIDetailsView: View {
     let searchRadius: Double?
     let searchCenterCoordinate: CLLocationCoordinate2D?
 
+    var hidesDistance = false
+
     // Action handlers
     var payWithDashHandler: (() -> Void)?
     var sellDashHandler: (() -> Void)?
@@ -201,7 +203,7 @@ struct POIDetailsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                if let distanceText = viewModel.distanceText {
+                if !hidesDistance, let distanceText = viewModel.distanceText {
                     Text(distanceText)
                         .font(.caption)
                         .foregroundColor(.dash.secondaryText)
@@ -724,6 +726,18 @@ private func previewDetails(providers: [(provider: GiftCardProvider, isFixed: Bo
 
 #Preview("No provider") {
     previewDetails(providers: [], selected: nil)
+}
+
+#Preview("Store without coordinates or address") {
+    let merchant = ExplorePointOfUse.Merchant(merchantId: "preview", paymentMethod: .giftCard, type: .physical,
+                                              deeplink: nil, savingsBasisPoints: 500, denominationsType: nil,
+                                              redeemType: nil)
+    return POIDetailsView(merchant: ExplorePointOfUse(id: 1, name: "Kroger", category: .merchant(merchant), active: true,
+                                                      city: nil, territory: nil, address1: nil, address2: nil,
+                                                      address3: nil, address4: nil, latitude: nil, longitude: nil,
+                                                      website: nil, phone: nil, logoLocation: nil, coverImage: nil,
+                                                      source: nil))
+        .background(Color.dash.primaryBackground)
 }
 
 #Preview("Merchant details") {
