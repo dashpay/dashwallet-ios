@@ -984,7 +984,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         // The wallet must be able to pay before a provider holds an order for it: an order the
         // wallet then cannot pay is left unpaid at the provider. The rate may have dropped, or
         // the balance changed, since the amount was typed. CardsRelay asks the same inside its
-        // own purchase, after reading the sign-in.
+        // own purchase, before reading the sign-in.
         if provider != .cardsRelay, let refusal = dependencies.walletRefusal(approval.amount) {
             logger.error("Gift card purchase not started: \(refusal, privacy: .public)")
             purchaseSheet = nil
