@@ -191,6 +191,22 @@ final class LockScreenViewModelTests: XCTestCase {
         XCTAssertTrue(model.isKeypadEnabled)
     }
 
+    func testGoingToTheBackgroundKeepsTheDigits() {
+        type([1, 2])
+        model.forgetUnreadablePin()
+        recheck()
+        type([3])
+        XCTAssertEqual(model.pin, "123")
+    }
+
+    func testAnUnreadablePinRecordIsReadAgainAfterTheBackground() {
+        auth.verification = .storeError
+        type([1, 2, 3, 4])
+        model.forgetUnreadablePin()
+        recheck()
+        XCTAssertTrue(model.isKeypadEnabled)
+    }
+
     func testLeavingTheScreenDiscardsTheEntry() {
         type([1, 2])
         model.discardEntry()

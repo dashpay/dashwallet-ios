@@ -40,14 +40,21 @@ struct LockScreenView: View {
             // reason shows in place of the boxes.
             PinKeypad(
                 isEnabled: viewModel.isKeypadEnabled,
-                repeatsDelete: true,
+                followsFinger: true,
+                // Silent unless the hidden keyboard field below is in use.
+                onTouchDown: { UIDevice.current.playInputClick() },
                 onDigit: viewModel.enter(digit:),
                 onDelete: viewModel.deleteBackward
             )
             .padding(.top, 16)
-            .padding(.bottom, 4)
+            .padding(.horizontal, horizontalMargin)
+            .padding(.bottom, keypadBottomSpace)
             .background(Color("SecondaryBackgroundColor").ignoresSafeArea())
         }
+        // The space under the keypad is measured from the edge of the screen,
+        // and the hidden field's one-point input view moves nothing.
+        .ignoresSafeArea(.container, edges: .bottom)
+        .ignoresSafeArea(.keyboard)
         .background {
             Image("image_bg")
                 .resizable()
@@ -63,6 +70,16 @@ struct LockScreenView: View {
                 .frame(width: 1, height: 1)
                 .accessibilityHidden(true)
         }
+    }
+
+    /// Wider on large iPhones and iPad, as the system's layout margins are.
+    private var horizontalMargin: CGFloat {
+        UIScreen.main.bounds.width >= 414 ? 20 : 16
+    }
+
+    private var keypadBottomSpace: CGFloat {
+        if UIDevice.current.userInterfaceIdiom == .pad { return 58 }
+        return UIDevice.hasHomeIndicator ? 38 : 0
     }
 
     /// The PIN sits in the middle of the area above the keypad — measured
@@ -85,7 +102,7 @@ struct LockScreenView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, horizontalMargin)
     }
 
     private func logo(topInset: CGFloat) -> some View {
@@ -209,6 +226,10 @@ private struct LockScreenHardwareKeyboard: UIViewRepresentable {
 
     func makeUIView(context: Context) -> HardwareNumericKeyboardTextField {
         let field = HardwareNumericKeyboardTextField()
+        // The keypad's key clicks play only while the first responder's input
+        // view asks for them.
+        field.inputView = DWNumberKeyboardInputViewAudioFeedback(
+            frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 1))
         configure(field)
         return field
     }

@@ -144,7 +144,7 @@ final class LockScreenViewController: DWBasePayViewController, NavigationFullscr
     @objc private func applicationDidEnterBackground() {
         viewModel.resetBiometricsAttempt()
         viewModel.stopCheckingAuthState()
-        viewModel.discardEntry()
+        viewModel.forgetUnreadablePin()
     }
 
     // MARK: Quick Receive

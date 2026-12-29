@@ -230,13 +230,19 @@ final class LockScreenViewModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: reset)
     }
 
-    /// The screen went away (Forgot PIN, the app going to the background):
-    /// it comes back with empty boxes, and reads the PIN record afresh.
+    /// The app went to the background: read the PIN record afresh when it
+    /// comes back. The digits typed so far stay.
+    func forgetUnreadablePin() {
+        verificationFoundPinUnreadable = false
+    }
+
+    /// The screen went away (Forgot PIN): it comes back with empty boxes, and
+    /// reads the PIN record afresh.
     func discardEntry() {
         rejectionReset?.cancel()
         rejectionReset = nil
         isRejecting = false
-        verificationFoundPinUnreadable = false
+        forgetUnreadablePin()
         pin = ""
     }
 
