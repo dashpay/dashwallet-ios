@@ -363,8 +363,9 @@ final class TxDetailViewModel: ObservableObject {
         }
         isBusy = true
         let txidWire = model.transaction.txHashData
-        progressMessage = String(localized: "Retrying transfer…",
-                                  comment: "Transaction details: progress message while a stuck balance transfer is retried.")
+        progressMessage = String(
+            localized: "Retrying transfer…",
+            comment: "Transaction details: progress message while a stuck balance transfer is retried.")
         Task { [weak self] in
             // The outcome is shown only after the overlay is down: the retry
             // can run for minutes, and a toast raised underneath it would
@@ -382,7 +383,8 @@ final class TxDetailViewModel: ObservableObject {
                 self?.model.recordRecoveryOutcome(outcome)
                 switch outcome {
                 case .completed:
-                    toast = Toast(style: .success, message: String(localized: "Transfer completed",
+                    toast = Toast(style: .success, message: String(
+                        localized: "Transfer completed",
                         comment: "Transaction details: message after a stuck balance transfer was retried and completed."))
                 case .addedToOwnShielded:
                     // Finished, but to the wallet's own Shielded address: the
@@ -425,8 +427,9 @@ final class TxDetailViewModel: ObservableObject {
             if let toast { self.toast = toast }
             if let failure {
                 self.alert = Alert(
-                    title: String(localized: "Couldn't complete the transfer",
-                                  comment: "Transaction details: alert title when retrying a stuck balance transfer failed; the reason follows as the message."),
+                    title: String(
+                        localized: "Couldn't complete the transfer",
+                        comment: "Transaction details: alert title when retrying a stuck balance transfer failed; the reason follows as the message."),
                     message: failure.localizedDescription)
             }
             // Re-derive the rows either way: even a failed retry can have
@@ -451,8 +454,9 @@ final class TxDetailViewModel: ObservableObject {
         isBusy = true
         holdsScreenForRemoval = true
         let txidWire = model.transaction.txHashData
-        progressMessage = String(localized: "Removing transaction…",
-                                  comment: "Transaction details: progress message while a transaction the network never accepted is removed from the wallet.")
+        progressMessage = String(
+            localized: "Removing transaction…",
+            comment: "Transaction details: progress message while a transaction the network never accepted is removed from the wallet.")
         Task { [weak self] in
             defer {
                 self?.isBusy = false
@@ -468,7 +472,8 @@ final class TxDetailViewModel: ObservableObject {
                 switch outcome {
                 case .rescanArmed:
                     // The row this screen describes no longer exists.
-                    self?.onClose(Toast(style: .success, message: String(localized: "Transaction removed",
+                    self?.onClose(Toast(style: .success, message: String(
+                        localized: "Transaction removed",
                         comment: "Transaction details: message after a transaction the network never accepted was removed from the wallet.")))
                 case .rescanUnavailable:
                     // Never claim the rescan safety net ran when it didn't.

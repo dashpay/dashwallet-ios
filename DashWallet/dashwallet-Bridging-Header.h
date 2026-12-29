@@ -46,11 +46,7 @@ static const bool _SNAPSHOT = 0;
 #import "DWHomeModelStub.h"
 
 //MARK: Backup Wallet
-#import "DWPreviewSeedPhraseViewController.h"
 #import "DWSecureWalletDelegate.h"
-#import "DWPreviewSeedPhraseContentView.h"
-#import "DWPreviewSeedPhraseViewController+DWProtected.h"
-#import "DWVerifySeedPhraseViewController.h"
 
 //MARK: Payment flow
 #import "DWURLParser.h"
@@ -98,9 +94,9 @@ static const bool _SNAPSHOT = 0;
 #endif
 
 //MARK: Seed phrase and utilities
-#import "DWCheckbox.h"
 #import "DWPreviewSeedPhraseModel.h"
 #import "DWSeedPhraseModel.h"
+#import "DWSeedWordModel.h"
 #import "UIImage+Utils.h"
 
 //MARK: Tabbar
@@ -109,7 +105,9 @@ static const bool _SNAPSHOT = 0;
 
 //MARK: Home
 #import "DWHomeModel.h"
-#import "DWRecoverViewController.h"
+#import "DWRecoverAction.h"
+#import "DWRecoverWalletCommand.h"
+#import "DWSecureAllocator.h"
 #import "DWSecureWalletDelegate.h"
 #import "DWBasePayViewController.h"
 #import "DWHomeProtocol.h"
@@ -118,11 +116,9 @@ static const bool _SNAPSHOT = 0;
 #import "UIViewController+DWDisplayError.h"
 #import "DWSharedUIConstants.h"
 #import "DWDashPayReadyProtocol.h"
-#import "DWSetPinViewController.h"
 #import "DWBiometricAuthModel.h"
 #import "DWRecoverModel.h"
 #import "DWPreviewSeedPhraseModel.h"
-#import "DWPreviewSeedPhraseViewController.h"
 #import "DWSecureWalletDelegate.h"
 #if SNAPSHOT
 #endif

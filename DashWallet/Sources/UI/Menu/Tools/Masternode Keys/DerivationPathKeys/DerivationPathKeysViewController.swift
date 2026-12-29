@@ -31,6 +31,13 @@ final class DerivationPathKeysViewController: BaseViewController, NavigationStac
     init(with viewModel: DerivationPathKeysViewModel) {
         self.viewModel = viewModel
         super.init(nibName: nil, bundle: nil)
+
+        // Registered before the view loads, so no resign-active is missed
+        // between the push and `viewDidLoad`.
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(applicationWillResignActive),
+                                               name: UIApplication.willResignActiveNotification,
+                                               object: nil)
     }
 
     required init?(coder: NSCoder) {
@@ -60,11 +67,6 @@ final class DerivationPathKeysViewController: BaseViewController, NavigationStac
             hostingController.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             hostingController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
-
-        NotificationCenter.default.addObserver(self,
-                                               selector: #selector(applicationWillResignActive),
-                                               name: UIApplication.willResignActiveNotification,
-                                               object: nil)
     }
 
     deinit {

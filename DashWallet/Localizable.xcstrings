@@ -30677,6 +30677,17 @@
         }
       }
     },
+    "%lld of %lld digits entered" : {
+      "comment" : "PIN entry, VoiceOver value: progress of the PIN being typed. The first %lld is the number of digits entered so far, the second %lld is the total PIN length.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld digits entered"
+          }
+        }
+      }
+    },
     "%lld receive" : {
       "comment" : "Wallets › Accounts: count of the account's receiving addresses. %lld = the number of addresses. Keep it short.",
       "localizations" : {
@@ -45428,6 +45439,9 @@
     "A payment request can only be paid from Core" : {
       "comment" : "Send › Select source: reason only the Core balance can pay a payment request."
     },
+    "A payment that reached CardsRelay is returned. Don't pay again." : {
+      "comment" : "DashSpend › Gift card details: line under the heading about a cancelled order. CardsRelay is a provider name."
+    },
     "A previous Dash conversion is still confirming. Please wait for it to confirm (about 2–5 minutes) before starting a new one." : {
       "comment" : "Dash DEX swap: error message when the user starts a swap while the previous one is still being confirmed by the network.",
       "localizations" : {
@@ -46222,6 +46236,9 @@
     },
     "A private contact request is paid from your Shielded balance, which has not loaded yet. Try again in a moment." : {
       "comment" : "DashPay › Contacts: error when a private contact request cannot be paid for yet. Shielded = the wallet's private balance."
+    },
+    "A refund is on its way" : {
+      "comment" : "DashSpend › Gift card details: heading of the order state while CardsRelay is sending the Dash payment back."
     },
     "A single wallet's recovery phrase cannot authorize deleting multiple different wallets." : {
       "comment" : "Recover Wallet › wipe shortcut: alert message; the wipe is refused because several wallets are stored on this device.",
@@ -89864,6 +89881,9 @@
         }
       }
     },
+    "Barcode" : {
+      "comment" : "DashSpend › Gift card details: row title, a noun: the text value of a gift card barcode that could not be drawn as a picture."
+    },
     "Base URL of the devnet's quorum-list server. SPV peers and Platform (DAPI) nodes are both auto-discovered from {Quorum URL}/masternodes — no manual peer entry." : {
       "comment" : "Settings › Devnet Settings: help under the Quorum URL field. Keep {Quorum URL} and /masternodes unchanged. SPV, DAPI = technical terms.",
       "localizations" : {
@@ -108392,14 +108412,17 @@
         }
       }
     },
+    "CardsRelay" : {
+      "comment" : "Explore › Where to Spend › Filters › Spending options: option title, a gift card provider name, shown with the subtitle Gift card."
+    },
     "CardsRelay declined this order. Nothing was sent. Please contact support." : {
       "comment" : "DashSpend › Buy gift card screen: error text when CardsRelay refused the order. CardsRelay = the gift card provider."
     },
     "CardsRelay gift card" : {
       "comment" : "Explore Dash: filter summary chip naming the CardsRelay gift card option"
     },
-    "CardsRelay gift cards" : {
-      "comment" : "Explore Dash: title of the filter row that limits merchants to CardsRelay gift cards"
+    "CardsRelay will either accept it or return it to this wallet. Don't send anything more." : {
+      "comment" : "DashSpend › Gift card details: line under the heading about a payment that was too small. CardsRelay is a provider name; it = the payment."
     },
     "Cashier instructions" : {
       "comment" : "DashSpend › Gift card details: row title, what to tell the cashier.",
@@ -136327,7 +136350,7 @@
       }
     },
     "Contact Support" : {
-      "comment" : "DashSpend › Buy gift card screen: button, a verb phrase: write a message to the support team.\nDashSpend › Buy gift card screen: title of the dialog that shows the support email address when no email app can open.\nWallet preparation › Help: button, a verb phrase: write a message to the support team.",
+      "comment" : "DashSpend › Buy gift card screen: button, a verb phrase: write a message to the support team.\nDashSpend › Buy gift card screen: title of the dialog that shows the support email address when no email app can open.\nDashSpend › Gift card details: row title, a verb phrase: write to the support team about this purchase.\nWallet preparation › Help: button, a verb phrase: write a message to the support team.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -136588,6 +136611,12 @@
           }
         }
       }
+    },
+    "Contact Support for help." : {
+      "comment" : "DashSpend › Gift card details: line under the heading about a rejected order. Contact Support is a verb phrase."
+    },
+    "Contact Support if it stays like this." : {
+      "comment" : "DashSpend › Gift card details: second line under the heading about a purchase that cannot be shown. Contact Support is a verb phrase."
     },
     "Contacts" : {
       "comment" : "Main tab bar label and the Contacts screen title: the user's DashPay contacts, a noun. Keep it short: a tab bar label.",
@@ -140839,6 +140868,9 @@
           }
         }
       }
+    },
+    "Copy %@" : {
+      "comment" : "DashSpend › Gift card details: VoiceOver label of the copy button next to a row, a verb. %@ = the row's title, such as Card number."
     },
     "Copy address" : {
       "comment" : "Accessibility: copies the address shown next to the button\nAccessibility: copies the receive address\nDashSpend: copies the support email"
@@ -163086,6 +163118,9 @@
         }
       }
     },
+    "CTX" : {
+      "comment" : "Explore › Where to Spend › Filters › Spending options: option title, a gift card provider name, shown with the subtitle Gift card."
+    },
     "CTX gift card" : {
       "comment" : "Explore › Where to Spend: applied filter shown under Filtered by, merchants paid with CTX gift cards. CTX is a provider name.",
       "localizations" : {
@@ -163351,6 +163386,7 @@
     },
     "CTX gift cards" : {
       "comment" : "Explore › Where to Spend › Filters › Spending options: option, merchants paid with gift cards from CTX, a provider name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171246,6 +171282,9 @@
         }
       }
     },
+    "Dash. Your money, your way." : {
+      "comment" : "Wallet setup screen, VoiceOver label of the Dash logo and tagline shown at the top."
+    },
     "DashConnect cannot publish from this wallet: the app runtime is on %@, which does not match the network DashConnect is configured for." : {
       "comment" : "DashConnect: error message when the wallet runs on another Dash network than DashConnect. %@ = a network name (e.g. Testnet).",
       "localizations" : {
@@ -178351,6 +178390,9 @@
           }
         }
       }
+    },
+    "Delete" : {
+      "comment" : "PIN entry number keyboard, VoiceOver label of the key that deletes the last digit typed."
     },
     "Delete All" : {
       "comment" : "Alert about wallets stored on this device: destructive button, a verb phrase: delete every wallet stored on this device.",
@@ -203180,6 +203222,9 @@
           }
         }
       }
+    },
+    "Enter the sentence exactly as support gave it to you." : {
+      "comment" : "Lock screen › Wipe All Wallets: alert message when the typed support sentence does not match."
     },
     "Enter verification code" : {
       "comment" : "DashSpend › Sign-in screen: screen title when the user types the one-time code sent by email.",
@@ -236456,7 +236501,7 @@
       }
     },
     "Gift card" : {
-      "comment" : "Explore › Merchants list: VoiceOver label of the icon showing that the merchant is paid with a gift card.\nHome › Filter transactions sheet: option that shows gift card purchases made with DashSpend. Noun.",
+      "comment" : "Explore › Merchants list: VoiceOver label of the icon showing that the merchant is paid with a gift card.\nExplore › Where to Spend › Filters › Spending options: subtitle under a gift card provider name, saying the provider sells gift cards.\nHome › Filter transactions sheet: option that shows gift card purchases made with DashSpend. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -237244,6 +237289,9 @@
           }
         }
       }
+    },
+    "Gift card barcode" : {
+      "comment" : "DashSpend › Gift card details: VoiceOver label of the picture of the gift card's barcode."
     },
     "Gift card details are unavailable. Please contact support." : {
       "comment" : "DashSpend › Gift card details: error message when the provider sent no card details for the order.",
@@ -238455,6 +238503,9 @@
           }
         }
       }
+    },
+    "Gift card refund · %@" : {
+      "comment" : "Transaction list: title of an incoming payment that is the refund of a gift card order. %@ = the merchant's name."
     },
     "Gift card total" : {
       "comment" : "DashSpend › Confirm purchase sheet: row title, the value of the gift cards before the discount.",
@@ -273296,6 +273347,9 @@
         }
       }
     },
+    "It could not be determined whether the wallet is still stored on this device." : {
+      "comment" : "Delete wallet: alert message under 'Couldn’t Delete Wallet' when the app cannot tell whether the deletion happened."
+    },
     "It could take up to 10 minutes to transfer Dash from Coinbase to Dash Wallet on this device" : {
       "comment" : "Coinbase › Transfer Dash: message on the success screen after Dash was sent from Coinbase to this wallet.",
       "localizations" : {
@@ -273558,6 +273612,9 @@
           }
         }
       }
+    },
+    "It expired before your payment was received. If the payment reaches CardsRelay, they will complete the order or return your Dash. Don't pay again." : {
+      "comment" : "DashSpend › Gift card details: line under the heading about an expired order. CardsRelay is a provider name; they = CardsRelay."
     },
     "It has no masternode voting-key account." : {
       "comment" : "Username voting: subtitle of a message. It = this wallet; voting-key account = the wallet part that holds voting keys.",
@@ -365091,6 +365148,9 @@
     "Open the link" : {
       "comment" : "DashSpend › Gift card details › How to use: step title for a gift card redeemed through a web link."
     },
+    "Open the transaction's details and tap %@ to change it." : {
+      "comment" : "Reclassify transactions: where to change the tax category screen. %@ is the title of the Tax Category row on the transaction details screen, already translated."
+    },
     "Open Wallets" : {
       "comment" : "Security › Multiple Wallets Found alert: button that opens the Wallets screen. Wallets is the name of that screen.",
       "localizations" : {
@@ -379618,6 +379678,9 @@
     "Payment request" : {
       "comment" : "Send › Enter amount: caption of the destination, a payment request opened from a link or scan. Noun."
     },
+    "Payment returned" : {
+      "comment" : "DashSpend › Gift card details: heading of the order state after the Dash payment was returned to the wallet. Returned is a past participle."
+    },
     "Payment URI unavailable" : {
       "comment" : "DashSpend › PiggyCards: error message when the provider sent no payment link for the order. URI = a payment link.",
       "localizations" : {
@@ -385937,8 +386000,12 @@
         }
       }
     },
+    "Piggy Cards" : {
+      "comment" : "Explore › Where to Spend › Filters › Spending options: option title, a gift card provider name, shown with the subtitle Gift card."
+    },
     "Piggy Cards gift cards" : {
       "comment" : "Explore › Where to Spend › Filters › Spending options: option, merchants paid with gift cards from PiggyCards, a provider name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -425537,6 +425604,12 @@
     "Redeem gift card" : {
       "comment" : "DashSpend › Gift card details: button, a verb phrase: open the web page where the gift card is claimed."
     },
+    "Redeem link" : {
+      "comment" : "DashSpend › Gift card details: row title, a noun: the web address where the gift card is claimed, shown as text because it cannot be opened."
+    },
+    "Redeem page" : {
+      "comment" : "DashSpend › Gift card details: row title, a noun: the web page where the gift card is claimed."
+    },
     "Refresh" : {
       "comment" : "Masternodes › Node status: VoiceOver label of the button that asks the evonode for its status again. A verb.\nMasternodes › node details: button, a verb: load the claimable balance again.\nMenu › Identities: VoiceOver label of the button that reloads the identities. A verb.",
       "localizations" : {
@@ -427641,6 +427714,9 @@
         }
       }
     },
+    "Refund transaction ID" : {
+      "comment" : "DashSpend › Gift card details: row title, a noun: the identifier of the Dash transaction that returned the payment."
+    },
     "Refunded" : {
       "comment" : "Home › transaction list / details: status of a Dash DEX swap whose coins were returned to the user. Adjective (past participle).",
       "localizations" : {
@@ -427903,6 +427979,9 @@
           }
         }
       }
+    },
+    "Refunded amount" : {
+      "comment" : "DashSpend › Gift card details: row title, a noun: the amount of Dash returned to the wallet for a refunded order."
     },
     "Refused" : {
       "comment" : "DashConnect: status of a request the wallet turned down",
@@ -447532,6 +447611,9 @@
         }
       }
     },
+    "Restoring your wallet…" : {
+      "comment" : "Wallet setup screen: progress text shown under a spinner while the wallet is restored from the recovery phrase."
+    },
     "Restricted" : {
       "comment" : "Explore › Where to Spend › Filters: status of the location permission, an adjective: blocked by device limits such as parental controls.",
       "localizations" : {
@@ -456484,7 +456566,7 @@
       }
     },
     "Screenshot detected. New recovery phrase:" : {
-      "comment" : "Back up wallet › recovery phrase screen: error title after the user took a screenshot; a new recovery phrase is shown below it.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -461744,8 +461826,7 @@
       }
     },
     "See card details" : {
-      "comment" : "DashSpend",
-      "extractionState" : "stale",
+      "comment" : "DashSpend › Gift card details: button, a verb phrase: open the redeem web page that shows the gift card's details.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -488886,8 +488967,14 @@
         }
       }
     },
+    "Sign in to CardsRelay on the merchant's screen to see your card." : {
+      "comment" : "DashSpend › Gift card details: text shown when the user is signed out of CardsRelay. CardsRelay is a provider name; the merchant's screen is the screen of the store."
+    },
     "Sign in to DashSpend and reopen this purchase to see your gift card." : {
       "comment" : "DashSpend › Gift card details: text shown instead of the gift card when the user is signed out of the provider. DashSpend is a feature name."
+    },
+    "Sign in with the email you bought it with." : {
+      "comment" : "DashSpend › Gift card details: second line under the heading about another account. Sign in is a verb phrase; the email is the sign-in address of the account."
     },
     "Signed with" : {
       "comment" : "Masternodes › Withdraw › confirmation: row title; the value is the key that signs the withdrawal (owner key or payout address key).",
@@ -518677,6 +518764,15 @@
         }
       }
     },
+    "Tell the cashier that you'd like to pay with a gift card and share the card number." : {
+      "comment" : "DashSpend › Gift card details: in-store instruction for a card with a number and no barcode."
+    },
+    "Tell the cashier that you'd like to pay with a gift card and show the barcode and share the pin." : {
+      "comment" : "DashSpend › Gift card details: in-store instruction for a card with a barcode and a PIN. Pin = the card's PIN code."
+    },
+    "Tell the cashier that you'd like to pay with a gift card and show the barcode." : {
+      "comment" : "DashSpend › Gift card details: in-store instruction for a card with a barcode and no PIN."
+    },
     "Temporarily unavailable" : {
       "comment" : "Explore › Where to Spend › Merchant details: status of a gift card provider that cannot sell cards right now.",
       "localizations" : {
@@ -547955,6 +548051,9 @@
         }
       }
     },
+    "The payment was too small" : {
+      "comment" : "DashSpend › Gift card details: heading of the order state when the Dash payment was smaller than the price of the card."
+    },
     "The payment's recipient could not be read yet. Nothing was sent. Try again in a moment." : {
       "comment" : "Finishing a Core payment to a Platform address stopped before it started"
     },
@@ -554271,6 +554370,9 @@
           }
         }
       }
+    },
+    "The text doesn't match" : {
+      "comment" : "Lock screen › Wipe All Wallets: alert title when the typed support sentence does not match."
     },
     "The transaction was deleted from this device. Reloading the wallet didn't finish, so the wallet is stopped and the rescan that double-checks the blockchain never ran.\n\nRestart the wallet — reopen the app, or tap Sync Now in Sync Info — and then run Rescan Filters in Core Sync Status. Restarting alone does not repeat the rescan." : {
       "comment" : "Remove never-accepted transaction: both recovery steps after a failed runtime reload",
@@ -564122,7 +564224,7 @@
       }
     },
     "The wallet recovery phrase is invalid. Please try again." : {
-      "comment" : "Settings › Security › Wallets: error when the wallet's recovery phrase (the secret list of words) is not valid.",
+      "comment" : "Back up wallet › Verify recovery phrase: error shown instead of the word buttons when the stored recovery phrase is not valid.\nSettings › Security › Wallets: error when the wallet's recovery phrase (the secret list of words) is not valid.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -564649,6 +564751,12 @@
     },
     "The wallet's data about the shared privacy pool was out of date." : {
       "comment" : "Platform refusal of a Shielded transfer: it was built on an old state of the pool"
+    },
+    "The wallet's recovery phrase was deleted from this device, but some of the wallet's data could not be cleared." : {
+      "comment" : "Delete wallet: alert message under 'Couldn’t Delete Wallet' when only part of the wallet's data was removed."
+    },
+    "The wallets stored on this device could not be read, so the recovery phrase could not be checked. Please try again." : {
+      "comment" : "Recover Wallet › wipe: alert message when the stored wallets cannot be read to check the entered recovery phrase."
     },
     "The wallets stored on this device could not be verified. Nothing was deleted. Please try again." : {
       "comment" : "Delete all wallets: alert message when the stored wallets could not be checked, so nothing was deleted.",
@@ -569144,6 +569252,9 @@
           }
         }
       }
+    },
+    "This account doesn't have this purchase" : {
+      "comment" : "DashSpend › Gift card details: heading shown when the signed-in CardsRelay account is not the one that bought this gift card."
     },
     "This account is no longer in the wallet's store." : {
       "comment" : "Wallets › account details: text under Account Not Found.",
@@ -578366,6 +578477,9 @@
         }
       }
     },
+    "This is taking longer than usual." : {
+      "comment" : "DashSpend › Gift card details: line under the on its way heading when the card takes longer than expected to arrive."
+    },
     "This is the Dash on your wallet's home screen – the balance you can send to anyone." : {
       "comment" : "DashConnect: what spendable Dash is",
       "localizations" : {
@@ -585217,6 +585331,15 @@
         }
       }
     },
+    "This order expired" : {
+      "comment" : "DashSpend › Gift card details: heading of the order state when the order ran out of time before it was paid."
+    },
+    "This order was cancelled" : {
+      "comment" : "DashSpend › Gift card details: heading of the order state when the order was cancelled."
+    },
+    "This order was rejected" : {
+      "comment" : "DashSpend › Gift card details: heading of the order state when CardsRelay turned the order down."
+    },
     "This page could not be loaded." : {
       "comment" : "DashSpend › Redeem gift card web page: error message when the page did not open."
     },
@@ -586924,6 +587047,9 @@
           }
         }
       }
+    },
+    "This purchase can't be shown right now" : {
+      "comment" : "DashSpend › Gift card details: heading when the stored purchase cannot be read. The purchase is a bought gift card."
     },
     "This QR code is a Dash payment request." : {
       "comment" : "QR scanner: message shown after scanning a Dash payment request, above the 'Open Send' button."
@@ -621583,7 +621709,7 @@
       }
     },
     "Try Again" : {
-      "comment" : "DashPay › Add contact: button, a verb: start over with a contact request that was not sent.\nWallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
+      "comment" : "Button, a verb phrase: retry the failed wallet restore. Shown in the alert that reports a failed recovery.\nDashPay › Add contact: button, a verb: start over with a contact request that was not sent.\nWallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -682777,6 +682903,17 @@
         }
       }
     },
+    "Word %lld of %lld: %@" : {
+      "comment" : "Recovery phrase screen, VoiceOver label of one word. The first %lld is the word's position in the phrase, the second %lld is the total number of words, %@ is the recovery word itself.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Word %1$lld of %2$lld: %3$@"
+          }
+        }
+      }
+    },
     "Works with every Dash wallet, exchange, and merchant" : {
       "comment" : "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Pros list (an advantage).",
       "localizations" : {
@@ -716452,6 +716589,12 @@
           }
         }
       }
+    },
+    "Your payment is being returned to this wallet." : {
+      "comment" : "DashSpend › Gift card details: line under the heading about a refund that is on its way."
+    },
+    "Your payment was returned to this wallet." : {
+      "comment" : "DashSpend › Gift card details: line under the heading about a payment that was returned."
     },
     "Your payment was sent, but the network has not confirmed it yet." : {
       "comment" : "Send › Payment request: message when the payment was sent but the Dash network has not confirmed it yet.",

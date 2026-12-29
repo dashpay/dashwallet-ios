@@ -44,7 +44,7 @@ final class CapturingLogger: DDAbstractLogger, @unchecked Sendable {
     }
 
     @objc(logMessage:)
-    func log(message logMessage: DDLogMessage) {
+    override func log(message logMessage: DDLogMessage) {
         guard marker.isEmpty || logMessage.message.contains(marker) else { return }
         lock.lock()
         captured.append(logMessage.flag)

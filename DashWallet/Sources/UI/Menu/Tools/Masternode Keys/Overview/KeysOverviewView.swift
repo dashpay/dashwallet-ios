@@ -19,60 +19,62 @@
 //  limitations under the License.
 //
 
+import DashUIKit
 import SwiftUI
 import UIKit
 
 // MARK: - KeysOverviewContentView
 
 struct KeysOverviewContentView: View {
-    @StateObject private var viewModel = KeysOverviewViewModel()
-    /// Weak: this page sits in `navigationController`'s own stack.
-    private weak var navigationController: UINavigationController?
+    @StateObject private var viewModel: KeysOverviewViewModel
+    let onBack: () -> Void
+    let onOpenKey: (MNKey) -> Void
 
-    init(navigationController: UINavigationController? = nil) {
-        self.navigationController = navigationController
+    @MainActor
+    init(viewModel: @escaping @MainActor () -> KeysOverviewViewModel = { KeysOverviewViewModel() },
+         onBack: @escaping () -> Void,
+         onOpenKey: @escaping (MNKey) -> Void) {
+        _viewModel = StateObject(wrappedValue: viewModel())
+        self.onBack = onBack
+        self.onOpenKey = onOpenKey
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                // Title
-                Text(String(localized: "Masternode keys", comment: "Menu › Tools › Masternode Keychain: screen title; the screen lists the wallet's masternode key types."))
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(Color(uiColor: .dw_label()))
-                    .padding(.horizontal, 20)
+        VStack(spacing: 0) {
+            DashUIKit.NavigationBar(leading: {
+                DashUIKit.NavigationBarElement.back.localizedButton(action: onBack)
+            })
 
-                // Keys list container
-                VStack(spacing: kMenuVGap) {
-                    ForEach(viewModel.items) { item in
-                        KeyItemButton(item: item) {
-                            handleItemTap(item.key)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    // Title
+                    Text(String(localized: "Masternode keys", comment: "Menu › Tools › Masternode Keychain: screen title; the screen lists the wallet's masternode key types."))
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundColor(Color(uiColor: .dw_label()))
+                        .padding(.horizontal, 20)
+
+                    // Keys list container
+                    VStack(spacing: kMenuVGap) {
+                        ForEach(viewModel.items) { item in
+                            KeyItemButton(item: item) {
+                                Task {
+                                    if await viewModel.authorizeKeyAccess() {
+                                        onOpenKey(item.key)
+                                    }
+                                }
+                            }
                         }
                     }
+                    .padding(kMenuPadding)
+                    .background(Color(uiColor: .dw_background()))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .padding(.horizontal, 20)
                 }
-                .padding(kMenuPadding)
-                .background(Color(uiColor: .dw_background()))
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .padding(.horizontal, 20)
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        .background(Color(uiColor: .dw_secondaryBackground()))
-    }
-
-    private func handleItemTap(_ item: MNKey) {
-        AuthenticationService.shared.authenticate(
-            withPrompt: nil,
-            usingBiometricAuthentication: false,
-            alertIfLockout: true
-        ) { [weak navigationController] authenticated, _, _ in
-            guard authenticated else { return }
-
-            DispatchQueue.main.async {
-                let vc = DerivationPathKeysViewController(with: item)
-                navigationController?.pushViewController(vc, animated: true)
+                .padding(.top, 10)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
+        .background(Color(uiColor: .dw_secondaryBackground()).ignoresSafeArea())
     }
 }
 
@@ -136,18 +138,76 @@ class KeysOverviewViewModel: ObservableObject {
 
     @Published var items: [Item] = []
 
-    init() {
+    private let authenticate: @MainActor () async -> AuthenticationGate.Outcome
+    private let isAppActive: @MainActor () -> Bool
+    private var isAuthorizing = false
+
+    /// The keys are private material, so a key list opens only after the PIN,
+    /// and only while the app is active: a list pushed later would miss the
+    /// resign-active notification that closes it.
+    ///
+    /// A tap is refused while the previous request is unresolved, so prompts
+    /// never stack. A prompt dismissed from outside leaves its request
+    /// unresolved until the shared gate's timeout.
+    func authorizeKeyAccess() async -> Bool {
+        guard !isAuthorizing else {
+            DWLogger.log("Masternode keys: tap refused, a PIN request is pending")
+            return false
+        }
+        isAuthorizing = true
+        defer { isAuthorizing = false }
+
+        let outcome = await authenticate()
+        DWLogger.log("Masternode keys: PIN request ended \(outcome)")
+        switch outcome {
+        case .ok:
+            guard isAppActive() else {
+                DWLogger.log("Masternode keys: list not opened, the app is not active")
+                return false
+            }
+            return true
+        case .cancelled, .failed, .timedOut:
+            return false
+        }
+    }
+
+    convenience init() {
         let usage = MasternodeKeyUsage.resolve()
-        items = MNKey.allCases.map { key in
+        self.init(items: MNKey.allCases.map { key in
             Item(key: key,
                  keyCount: max(usage.firstUnusedIndex(for: key), 1),
                  usedCount: usage.usedCount(for: key))
-        }
+        })
+    }
+
+    init(items: [Item],
+         authenticate: @escaping @MainActor () async -> AuthenticationGate.Outcome = {
+             await AuthenticationGate.authenticate(biometric: false)
+         },
+         isAppActive: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }) {
+        self.items = items
+        self.authenticate = authenticate
+        self.isAppActive = isAppActive
     }
 }
 
 // MARK: - Preview
 
-#Preview {
-    KeysOverviewContentView()
+@MainActor
+private func previewViewModel(keyCount: Int, usedCount: Int) -> KeysOverviewViewModel {
+    KeysOverviewViewModel(items: MNKey.allCases.map {
+        KeysOverviewViewModel.Item(key: $0, keyCount: keyCount, usedCount: usedCount)
+    }, authenticate: { .cancelled })
+}
+
+#Preview("No keys used") {
+    KeysOverviewContentView(viewModel: { previewViewModel(keyCount: 1, usedCount: 0) }, onBack: {}, onOpenKey: { _ in })
+}
+
+#Preview("Keys in use") {
+    KeysOverviewContentView(viewModel: { previewViewModel(keyCount: 4, usedCount: 3) }, onBack: {}, onOpenKey: { _ in })
+}
+
+#Preview("Large counts") {
+    KeysOverviewContentView(viewModel: { previewViewModel(keyCount: 100_000, usedCount: 99_999) }, onBack: {}, onOpenKey: { _ in })
 }

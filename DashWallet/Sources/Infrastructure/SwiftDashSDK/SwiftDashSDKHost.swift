@@ -581,7 +581,7 @@ final class SwiftDashSDKHost {
     /// False for an empty normalized phrase or an empty wallet set —
     /// `allSatisfy` on `[]` is vacuously true, and a walletless install must
     /// never authorize a wipe. Throws when enumeration or any individual
-    /// mnemonic read fails. Consumers: `canWipeWithPhrase` and the
+    /// mnemonic read fails. Consumers: `storedWalletsMatch` and the
     /// Wallets-screen reset routing.
     nonisolated static func allStoredMnemonicsMatch(phrase: String) throws -> Bool {
         try allMnemonicsMatch(phrase: phrase, in: strictlyPersistedMnemonics())
@@ -948,6 +948,23 @@ final class SwiftDashSDKHost {
         case alreadyExists(walletId: Data)
     }
 
+    /// The networks a create or import starting on `currentNetwork` makes a
+    /// wallet for, the running network first.
+    nonisolated static func provisionedNetworks(startingFrom currentNetwork: Network) throws -> [Network] {
+        // Mainnet and testnet mirror each other (unchanged). Devnet and the
+        // local network each provision ONLY themselves: a wallet there must
+        // never cause a mainnet/testnet wallet row to be created, and
+        // mainnet/testnet creation must never start mirroring to them.
+        switch currentNetwork {
+        case .mainnet:
+            return [.mainnet, .testnet]
+        case .testnet:
+            return [.testnet, .mainnet]
+        case .devnet, .regtest:
+            return [currentNetwork]
+        }
+    }
+
     /// Networks that still need a persisted representation for a logical
     /// wallet, ordered so the running network is created first. Keeping this
     /// decision pure makes the cross-network add behavior regression-testable
@@ -957,19 +974,7 @@ final class SwiftDashSDKHost {
         persistedWalletIds: Set<Data>,
         currentNetwork: Network
     ) throws -> [Network] {
-        // Mainnet and testnet mirror each other (unchanged). Devnet and the
-        // local network each provision ONLY themselves: a wallet there must
-        // never cause a mainnet/testnet wallet row to be created, and
-        // mainnet/testnet creation must never start mirroring to them.
-        let candidates: [Network]
-        switch currentNetwork {
-        case .mainnet:
-            candidates = [.mainnet, .testnet]
-        case .testnet:
-            candidates = [.testnet, .mainnet]
-        case .devnet, .regtest:
-            candidates = [currentNetwork]
-        }
+        let candidates = try provisionedNetworks(startingFrom: currentNetwork)
 
         let walletIds = try SwiftDashSDKStoredWalletNetworkResolver.walletIds(for: mnemonic)
         return candidates.filter { network in

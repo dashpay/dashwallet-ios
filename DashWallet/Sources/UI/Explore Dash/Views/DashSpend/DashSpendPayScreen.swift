@@ -284,7 +284,7 @@ struct DashSpendPayScreen: View {
             CardsRelaySupportAddressDialog(
                 onCopy: {
                     showsSupportAddress = false
-                    copySupportAddress()
+                    CardsRelaySupportAddressDialog.copyAddress()
                     closeIfSignedOutOfCardsRelay()
                 },
                 onClose: {
@@ -373,13 +373,6 @@ struct DashSpendPayScreen: View {
     private func closeIfSignedOutOfCardsRelay() {
         guard viewModel.closesAfterStoppedPurchase else { return }
         presentationMode.wrappedValue.dismiss()
-    }
-
-    private func copySupportAddress() {
-        UIPasteboard.general.string = CardsRelaySupportDraft.supportEmail
-        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?
-            .rootViewController?.topController().view
-            .dw_showInfoHUD(withText: String(localized: "Copied", comment: "DashSpend › Buy gift card screen: toast after the support email address was copied. Copied is a past participle."))
     }
 
     private func showPurchaseError(_ error: Error) {
@@ -502,30 +495,6 @@ private struct CardsRelayPurchaseFailedDialog: View {
                 String(localized: "Contact Support", comment: "DashSpend › Buy gift card screen: button, a verb phrase: write a message to the support team.")
             },
             negativeButtonAction: dialog.support.map { draft in { onContactSupport(draft) } }
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.dash.backgroundOverlay)
-        .edgesIgnoringSafeArea(.all)
-    }
-}
-
-/// SCR-10: the support address, for a device that cannot open an email draft.
-private struct CardsRelaySupportAddressDialog: View {
-    let onCopy: () -> Void
-    let onClose: () -> Void
-
-    var body: some View {
-        LegacyModalDialog(
-            style: .warning,
-            icon: .system("exclamationmark.triangle.fill"),
-            heading: String(localized: "Contact Support", comment: "DashSpend › Buy gift card screen: title of the dialog that shows the support email address when no email app can open."),
-            textBlock1: String(
-                localized: "Your device can't open an email draft. Write to \(CardsRelaySupportDraft.supportEmail).",
-                comment: "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the support email address."),
-            positiveButtonText: String(localized: "Copy address", comment: "DashSpend: copies the support email"),
-            positiveButtonAction: onCopy,
-            negativeButtonText: String(localized: "Close", comment: "DashSpend › Buy gift card screen: button that closes the dialog, a verb."),
-            negativeButtonAction: onClose
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.dash.backgroundOverlay)
