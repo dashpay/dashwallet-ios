@@ -31,7 +31,7 @@ and AC-02 needs a third provider option.
 1. **One set of offered providers** computed once per query from build flag, region and network, read by the SQL
    visibility clause, the enrichment's row selection and the merchant details; the filter's options come from the
    same provider list.
-2. **CardsRelay clauses beside the PiggyCards ones** — keep today's clauses verbatim, add a mainnet CardsRelay-only
+2. **CardsRelay clauses beside the PiggyCards ones** — keep today's clauses verbatim, add a CardsRelay-only
    exclusion and a «PiggyCards + CardsRelay while restricted» exclusion, and a third boolean in the filter.
 3. **Filter each fetched page in Swift** by the offered set, leaving the SQL as it is.
 

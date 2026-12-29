@@ -470,8 +470,7 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
 
     /// Renews the CardsRelay session when the CardsRelay row is shown and can be chosen: shown means the opening's
     /// offered snapshot has CardsRelay (testnet and mainnet), so no other network read is needed. The repository
-    /// answers
-    /// from the stored session. Only a session that ended shows the session-expired dialog, and not when a sign-out started
+    /// answers from the stored session. Only a session that ended shows the session-expired dialog, and not when a sign-out started
     /// during the check; the other outcomes keep the session and show nothing.
     func checkCardsRelaySession() async {
         guard sortedProviders.contains(.cardsRelay), isChoosable(.cardsRelay) else { return }

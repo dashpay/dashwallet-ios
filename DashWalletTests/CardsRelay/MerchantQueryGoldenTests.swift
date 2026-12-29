@@ -239,8 +239,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
     }
 
     /// Testnet and mainnet: every recorded literal as is (develop's rules; CardsRelay is offered there). Devnet: the
-    /// recorded
-    /// list minus AC-10's hidden ids, order otherwise preserved.
+    /// recorded list minus AC-10's hidden ids, order otherwise preserved.
     private func assertGolden(segment: Segment, restricted: Bool) throws {
         self.restricted = restricted
 
@@ -309,8 +308,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
     }
 
     /// Testnet and mainnet, with CardsRelay checked. Ids are the merchants that may appear; the order and the segment
-    /// come
-    /// from the «nil» list, and PiggyCards-restricted merchants are already absent from it.
+    /// come from the «nil» list, and PiggyCards-restricted merchants are already absent from it.
     private static let everyGiftCardMerchant: Set<String> = [
         "ctx-only", "piggy-only", "ctx-piggy", "cr-only", "ctx-cr", "piggy-cr", "no-provider", "unknown-provider",
         "ctx-disabled",
