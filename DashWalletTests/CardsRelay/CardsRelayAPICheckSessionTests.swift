@@ -145,15 +145,13 @@ final class CardsRelayAPICheckSessionTests: XCTestCase {
 
     // MARK: - Local checks
 
-    func testNotTestnetThrowsNotAvailableAndSendsNothing() async throws {
-        for network in [WalletEnvironment.NetworkKind.mainnet, .devnet] {
-            try await store.save(CardsRelaySessionPair(accessToken: expiredJWT, refreshToken: "test-refresh-9"),
-                                 for: key(network))
-            let api = makeAPI(network: network)
-            await assertThrows(.notAvailableOnNetwork) { _ = try await api.checkSession() }
-            let kept = try await store.load(key(network))
-            XCTAssertNotNil(kept, "no session is ended")
-        }
+    func testDevnetThrowsNotAvailableAndSendsNothing() async throws {
+        try await store.save(CardsRelaySessionPair(accessToken: expiredJWT, refreshToken: "test-refresh-9"),
+                             for: key(.devnet))
+        let api = makeAPI(network: .devnet)
+        await assertThrows(.notAvailableOnNetwork) { _ = try await api.checkSession() }
+        let kept = try await store.load(key(.devnet))
+        XCTAssertNotNil(kept, "no session is ended")
         assertNoRequest()
     }
 

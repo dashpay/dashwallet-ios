@@ -475,32 +475,38 @@ final class CardsRelayAPISignInTests: XCTestCase {
 
     // MARK: - AC-24 network first
 
-    func testNonTestnetNetworksRefuseEveryCallBeforeAnyRequest() async throws {
-        for network in [WalletEnvironment.NetworkKind.mainnet, .devnet] {
-            recorder = LogRecorder()
-            try await store.save(CardsRelaySessionPair(accessToken: "test-access-9", refreshToken: "test-refresh-9"),
-                                 for: key(network))
-            let api = makeAPI(network: network)
-            await assertThrows(.notAvailableOnNetwork) { _ = try await api.sendLoginCode(email: email) }
-            await assertThrows(.notAvailableOnNetwork) {
-                try await api.verifyLoginCode(code, email: email, expecting: key())
-            }
-            await assertThrows(.notAvailableOnNetwork) { _ = try await api.merchant(id: "demo-product-fixed") }
-            assertNoRequest()
-            XCTAssertEqual(recorder.lines.count, 3, "one log line per call")
-            XCTAssertTrue(recorder.lines.allSatisfy { $0.contains("outcome=notAvailableOnNetwork") })
-            let kept = try await store.load(key(network))
-            XCTAssertNotNil(kept, "no session is ended")
+    func testDevnetRefusesEveryCallBeforeAnyRequest() async throws {
+        try await store.save(CardsRelaySessionPair(accessToken: "test-access-9", refreshToken: "test-refresh-9"),
+                             for: key(.devnet))
+        let api = makeAPI(network: .devnet)
+        await assertThrows(.notAvailableOnNetwork) { _ = try await api.sendLoginCode(email: email) }
+        await assertThrows(.notAvailableOnNetwork) {
+            try await api.verifyLoginCode(code, email: email, expecting: key())
         }
+        await assertThrows(.notAvailableOnNetwork) { _ = try await api.merchant(id: "demo-product-fixed") }
+        assertNoRequest()
+        XCTAssertEqual(recorder.lines.count, 3, "one log line per call")
+        XCTAssertTrue(recorder.lines.allSatisfy { $0.contains("outcome=notAvailableOnNetwork") })
+        let kept = try await store.load(key(.devnet))
+        XCTAssertNotNil(kept, "no session is ended")
+    }
+
+    func testMainnetCallsGoToTheProductionServerWithTheSameClientId() async throws {
+        CardsRelayStubURLProtocol.stub(path: "/merchants/demo-product-fixed", status: 200, body: Fixtures.fixedMerchant)
+        _ = try await makeAPI(network: .mainnet).merchant(id: "demo-product-fixed")
+        let request = try XCTUnwrap(CardsRelayStubURLProtocol.requests.first)
+        XCTAssertEqual(request.url.host, "api.cardsrelay.com")
+        XCTAssertEqual(request.headers["X-Client-Id"], "dcg_ios")
+        assertOneLine(["call=merchant", "network=mainnet", "outcome=success"])
     }
 
     func testNetworkIsCheckedBeforeInputAndSession() async {
-        let api = makeAPI(network: .mainnet, walletId: nil)
+        let api = makeAPI(network: .devnet, walletId: nil)
         await assertThrows(.notAvailableOnNetwork) {
             try await api.verifyLoginCode("12a", email: email, expecting: key())
         }
         assertNoRequest()
-        assertOneLine(["call=verifyLoginCode", "network=mainnet", "outcome=notAvailableOnNetwork", "kind=refusal"])
+        assertOneLine(["call=verifyLoginCode", "network=devnet", "outcome=notAvailableOnNetwork", "kind=refusal"])
     }
 
     // MARK: - AC-12 / AC-13 merchant
@@ -623,8 +629,8 @@ final class CardsRelayAPISignInTests: XCTestCase {
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.map(\.path), ids.map { "/merchants/\($0)" })
     }
 
-    func testMerchantBadIdOnMainnetIsNotAvailableOnNetwork() async {
-        let api = makeAPI(network: .mainnet)
+    func testMerchantBadIdOnDevnetIsNotAvailableOnNetwork() async {
+        let api = makeAPI(network: .devnet)
         await assertThrows(.notAvailableOnNetwork) { _ = try await api.merchant(id: "a/b") }
         assertNoRequest()
     }

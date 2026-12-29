@@ -21,7 +21,7 @@ import Foundation
 
 struct CoinbaseEntryPointItem: IntegrationEntryPointItem {
     let type: IntegrationItemType
-    static let supportedCases = [.buyDash, /*.convertCrypto,*/ .transferDash].map { CoinbaseEntryPointItem(type: $0) }
+    static let supportedCases = [.buyDash, .transferDash].map { CoinbaseEntryPointItem(type: $0) }
 
     var title: String { type.title }
     var icon: String { type.icon }
@@ -34,8 +34,6 @@ struct CoinbaseEntryPointItem: IntegrationEntryPointItem {
             return String(localized: "Receive directly into Dash Wallet", comment: "Coinbase and Uphold screens: subtitle of Buy Dash; the Dash arrives in this wallet.")
         case .sellDash:
             return String(localized: "Receive directly into Coinbase", comment: "Coinbase screen: subtitle of Sell Dash; the money goes into the Coinbase account.")
-//        case .convertCrypto:
-//            return NSLocalizedString("Between Dash Wallet and Coinbase", comment: "Coinbase Entry Point")
         case .transferDash:
             return String(localized: "Between Dash Wallet and Coinbase",
                 comment: "Coinbase screen: subtitle of the Transfer Dash item, Dash moves between this wallet and the Coinbase account.")

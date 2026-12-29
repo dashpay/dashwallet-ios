@@ -23,7 +23,6 @@ import Combine
 enum IntegrationItemType: CaseIterable {
     case buyDash
     case sellDash
-//    case convertCrypto // disabled per MO-103
     case transferDash
 }
 
@@ -36,8 +35,6 @@ extension IntegrationItemType {
         case .sellDash:
             return String(localized: "Sell Dash",
                 comment: "A verb phrase, sell Dash: a menu item on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore.")
-//        case .convertCrypto:
-//            return NSLocalizedString("Convert Crypto", comment: "Integration Entry Point")
         case .transferDash:
             return String(localized: "Transfer Dash",
                 comment: "Coinbase and Uphold screens: menu item and feature name, a verb phrase: move Dash between the service and this wallet.")
@@ -50,8 +47,6 @@ extension IntegrationItemType {
             return "integration.buy"
         case .sellDash:
             return "integration.sell"
-//        case .convertCrypto:
-//            return "integration.convert"
         case .transferDash:
             return "integration.transfer"
         }

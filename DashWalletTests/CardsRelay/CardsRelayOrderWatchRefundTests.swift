@@ -31,8 +31,8 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
 
     private func incoming(_ byte: UInt8, at address: String = "yRefundAddressFixture")
         -> CardsRelayRefundFit.IncomingPayment {
-        .init(txId: Data(repeating: byte, count: 32), amount: 900, date: time.now.addingTimeInterval(60),
-              addresses: [address])
+        .init(txId: Data(repeating: byte, count: 32), date: time.now.addingTimeInterval(60),
+              received: [address: 900])
     }
 
     private func walletHas(_ payments: [CardsRelayRefundFit.IncomingPayment]) {

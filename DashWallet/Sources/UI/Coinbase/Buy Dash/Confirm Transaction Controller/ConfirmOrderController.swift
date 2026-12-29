@@ -45,7 +45,7 @@ enum ConfirmOrderItem: PreviewOrderItem {
         case .purchaseAmount:
             return String(localized: "Purchase", comment: "Order preview (Coinbase, Dash DEX): row title, the amount being bought. Noun.")
         case .feeAmount:
-            return String(localized: "Coinbase Fee", comment: "Coinbase › Buy Dash and Convert Crypto order preview: row title, the fee Coinbase charges for the order.")
+            return String(localized: "Coinbase Fee", comment: "Coinbase › Buy Dash order preview: row title, the fee Coinbase charges for the order.")
         case .totalAmount:
             return String(localized: "Total", comment: "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.")
         case .amountInDash:
