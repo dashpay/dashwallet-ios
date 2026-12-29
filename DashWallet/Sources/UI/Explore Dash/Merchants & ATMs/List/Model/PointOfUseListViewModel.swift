@@ -45,6 +45,8 @@ struct PointOfUseDetailsRequest {
     let searchRadius: Double?
     let searchCenterCoordinate: CLLocationCoordinate2D?
     let filters: PointOfUseListFilters?
+    /// Opened from the Online list, whose row stands for no particular store: no distance to one is shown.
+    var hidesDistance = false
 }
 
 // MARK: - PointOfUseRowModel
@@ -408,7 +410,8 @@ final class PointOfUseListViewModel: ObservableObject {
         }
 
         var subtitle: String?
-        if merchant.type != .online {
+        // Online is where to buy online: how far a store is plays no part there.
+        if merchant.type != .online && !isOnlineList {
             // From the panned map center when there is one, else the device.
             let origin = searchCenterCoordinate.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
                 ?? (location.isAuthorized ? location.currentLocation : nil)
@@ -443,18 +446,25 @@ final class PointOfUseListViewModel: ObservableObject {
         case .merchants:
             guard let merchant = pointOfUse.merchant else { return nil }
 
-            // All lists merchants from anywhere, so their other locations are
-            // not limited to the radius.
-            let searchRadius = model.currentSegment == MerchantsListSegment.all
-                ? Double.greatestFiniteMagnitude
-                : model.filters?.currentRadius
+            // Only Nearby lists within a radius. Online and All list merchants
+            // from anywhere, so their locations are not limited to it.
+            let searchRadius = model.currentSegment == MerchantsListSegment.nearby
+                ? model.filters?.currentRadius
+                : Double.greatestFiniteMagnitude
             return PointOfUseDetailsRequest(
                 pointOfUse: pointOfUse,
                 isShowAllHidden: merchant.type == .online,
                 searchRadius: searchRadius,
-                searchCenterCoordinate: model.searchCenterCoordinate,
-                filters: model.filters)
+                searchCenterCoordinate: isOnlineList ? nil : model.searchCenterCoordinate,
+                filters: model.filters,
+                hidesDistance: isOnlineList)
         }
+    }
+
+    /// Whether the merchants' Online list is shown. A point the user panned to on another list does not apply to it.
+    private var isOnlineList: Bool {
+        guard case .merchants = configuration.kind else { return false }
+        return model.currentSegment == MerchantsListSegment.online
     }
 
     // MARK: Database sync
