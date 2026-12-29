@@ -269,6 +269,11 @@ class TouchingWordTests(unittest.TestCase):  # AC-05
                                                 ("updates", 2, {"one": "%arg Änderung", "other": "%argÄnderungen"})))
         self.assertEqual(d.detail, 'a format code touches a word: "%argÄnderungen"')
 
+    def test_a_form_the_pull_drops_is_not_checked(self):
+        d = decide(EN_WORDS, None, EN_WORDS, plural(one="%lld Wort", other="%lld Wörter", zero="%lld%%Nullen"),
+                   locale="de")
+        self.assertEqual(d.outcome, "added")
+
     def test_a_percent_sign_written_against_the_count_is_part_of_it(self):
         en = unit("may differ by up to %lld%% due to price slippage.")
         d = decide(en, None, en, unit("puede diferir hasta en un %lld%%debido a la fluctuación."), locale="es")
@@ -300,6 +305,14 @@ class WhitespaceAtEdgeTests(unittest.TestCase):  # AC-05: the code joins a text 
         d = decide(EN_TWO, None, EN_TWO, subst2("%1$#@contacts@ / %2$#@updates@", DE_CONTACTS,
                                                 ("updates", 2, {"one": "%arg Änderung", "other": "%arg Änderungen "})))
         self.assertEqual(d.reason, "whitespace-at-edge")
+
+    def test_a_form_the_pull_drops_is_not_checked_and_one_it_keeps_is(self):
+        d = decide(EN_WORDS, None, EN_WORDS, plural(one="%lld Wort", other="%lld Wörter", zero="%lld Nullen "),
+                   locale="de")
+        self.assertEqual((d.outcome, d.value), ("added", plural(one="%lld Wort", other="%lld Wörter")))
+        d = decide(EN_WORDS, None, EN_WORDS, plural(zero="%lld كلمات ", one="%lld كلمة", other="%lld كلمات"),
+                   needed={"one", "other"}, locale="ar")
+        self.assertEqual(d.reason, "whitespace-at-edge")  # ar keeps its `zero`
 
     def test_a_word_touching_a_code_is_named_first(self):
         d = decide(unit("%@ fee"), None, unit("%@ fee"), unit("%@tarifa "), locale="es")
