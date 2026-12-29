@@ -123,7 +123,9 @@ final class SendAmountViewModelContactTests: XCTestCase {
     }
 
     private final class Fees: SendFeeEstimating {
-        func estimate(route: SendRoute, amount: UInt64) async -> SendFeeEstimate { .fee(114_141) }
+        /// Every estimate fails: the fee-failure dialog opens.
+        var fails = false
+        func estimate(route: SendRoute, amount: UInt64) async -> SendFeeEstimate { fails ? .unavailable : .fee(114_141) }
     }
 
     @MainActor
@@ -157,9 +159,12 @@ final class SendAmountViewModelContactTests: XCTestCase {
     /// The Current identity Send reads, at each read; nil is none.
     private final class Identity: CurrentIdentityReading {
         var id: String? = "own"
+        var walletId: Data? = Data(repeating: 0x0A, count: 32)
         /// False: the read does not know the Current identity yet (`CurrentIdentityRead.unknown`).
         var isKnown = true
-        func currentIdentity() async -> SelectSourceIdentity? { id.map { SelectSourceIdentity(id: $0, username: "me") } }
+        func currentIdentity() async -> SelectSourceIdentity? {
+            id.map { SelectSourceIdentity(id: $0, username: "me", walletId: walletId) }
+        }
         func currentIdentityRead() async -> CurrentIdentityRead { isKnown ? .known(await currentIdentity()) : .unknown }
     }
 
@@ -206,6 +211,13 @@ final class SendAmountViewModelContactTests: XCTestCase {
     private let planChecks = PlanChecks()
     private var smallestFee: UInt64? = 114_140_001
     private let identity = Identity()
+    private let fees = Fees()
+    /// The runtime started or the identity's snapshot changed (`contactSourceInputsChanged`).
+    private let inputsChanged = PassthroughSubject<Void, Never>()
+    /// The runtime, the wallet or the network changed (`contactSourceScopeEnded`).
+    private let scopeEnded = PassthroughSubject<String, Never>()
+    /// Reads of the smallest transfer fee so far.
+    private var feeReads = 0
     private var logged: [String] = []
     private var announced: [String] = []
     /// The Current identity Send reads; nil when it is not read.
@@ -223,20 +235,24 @@ final class SendAmountViewModelContactTests: XCTestCase {
     }
 
     /// `linkedDuffs`: the amount a link filled in, as a `dash:` link's to a contact.
-    private func makeVM(linkedDuffs: UInt64? = nil,
-                        recheckInterval: Duration = .seconds(60)) throws -> SendAmountViewModel {
+    private func makeVM(linkedDuffs: UInt64? = nil) throws -> SendAmountViewModel {
         let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice",
                                           alias: "Alice Smith", createdAt: Date(timeIntervalSince1970: 1))
         let target = try XCTUnwrap(ContactTarget(contact: contact))
         identity.id = ownIdentityID
         let vm = SendAmountViewModel(
             destination: Destination(type: .dashPayContact(target), text: target.username, amountDuffs: linkedDuffs),
-            pinnedSource: nil, balances: balances, feeEstimator: Fees(), maxPlanner: maxPlanner,
+            pinnedSource: nil, balances: balances, feeEstimator: fees, maxPlanner: maxPlanner,
             converter: Converter(), currentIdentity: identity,
             initialRestoreSync: Just(false).eraseToAnyPublisher(), initialRestoreSyncNow: { false },
-            decimalSeparator: ".", contactSmallestFee: { [unowned self] in smallestFee }, contactPlanChecks: planChecks,
+            decimalSeparator: ".", contactSmallestFee: { [unowned self] in
+                feeReads += 1
+                return smallestFee
+            }, contactPlanChecks: planChecks,
             sourceReadability: states.readability, log: { [unowned self] in logged.append($0) },
-            announce: { [unowned self] in announced.append($0) }, contactSourceRecheckInterval: recheckInterval)
+            announce: { [unowned self] in announced.append($0) },
+            contactSourceInputsChanged: inputsChanged.eraseToAnyPublisher(),
+            contactSourceScopeEnded: scopeEnded.eraseToAnyPublisher())
         return vm
     }
 
@@ -435,22 +451,123 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertEqual(announced, [Self.switchAnnouncement])
     }
 
-    /// The Current identity and the fee announce nothing when they turn readable: Send asks again on its own, and the
-    /// first read that has them decides.
-    func testAnIdentityReadLaterWithNoEventIsAskedAgain() async throws {
-        smallestFee = nil
+    /// The Current identity turns known: the runtime's start (or the snapshot's change) asks again, and that read
+    /// moves Send once; a second event changes nothing.
+    func testTheIdentitysEventMovesOnceAndNeverBack() async throws {
         balances.identityShielded = 200_000
-        let vm = try makeVM(recheckInterval: .milliseconds(20))
+        let vm = try makeVM()
         identity.isKnown = false
         await vm.load()
         XCTAssertEqual(vm.source, .shielded)
         identity.isKnown = true
-        await settle()
-        XCTAssertEqual(vm.source, .shielded, "the fee is still not read")
-        smallestFee = 114_140_001
+        inputsChanged.send()
         await waitUntil { vm.source == .identityShielded }
         XCTAssertEqual(vm.source, .identityShielded)
+        balances.identityShielded = 1_000
+        inputsChanged.send()
+        await settle()
+        XCTAssertEqual(vm.source, .identityShielded)
         XCTAssertEqual(announced, [Self.switchAnnouncement])
+    }
+
+    /// The fee turns readable with no read of the source: its event asks again and moves Send once.
+    func testTheFeesEventMovesOnce() async throws {
+        smallestFee = nil
+        balances.identityShielded = 200_000
+        let vm = try makeVM()
+        await vm.load()
+        XCTAssertEqual(vm.source, .shielded)
+        smallestFee = 114_140_001
+        inputsChanged.send()
+        await waitUntil { vm.source == .identityShielded }
+        inputsChanged.send()
+        await settle()
+        XCTAssertEqual(vm.source, .identityShielded)
+        XCTAssertEqual(announced, [Self.switchAnnouncement])
+    }
+
+    /// Nothing is asked on a timer: while Send waits, the fee is read again only on an event.
+    func testAWaitingSendDoesNotPoll() async throws {
+        smallestFee = nil
+        let vm = try makeVM()
+        await vm.load()
+        let reads = feeReads
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(feeReads, reads, "no read without an event")
+        XCTAssertEqual(vm.source, .shielded)
+    }
+
+    /// Known at load: a read of another wallet's identity, even with the same id, moves nothing.
+    func testAnIdentityOfAnotherWalletMovesNothing() async throws {
+        let vm = try await shieldedForAnUnreadBalance()
+        identity.walletId = Data(repeating: 0x0B, count: 32)
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await waitUntil { logged.contains { $0.contains("Current identity changed") } }
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+    }
+
+    /// Not known at load: a runtime, wallet or network change ends the wait; an identity read after it moves nothing.
+    func testAScopeChangeEndsAWaitForAnUnknownIdentity() async throws {
+        balances.identityShielded = 200_000
+        let vm = try makeVM()
+        identity.isKnown = false
+        await vm.load()
+        scopeEnded.send("the wallet changed")
+        XCTAssertTrue(logged.contains { $0.contains("the wallet changed before the Current identity was read") },
+                      "\(logged)")
+        identity.isKnown = true
+        inputsChanged.send()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+    }
+
+    /// The fee-failure dialog over Send holds the move; its Close is a touch.
+    func testTheFeeDialogHoldsTheMoveAndItsCloseLocks() async throws {
+        fees.fails = true
+        let vm = try await shieldedForAnUnreadBalance(linkedDuffs: 1_000_000)
+        await waitUntil { vm.isFeeFailureDialogPresented }
+        XCTAssertTrue(vm.isFeeFailureDialogPresented)
+        balances.identityShielded = 2_000_000
+        states.deliverEvents()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded, "no move under the dialog")
+        vm.perform(.closeFeeDialog)
+        XCTAssertTrue(logged.contains { $0.contains("closing the fee dialog") }, "\(logged)")
+        inputsChanged.send()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+    }
+
+    /// Every touch locks: each action on the screen (through `perform`) and each sheet or picker the flow opens. The
+    /// table covers every `SourceTouch`.
+    func testEveryTouchKeepsShielded() async throws {
+        let actions: [SendUserAction] = [
+            .keypad("0"), .max, .continuing, .unit(.fiat), .tryAgain, .closeFeeDialog, .payViaCore,
+        ]
+        let flowTouches: [SourceTouch] = [ExternalSendFlow.Step.selectSource, .confirm, .lockHeld]
+            .compactMap(\.sendTouch)
+        XCTAssertEqual(Set(actions.map(\.touch)).union(flowTouches), Set(SourceTouch.allCases),
+                       "every touch is reached by an action or a flow step")
+        let touches: [(SourceTouch, (SendAmountViewModel) -> Void)] =
+            actions.map { action in (action.touch, { $0.perform(action) }) }
+            + flowTouches.map { touch in (touch, { $0.lockSource(touch) }) }
+        for (touch, act) in touches {
+            logged = []
+            let vm = try await shieldedForAnUnreadBalance()
+            act(vm)
+            XCTAssertTrue(logged.contains { $0.contains("stays on shielded, \(touch.logName)") }, "\(touch): \(logged)")
+            balances.identityShielded = 200_000
+            states.deliverEvents()
+            inputsChanged.send()
+            await settle()
+            XCTAssertEqual(vm.source, .shielded, "\(touch)")
+            vm.close()
+        }
+        XCTAssertTrue(announced.isEmpty)
     }
 
     /// A linked amount is no touch: Send moves, and the amount's checks (feature 1's plan, the minimum) run on
