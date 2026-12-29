@@ -217,6 +217,14 @@ class TouchingTests(unittest.TestCase):  # AC-05: an argument that runs into a w
                               ("50% since", "50% seit"), ("%arg items", "в %arg")):
             self.assertIsNone(placeholders.touching(english, text), text)
 
+    def test_a_percent_sign_written_against_a_code_is_part_of_it(self):
+        for english, text, want in (("up to %lld%% due to", "hasta en un %lld%%debido a", "%lld%%debido"),
+                                    ("(%@%% off)", "(%@%%korting)", "%@%%korting"),
+                                    ("%lld%% left", "noch%lld%% übrig", "noch%lld%%")):
+            self.assertEqual(placeholders.touching(english, text), want, text)
+        self.assertIsNone(placeholders.touching("up to %lld%% due to", "hasta en un %lld%% debido a"))
+        self.assertIsNone(placeholders.touching("%lld%%off", "%lld%%Rabatt"))  # the English writes it against one too
+
     def test_a_side_the_english_also_writes_against_a_word_may_touch_one(self):
         self.assertIsNone(placeholders.touching("%lldh left", "%lldч übrig"))
         self.assertIsNone(placeholders.touching("%@x faster", "%@x schneller"))

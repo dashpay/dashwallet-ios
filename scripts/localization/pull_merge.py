@@ -17,11 +17,12 @@ import zero_loss_check
 ADDED, REPLACED, SAME, KEPT, REFUSED = "added", "replaced", "same", "kept", "refused"
 OUTCOMES = (ADDED, REPLACED, SAME, KEPT, REFUSED)
 
-ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH, PLACEHOLDER_TOUCHES_WORD = \
+ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH, PLACEHOLDER_TOUCHES_WORD, \
+    WHITESPACE_AT_EDGE = \
     "english-changed", "direction-control", "placeholder-mismatch", "plural-form-missing", "format-in-english", \
-    "placeholder-touches-word"
+    "placeholder-touches-word", "whitespace-at-edge"
 REASONS = (ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH,
-           PLACEHOLDER_TOUCHES_WORD)
+           PLACEHOLDER_TOUCHES_WORD, WHITESPACE_AT_EDGE)
 
 # Languages whose CLDR plural rules define a `zero` category. A taken value keeps the service's `zero`
 # form in these languages in addition to the needed categories (apple_lists.needed_categories), which
@@ -192,6 +193,27 @@ def _touching(locale, catalog_en, service_value):
     return None
 
 
+def _edges(text):
+    return text[:1].isspace(), text[-1:].isspace()
+
+
+def _whitespace_at_edge(catalog_en, service_value):
+    """The first edge ("start" or "end") of a text of the translation that holds whitespace where its English
+    reference holds none, or none where the English holds some; None otherwise. The code joins such a text to
+    what comes before or after it ("Used at: " + an address), so a lost space runs the two together and an added
+    one indents the line."""
+    english = texts(catalog_en)
+    for path, text in sorted(texts(service_value).items()):
+        reference = _reference(english, path)
+        if reference is None or not text:
+            continue
+        for edge, have, want in zip(("start", "end"), _edges(text), _edges(reference)):
+            if have != want:
+                return ("whitespace at its %s, English has none" if have else
+                        "no whitespace at its %s, English has some") % edge
+    return None
+
+
 def _kept_categories(locale, needed):
     """The plural categories a taken value keeps: the needed ones, and `zero` where CLDR defines it."""
     language = locale.replace("_", "-").split("-")[0]
@@ -351,6 +373,9 @@ def decide(locale, catalog_en, catalog_value, service_en, service_value, needed,
     touched = _touching(locale, catalog_en, service_value)
     if touched:
         return Decision(REFUSED, None, PLACEHOLDER_TOUCHES_WORD, 'a format code touches a word: "%s"' % touched)
+    edge = _whitespace_at_edge(catalog_en, service_value)
+    if edge:
+        return Decision(REFUSED, None, WHITESPACE_AT_EDGE, edge)
     value = _take(catalog_en, service_value, _kept_categories(locale, needed))
     structure = zero_loss_check.translation_structure
     if catalog_value is not None and (structure(catalog_value) == structure(value)
