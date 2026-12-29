@@ -27,7 +27,7 @@ enum ConfirmOrderError: Error {
 // MARK: - ConfirmOrderModel
 
 final class ConfirmOrderModel: OrderPreviewModel {
-    var transactionDelegate: CoinbaseTransactionDelegate?
+    weak var transactionDelegate: CoinbaseTransactionDelegate?
 
     var completionHandle: (() -> Void)?
     var failureHandle: ((ConfirmOrderError) -> Void)?

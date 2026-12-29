@@ -31,7 +31,7 @@ final class TransferAmountHostingController: BaseViewController, NavigationBarDi
 
     private let viewModel = TransferAmountViewModel()
     private var paymentController: PaymentController!
-    weak var codeConfirmationController: TwoFactorAuthViewController?
+    weak var codeConfirmationController: TwoFactorAuthHostingController?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -92,10 +92,7 @@ final class TransferAmountHostingController: BaseViewController, NavigationBarDi
         }
 
         viewModel.onLimitExceeded = { [weak self] _ in
-            guard let self else { return }
-            let vc = CoinbaseInfoViewController.controller()
-            vc.modalPresentationStyle = .overCurrentContext
-            self.present(vc, animated: true)
+            self?.presentCoinbaseInfoSheet()
         }
     }
 }

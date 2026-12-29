@@ -115697,6 +115697,7 @@
     },
     "Choose Payment Method" : {
       "comment" : "Coinbase › Buy Dash: title of the sheet that lists the payment methods to choose from.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -126223,6 +126224,7 @@
     },
     "Confirm (%lld%@)" : {
       "comment" : "Coinbase › Buy Dash › Order preview: button that confirms the purchase, with the time left before the price expires. %lld = the number of seconds left; %@ = the short unit for seconds (e.g. s), written right after the number.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -337644,6 +337646,7 @@
     },
     "No payment methods" : {
       "comment" : "Coinbase › Buy Dash: shown in place of the payment method when the Coinbase account has none.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -376126,6 +376129,7 @@
     },
     "Pay with" : {
       "comment" : "Coinbase › Buy Dash: label above the selected payment method.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
