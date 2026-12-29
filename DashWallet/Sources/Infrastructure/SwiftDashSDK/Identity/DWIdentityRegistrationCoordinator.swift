@@ -739,6 +739,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         /// No contest fund can be stated for the network; nothing was asked for or spent.
         case contestFundUnavailable
         case platformWriteUnconfirmed
+        /// A node refused a top-up from Platform addresses with this consensus
+        /// code; the wallet keeps sending it, so it can still go through.
+        case identityTopUpRefused(code: UInt32)
         case missingInvitation
         case alreadyInFlight
         case invalidTemporaryUsername
@@ -785,7 +788,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
 
         var isSubmissionUnconfirmed: Bool {
             switch self {
-            case .platformWriteUnconfirmed, .shieldedCreateUnconfirmed:
+            case .platformWriteUnconfirmed, .shieldedCreateUnconfirmed, .identityTopUpRefused:
                 return true
             case .purchase(let error), .identityRegistration(let error),
                  .identityTopUp(let error), .dpnsRegistration(let error):
@@ -798,6 +801,16 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         var isIdentityTopUp: Bool {
             if case .identityTopUp = self { return true }
             return false
+        }
+
+        /// A refused top-up that can still go through. A second one could pay
+        /// twice, so no screen offers it.
+        var isRefusedTopUp: Bool {
+            switch self {
+            case .identityTopUpRefused: return true
+            case .identityTopUp(let error): return (error as? CoordinatorError)?.isRefusedTopUp == true
+            default: return false
+            }
         }
 
         var errorDescription: String? {
@@ -871,6 +884,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 return String(
                     localized: "The operation may have been submitted, but its result could not be confirmed. Wait for the wallet to sync and check your identity and balances before continuing. Do not fund another identity or repeat the payment.",
                     comment: "DashPay registration or purchase result unknown")
+            case .identityTopUpRefused(let code):
+                return PlatformRefusal.refusedTopUpMessage(code: code)
             case .missingInvitation:
                 return String(localized: "This invitation link is not valid.", comment: "DashPay invitation: error message when the invitation link is damaged or missing.")
             case .alreadyInFlight:
@@ -1738,8 +1753,13 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     }
 
     /// Preserve funding-stage routing even when its submission result is unknown.
+    /// A refusal the wallet may still overturn keeps its reason here and not in
+    /// `preservingUnconfirmedOutcome`, which also words writes that are no top-up.
     static func identityTopUpFailure(_ error: Error) -> CoordinatorError {
-        .identityTopUp(preservingUnconfirmedOutcome(error))
+        if let code = PlatformRefusal.codeBehindRefusedTopUp(error) {
+            return .identityTopUp(CoordinatorError.identityTopUpRefused(code: code))
+        }
+        return .identityTopUp(preservingUnconfirmedOutcome(error))
     }
 
     private func reportIdentityCreationFailure(
@@ -1748,7 +1768,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         let error = Self.preservingUnconfirmedOutcome(error)
         if let coordError = error as? CoordinatorError {
             switch coordError {
-            case .shieldedCreateUnconfirmed, .platformWriteUnconfirmed,
+            case .shieldedCreateUnconfirmed, .platformWriteUnconfirmed, .identityTopUpRefused,
                  .invitationKeysTaken, .invitationOwnClaimRecorded, .invitationNotSynced,
                  .invitationOtherIdentity, .invitationRegistrationPending, .invitationUndetermined:
                 // An invitation pays nothing: its refusals fail the creation.

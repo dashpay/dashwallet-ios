@@ -173,6 +173,52 @@ final class PlatformRefusalTests: XCTestCase {
         XCTAssertFalse(model.failureSentNothing)
     }
 
+    // MARK: - A top-up from Platform addresses a node refused on arrival
+
+    private func refusedTopUp(
+        code: UInt32, delivery: PlatformPaymentDelivery = .maybeSent, isPlatformRefusal: Bool = true
+    ) -> PlatformWalletError {
+        .consensusRejection(
+            consensus(code), "x",
+            payment: PlatformPaymentClass(
+                delivery: delivery, isRetryable: false, isPlatformRefusal: isPlatformRefusal))
+    }
+
+    func testOnlyAMarkedRefusalThatMayHaveBeenSentIsReadBehindATopUp() {
+        let read = PlatformRefusal.codeBehindRefusedTopUp
+        XCTAssertEqual(read(refusedTopUp(code: 40_603)), 40_603)
+        XCTAssertNil(read(refusedTopUp(code: 40_603, isPlatformRefusal: false)))
+        XCTAssertNil(read(refusedTopUp(code: 40_603, delivery: .notSent)))
+        XCTAssertNil(read(PlatformWalletError.consensusRejection(consensus(40_603), "x")))
+        XCTAssertNil(read(SDKError.consensusRejection(consensus(40_603), "x")))
+        XCTAssertNil(read(PlatformWalletError.transactionBroadcastUnconfirmed("x", payment: .maybeSent)))
+        XCTAssertNil(read(unconfirmedSpend(code: 40_903, isPlatformRefusal: true)))
+    }
+
+    func testARefusedTopUpGivesItsReasonInWordsAndElseItsCode() throws {
+        let known: UInt32 = 41_400
+        let reason = try XCTUnwrap(PlatformRefusal.sentence(for: PlatformRefusal(code: known)))
+        XCTAssertTrue(PlatformRefusal.refusedTopUpMessage(code: known).contains(reason))
+        XCTAssertFalse(PlatformRefusal.refusedTopUpMessage(code: known).contains("41400"))
+        XCTAssertTrue(PlatformRefusal.refusedTopUpMessage(code: 40_603).contains("40603"))
+    }
+
+    @MainActor
+    func testARefusedTopUpFromPlatformIsShownAndOffersNoOther() {
+        let model = IdentityTopUpViewModel()
+        XCTAssertFalse(model.notedHeldRefusal(
+            PlatformWalletError.transactionBroadcastUnconfirmed("x", payment: .maybeSent), source: .platform))
+        XCTAssertTrue(model.canTopUp)
+
+        XCTAssertTrue(model.notedHeldRefusal(refusedTopUp(code: 40_603), source: .platform))
+        XCTAssertEqual(model.errorMessage, PlatformRefusal.refusedTopUpMessage(code: 40_603))
+        XCTAssertEqual(model.possibleSendNote, model.errorMessage)
+        XCTAssertTrue(model.mayHaveSent)
+        XCTAssertFalse(model.canTopUp, "no source is offered again")
+        XCTAssertFalse(model.failureSentNothing)
+        XCTAssertFalse(model.submittedUnconfirmed, "Transfer shows the reason, not the general notice")
+    }
+
     // MARK: - A pool too small to leave
 
     @MainActor

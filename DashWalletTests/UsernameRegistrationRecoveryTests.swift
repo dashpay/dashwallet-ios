@@ -27,6 +27,59 @@ final class UsernameRegistrationRecoveryTests: XCTestCase {
         }
     }
 
+    private let refusedTopUp = PlatformWalletError.consensusRejection(
+        PlatformConsensusError(code: 40_603, kind: .state), "x",
+        payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false, isPlatformRefusal: true))
+
+    func testATopUpRefusedOnArrivalKeepsItsReasonAndMayStillGoThrough() {
+        typealias Coordinator = DWIdentityRegistrationCoordinator
+        let failure = Coordinator.identityTopUpFailure(refusedTopUp)
+        guard case .identityTopUp(let underlying) = failure,
+              case Coordinator.CoordinatorError.identityTopUpRefused(let code) = underlying else {
+            return XCTFail("\(failure)")
+        }
+        XCTAssertEqual(code, 40_603)
+        XCTAssertTrue(failure.isIdentityTopUp, "nothing reached DPNS")
+        XCTAssertTrue(failure.isSubmissionUnconfirmed)
+        XCTAssertTrue(failure.isRefusedTopUp)
+        XCTAssertEqual(
+            UsernameRegistrationFailureWording.message(for: failure, username: "alice", paidFromShielded: false),
+            PlatformRefusal.refusedTopUpMessage(code: 40_603))
+    }
+
+    func testOnlyARefusedTopUpIsReportedAsOne() {
+        typealias Coordinator = DWIdentityRegistrationCoordinator
+        let unconfirmed = Coordinator.identityTopUpFailure(PlatformWalletError.transactionBroadcastUnconfirmed("x"))
+        XCTAssertTrue(unconfirmed.isSubmissionUnconfirmed)
+        XCTAssertFalse(unconfirmed.isRefusedTopUp)
+        XCTAssertFalse(Coordinator.identityTopUpFailure(PlatformWalletError.unknown("x")).isSubmissionUnconfirmed)
+        XCTAssertFalse(Coordinator.CoordinatorError.dpnsRegistration(refusedTopUp).isRefusedTopUp)
+    }
+
+    func testARefusedTopUpLeavesNoSecondTry() {
+        let failure = DWIdentityRegistrationCoordinator.identityTopUpFailure(refusedTopUp)
+        // As the form receives it, through the bridge.
+        let outcome = CreateUsernameViewModel.registrationFailureOutcome(
+            failure as NSError, username: "alice", paidFromShielded: false)
+        guard case .submittedUnconfirmed(let message) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(message, PlatformRefusal.refusedTopUpMessage(code: 40_603))
+
+        let definite = CreateUsernameViewModel.registrationFailureOutcome(
+            Failure.unavailable, username: "alice", paidFromShielded: false)
+        guard case .failure = definite else { return XCTFail("\(definite)") }
+    }
+
+    func testTheRowOfARefusedTopUpHasNoTryAgain() {
+        func copy(offersRetry: Bool) -> JoinDashPayCopy {
+            JoinDashPayCopy(
+                state: .creationFailed, username: "alice", shieldedSnapshot: nil,
+                failureReason: "reason", offersRetry: offersRetry)
+        }
+        XCTAssertFalse(copy(offersRetry: false).showsRetryButton)
+        XCTAssertTrue(copy(offersRetry: false).subtitle.hasSuffix("\nreason"))
+        XCTAssertTrue(copy(offersRetry: true).showsRetryButton)
+    }
+
     func testUnconfirmedPurchaseKeepsFormBlockedAfterItsWarning() async {
         typealias Error = DWIdentityRegistrationCoordinator.CoordinatorError
         let model = CreateUsernameViewModel.makeForPreview()

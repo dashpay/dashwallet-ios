@@ -7,6 +7,8 @@ enum PlatformRefusal {
     static func userMessage(for error: Error) -> String? { nil }
     static func codeBehindUnconfirmedSpend(_ error: Error) -> UInt32? { nil }
     static func heldSpendMessage(code: UInt32) -> String { "held" }
+    static func codeBehindRefusedTopUp(_ error: Error) -> UInt32? { nil }
+    static func refusedTopUpMessage(code: UInt32) -> String { "refused" }
 }
 
 enum PlatformWalletError: Error {

@@ -43,6 +43,8 @@ class JoinDashPayViewModel: ObservableObject {
     /// with `.creationFailed`, and only while the failure is in memory — after
     /// a relaunch the attempt reads as `.interrupted`, which has no reason.
     @Published private(set) var failureReason: String?
+    /// False beside a `failureReason` that says not to pay again.
+    @Published private(set) var offersRetry = true
     /// The charged Shielded failure's explanation (both blocks) when the current wallet and
     /// network have a failure record. Set only with `.creationFailed`, where it replaces the
     /// step line and the raw failure text.
@@ -86,6 +88,7 @@ class JoinDashPayViewModel: ObservableObject {
         }
 
         failureReason = nil
+        offersRetry = true
         failureExplanation = nil
         // Rebuilt on every check so a wallet or network switch reads the new scope's record.
         let explanation = ShieldedChargedFailureExplanationModel.forCurrentScope()
@@ -102,6 +105,7 @@ class JoinDashPayViewModel: ObservableObject {
             self.username = report.username
             self.registrationStep = report.step
             self.failureReason = shown.failureReason
+            self.offersRetry = report.offersRetry
             self.failureExplanation = shown.failureExplanation
         } else if let recorded = Self.recordRow(
             recordUsername: explanation.username, explanation: explanation.text.map(Self.joined)) {
@@ -221,6 +225,7 @@ class JoinDashPayViewModel: ObservableObject {
         let username: String
         let step: DWDPRegistrationState
         var failureReason: String? = nil
+        var offersRetry = true
     }
 
     /// What the row says about a registration handed off to it, or `nil`
@@ -252,7 +257,8 @@ class JoinDashPayViewModel: ObservableObject {
                 state: bridge.isFailed ? .creationFailed : .creating,
                 username: username,
                 step: bridge.currentState,
-                failureReason: bridge.isFailed ? bridge.lastFailureReason : nil)
+                failureReason: bridge.isFailed ? bridge.lastFailureReason : nil,
+                offersRetry: !bridge.isFailed || bridge.lastFailureOffersRetry)
         }
 
         // Nothing is running. Either a finished registration is still waiting
