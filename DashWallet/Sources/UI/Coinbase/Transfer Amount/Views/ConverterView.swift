@@ -245,7 +245,6 @@ private final class SourceItemView: UIView {
 // MARK: - SourceItemImage
 
 enum SourceItemImage {
-    case remote(URL)
     case asset(String)
 }
 
@@ -286,8 +285,6 @@ final class SourceView: UIView {
         switch item.image {
         case .asset(let name):
             imageView.image = UIImage(named: name)
-        case .remote(let url):
-            imageView.sd_setImage(with: url)
         }
 
         titleLabel.text = item.title

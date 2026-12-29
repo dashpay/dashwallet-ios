@@ -61,8 +61,8 @@ extension CBAccount {
         info.plainAmount
     }
 
-    var isDashAccount: Bool {
-        info.currency.code == kDashAccount
+    var fiatBalanceFormatted: String {
+        info.fiatBalanceFormatted
     }
 
     private var accountNameForApiRequest: String {
@@ -230,29 +230,5 @@ extension CBAccount {
         let result: BaseDataResponse<CoinbaseDepositResponse> = try await httpClient.request(.deposit(accountId: info.id, dto: request))
         
         return result.data
-    }
-}
-
-// MARK: SourceViewDataProvider
-
-extension CBAccount: SourceViewDataProvider {
-    var image: SourceItemImage {
-        .remote(info.iconURL)
-    }
-
-    var title: String {
-        info.currency.code
-    }
-
-    var subtitle: String? {
-        accountName
-    }
-
-    var balanceFormatted: String {
-        info.balanceFormatted
-    }
-
-    var fiatBalanceFormatted: String {
-        info.fiatBalanceFormatted
     }
 }

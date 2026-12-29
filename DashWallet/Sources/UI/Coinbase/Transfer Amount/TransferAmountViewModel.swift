@@ -300,7 +300,6 @@ final class TransferAmountViewModel: ObservableObject, TransferAmountViewModelPr
         let assetName: String
         switch provider.image {
         case .asset(let name): assetName = name
-        case .remote: assetName = "Coinbase"
         }
         return TransferSourceItem(
             title: provider.title,
