@@ -13,7 +13,8 @@ API under test (scripts/localization/pull_merge.py):
       (text or shape) differs -> refused english-changed; a direction embedding, override or isolate
       (U+202A-U+202E, U+2066-U+2069) in a text -> refused direction-control; placeholders -> refused placeholder-mismatch;
       a needed plural form missing -> refused plural-form-missing; the words around a substitution still
-      the English ones -> refused format-in-english. Otherwise the translation is taken,
+      the English ones -> refused format-in-english; a format code or plural variable touching a word on a side
+      where the same argument of its English does not -> refused placeholder-touches-word. Otherwise the translation is taken,
       respelled as the English spells it, with exactly the needed categories and state "translated":
       added over an English copy or an empty value, replaced over a different translation, same when
       it, as it would be taken (a `zero` form the pull drops left out), shows what the Catalog value shows for every count (a side without `zero` shows its form for 0). `value` is the new localization for added / replaced, else None.
@@ -222,6 +223,50 @@ class PlaceholderTests(unittest.TestCase):  # AC-05
     def test_placeholder_mismatch_comes_before_a_missing_form(self):
         d = decide(EN_WORDS, None, EN_WORDS, plural(other="%@ слова"), needed=UK, locale="uk")
         self.assertEqual(d.reason, "placeholder-mismatch")
+
+
+class TouchingWordTests(unittest.TestCase):  # AC-05
+    def test_a_code_against_a_word_is_refused_and_the_catalog_keeps_its_value(self):
+        d = decide(unit("%@ fee"), unit("Tarifa de %@"), unit("%@ fee"), unit("%@tarifa"), locale="es")
+        self.assertEqual((d.outcome, d.value, d.reason, d.detail),
+                         ("refused", None, "placeholder-touches-word", 'a format code touches a word: "%@tarifa"'))
+
+    def test_a_stray_digit_before_a_code_is_refused(self):
+        d = decide(unit('No matches for "%@"'), None, unit('No matches for "%@"'), unit('Sin coincidencias para "1%@"'),
+                   locale="es")
+        self.assertEqual(d.detail, 'a format code touches a word: "1%@"')
+
+    def test_every_plural_form_is_checked(self):
+        d = decide(EN_WORDS, None, EN_WORDS, plural(one="%lld слово", few="%lldслова", many="%lld слів", other="%lld слова"),
+                   needed=UK, locale="uk")
+        self.assertEqual((d.reason, d.detail), ("placeholder-touches-word", 'a format code touches a word: "%lldслова"'))
+
+    def test_a_code_set_apart_is_taken(self):
+        d = decide(unit("%@ fee"), None, unit("%@ fee"), unit("Tarifa de %@"), locale="es")
+        self.assertEqual((d.outcome, d.value), ("added", unit("Tarifa de %@")))
+
+    def test_a_language_without_spaces_is_taken(self):
+        d = decide(unit("You will receive %@ Dash"), None, unit("You will receive %@ Dash"), unit("收到%@Dash"),
+                   locale="zh_TW")
+        self.assertEqual(d.outcome, "added")
+
+    def test_a_code_the_english_also_writes_against_a_word_is_taken(self):
+        d = decide(unit("%@x faster"), None, unit("%@x faster"), unit("%@x schneller"))
+        self.assertEqual(d.outcome, "added")
+
+    def test_another_argument_glued_beside_one_the_english_glues_is_refused(self):
+        en = unit("%@x faster, %@ items")
+        d = decide(en, None, en, unit("%@x schneller, %@Artikel"))
+        self.assertEqual((d.reason, d.detail), ("placeholder-touches-word", 'a format code touches a word: "%@Artikel"'))
+
+    def test_a_short_word_after_a_count_is_refused(self):
+        d = decide(EN_WORDS, None, EN_WORDS, plural(one="%lld palabra", other="%lldde palabras"), locale="es")
+        self.assertEqual((d.reason, d.detail), ("placeholder-touches-word", 'a format code touches a word: "%lldde"'))
+
+    def test_a_substitution_form_is_checked_against_its_english_form(self):
+        d = decide(EN_TWO, None, EN_TWO, subst2("%1$#@contacts@ / %2$#@updates@", DE_CONTACTS,
+                                                ("updates", 2, {"one": "%arg Änderung", "other": "%argÄnderungen"})))
+        self.assertEqual(d.detail, 'a format code touches a word: "%argÄnderungen"')
 
 
 class PluralTests(unittest.TestCase):  # AC-04, AC-16
@@ -459,8 +504,10 @@ class CountTests(unittest.TestCase):  # AC-05
         return d.outcome, d.detail
 
     def test_text_may_follow_the_count_directly(self):
-        for form in ("%arg개", "%argd", "%arg件", "%arg%%"):
+        for form in ("%arg개", "%arg件", "%arg%%"):
             self.assertEqual(self.updates(form), ("added", None), form)
+        # `%lldd` of a service form is the count and a letter, not another code; the letter touches it
+        self.assertEqual(self.updates("%argd"), ("refused", 'a format code touches a word: "%argd"'))
 
     def test_an_escaped_percent_is_not_the_count(self):
         self.assertEqual(self.updates("%%arg"), ("refused", "argument 2 missing"))
@@ -929,7 +976,8 @@ class OutcomesTests(unittest.TestCase):
     def test_outcomes_and_reasons_are_named(self):
         self.assertEqual(pull_merge.OUTCOMES, ("added", "replaced", "same", "kept", "refused"))
         self.assertEqual(pull_merge.REASONS, ("english-changed", "direction-control", "placeholder-mismatch",
-                                              "plural-form-missing", "format-in-english"))
+                                              "plural-form-missing", "format-in-english",
+                                              "placeholder-touches-word"))
 
 
 def entry(stale=False, **localizations):
