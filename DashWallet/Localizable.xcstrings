@@ -621370,7 +621370,7 @@
       }
     },
     "Try Again" : {
-      "comment" : "Button, a verb phrase: retry the failed wallet restore. Shown in the alert that reports a failed recovery.\nWallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
+      "comment" : "Button, a verb phrase: retry the failed wallet restore. Shown in the alert that reports a failed recovery.\nDashSpend › Buy gift card screen: button under the error that loads the merchant's gift card details again.\nWallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

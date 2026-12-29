@@ -418,7 +418,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// Closes a confirmation that shows another amount or other cards than the screen now has.
     /// CTX only: CardsRelay and PiggyCards keep their sheet as before.
     private func closeConfirmationUnlessItShows(cart: [Decimal: Int]?) {
-        guard provider == .ctx, case .confirm(let shown) = purchaseSheet,
+        guard Self.sellsInCardCurrency(provider), case .confirm(let shown) = purchaseSheet,
               !CTXGiftCardOrder.confirmationShows(price: shown.price, quantities: shown.quantities,
                                                   amount: amount, cart: cart) else { return }
         purchaseSheet = nil
@@ -681,8 +681,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         self.exchangeRate = exchangeRate
         self.ratesAreFetching = ratesAreFetching
         self.now = now
-        ctxTerms = confirmedTerms
-        currencyLoads = CardCurrencyLoads(confirmed: confirmedTerms?.currency)
+        let terms = Self.sellsInCardCurrency(provider) ? confirmedTerms : nil
+        ctxTerms = terms
+        currencyLoads = CardCurrencyLoads(confirmed: terms?.currency)
 
         merchantTitle = merchant.name
         merchantIconUrl = merchant.logoLocation ?? ""
@@ -835,8 +836,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         foregroundObserver = NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
             .sink { [weak self] _ in self?.startCardsRelayReread() }
         stopObservingRates()
-        rateObserver = CurrencyExchanger.shared.addObserver { [weak self] _ in
-            Task { @MainActor in self?.exchangeRatesDidChange() }
+        if Self.sellsInCardCurrency(provider) {
+            rateObserver = CurrencyExchanger.shared.addObserver { [weak self] _ in
+                Task { @MainActor in self?.exchangeRatesDidChange() }
+            }
         }
 
         self.refreshBalance()
@@ -872,9 +875,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// and a funds verdict on screen. An error it does not own stays. With no error up only
     /// the block is raised: a funds verdict then would flag the amount just paid.
     func exchangeRatesDidChange() {
+        guard Self.sellsInCardCurrency(provider) else { return }
         let ownsError = error == nil || error is GiftCardPurchaseBlock
             || (error as? SendAmountError)?.isFundsVerdict == true
-        guard ownsError, !Self.isResyncingWallet, !isScreenGone, !isProcessingPayment else { return }
+        guard ownsError, !Self.isResyncingWallet, !isScreenGone else { return }
         if error == nil {
             error = purchaseBlock
         } else {
@@ -1555,6 +1559,22 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
     /// What blocks every purchase now. Nothing while the first load of a CTX merchant runs:
     /// the screen is loading then, and nothing can be bought before it ends.
+    /// Whether the provider sells its cards in the merchant's own currency: CTX. Every card-currency behaviour
+    /// (the rate observer and block, the self-closing confirmation, the confirmed terms) is for these providers
+    /// only; PiggyCards and CardsRelay sell in US dollars and keep develop's path.
+    nonisolated static func sellsInCardCurrency(_ provider: GiftCardProvider) -> Bool {
+        switch provider {
+        case .ctx:
+            return true
+        case .cardsRelay:
+            return false
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return false
+        #endif
+        }
+    }
+
     /// CTX only: PiggyCards and CardsRelay are in US dollars, and their Confirm checks the rate as before.
     private var purchaseBlock: GiftCardPurchaseBlock? {
         switch provider {
@@ -2002,10 +2022,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// Loads the CTX merchant and applies what it sells: the currency, the limits or card
     /// values and the discount, all from the same answer or none of them.
     ///
-    /// Throws when CTX was not reached for a merchant whose currency is confirmed: everything
-    /// stays as it was. A merchant left without a confirmed currency is not an error here; it
-    /// blocks the purchase until a load confirms one.
-    /// - Returns: `false` for a load that a later one superseded.
+    /// Throws when CTX was not reached, or its answer could not be read, for a merchant whose currency is
+    /// confirmed: everything stays as it was. A merchant left without a confirmed currency is not an error here;
+    /// it blocks the purchase until a load confirms one.
+    /// - Returns: `false` for a load that a later one superseded, or that was cancelled with the screen.
     private func loadCTXMerchant() async throws -> Bool {
         let load = currencyLoads.begin()
         var answer: (terms: CTXMerchantTerms, savings: Decimal)?
@@ -2026,6 +2046,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             // CTX answered that it has no such merchant.
             failure = DashSpendError.invalidMerchant
         } catch {
+            // A load cancelled with the screen is no finding about the merchant.
+            if Task.isCancelled { return false }
             // CTX was not reached, or its body could not be read: a confirmed currency stays.
             finding = .noAnswer
             failure = error
@@ -2131,7 +2153,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             if reconnectRetries == nil {
                 reconnectRetries = Task { [weak self] in
                     await self?.runReconnectRetries()
-                    self?.reconnectRetries = nil
+                    // A cancelled task's handle was already dropped, and may now hold a newer task.
+                    if !Task.isCancelled { self?.reconnectRetries = nil }
                 }
             }
         }

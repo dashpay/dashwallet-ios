@@ -94,9 +94,9 @@ struct CardCurrencyLoads {
     enum Finding: Equatable {
         /// CTX answered with a usable currency.
         case currency(String)
-        /// CTX answered, and the answer names no usable currency or cannot be read.
+        /// CTX answered, and the answer names no usable currency, or CTX has no such merchant.
         case unusable
-        /// CTX was not reached.
+        /// CTX was not reached, or its answer could not be read.
         case noAnswer
     }
 

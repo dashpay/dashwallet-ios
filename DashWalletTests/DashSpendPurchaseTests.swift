@@ -971,10 +971,15 @@ final class DashSpendPurchaseTests: XCTestCase {
     // MARK: PiggyCards keeps develop's form
 
     private func piggyCardsViewModel(rate price: Decimal?) -> OnlineDashSpendPayViewModel {
-        let rate = GiftCardPaymentGuard.ExchangeRate(price: price, retrievedAt: Int(Date().timeIntervalSince1970))
+        piggyCardsViewModel(live: Rates(price.map { ["USD": $0] } ?? [:]))
+    }
+
+    private func piggyCardsViewModel(live rates: Rates) -> OnlineDashSpendPayViewModel {
+        let retrievedAt = Int(Date().timeIntervalSince1970)
         let viewModel = OnlineDashSpendPayViewModel(
             merchant: merchant(piggyCardsSavings: 0), provider: .piggyCards,
-            exchangeRate: { _ in rate }, ratesAreFetching: { price == nil },
+            exchangeRate: { GiftCardPaymentGuard.ExchangeRate(price: rates.prices[$0], retrievedAt: retrievedAt) },
+            ratesAreFetching: { rates.prices.isEmpty },
             dependencies: .init(
             ctx: ctx, piggyCards: piggyCards, cardsRelay: cardsRelay, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
             payments: payments, purchases: recorder,
@@ -992,6 +997,32 @@ final class DashSpendPurchaseTests: XCTestCase {
         viewModel.exchangeRatesDidChange()
         XCTAssertFalse(viewModel.error is GiftCardPurchaseBlock, "\(String(describing: viewModel.error))")
         XCTAssertThrowsError(try viewModel.beginPurchase(price: 25))
+    }
+
+    /// Only CTX sells in a card currency; PiggyCards and CardsRelay keep develop's path.
+    func testOnlyCTXSellsInACardCurrency() {
+        for provider in GiftCardProvider.allCases {
+            let expected: Bool
+            switch provider {
+            case .ctx: expected = true
+            case .cardsRelay: expected = false
+            case .piggyCards: expected = false
+            }
+            XCTAssertEqual(DashSpendPayViewModel.sellsInCardCurrency(provider), expected, "\(provider)")
+        }
+    }
+
+    /// A rate change is no event for a PiggyCards form: a funds verdict stays when the USD rate goes, as on
+    /// develop, which had no rate observer.
+    func testARateChangeLeavesAPiggyCardsVerdict() {
+        let rates = Rates(["USD": 40])
+        let viewModel = piggyCardsViewModel(live: rates)
+        viewModel.sendableDuffs = 1
+        viewModel.input = "25"
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+        rates.prices["USD"] = nil
+        viewModel.exchangeRatesDidChange()
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
     }
 
     /// A PiggyCards confirmation is not closed by a change of the amount under it, as on develop.

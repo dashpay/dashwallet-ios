@@ -46,7 +46,7 @@ struct DashSpendRetryButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(String(localized: "Try Again", comment: ""), action: action)
+        Button(String(localized: "Try Again", comment: "DashSpend › Buy gift card screen: button under the error that loads the merchant's gift card details again."), action: action)
             .font(.caption)
             .fontWeight(.semibold)
             .foregroundColor(Color.dash.blue)
