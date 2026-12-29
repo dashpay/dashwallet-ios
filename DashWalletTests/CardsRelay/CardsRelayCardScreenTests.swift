@@ -125,6 +125,18 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         XCTAssertNotNil(screen.state.orderHelpUrl)
     }
 
+    func testOrderHelpGoesWithTheDeletedOrderOfAWipedWallet() async throws {
+        try await saveOrder()
+        let screen = makeScreen()
+        try await settle()
+        let wallet = try await store.order(payment: payment)?.walletId
+
+        try await store.deleteOrders(ofWallet: try XCTUnwrap(wallet))
+        try await settle()
+
+        XCTAssertNil(screen.state.orderHelpUrl)
+    }
+
     func testAnEmptyOrderIdHasNoHelpPageAndAPlusStaysAPlus() {
         XCTAssertNil(CardsRelayConstants.orderHelpUrl(orderId: ""))
         XCTAssertEqual(CardsRelayConstants.orderHelpUrl(orderId: "a+b")?.absoluteString,
