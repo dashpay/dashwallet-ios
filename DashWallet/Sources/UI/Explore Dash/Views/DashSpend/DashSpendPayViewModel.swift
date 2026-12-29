@@ -316,7 +316,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
     /// `true` when the merchant's currency could not be confirmed and loading it again may help.
     var canRetryMerchantLoad: Bool {
-        provider == .ctx && currencyLoads.state == .unknown && !isLoading
+        Self.sellsInCardCurrency(provider) && currencyLoads.state == .unknown && !isLoading
     }
 
     func retryMerchantLoad() {
@@ -878,7 +878,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         guard Self.sellsInCardCurrency(provider) else { return }
         let ownsError = error == nil || error is GiftCardPurchaseBlock
             || (error as? SendAmountError)?.isFundsVerdict == true
-        guard ownsError, !Self.isResyncingWallet, !isScreenGone else { return }
+        guard ownsError, !Self.isResyncingWallet, !isScreenGone, !isProcessingPayment else { return }
         if error == nil {
             error = purchaseBlock
         } else {
@@ -1557,8 +1557,6 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         Self.fundsRefusal(sending: requestedDuffs)
     }
 
-    /// What blocks every purchase now. Nothing while the first load of a CTX merchant runs:
-    /// the screen is loading then, and nothing can be bought before it ends.
     /// Whether the provider sells its cards in the merchant's own currency: CTX. Every card-currency behaviour
     /// (the rate observer and block, the self-closing confirmation, the confirmed terms) is for these providers
     /// only; PiggyCards and CardsRelay sell in US dollars and keep develop's path.
@@ -1575,6 +1573,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
     }
 
+    /// What blocks every purchase now. Nothing while the first load of a CTX merchant runs:
+    /// the screen is loading then, and nothing can be bought before it ends.
     /// CTX only: PiggyCards and CardsRelay are in US dollars, and their Confirm checks the rate as before.
     private var purchaseBlock: GiftCardPurchaseBlock? {
         switch provider {
@@ -2025,7 +2025,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// Throws when CTX was not reached, or its answer could not be read, for a merchant whose currency is
     /// confirmed: everything stays as it was. A merchant left without a confirmed currency is not an error here;
     /// it blocks the purchase until a load confirms one.
-    /// - Returns: `false` for a load that a later one superseded, or that was cancelled with the screen.
+    /// - Returns: `false` for a load that a later one superseded.
     private func loadCTXMerchant() async throws -> Bool {
         let load = currencyLoads.begin()
         var answer: (terms: CTXMerchantTerms, savings: Decimal)?
@@ -2046,8 +2046,6 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             // CTX answered that it has no such merchant.
             failure = DashSpendError.invalidMerchant
         } catch {
-            // A load cancelled with the screen is no finding about the merchant.
-            if Task.isCancelled { return false }
             // CTX was not reached, or its body could not be read: a confirmed currency stays.
             finding = .noAnswer
             failure = error
@@ -2148,7 +2146,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         // Not before the first load has begun: opening the screen online reports the network
         // first, and that load is about to start by itself.
         let hasLoadToFollow = isLoading || currencyLoads.state == .unknown
-        if status == .online, !isScreenGone, provider == .ctx, cardCurrency == nil, hasLoadToFollow {
+        if status == .online, !isScreenGone, Self.sellsInCardCurrency(provider), cardCurrency == nil, hasLoadToFollow {
             isReconnectRetryPending = true
             if reconnectRetries == nil {
                 reconnectRetries = Task { [weak self] in
