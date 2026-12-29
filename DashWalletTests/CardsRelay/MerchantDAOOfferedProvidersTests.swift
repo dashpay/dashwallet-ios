@@ -190,7 +190,7 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try add("ctx-off-cr-on", "CardsRelay")
 
         XCTAssertNotNil(try merchants(dao(.testnet))["ctx-off-cr-on"])
-        XCTAssertNil(try merchants(dao(.mainnet))["ctx-off-cr-on"])
+        XCTAssertNil(try merchants(dao(.devnet))["ctx-off-cr-on"])
     }
 
     // MARK: Dash with a provider subset (MO-1183)
@@ -432,9 +432,11 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         XCTAssertNotNil(testnet["url-piggy"])
         XCTAssertNotNil(testnet["url-cr"])
 
-        let mainnet = try merchants(dao(.mainnet))
-        XCTAssertNotNil(mainnet["url-ctx"])
-        XCTAssertNil(mainnet["url-cr"], "CardsRelay is not offered on mainnet")
+        XCTAssertNotNil(try merchants(dao(.mainnet))["url-cr"])
+
+        let devnet = try merchants(dao(.devnet))
+        XCTAssertNotNil(devnet["url-ctx"])
+        XCTAssertNil(devnet["url-cr"], "CardsRelay is not offered on devnet")
     }
 
     // MARK: Enrichment (enabled mark, row-id order)

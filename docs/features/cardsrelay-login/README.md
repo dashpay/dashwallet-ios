@@ -62,7 +62,7 @@ flow, a durable session and the session's lifecycle on top of it.
 
 - The explore `providerId` text is assumed to be `cardsrelay` (`TODO(cardsrelay-provider-id)`).
 - Whether the access credential carries an expiry claim; without one every merchant open renews.
-- Logo and support email (`TODO(cardsrelay-logo)`; no support email yet).
+- Support email (none yet).
 
 ## Operational notes
 
