@@ -13,7 +13,8 @@ API under test (scripts/localization/pull_merge.py):
       (text or shape) differs -> refused english-changed; a direction embedding, override or isolate
       (U+202A-U+202E, U+2066-U+2069) in a text -> refused direction-control; placeholders -> refused placeholder-mismatch;
       a needed plural form missing -> refused plural-form-missing; the words around a substitution still
-      the English ones -> refused format-in-english. Otherwise the translation is taken,
+      the English ones -> refused format-in-english; a format code or plural variable touching a word on a side
+      where the same argument of its English does not -> refused placeholder-touches-word. Otherwise the translation is taken,
       respelled as the English spells it, with exactly the needed categories and state "translated":
       added over an English copy or an empty value, replaced over a different translation, same when
       it, as it would be taken (a `zero` form the pull drops left out), shows what the Catalog value shows for every count (a side without `zero` shows its form for 0). `value` is the new localization for added / replaced, else None.
@@ -253,6 +254,20 @@ class TouchingWordTests(unittest.TestCase):  # AC-05
         d = decide(unit("%@x faster"), None, unit("%@x faster"), unit("%@x schneller"))
         self.assertEqual(d.outcome, "added")
 
+    def test_another_argument_glued_beside_one_the_english_glues_is_refused(self):
+        en = unit("%@x faster, %@ items")
+        d = decide(en, None, en, unit("%@x schneller, %@Artikel"))
+        self.assertEqual((d.reason, d.detail), ("placeholder-touches-word", 'a format code touches a word: "%@Artikel"'))
+
+    def test_a_short_word_after_a_count_is_refused(self):
+        d = decide(EN_WORDS, None, EN_WORDS, plural(one="%lld palabra", other="%lldde palabras"), locale="es")
+        self.assertEqual((d.reason, d.detail), ("placeholder-touches-word", 'a format code touches a word: "%lldde"'))
+
+    def test_a_substitution_form_is_checked_against_its_english_form(self):
+        d = decide(EN_TWO, None, EN_TWO, subst2("%1$#@contacts@ / %2$#@updates@", DE_CONTACTS,
+                                                ("updates", 2, {"one": "%arg Änderung", "other": "%argÄnderungen"})))
+        self.assertEqual(d.detail, 'a format code touches a word: "%argÄnderungen"')
+
 
 class PluralTests(unittest.TestCase):  # AC-04, AC-16
     def test_forms_by_category_respelled_and_only_the_needed_ones(self):
@@ -489,8 +504,10 @@ class CountTests(unittest.TestCase):  # AC-05
         return d.outcome, d.detail
 
     def test_text_may_follow_the_count_directly(self):
-        for form in ("%arg개", "%argd", "%arg件", "%arg%%"):
+        for form in ("%arg개", "%arg件", "%arg%%"):
             self.assertEqual(self.updates(form), ("added", None), form)
+        # `%lldd` of a service form is the count and a letter, not another code; the letter touches it
+        self.assertEqual(self.updates("%argd"), ("refused", 'a format code touches a word: "%argd"'))
 
     def test_an_escaped_percent_is_not_the_count(self):
         self.assertEqual(self.updates("%%arg"), ("refused", "argument 2 missing"))

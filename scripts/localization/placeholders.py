@@ -111,32 +111,41 @@ def _word_character(character):
     return not unicodedata.name(character, "").startswith(_UNSPACED_SCRIPTS)
 
 
-def touching(text, language=None):
-    """The first code or variable of `text` written against a letter or digit, with the word it touches
-    ("%@tarifa", "1%@"), else None: on screen the argument runs into that word. A neighbour that belongs to
-    another code (`%1$lld%2$@`) is none, nor a letter of a script, or any letter in a language, that writes
-    no space between words. A unit of one or two letters after a number is no word either ("%lldd", "%.1fh")."""
-    if language in UNSPACED_LANGUAGES:
-        return None
+def _touches(text, first=1):
+    """(argument, side, word) per side of a code or variable of `text` written against a letter or digit, in text
+    order: `argument` is its position (as positions() reads it from `first`) or ARG for the count of a form, `side`
+    "before" or "after", `word` the code with the word it touches ("%@tarifa", "1%@"). A neighbour that belongs to
+    another code (`%1$lld%2$@`) is none, nor a letter of a script that writes no space between words."""
     tokens = list(_TOKEN.finditer(text))
     taken = {i for m in tokens for i in range(m.start(), m.end())}
+    at = {m.start(): position for m, position in positions(text, first)}
 
     def word_at(i):
         return 0 <= i < len(text) and i not in taken and _word_character(text[i])
 
     for m in tokens:
-        if m.group(0) == "%%" or not (word_at(m.start() - 1) or word_at(m.end())):
+        if m.group(0) == "%%":
             continue
+        argument = ARG if m.group(0) == ARG else at[m.start()]
         start, end = m.start(), m.end()
         while word_at(start - 1):
             start -= 1
         while word_at(end):
             end += 1
-        unit = start == m.start() and end - m.end() <= 2 and text[m.end():end].isalpha()
-        if unit and (m.group(0) == ARG or (m.group(3) and kind(m.group(3)) != OBJECT)):
-            continue
-        return text[start:end]
-    return None
+        for side, touches in (("before", start < m.start()), ("after", end > m.end())):
+            if touches:
+                yield argument, side, text[start:end]
+
+
+def touching(english, translation, language=None, first=1):
+    """The first code or variable of `translation` written against a word ("%@tarifa", "1%@") on a side where the
+    same argument of `english` is not, else None: on screen the argument runs into that word. In a language that
+    writes no space between words any letter may touch it. `first` as in positions()."""
+    if language in UNSPACED_LANGUAGES:
+        return None
+    allowed = {(argument, side) for argument, side, _ in _touches(english, first)}
+    return next((word for argument, side, word in _touches(translation, first) if (argument, side) not in allowed),
+                None)
 
 
 def takes_second_argument(text):

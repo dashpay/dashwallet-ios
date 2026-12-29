@@ -179,14 +179,14 @@ def _format_in_english(catalog_en, service_value):
 
 
 def _touching(locale, catalog_en, service_value):
-    """The first code of a text of the translation written against a word ("%@tarifa"), where its English
-    reference has no such code; None otherwise."""
+    """The first code of a text of the translation written against a word ("%@tarifa") on a side where the same
+    argument of its English reference is not; None otherwise."""
     english, language = texts(catalog_en), locale.replace("_", "-").split("-")[0]
     for path, text in sorted(texts(service_value).items()):
         reference = _reference(english, path)
-        if reference is None or placeholders.touching(reference):
+        if reference is None:
             continue
-        found = placeholders.touching(text, language)
+        found = placeholders.touching(reference, text, language, _arg_num(catalog_en, path) or 1)
         if found:
             return found
     return None

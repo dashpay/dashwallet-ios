@@ -199,26 +199,45 @@ class PositionTests(unittest.TestCase):  # positions as Foundation reads them
 
 class TouchingTests(unittest.TestCase):  # AC-05: an argument that runs into a word on screen
     def test_a_code_against_a_letter_or_digit_gives_the_word(self):
-        for text, want in (("%@tarifa", "%@tarifa"), ("Na voljo imate še%lld poskusov", "še%lld"),
-                           ("%lldالمحاولات المتبقية", "%lldالمحاولات"), ("coincidencias para \"1%@\"", "1%@"),
-                           ("Je koopt een %1$@ cadeaukaart voor%2$@ (%3$@%% korting)", "voor%2$@"),
-                           ("%#@count@сек", "%#@count@сек"), ("в %arg", None), ("в%arg", "в%arg"),
-                           ("%lldMinuten", "%lldMinuten"), ("%@d", "%@d"), ("x%lldd", "x%lldd")):
-            self.assertEqual(placeholders.touching(text), want, text)
+        for english, text, want in (("%@ fee", "%@tarifa", "%@tarifa"),
+                                    ("%lld attempts", "Na voljo imate še%lld poskusov", "še%lld"),
+                                    ("%lld attempts", "%lldالمحاولات المتبقية", "%lldالمحاولات"),
+                                    ('for "%@"', 'para "1%@"', "1%@"),
+                                    ("a %@ card for %@ (%@%%)", "een %1$@ cadeaukaart voor%2$@ (%3$@%% korting)",
+                                     "voor%2$@"),
+                                    ("%#@count@ left", "%#@count@сек", "%#@count@сек"),
+                                    ("%lld accounts", "%lldde cuentas", "%lldde"), ("%lld hours", "%lldh", "%lldh"),
+                                    ("%lld minutes", "%lldMinuten", "%lldMinuten"), ("%@ day", "%@d", "%@d")):
+            self.assertEqual(placeholders.touching(english, text), want, text)
 
     def test_a_code_set_apart_is_no_word(self):
-        for text in ("%@ tarifa", "Tarifa de %@", "%@-Adresse", "%@'ye", "«%@»", "(%3$@%% korting)", "%@%%",
-                     "%@.", "%lld%%", "Confirm (%1$lld%2$@)", "50% since", "%lldd", "%.1fh", "%argms"):
-            self.assertIsNone(placeholders.touching(text), text)
+        for english, text in (("%@ fee", "%@ tarifa"), ("%@ fee", "Tarifa de %@"), ("%@ address", "%@-Adresse"),
+                              ("to %@", "%@'ye"), ('"%@"', "«%@»"), ("(%@%% off)", "(%1$@%% korting)"),
+                              ("%@.", "%@."), ("%lld%%", "%lld%%"), ("Confirm (%1$lld%2$@)", "OK (%1$lld%2$@)"),
+                              ("50% since", "50% seit"), ("%arg items", "в %arg")):
+            self.assertIsNone(placeholders.touching(english, text), text)
+
+    def test_a_side_the_english_also_writes_against_a_word_may_touch_one(self):
+        self.assertIsNone(placeholders.touching("%lldh left", "%lldч übrig"))
+        self.assertIsNone(placeholders.touching("%@x faster", "%@x schneller"))
+        self.assertEqual(placeholders.touching("%lldh left", "noch%lldч"), "noch%lldч")  # the other side
+
+    def test_the_same_argument_is_matched_by_its_number(self):
+        self.assertIsNone(placeholders.touching("%1$@x, %2$@ items", "%2$@ Artikel, %1$@x"))
+        self.assertEqual(placeholders.touching("%@x faster, %@ items", "%@x schneller, %@Artikel"), "%@Artikel")
+
+    def test_the_count_of_a_form_is_matched_as_the_count(self):
+        self.assertEqual(placeholders.touching("%arg updates", "%argÄnderungen", first=2), "%argÄnderungen")
+        self.assertIsNone(placeholders.touching("%argh", "%argч", first=2))
 
     def test_letters_of_a_script_without_spaces_are_no_word(self):
         for text in ("%@로 보내기", "%@を受け取ります", "收到%@。", "ส่ง%@แล้ว"):
-            self.assertIsNone(placeholders.touching(text, "ko"), text)
+            self.assertIsNone(placeholders.touching("%@ send", text, "ko"), text)
 
     def test_a_language_without_spaces_may_touch_any_letter(self):
         for language in ("ja", "zh", "th"):
-            self.assertIsNone(placeholders.touching("%@Dashを受け取ります", language), language)
-        self.assertEqual(placeholders.touching("%@Dash 받기", "ko"), "%@Dash")
+            self.assertIsNone(placeholders.touching("%@ Dash", "%@Dashを受け取ります", language), language)
+        self.assertEqual(placeholders.touching("%@ Dash", "%@Dash 받기", "ko"), "%@Dash")
 
 
 class RespellTests(unittest.TestCase):
