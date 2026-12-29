@@ -58,6 +58,17 @@ final class SendAmountViewModelContactTests: XCTestCase {
             self.states = states
         }
 
+        /// While set, the next Identity Shielded read keeps the answer it had when it began until
+        /// `releaseIdentityShieldedRead()`.
+        var holdNextIdentityShieldedRead = false
+        private var heldIdentityShieldedRead: CheckedContinuation<Void, Never>?
+        var isIdentityShieldedReadHeld: Bool { heldIdentityShieldedRead != nil }
+
+        func releaseIdentityShieldedRead() {
+            heldIdentityShieldedRead?.resume()
+            heldIdentityShieldedRead = nil
+        }
+
         func releaseHeldRead() {
             pausedHeldRead?.resume()
             pausedHeldRead = nil
@@ -72,6 +83,10 @@ final class SendAmountViewModelContactTests: XCTestCase {
                 if heldShieldedReads.contains(number) { await withCheckedContinuation { held[number] = $0 } }
             case .identityShielded:
                 identityShieldedReads += 1
+                if holdNextIdentityShieldedRead {
+                    holdNextIdentityShieldedRead = false
+                    await withCheckedContinuation { heldIdentityShieldedRead = $0 }
+                }
             case .core, .platform, .identity:
                 break
             }
@@ -139,7 +154,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
         func fiatText(forCredits credits: UInt64) -> String? { nil }
     }
 
-    private struct Identity: CurrentIdentityReading {
+    /// The Current identity Send reads, at each read; nil is none.
+    private final class Identity: CurrentIdentityReading {
         var id: String? = "own"
         func currentIdentity() async -> SelectSourceIdentity? { id.map { SelectSourceIdentity(id: $0, username: "me") } }
     }
@@ -186,6 +202,9 @@ final class SendAmountViewModelContactTests: XCTestCase {
     private let maxPlanner = MaxPlanner()
     private let planChecks = PlanChecks()
     private var smallestFee: UInt64? = 114_140_001
+    private let identity = Identity()
+    private var logged: [String] = []
+    private var announced: [String] = []
     /// The Current identity Send reads; nil when it is not read.
     private var ownIdentityID: String? = "own"
     /// The Current identity read a pick from Select source carries.
@@ -200,17 +219,20 @@ final class SendAmountViewModelContactTests: XCTestCase {
         while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
     }
 
-    private func makeVM() throws -> SendAmountViewModel {
+    /// `linkedDuffs`: the amount a link filled in, as a `dash:` link's to a contact.
+    private func makeVM(linkedDuffs: UInt64? = nil) throws -> SendAmountViewModel {
         let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice",
                                           alias: "Alice Smith", createdAt: Date(timeIntervalSince1970: 1))
-        let fee = smallestFee
+        let target = try XCTUnwrap(ContactTarget(contact: contact))
+        identity.id = ownIdentityID
         let vm = SendAmountViewModel(
-            destination: Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))), pinnedSource: nil,
-            balances: balances, feeEstimator: Fees(), maxPlanner: maxPlanner, converter: Converter(),
-            currentIdentity: Identity(id: ownIdentityID),
+            destination: Destination(type: .dashPayContact(target), text: target.username, amountDuffs: linkedDuffs),
+            pinnedSource: nil, balances: balances, feeEstimator: Fees(), maxPlanner: maxPlanner,
+            converter: Converter(), currentIdentity: identity,
             initialRestoreSync: Just(false).eraseToAnyPublisher(), initialRestoreSyncNow: { false },
-            decimalSeparator: ".", contactSmallestFee: { fee }, contactPlanChecks: planChecks,
-            sourceReadability: states.readability)
+            decimalSeparator: ".", contactSmallestFee: { [unowned self] in smallestFee }, contactPlanChecks: planChecks,
+            sourceReadability: states.readability, log: { [unowned self] in logged.append($0) },
+            announce: { [unowned self] in announced.append($0) })
         return vm
     }
 
@@ -253,6 +275,210 @@ final class SendAmountViewModelContactTests: XCTestCase {
         balances.identityShielded = 200_000
         await vm.setAmountText("0.001")
         XCTAssertEqual(vm.source, .shielded)
+    }
+
+    // MARK: - The first real read of Identity Shielded (MO-1239 AC-1)
+
+    private static let switchAnnouncement = "Paying from Identity Shielded"
+
+    /// Lets a Task the event started run to its end, for a check that nothing changed.
+    private func settle() async {
+        try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+
+    /// Opens Send on Shielded because Identity Shielded is not read yet, untouched.
+    private func shieldedForAnUnreadBalance(linkedDuffs: UInt64? = nil) async throws -> SendAmountViewModel {
+        balances.identityShielded = nil
+        let vm = try makeVM(linkedDuffs: linkedDuffs)
+        await vm.load()
+        XCTAssertEqual(vm.source, .shielded)
+        return vm
+    }
+
+    /// Identity Shielded's first real read, above the fee, moves an untouched Send there once: the estimate runs on
+    /// it, VoiceOver hears it once, and a later hold or lower balance never moves it back.
+    func testAnUntouchedSendMovesToIdentityShieldedOnItsFirstReadAboveTheFeeAndNeverBack() async throws {
+        let vm = try await shieldedForAnUnreadBalance()
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await waitUntil { vm.source == .identityShielded && vm.sourceBalanceText != nil }
+        XCTAssertEqual(vm.source, .identityShielded)
+        XCTAssertEqual(vm.route, .identityShieldedToContact)
+        XCTAssertEqual(vm.sourceBalanceText, UInt64(200_000).formattedDashAmount)
+        XCTAssertEqual(announced, [Self.switchAnnouncement])
+        XCTAssertTrue(logged.contains { $0.contains("switched to identityShielded") }, "\(logged)")
+
+        states.startHold(.identityShielded)
+        states.deliverEvents()
+        balances.identityShielded = 1_000
+        states.endHold(.identityShielded)
+        states.deliverEvents()
+        await settle()
+        XCTAssertEqual(vm.source, .identityShielded, "never back to Shielded")
+        XCTAssertEqual(announced.count, 1)
+    }
+
+    /// A read that is not real (unknown, or held) decides nothing; one at or below the fee decides Shielded for good.
+    func testOnlyARealReadDecidesAndOneAtOrBelowTheFeeKeepsShieldedForGood() async throws {
+        // Held at load: not read. The hold's end reads it.
+        balances.identityShielded = 200_000
+        states.startHold(.identityShielded)
+        let held = try makeVM()
+        await held.load()
+        XCTAssertEqual(held.source, .shielded)
+        states.endHold(.identityShielded)
+        states.deliverEvents()
+        await waitUntil { held.source == .identityShielded }
+        XCTAssertEqual(held.source, .identityShielded, "a held read decided nothing")
+
+        // Unknown, then 114_140 duffs: 114_140_000 credits, not above the 114_140_001 fee. A later rise changes nothing.
+        let low = try await shieldedForAnUnreadBalance()
+        announced = []
+        balances.identityShielded = 114_140
+        states.deliverEvents()
+        await waitUntil { logged.contains { $0.contains("stays on shielded, identityShielded not above") } }
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await settle()
+        XCTAssertEqual(low.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+    }
+
+    /// A key typed while the read runs locks the source: the read lands on a touched screen and moves nothing.
+    func testAKeyTypedDuringTheSwitchKeepsShielded() async throws {
+        let vm = try await shieldedForAnUnreadBalance()
+        balances.holdNextIdentityShieldedRead = true
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await waitUntil { balances.isIdentityShieldedReadHeld }
+        XCTAssertTrue(balances.isIdentityShieldedReadHeld)
+        await vm.keypadInput("0.001")
+        balances.releaseIdentityShieldedRead()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertEqual(vm.amountDuffs, 100_000)
+        XCTAssertTrue(announced.isEmpty)
+        XCTAssertTrue(logged.contains { $0.contains("stays on shielded, keypad input") }, "\(logged)")
+    }
+
+    /// Max is a touch: the read that lands after it moves nothing.
+    func testMaxThenTheReadKeepsShielded() async throws {
+        maxPlanner.plan = SendMaxPlan(duffs: 40_000_000, sweepCredits: 40_000_000_500)
+        let vm = try await shieldedForAnUnreadBalance()
+        await vm.tapMax()
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+        XCTAssertTrue(logged.contains { $0.contains("stays on shielded, Max") }, "\(logged)")
+    }
+
+    /// The source picker open when the read lands (the flow locks Send as the sheet opens): nothing moves. Every sheet
+    /// over Send locks it; Send and Address do not.
+    func testThePickerOpenWhenTheReadLandsKeepsShielded() async throws {
+        let vm = try await shieldedForAnUnreadBalance()
+        let opened = try XCTUnwrap(ExternalSendFlow.Step.selectSource.sendTouch)
+        vm.lockSource(opened)
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+
+        XCTAssertNil(ExternalSendFlow.Step.send.sendTouch)
+        XCTAssertNil(ExternalSendFlow.Step.address.sendTouch)
+        XCTAssertEqual(ExternalSendFlow.Step.confirm.sendTouch, .sheetOnTop)
+        XCTAssertEqual(ExternalSendFlow.Step.lockHeld.sendTouch, .sheetOnTop)
+    }
+
+    /// Continue in flight (Confirm opening) is a touch: the read that lands meanwhile moves nothing.
+    func testContinueInFlightKeepsShielded() async throws {
+        let vm = try await shieldedForAnUnreadBalance(linkedDuffs: 1_000_000)
+        await waitUntil { vm.isContinueEnabled }
+        XCTAssertTrue(vm.isContinueEnabled)
+        var confirmOpen: CheckedContinuation<Void, Never>?
+        vm.onContinue = { _ in await withCheckedContinuation { confirmOpen = $0 } }
+        let continuing = Task { await vm.proceed() }
+        await waitUntil { confirmOpen != nil }
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded)
+        confirmOpen?.resume()
+        await continuing.value
+        await settle()
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+    }
+
+    /// The fee is read after the balance: Shielded waits for it, and the read that has both decides.
+    func testTheFeeArrivingAfterTheBalanceDecides() async throws {
+        smallestFee = nil
+        balances.identityShielded = 200_000
+        balances.shielded = nil
+        let vm = try makeVM()
+        await vm.load()
+        XCTAssertEqual(vm.source, .shielded, "no fee to compare with")
+        XCTAssertTrue(logged.contains { $0.contains("transfer fee not read") }, "\(logged)")
+
+        smallestFee = 114_140_001
+        // Shielded turning readable reads it again, and the fee with it.
+        balances.shielded = 30_000_000
+        states.deliverEvents()
+        await waitUntil { vm.source == .identityShielded }
+        XCTAssertEqual(vm.source, .identityShielded)
+        XCTAssertEqual(announced, [Self.switchAnnouncement])
+    }
+
+    /// A linked amount is no touch: Send moves, and the amount's checks (feature 1's plan, the minimum) run on
+    /// Identity Shielded with the amount kept.
+    func testALinkedAmountMovesAndIsCheckedOnIdentityShielded() async throws {
+        let vm = try await shieldedForAnUnreadBalance(linkedDuffs: 1_000_000)
+        await waitUntil { planChecks.calls.last == .shieldedToContact }
+        balances.identityShielded = 2_000_000
+        states.deliverEvents()
+        await waitUntil { vm.source == .identityShielded && planChecks.calls.last == .identityShieldedToContact }
+        XCTAssertEqual(vm.source, .identityShielded)
+        XCTAssertEqual(vm.amountDuffs, 1_000_000, "the linked amount is kept")
+        XCTAssertEqual(planChecks.calls.last, .identityShieldedToContact, "feature 1 checks the new source")
+        await waitUntil { vm.isContinueEnabled }
+        XCTAssertTrue(vm.isContinueEnabled)
+
+        // Below the minimum: the same refusal on the new source.
+        let below = try await shieldedForAnUnreadBalance(linkedDuffs: 100_000)
+        balances.identityShielded = 300_000
+        states.deliverEvents()
+        await waitUntil { below.source == .identityShielded }
+        XCTAssertEqual(below.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001))
+        XCTAssertFalse(below.isContinueEnabled)
+    }
+
+    /// A Current identity other than the one Send read: its Identity Shielded is not this Send's, nothing moves.
+    func testAnotherCurrentIdentityMeanwhileKeepsShielded() async throws {
+        let vm = try await shieldedForAnUnreadBalance()
+        identity.id = "other"
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await waitUntil { logged.contains { $0.contains("Current identity changed") } }
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+    }
+
+    /// Send closed while the read runs: nothing moves and nothing more is read.
+    func testASendClosedBeforeTheReadLandsMovesNothing() async throws {
+        let vm = try await shieldedForAnUnreadBalance()
+        balances.holdNextIdentityShieldedRead = true
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await waitUntil { balances.isIdentityShieldedReadHeld }
+        vm.close()
+        let checks = planChecks.calls.count
+        balances.releaseIdentityShieldedRead()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+        XCTAssertEqual(planChecks.calls.count, checks, "no estimate after close")
     }
 
     // MARK: - The minimum on Send (AC-07)

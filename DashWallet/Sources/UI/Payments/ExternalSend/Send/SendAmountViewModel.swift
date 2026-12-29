@@ -19,6 +19,7 @@ import Combine
 import DashUIKit
 import Foundation
 import SwiftDashSDK
+import UIKit
 
 /// What Continue hands to the flow: the pair, the destination, the DASH amount in duffs and whether the amount
 /// is the planned Max.
@@ -222,6 +223,28 @@ struct SourceReadability: Equatable {
     let isReadable: Bool
 }
 
+/// What the holder did on Send that keeps the source on screen (`SendAmountViewModel.lockSource`, MO-1239 AC-1).
+enum SourceTouch: Equatable {
+    case keypad
+    case max
+    /// The source picker opened, or a source was picked.
+    case sourcePicker
+    case continuing
+    /// A sheet opened over Send (Confirm, Send failed, the held lock).
+    case sheetOnTop
+
+    /// The touch as the log names it.
+    var logName: String {
+        switch self {
+        case .keypad: "keypad input"
+        case .max: "Max"
+        case .sourcePicker: "the source picker"
+        case .continuing: "Continue"
+        case .sheetOnTop: "a sheet over Send"
+        }
+    }
+}
+
 /// SCR-04 Send: the source, the amount in DASH or local currency, Max and the fee estimate for the pair.
 /// The amount is always held in duffs; the typed text is only how it is shown.
 @MainActor
@@ -384,6 +407,15 @@ final class SendAmountViewModel: ObservableObject {
     private var didLoad = false
     /// `load` has applied the starting source, or a pick overtook it.
     private var isStartingSourceSettled = false
+    /// A contact's Send started on Shielded only because Identity Shielded's balance, the transfer fee or the Current
+    /// identity was not read yet: the first real read may still move it to Identity Shielded, once
+    /// (`switchToIdentityShieldedIfDue`, MO-1239 AC-1). Ends with that read's answer, either way, or the first touch.
+    private var awaitsContactSourceRead = false
+    /// The holder's first touch of Send (`lockSource`); nil while untouched. From then on the source on screen changes
+    /// only by a pick.
+    private var sourceLock: SourceTouch?
+    /// Posts a VoiceOver announcement.
+    private let announce: (String) -> Void
     /// A sync ended before the starting source was settled.
     private var rereadsWhenStartingSourceSettles = false
     /// Sources that turned readable when Send could not answer at once: while a read ran, before the starting source
@@ -415,8 +447,10 @@ final class SendAmountViewModel: ObservableObject {
          sourceReadability: AnyPublisher<SourceReadability, Never>? = nil,
          contacts: EstablishedContactChecking = LiveEstablishedContacts(),
          contactsChanged: AnyPublisher<Void, Never>? = nil,
-         log: @escaping (String) -> Void = { DWLogger.log($0) }) {
+         log: @escaping (String) -> Void = { DWLogger.log($0) },
+         announce: @escaping (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }) {
         self.destination = destination
+        self.announce = announce
         self.contacts = contacts
         self.log = log
         self.contactSmallestFee = contactSmallestFee
@@ -501,6 +535,9 @@ final class SendAmountViewModel: ObservableObject {
     /// answers it (`rereadIfReadableMeanwhile`).
     private func sourceBecameReadable(_ readable: SendSource) {
         guard didLoad else { return }
+        if readable == .identityShielded, awaitsContactSourceRead {
+            Task { await self.switchToIdentityShieldedIfDue() }
+        }
         guard isStartingSourceSettled, readable == source, state == .sourceNotRead else {
             readableDuringRead.insert(readable)
             return
@@ -887,7 +924,8 @@ final class SendAmountViewModel: ObservableObject {
             // A contact's starting source reads the policy with the identity just read.
             let contactStart = isContact ? await contactStartingSource() : nil
             guard !Task.isCancelled else { return }
-            let starting = contactStart ?? SendPairPolicy.startingSource(
+            if contactStart?.awaitsRead == true { awaitContactSourceRead() }
+            let starting = contactStart?.start ?? SendPairPolicy.startingSource(
                 destination: destination, balances: SendBalances(core: core, shielded: shielded, platform: platform),
                 pinned: pinnedSource, facts: pairFacts)
             await readSource(starting.source) {
@@ -904,13 +942,31 @@ final class SendAmountViewModel: ObservableObject {
             await rereadSource()
         }
         rereadIfReadableMeanwhile()
+        // A read that became real while the load ran had no settled source to move from.
+        await switchToIdentityShieldedIfDue()
     }
 
-    /// A contact's starting source, decided once (AC-05, OD-04, OD-29): Identity Shielded when the policy lets it pay
-    /// (a Current identity is read) and its balance is read and more than the smallest transfer fee, otherwise
-    /// Shielded, also when neither is read.
+    /// A contact's starting source (AC-05, OD-04, OD-29): Identity Shielded when the policy lets it pay (a Current
+    /// identity is read) and its balance is read and more than the smallest transfer fee, otherwise Shielded, also when
+    /// neither is read. `awaitsRead`: Shielded only because a read is missing, which the first real read may change
+    /// (`switchToIdentityShieldedIfDue`).
     /// Logged only when `load` will use it: a pick that cancelled the load has the screen.
-    private func contactStartingSource() async -> StartingSource {
+    private func contactStartingSource() async -> (start: StartingSource, awaitsRead: Bool) {
+        let verdict = await contactSourceVerdict()
+        let start = StartingSource(source: verdict.source, sourceChanged: false)
+        guard !Task.isCancelled else { return (start, !verdict.isDecided) }
+        switch verdict.source {
+        case .identityShielded: log("Contact payment Send: starts on identityShielded")
+        case .shielded: log("Contact payment Send: starts on shielded, \(verdict.reason)")
+        case .core, .platform, .identity: break
+        }
+        return (start, !verdict.isDecided)
+    }
+
+    /// What a read of Identity Shielded's balance and the transfer fee says a contact is paid from, by the starting
+    /// source's policy. `isDecided`: a real read answered (a balance read against a fee read, or a known Current
+    /// identity that cannot pay); not while the balance (held or unknown), the fee or the Current identity is not read.
+    private func contactSourceVerdict() async -> (source: SendSource, isDecided: Bool, reason: String) {
         let identityShielded = await balances.spendableBalance(of: .identityShielded)
         let fee = readContactFee()
         let identityCredits = identityShielded.map {
@@ -921,14 +977,65 @@ final class SendAmountViewModel: ObservableObject {
             source: .identityShielded, destination: destination, facts: pairFacts).route != nil
         if identityShieldedPays, let identityCredits, !identityCredits.overflow, let fee,
            identityCredits.partialValue > fee {
-            if !Task.isCancelled { DWLogger.log("Contact payment Send: starts on identityShielded") }
-            return StartingSource(source: .identityShielded, sourceChanged: false)
+            return (.identityShielded, true, "identityShielded above the transfer fee")
         }
-        let reason = !identityShieldedPays ? "identityShielded does not pay this contact"
-            : identityCredits == nil ? "identityShielded not read"
-            : fee == nil ? "transfer fee not read" : "identityShielded not above the transfer fee"
-        if !Task.isCancelled { DWLogger.log("Contact payment Send: starts on shielded, \(reason)") }
-        return StartingSource(source: .shielded, sourceChanged: false)
+        if !identityShieldedPays {
+            return (.shielded, pairFacts.isIdentityKnown, "identityShielded does not pay this contact")
+        }
+        if identityCredits == nil { return (.shielded, false, "identityShielded not read") }
+        if fee == nil { return (.shielded, false, "transfer fee not read") }
+        return (.shielded, true, "identityShielded not above the transfer fee")
+    }
+
+    /// `load` started a contact's Send on Shielded for a read that is missing: the first real read decides once more,
+    /// unless the holder touched Send first.
+    private func awaitContactSourceRead() {
+        if let sourceLock {
+            log("Contact payment Send: stays on shielded, \(sourceLock.logName) before Identity Shielded was read")
+            return
+        }
+        awaitsContactSourceRead = true
+    }
+
+    /// The holder touched Send (`SourceTouch`): the source on screen stays; only a pick changes it from now on
+    /// (MO-1239 AC-1). A linked amount is no touch. The screen calls it as the tap lands, before the action's own
+    /// Task runs, and each action calls it again; the flow calls it when a sheet opens over Send.
+    func lockSource(_ touch: SourceTouch) {
+        guard sourceLock == nil else { return }
+        sourceLock = touch
+        guard awaitsContactSourceRead else { return }
+        awaitsContactSourceRead = false
+        log("Contact payment Send: stays on shielded, \(touch.logName) before Identity Shielded was read")
+    }
+
+    /// One way, once (MO-1239 AC-1): a contact's Send that started on Shielded for a missing read (`awaitsRead`)
+    /// moves to Identity Shielded when the first real read says it pays more than the smallest transfer fee, by the
+    /// starting source's policy (`contactSourceVerdict`). A real read that decides either way ends it, so a later hold
+    /// or a lower balance never moves it back; so does a touch (`lockSource`), checked after every await here, or a
+    /// Current identity other than the one Send read. The move is a source operation (`readSource`): it cancels a
+    /// Shielded estimate still running, and estimates on Identity Shielded, so the fee and the minimum are its own.
+    private func switchToIdentityShieldedIfDue() async {
+        guard awaitsContactSourceRead, isStartingSourceSettled, !isClosed, source == .shielded else { return }
+        let identity = SendPairFacts(read: await currentIdentity.currentIdentityRead())
+        guard awaitsContactSourceRead, !isClosed else { return }
+        if identity.isIdentityKnown, pairFacts.isIdentityKnown, identity.ownIdentityID != pairFacts.ownIdentityID {
+            awaitsContactSourceRead = false
+            log("Contact payment Send: stays on shielded, the Current identity changed since Send opened")
+            return
+        }
+        adopt(identity)
+        let verdict = await contactSourceVerdict()
+        guard awaitsContactSourceRead, !isClosed, verdict.isDecided else { return }
+        awaitsContactSourceRead = false
+        guard verdict.source == .identityShielded else {
+            log("Contact payment Send: stays on shielded, \(verdict.reason)")
+            return
+        }
+        log("Contact payment Send: switched to identityShielded on its first read")
+        announce(String(localized: "Paying from Identity Shielded", comment: "Send › paying a contact: VoiceOver announcement when the screen moves the source to the identity's private balance once that balance is read. Identity Shielded is the name of that balance."))
+        await readSource(.identityShielded) {
+            await self.runEstimate()
+        }
     }
 
     func setUnit(_ newUnit: InternalTransferUnit) {
@@ -943,6 +1050,7 @@ final class SendAmountViewModel: ObservableObject {
 
     /// Ignored while Continue prepares (the keypad is disabled then too), so the amount stays the one being prepared.
     func setAmountText(_ text: String) async {
+        lockSource(.keypad)
         guard !isAmountLocked, !isContinuing else { return }
         clearContinuableContactRefusal()
         let value = amountValue(of: text)
@@ -982,6 +1090,7 @@ final class SendAmountViewModel: ObservableObject {
     /// the read clears the tap (`setAmountText`), and that newer amount stays. A tap on an amount that already is a
     /// Max plans it again (`.replanning`), so a plan that finds nothing keeps it a Max that is not sent (`.unplanned`).
     func tapMax() async {
+        lockSource(.max)
         guard isMaxEnabled else { return }
         maxNotice = nil
         preparationFailed = false
@@ -999,6 +1108,7 @@ final class SendAmountViewModel: ObservableObject {
     /// Picking the source already on screen is no change: a refusal of the amount on it (Confirm's, or preparation's)
     /// and the Max request (`rereadIntent`) stay.
     func pickSource(_ newSource: SendSource, facts picked: SendPairFacts) async {
+        lockSource(.sourcePicker)
         guard !isClosed else { return }
         // A pick's read that does not know the Current identity keeps Send's known one (`adopted`).
         let facts = pairFacts.adopted(picked)
@@ -1227,6 +1337,7 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     func proceed() async {
+        lockSource(.continuing)
         guard isContinueEnabled, !isClosed, let route else { return }
         // A refusal Continue could help belongs to the last Continue; a later return to Send shows only its own.
         clearContinuableContactRefusal()
@@ -1494,8 +1605,12 @@ final class SendAmountViewModel: ObservableObject {
         sourceTask?.cancel()
         amountTask?.cancel()
         // Every read of a contact's source has the fee its minimum is checked against (AC-07), also when a pick
-        // overtook the load that chose the starting source.
-        _ = readContactFee()
+        // overtook the load that chose the starting source. A fee read for the first time decides the starting source
+        // once more (`switchToIdentityShieldedIfDue`).
+        let hadContactFee = contactFeeCredits != nil
+        if readContactFee() != nil, !hadContactFee, awaitsContactSourceRead {
+            Task { await self.switchToIdentityShieldedIfDue() }
+        }
         // The next answer about the amount replaces a Max line set before this read; a Max planned on it sets its own.
         maxNoticeEndsWithNextAnswer = maxNotice != nil
         let newRoute = SendPairPolicy.decide(source: newSource, destination: destination, facts: pairFacts).route

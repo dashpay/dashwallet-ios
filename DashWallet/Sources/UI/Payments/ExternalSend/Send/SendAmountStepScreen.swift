@@ -96,7 +96,7 @@ struct SendAmountScreen: View {
             currencyCodes: showsUnitPicker ? ["DASH", viewModel.fiatCurrencyCode] : nil,
             selectedCurrencyCode: viewModel.unit == .dash ? "DASH" : viewModel.fiatCurrencyCode,
             // Max stays in place while it is disabled; `tapMax` does nothing then. DashUIKit has no disabled Max.
-            onMax: viewModel.isMaxVisible ? { Task { await viewModel.tapMax() } } : nil,
+            onMax: viewModel.isMaxVisible ? { viewModel.lockSource(.max); Task { await viewModel.tapMax() } } : nil,
             onSwap: showsUnitPicker ? toggleUnit : nil,
             onSelectInputType: showsUnitPicker ? { viewModel.setUnit($0 == "DASH" ? .dash : .fiat) } : nil)
             .accessibilityIdentifier("send_amount_field")
@@ -196,12 +196,12 @@ struct SendAmountScreen: View {
         if viewModel.isKeypadVisible {
             DashUIKit.NumericKeyboardView(
                 value: Binding(get: { viewModel.amountText },
-                               set: { text in Task { await viewModel.keypadInput(text) } }),
+                               set: { text in viewModel.lockSource(.keypad); Task { await viewModel.keypadInput(text) } }),
                 showDecimalSeparator: true,
                 actionButtonText: String(localized: "Continue", comment: "Send › Enter amount: button, a verb: go on to Confirm with the entered amount."),
                 actionEnabled: viewModel.isContinueEnabled,
                 inProgress: viewModel.isKeypadLocked,
-                actionHandler: { Task { await viewModel.proceed() } })
+                actionHandler: { viewModel.lockSource(.continuing); Task { await viewModel.proceed() } })
                 .accessibilityIdentifier("send_amount_keypad")
         } else {
             DashUIKit.DashButton(
@@ -211,7 +211,7 @@ struct SendAmountScreen: View {
                 fillsWidth: true,
                 size: .large,
                 style: .filledBlue,
-                action: { Task { await viewModel.proceed() } })
+                action: { viewModel.lockSource(.continuing); Task { await viewModel.proceed() } })
                 .accessibilityIdentifier("send_amount_continue")
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)

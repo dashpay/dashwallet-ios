@@ -33,6 +33,16 @@ final class ExternalSendFlow: ObservableObject {
         /// The money is held in an asset lock; `lockHeldViewModel` draws it.
         case lockHeld
         case sent(SendSuccessView)
+
+        /// How this step touches the Send under it (`SendAmountViewModel.lockSource`); nil for Send itself and for
+        /// Address, which closes Send.
+        var sendTouch: SourceTouch? {
+            switch self {
+            case .address, .send: nil
+            case .selectSource: .sourcePicker
+            case .confirm, .sendFailed, .lockHeld, .sent: .sheetOnTop
+            }
+        }
     }
 
     /// How the flow ended. Each one is terminal: Address closes and the flow's open work is cancelled. Only a send
@@ -95,7 +105,12 @@ final class ExternalSendFlow: ObservableObject {
         let message: String
     }
 
-    @Published private(set) var step: Step?
+    @Published private(set) var step: Step? {
+        didSet {
+            // A sheet over Send is a touch of Send: its source stays (MO-1239 AC-1).
+            if let touch = step?.sendTouch { sendViewModel?.lockSource(touch) }
+        }
+    }
     @Published private(set) var addressViewModel: AddressViewModel?
     @Published private(set) var sendViewModel: SendAmountViewModel?
     @Published private(set) var confirmViewModel: ConfirmViewModel?

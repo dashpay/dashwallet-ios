@@ -377489,6 +377489,9 @@
         }
       }
     },
+    "Paying from Identity Shielded" : {
+      "comment" : "Send › paying a contact: VoiceOver announcement when the screen moves the source to the identity's private balance once that balance is read. Identity Shielded is the name of that balance."
+    },
     "Paying privately takes at least %@ Dash in your shielded balance. Funds move there in seconds, then rest a few hours before they can pay for a username." : {
       "comment" : "Make your username private: message. %@ = the minimum amount of Dash, no currency sign (e.g. 0.03). Rest = wait until usable.",
       "localizations" : {
