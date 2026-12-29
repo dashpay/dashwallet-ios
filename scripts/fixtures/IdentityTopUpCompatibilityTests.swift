@@ -339,7 +339,8 @@ private extension IdentityTopUpViewModel {
     }
 
     /// A top-up refused beside an earlier unfinished one sent nothing, whatever
-    /// class the SDK gives it, so every source stays open.
+    /// class the SDK gives it, so every source stays open and the warning about
+    /// the earlier one takes the place of an error.
     func testATopUpRefusedBesideAnUnfinishedOneLeavesTheSourcesOpen() async {
         for delivery in [PlatformPaymentDelivery.notSent, .lockHeld] {
             host.wallet = ManagedPlatformWallet()
@@ -348,8 +349,10 @@ private extension IdentityTopUpViewModel {
             let model = IdentityTopUpViewModel()
             let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .transparent)
             XCTAssertNil(result)
-            XCTAssertNotNil(model.errorMessage)
-            XCTAssertNotEqual(model.errorMessage, PossibleSendText.message)
+            XCTAssertNil(model.errorMessage)
+            XCTAssertEqual(model.unfinishedLocksRefusal, UnfinishedLocksRefusal(
+                payment: .topUp(identityId: Data([2])), walletId: host.wallet!.walletId,
+                outPoints: [AssetLockBuiltOutPoint(outPointHex: "aa:0")!]))
             XCTAssertTrue(model.failureSentNothing, "\(delivery)")
             XCTAssertFalse(model.submittedUnconfirmed, "\(delivery)")
             XCTAssertTrue(model.canTopUp, "\(delivery)")

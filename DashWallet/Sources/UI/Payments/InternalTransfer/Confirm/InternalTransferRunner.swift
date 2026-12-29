@@ -186,6 +186,9 @@ final class InternalTransferRunner: ObservableObject {
         /// The transfer's asset lock would need more inputs than the network
         /// accepts. Drawn as `CoreCoinConsolidationSheet`, not a toast.
         case needsCoinConsolidation(AssetLockInputLimit.Check)
+        /// The identity top-up was refused beside earlier unfinished ones.
+        /// Drawn as `UnfinishedLocksWarningSheet`, not a toast.
+        case refusedBesideUnfinishedLocks(UnfinishedLocksRefusal)
 
         /// A failure stays up until the user closes it: its reason is the one
         /// thing the history will not show.
@@ -200,6 +203,15 @@ final class InternalTransferRunner: ObservableObject {
             return nil
         }
 
+        /// The refusal to warn about, when this notice is that warning.
+        var unfinishedLocksRefusal: UnfinishedLocksRefusal? {
+            if case .refusedBesideUnfinishedLocks(let refusal) = self { return refusal }
+            return nil
+        }
+
+        /// Drawn as a sheet, which waits for the user.
+        var isSheet: Bool { coinConsolidationCheck != nil || unfinishedLocksRefusal != nil }
+
         /// How much longer this notice stays up, given when it was raised.
         ///
         /// `nil` means no timer at all — a failure waits for the user. Zero
@@ -208,8 +220,7 @@ final class InternalTransferRunner: ObservableObject {
         /// date-stamp an old outcome as current. Anything still inside its
         /// window is shown for the rest of that window.
         func remainingDisplayTime(raisedAt: Date?, now: Date, duration: TimeInterval) -> TimeInterval? {
-            // The coin-combining offer waits for the user like a failure.
-            guard !isFailure, coinConsolidationCheck == nil else { return nil }
+            guard !isFailure, !isSheet else { return nil }
             let age = raisedAt.map { now.timeIntervalSince($0) } ?? 0
             return max(0, duration - age)
         }
@@ -326,6 +337,14 @@ final class InternalTransferRunner: ObservableObject {
         awaitsSettlement = true
         run(request, endingFundingCall: holdsFundingCall)
         return .started
+    }
+
+    /// The transfer the last notice was about, as a new one: its PIN is asked
+    /// for again. What the user chose with Pay anyway in the warning about
+    /// unfinished earlier payments, which is up after the confirm sheet closed.
+    func startAgain() async {
+        guard let request else { return }
+        if case .needsCoinConsolidation(let check) = await start(request) { notice = .needsCoinConsolidation(check) }
     }
 
     /// `ShieldedTransferCoordinator.poolSizeRefusal` for a transfer that
@@ -543,6 +562,12 @@ final class InternalTransferRunner: ObservableObject {
         if let check = consume(&topUpExecutor.inputLimitCheck) {
             phase = .failed(AssetLockInputLimit.message)
             notice = .needsCoinConsolidation(check)
+            settle(sentNothing: topUpExecutor.failureSentNothing)
+            return
+        }
+        if let refusal = consume(&topUpExecutor.unfinishedLocksRefusal) {
+            phase = .failed(NotSentReason.earlierPaymentUnfinished(refusal).localizedMessage)
+            notice = .refusedBesideUnfinishedLocks(refusal)
             settle(sentNothing: topUpExecutor.failureSentNothing)
             return
         }

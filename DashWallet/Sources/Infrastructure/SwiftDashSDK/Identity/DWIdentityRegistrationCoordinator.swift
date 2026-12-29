@@ -605,6 +605,17 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// `lastError`'s description.
     var lastErrorMessage: String? { lastError.map(PlatformRefusal.text(for:)) }
 
+    /// Set when the SDK refused the attempt's Core payment beside earlier
+    /// unfinished asset locks (`UnfinishedLocksRefusal`): nothing was sent. The
+    /// create form shows `UnfinishedLocksWarningSheet` for it, also when it is
+    /// opened again from the status row of an attempt it handed off.
+    private(set) var unfinishedLocksRefusal: UnfinishedLocksRefusal?
+
+    /// The user has seen the warning for the refusal and closed it.
+    func forgetUnfinishedLocksRefusal() {
+        unfinishedLocksRefusal = nil
+    }
+
     /// Username being registered. Stashed at submit time so the
     /// `.completed` mirror can write DWGlobalOptions.dashpayUsername.
     private(set) var currentUsername: String?
@@ -683,7 +694,18 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// status avoids carrying a SwiftData model object across SDK awaits.
     struct RegistrationRecoveryLock {
         let outPointHex: String
-        let statusRaw: Int
+        /// nil when only the outpoint is known.
+        let statusRaw: Int?
+
+        init(outPointHex: String, statusRaw: Int?) {
+            self.outPointHex = outPointHex
+            self.statusRaw = statusRaw
+        }
+
+        /// The lock the user chose to finish in `UnfinishedLocksWarningSheet`.
+        init(resuming outPoint: AssetLockBuiltOutPoint) {
+            self.init(outPointHex: outPoint.outPointHex, statusRaw: nil)
+        }
     }
 
     // MARK: - Errors
@@ -951,7 +973,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         authorizedTopUpDuffs: UInt64? = nil,
         /// The pool fee confirmed for a top-up from Shielded, on top of
         /// `authorizedTopUpDuffs`. nil = none shown, and none is spent.
-        authorizedShieldedFeeCredits: UInt64? = nil
+        authorizedShieldedFeeCredits: UInt64? = nil,
+        /// A paid registration lock to finish, chosen by the user, instead of
+        /// the one this coordinator looks up. An existing identity needs none.
+        resumingLock: AssetLockBuiltOutPoint? = nil
     ) async throws -> Identifier {
         Self.logger.info("🪪 IDENT-COORD :: startCreateUsername contested=\(DWContestedNameStatusService.isContestedLabel(username)) funding=\(fundingSource.logLabel, privacy: .public) temporary=\(temporaryUsername == nil ? "none" : "set", privacy: .public)")
         // An overlapping start is rejected before it touches the attempt's
@@ -1014,7 +1039,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     username, fundingSource: fundingSource, invitationURI: invitationURI,
                     temporaryUsername: temporaryUsername, wallet: wallet,
                     network: network, modelContainer: modelContainer,
-                    authorizedTopUpDuffs: authorizedTopUpDuffs)
+                    authorizedTopUpDuffs: authorizedTopUpDuffs, resumingLock: resumingLock)
             })
     }
 
@@ -1237,15 +1262,16 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     private func createIdentityAndUsername(
         _ username: String, fundingSource: DWIdentityFundingSource,
         invitationURI: String?, temporaryUsername: String?, wallet: ManagedPlatformWallet,
-        network: Network, modelContainer: ModelContainer, authorizedTopUpDuffs: UInt64? = nil
+        network: Network, modelContainer: ModelContainer, authorizedTopUpDuffs: UInt64? = nil,
+        resumingLock: AssetLockBuiltOutPoint? = nil
     ) async throws -> Identifier {
         // An invitation funds a new identity only: a paid Core lock is never
         // resumed under it (the eligibility check stops before this).
-        let recoveryLock = fundingSource == .invitation ? nil : lookupRegistrationRecoveryLock(
-            walletId: wallet.walletId,
-            modelContainer: modelContainer)
+        let recoveryLock = fundingSource == .invitation ? nil : Self.registrationRecoveryLock(
+            resuming: resumingLock,
+            lookup: { lookupRegistrationRecoveryLock(walletId: wallet.walletId, modelContainer: modelContainer) })
         if let recoveryLock {
-            Self.logger.info("🪪 IDENT-COORD :: recoverable Core registration found status=\(recoveryLock.statusRaw, privacy: .public)")
+            Self.logger.info("🪪 IDENT-COORD :: recoverable Core registration found status=\(recoveryLock.statusRaw.map(String.init) ?? "chosen", privacy: .public)")
         }
 
         // Single-flight guard. The FFI calls we're about to make
@@ -1436,6 +1462,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             Self.logger.info("🪪 IDENT-COORD :: identity created, id=\(identityId.map { String(format: "%02x", $0) }.joined().prefix(8), privacy: .public)…")
         } catch {
             Self.logger.error("🪪 IDENT-COORD :: identity creation failed: \(error)")
+            unfinishedLocksRefusal = .refusal(in: error, payment: .registration, walletId: wallet.walletId)
             throw reportIdentityCreationFailure(error, controller: newController)
         }
 
@@ -2091,6 +2118,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             }
         } catch {
             Self.logger.error("🪪 IDENT-COORD :: existing identity top-up failed: \(error)")
+            unfinishedLocksRefusal = .refusal(
+                in: error, payment: .topUp(identityId: identityId), walletId: wallet.walletId)
             throw Self.identityTopUpFailure(error)
         }
         Self.logger.info("🪪 IDENT-COORD :: existing identity topped up by \(topUpDuffs, privacy: .private) duffs")
@@ -2570,8 +2599,13 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// `.completed` transition performs the DWGlobalOptions mirror
     /// writes (a purchase never writes a contested bookmark, so the
     /// deferral branch in `handlePhaseChange` cannot trigger).
+    ///
+    /// `resumingLock`: a paid registration lock the user chose to finish. The
+    /// identity is created from it, and only what it lacks is topped up.
     @discardableResult
-    func startPurchaseUsername(name: String, priceCredits: UInt64) async throws -> Identifier {
+    func startPurchaseUsername(
+        name: String, priceCredits: UInt64, resumingLock: AssetLockBuiltOutPoint? = nil
+    ) async throws -> Identifier {
         Self.logger.info("🪪 IDENT-COORD :: startPurchaseUsername priceCredits=\(priceCredits, privacy: .private)")
         guard let wallet = SwiftDashSDKHost.shared.wallet else {
             throw CoordinatorError.noWallet
@@ -2610,7 +2644,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 heldCredits: UsernameMarketplaceService.identityBalanceCredits(identityId: $0, container: modelContainer))
         } ?? Self.purchaseIdentityFundingDuffs(requiredCredits: requiredCredits)
         let inputCheck = Self.coreInputCheck(amountDuffs: purchaseFundingDuffs)
-        if purchaseFundingDuffs > 0 {
+        // A resumed lock is already paid: what its identity lacks is checked
+        // once that identity's balance is known.
+        if purchaseFundingDuffs > 0, resumingLock == nil {
             do {
                 try AssetLockInputLimit.requireFits(inputCheck)
             } catch {
@@ -2653,23 +2689,40 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         let signer = KeychainSigner(modelContainer: modelContainer, network: network)
 
         let identityId: Identifier
+        /// The identity the purchase tops up; nil while it has none.
+        var toppedUpIdentityId = selectedIdentityId
         do {
-            if let existingId = selectedIdentityId {
+            if toppedUpIdentityId == nil, let resumingLock {
+                let pubkeys = try await DWDashPayIdentityKeys.prepareRegistrationKeys(
+                    wallet: wallet, identityIndex: Self.pinnedIdentityIndex, network: network)
+                try validatePurchaseContext(
+                    walletId: wallet.walletId, network: network, identityId: selectedIdentityId)
+                newController.enterInFlight()
+                toppedUpIdentityId = try await recoverIdentity(
+                    from: RegistrationRecoveryLock(resuming: resumingLock), wallet: wallet, network: network,
+                    pubkeys: pubkeys, signer: signer, modelContainer: modelContainer)
+            }
+            if let existingId = toppedUpIdentityId {
                 identityId = existingId
                 newController.enterInFlight()
                 // Top up only the shortfall. The persisted balance can lag
                 // the chain; the headroom absorbs small drift, and the SDK
                 // still pre-flights the real balance inside the purchase.
-                let heldCredits = UsernameMarketplaceService.identityBalanceCredits(
-                    identityId: existingId,
-                    container: modelContainer)
+                // An identity created just now may have no stored row yet.
+                let heldCredits = selectedIdentityId == nil
+                    ? try await wallet.refreshIdentityBalance(identityId: existingId)
+                    : UsernameMarketplaceService.identityBalanceCredits(
+                        identityId: existingId,
+                        container: modelContainer)
                 let shortfallDuffs = Self.purchaseTopUpDuffs(priceCredits: priceCredits, heldCredits: heldCredits)
                 if shortfallDuffs > 0 {
                     Self.logger.info("🪪 IDENT-COORD :: purchase top-up shortfallDuffs=\(shortfallDuffs, privacy: .private)")
+                    let shortfallCheck = Self.coreInputCheck(amountDuffs: shortfallDuffs)
+                    try AssetLockInputLimit.requireFits(shortfallCheck)
                     _ = try await IdentityTopUpDidComplete.announcing(
                         walletId: wallet.walletId, network: network, identityId: existingId,
                         suppliedCredits: shortfallDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
-                        try await AssetLockInputLimit.mappingRefusal(Self.coreInputCheck(amountDuffs: shortfallDuffs)) {
+                        try await AssetLockInputLimit.mappingRefusal(shortfallCheck) {
                             self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                             return try await wallet.topUpIdentityWithFunding(
                                 identityId: existingId,
@@ -2701,6 +2754,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             }
         } catch {
             Self.logger.error("🪪 IDENT-COORD :: purchase funding failed: \(error)")
+            unfinishedLocksRefusal = .refusal(
+                in: error, payment: toppedUpIdentityId.map { .topUp(identityId: $0) } ?? .registration,
+                walletId: wallet.walletId)
             let error = Self.preservingUnconfirmedOutcome(error)
             failedAtPhase = assetLockStatus < 2 ? .processingPayment : .creatingID
             lastError = error
@@ -3455,6 +3511,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         assetLockStatus = 0
         failedAtPhase = nil
         lastError = nil
+        unfinishedLocksRefusal = nil
         currentUsername = nil
         registrationWalletId = nil
         registrationNetwork = nil
@@ -3489,50 +3546,12 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             .first(where: { $0.identityIndex == Self.pinnedIdentityIndex })?.identityId
     }
 
-    /// Whether this wallet holds an identity top-up asset lock that was paid
-    /// on Core and is waiting to reach Platform: Broadcast, InstantSend- or
-    /// ChainLocked (1…3), for `identityId` (any identity when unknown). Built (0) never left the
-    /// device, and RecoveredFromChain (5) is what a restore rebuilds every old,
-    /// long consumed lock as. The form only warns on this — a lock stuck in
-    /// 1…3 cannot always be finished, so it must not block for good; the
-    /// tx-detail action resumes these (`AssetLockRecoveryService`).
-    static func hasUnfinishedIdentityTopUp(
-        walletId: Data, identityId: Data?, modelContainer: ModelContainer
-    ) -> Bool {
-        let context = modelContainer.mainContext
-        // A bound top-up (type 1) records the topped-up identity's own HD
-        // index. An unbound top-up (type 2) counts only when its resume pays
-        // this identity: it records this identity. One that records none is
-        // refused by the resume, so it is no unfinished top-up of anyone.
-        var identityIndex: Int32?
-        if let identityId {
-            let identityDescriptor = FetchDescriptor<PersistentIdentity>(
-                predicate: #Predicate { $0.identityId == identityId })
-            identityIndex = (try? context.fetch(identityDescriptor))?.first.map { Int32(bitPattern: $0.identityIndex) }
-        }
-        // Only the wallet goes into the predicate: the full condition as one
-        // `#Predicate` does not type-check on Xcode 26 (#1197).
-        let descriptor = FetchDescriptor<PersistentAssetLock>(
-            predicate: PersistentAssetLock.predicate(walletId: walletId))
-        guard let rows = try? context.fetch(descriptor) else { return false }
-        let pendingStatuses = AssetLockStatus.broadcast.rawValue...AssetLockStatus.chainLocked.rawValue
-        let identityTopUp = 1
-        let identityTopUpNotBound = 2
-        return rows.contains { row in
-            guard pendingStatuses.contains(row.statusRaw) else { return false }
-            switch row.fundingTypeRaw {
-            case identityTopUpNotBound:
-                // An unknown identity counts any lock that records a recipient, as the bound branch counts any index;
-                // one that records none is refused by the resume and is no unfinished top-up of anyone. Reported
-                // already spent: unsettled, not unfinished (`AssetLockRecoveryService.reading`).
-                let pays = identityId == nil
-                    ? row.identityRecipient != nil
-                    : AssetLockRecoveryService.unboundTopUpResumePays(identityId, recordedIdentity: row.identityRecipient)
-                return pays && AssetLockRecoveryService.reading(of: row) == .pending
-            case identityTopUp: return identityIndex == nil || row.identityIndexRaw == identityIndex
-            default: return false
-            }
-        }
+    /// The paid registration lock an attempt finishes: the one the user chose
+    /// (`resumingLock`), else the wallet's own lookup.
+    static func registrationRecoveryLock(
+        resuming outPoint: AssetLockBuiltOutPoint?, lookup: () -> RegistrationRecoveryLock?
+    ) -> RegistrationRecoveryLock? {
+        outPoint.map(RegistrationRecoveryLock.init(resuming:)) ?? lookup()
     }
 
     /// Whether a top-up of `identityId` from the shielded pool was sent and

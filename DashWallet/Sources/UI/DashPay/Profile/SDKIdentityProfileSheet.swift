@@ -539,6 +539,9 @@ final class IdentityTopUpViewModel: ObservableObject {
     /// more inputs than one asset lock may carry: the lock to re-check once
     /// `CoreCoinConsolidationSheet` has combined the coins.
     @Published var inputLimitCheck: AssetLockInputLimit.Check?
+    /// Set instead of `errorMessage` when a transparent top-up was refused
+    /// beside earlier unfinished ones: `UnfinishedLocksWarningSheet` is up.
+    @Published var unfinishedLocksRefusal: UnfinishedLocksRefusal?
     /// Whether the last top-up's failure proves nothing was sent
     /// (`SpendFailureProof`). False after a success or an unknown result.
     private(set) var failureSentNothing = false
@@ -761,6 +764,9 @@ final class IdentityTopUpViewModel: ObservableObject {
             // that proved nothing was sent.
             if failureSentNothing, let check = AssetLockInputLimit.check(for: error) {
                 inputLimitCheck = check
+            } else if let refusal = UnfinishedLocksRefusal.refusal(
+                in: error, payment: .topUp(identityId: identityId), walletId: wallet.walletId) {
+                unfinishedLocksRefusal = refusal
             } else {
                 errorMessage = PossibleSendText.failure(PlatformRefusal.text(for: error), sentNothing: failureSentNothing)
             }
@@ -1205,6 +1211,7 @@ struct IdentityTopUpSheet: View {
             Text(viewModel.errorMessage ?? "")
         }
         .coreCoinConsolidationSheet(check: $viewModel.inputLimitCheck)
+        .unfinishedLocksWarningSheet(refusal: $viewModel.unfinishedLocksRefusal, payAgain: confirm)
         .task(id: ShieldedPricing(amountDuffs: shieldedDuffs, balance: balances.shieldedBalanceState)) {
             // The running top-up keeps the figures it was confirmed with.
             guard !viewModel.isProcessing else { return }

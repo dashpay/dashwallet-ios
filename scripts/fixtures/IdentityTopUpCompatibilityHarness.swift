@@ -34,7 +34,8 @@ enum PlatformWalletError: Error {
 /// The one Send reason the pricing of a Shielded spend names (SendOutcome.swift, not copied); its text is not tested here.
 enum NotSentReason {
     case earlierPaymentPending
-    var localizedMessage: String { "earlier payment pending" }
+    case earlierPaymentUnfinished(UnfinishedLocksRefusal?)
+    var localizedMessage: String { "earlier payment pending or unfinished" }
 }
 /// The refusals of a Platform address `SpendFailureProof` names (PlatformRecipientPolicy.swift, not copied): a top-up pays
 /// no Platform address, so no error of this harness is one.
@@ -217,6 +218,7 @@ enum Network: Hashable { case testnet, mainnet }
     var errorMessage: String?
     var possibleSendNote: String?
     var inputLimitCheck: AssetLockInputLimit.Check?
+    var unfinishedLocksRefusal: UnfinishedLocksRefusal?
     var failureSentNothing = false
     var spendCalled = false
     let authorizer = TestAuthorizer()

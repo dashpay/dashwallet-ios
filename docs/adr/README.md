@@ -121,6 +121,7 @@ where they disagree, ADR-0001 wins.
 | [0124](0124-read-key-exchange-contact-requests-before-every-classical-one.md) | Read the contact requests that came through key exchanges before every classical one | platform | Superseded | [0126](0126-send-contact-requests-by-the-sdks-route-and-pay-private-ones-from-shielded.md) |
 | [0125](0125-hold-a-send-from-platform-addresses-to-the-fee-shown-on-confirm.md) | Hold a send from Platform addresses to the fee shown on Confirm | payments | Proposed | |
 | [0126](0126-send-contact-requests-by-the-sdks-route-and-pay-private-ones-from-shielded.md) | Send contact requests by the SDK's route and pay for private ones from Shielded, only after the user agrees | platform | Proposed | |
+| [0127](0127-let-only-the-sdks-refusal-warn-about-an-unfinished-identity-payment.md) | Let only the SDK's refusal warn about an unfinished identity payment, and always offer to pay anyway | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

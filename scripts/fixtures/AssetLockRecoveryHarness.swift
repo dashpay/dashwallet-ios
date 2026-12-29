@@ -380,6 +380,7 @@ enum SpendFailureProof {
         !afterSpendCall || AssetLockInputLimit.innermost(error) is NotSentRefusal
     }
 }
+struct UnfinishedLocksRefusal: Equatable {}
 enum AssetLockInputLimit {
     struct Check: Equatable {}
     static func check(for error: Error) -> Check? {

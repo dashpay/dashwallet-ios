@@ -639,44 +639,6 @@ class CreateUsernameViewModel: ObservableObject {
         return neededDuffs > confirmedDuffs ? (neededDuffs, confirmedDuffs) : nil
     }
 
-    /// Whether a Core top-up of the identity is already paid and waiting to
-    /// reach Platform, so another one for this submission may pay again.
-    /// Only a Core top-up builds an asset lock, so a registration asks only
-    /// for Core. A purchase (`isPurchase`) always tops up from Core, whatever
-    /// `source` is, and is judged by its own shortfall, not the registration's.
-    func hasUnfinishedCoreTopUp(source: DWIdentityFundingSource, nameCount: UInt64, isPurchase: Bool = false) -> Bool {
-        guard !isInvitationMode,
-              isPurchase || source == .core,
-              let wallet = SwiftDashSDKHost.shared.wallet,
-              let container = SwiftDashSDKHost.shared.modelContainer
-        else { return false }
-        if isPurchase {
-            // A purchase tops up from Core whatever the registration pick
-            // says, but only an identity that exists and falls short — the
-            // coordinator's own test, on the same persisted balance it reads.
-            // Without an identity it registers a fresh one. Read refreshed, as
-            // the coordinator reads it when it decides.
-            guard let identityId = DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId,
-                  let price = takenNameSalePriceCredits,
-                  DWIdentityRegistrationCoordinator.purchaseTopUpDuffs(
-                    priceCredits: price,
-                    heldCredits: UsernameMarketplaceService.identityBalanceCredits(
-                        identityId: identityId, container: container)) > 0
-            else { return false }
-            return DWIdentityRegistrationCoordinator.hasUnfinishedIdentityTopUp(
-                walletId: wallet.walletId, identityId: identityId, modelContainer: container)
-        }
-        guard let needed = existingIdentityTopUpDuffs(isContested: isContestedCandidate, nameCount: nameCount),
-              needed > 0,
-              // The identity the cached credits above belong to.
-              let identityId = DWCurrentUserIdentityInfo.shared.snapshotForReading.identityId
-        else { return false }
-        return DWIdentityRegistrationCoordinator.hasUnfinishedIdentityTopUp(
-            walletId: wallet.walletId,
-            identityId: identityId,
-            modelContainer: container)
-    }
-
     /// What the chosen source has to cover for a name: the shortfall of an
     /// existing identity (the coordinator tops it up), or a new identity's full
     /// funding. Updates `identityTopUpDuffs` for the label being judged.
@@ -1051,6 +1013,23 @@ class CreateUsernameViewModel: ObservableObject {
         /// the network accepts. The screen offers `CoreCoinConsolidationSheet`
         /// for this lock.
         case needsCoinConsolidation(AssetLockInputLimit.Check)
+        /// Nothing was sent: earlier payments for the same are unfinished.
+        /// The screen shows `UnfinishedLocksWarningSheet`.
+        case refusedBesideUnfinishedLocks(UnfinishedLocksRefusal)
+    }
+
+    /// The refusal the last attempt ended in, when this wallet's attempt was
+    /// refused beside unfinished asset locks. An attempt handed off to the
+    /// status row reports it here once the form is opened again.
+    var lastUnfinishedLocksRefusal: UnfinishedLocksRefusal? {
+        guard !isInvitationMode, let refusal = DWIdentityRegistrationCoordinator.shared.unfinishedLocksRefusal,
+              refusal.walletId == SwiftDashSDKHost.shared.wallet?.walletId else { return nil }
+        return refusal
+    }
+
+    /// The warning was closed: opening the form again does not repeat it.
+    func unfinishedLocksWarningClosed() {
+        DWIdentityRegistrationCoordinator.shared.forgetUnfinishedLocksRefusal()
     }
 
     /// Kick off SwiftDashSDK identity + DPNS registration and suspend
@@ -1253,6 +1232,10 @@ class CreateUsernameViewModel: ObservableObject {
                     } else if let check = AssetLockInputLimit.check(for: error) {
                         logger.error("CreateUsername: registration refused over the asset-lock input limit")
                         continuation.resume(returning: .needsCoinConsolidation(check))
+                    } else if let refusal = DWIdentityRegistrationCoordinator.shared.unfinishedLocksRefusal,
+                              UnfinishedLocksRefusal.isRefusal(error) {
+                        logger.error("CreateUsername: registration refused beside unfinished asset locks")
+                        continuation.resume(returning: .refusedBesideUnfinishedLocks(refusal))
                     } else {
                         let paidFromShielded = DWIdentityRegistrationCoordinator.shared.currentFundingSource == .shielded
                         continuation.resume(
@@ -1306,7 +1289,12 @@ class CreateUsernameViewModel: ObservableObject {
     /// and buys at exactly the captured credits — a seller-side price
     /// change is refused by consensus and surfaces as a typed failure,
     /// as does a price/name mismatch from a mid-flight edit.
-    func purchaseListedUsername(name: String) async -> UsernameRegistrationOutcome {
+    ///
+    /// `resumingLock`: the paid registration lock the user chose to finish
+    /// for this purchase.
+    func purchaseListedUsername(
+        name: String, resumingLock: AssetLockBuiltOutPoint? = nil
+    ) async -> UsernameRegistrationOutcome {
         guard !purchaseSubmissionUnconfirmed else {
             return .submittedUnconfirmed(DWIdentityRegistrationCoordinator.CoordinatorError.platformWriteUnconfirmed.localizedDescription)
         }
@@ -1320,7 +1308,8 @@ class CreateUsernameViewModel: ObservableObject {
         do {
             _ = try await DWIdentityRegistrationCoordinator.shared.startPurchaseUsername(
                 name: name,
-                priceCredits: credits)
+                priceCredits: credits,
+                resumingLock: resumingLock)
             return .success
         } catch let error as DWIdentityRegistrationCoordinator.CoordinatorError
             where error.isCompletedPurchase {
@@ -1342,6 +1331,10 @@ class CreateUsernameViewModel: ObservableObject {
         logger.error("CreateUsername: purchase failed: \(error)")
         if let check = AssetLockInputLimit.check(for: error) {
             return .needsCoinConsolidation(check)
+        }
+        if let refusal = DWIdentityRegistrationCoordinator.shared.unfinishedLocksRefusal,
+           UnfinishedLocksRefusal.isRefusal(error) {
+            return .refusedBesideUnfinishedLocks(refusal)
         }
         return .failure(error.localizedDescription)
     }

@@ -31,6 +31,18 @@ final class InternalTransferNoticeTests: XCTestCase {
         XCTAssertNil(Notice.failed("boom").remainingDisplayTime(raisedAt: raisedAt, now: now, duration: duration))
     }
 
+    func testANoticeDrawnAsASheetWaitsForTheUser() {
+        let refusal = UnfinishedLocksRefusal(
+            payment: .topUp(identityId: Data(count: 32)), walletId: Data(count: 32), outPoints: [])
+        let check = AssetLockInputLimit.Check(amountDuffs: 1, inputBudget: 1)
+        for notice in [Notice.refusedBesideUnfinishedLocks(refusal), .needsCoinConsolidation(check)] {
+            XCTAssertTrue(notice.isSheet, "\(notice)")
+            XCTAssertNil(notice.remainingDisplayTime(
+                raisedAt: now.addingTimeInterval(-3600), now: now, duration: duration), "\(notice)")
+        }
+        for notice in timedNotices + [.failed("boom")] { XCTAssertFalse(notice.isSheet, "\(notice)") }
+    }
+
     func testFreshNoticeGetsTheWholeWindow() {
         for notice in timedNotices {
             XCTAssertEqual(notice.remainingDisplayTime(raisedAt: now, now: now, duration: duration), duration, "\(notice)")
