@@ -1706,6 +1706,19 @@ final class DashSpendPurchaseTests: XCTestCase {
         }
     }
 
+    /// The currency the order was made in reaches the saved card.
+    func testTheSavedCardKeepsTheCurrencyOfThePurchase() async throws {
+        let giftCards = StubGiftCardsDAO()
+        let store = GiftCardPurchaseStore(
+            txMetadata: { StubTransactionMetadataDAO() }, icons: { StubIconUpdater() }, giftCards: { giftCards })
+        store.record(GiftCardPurchaseRecord(
+            txidWire: StubPayments.txidWire, provider: .ctx, merchantName: "Test Merchant", merchantUrl: nil,
+            merchantIconUrl: "", price: 25, note: "ctx-order-8", currency: "GBP"))
+        let deadline = Date().addingTimeInterval(Self.patience)
+        while giftCards.created.isEmpty, Date() < deadline { await Task.yield() }
+        XCTAssertEqual(giftCards.created.map(\.currency), ["GBP"])
+    }
+
     func testCTXDeclinedHigherPriceIsLoggedWithoutAmounts() async throws {
         try await assertHigherPriceLog(provider: .ctx, pay: false)
     }

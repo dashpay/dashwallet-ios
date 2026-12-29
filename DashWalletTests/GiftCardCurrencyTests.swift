@@ -220,13 +220,12 @@ final class GiftCardCurrencyTests: XCTestCase {
         XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "fixed", denominations: ["0"]))
         XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: []))
         XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["5"]))
-        XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["5", "50", "500"]))
         XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "range", denominations: ["5", "500"]))
         XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "", denominations: ["25"]))
     }
 
-    /// `min-max-major` is a range of whole amounts: exactly a minimum and a maximum, as the
-    /// server sends it, and no order for an amount with a fraction.
+    /// `min-max-major` is a range of whole amounts, its limits the first two values as develop and Android read
+    /// them, and no order for an amount with a fraction.
     func testAMajorRangeIsARangeOfWholeAmounts() {
         let dollars = CTXMerchantTerms(currency: "USD", denominationsType: "min-max-major", denominations: ["1", "500"])
         XCTAssertEqual(dollars?.isFixed, false)
@@ -258,7 +257,12 @@ final class GiftCardCurrencyTests: XCTestCase {
         let dinars = CTXMerchantTerms(currency: "KWD", denominationsType: "min-max", denominations: ["1", "50"])
         XCTAssertEqual(dinars?.allows(decimal("1.125")), true)
         XCTAssertEqual(dinars?.allows(decimal("1.1255")), false)
-        XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "min-max-major", denominations: ["1", "500", "5"]))
+        let major = CTXMerchantTerms(currency: "USD", denominationsType: "min-max-major", denominations: ["5", "500", "1"])
+        XCTAssertEqual(major?.minimum, 5)
+        XCTAssertEqual(major?.maximum, 500)
+        XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "min-max-major", denominations: ["5", "500", "1.5"]))
+        XCTAssertEqual(CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["5", "50", "500"])?
+            .maximum, 50)
         XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "min-max-major", denominations: ["1"]))
         // A whole amount is ordered with the currency's decimals, which the server accepts.
         XCTAssertEqual(try? CTXGiftCardOrder(price: 25, quantities: [:], currency: "USD").fiatAmount, "25.00")

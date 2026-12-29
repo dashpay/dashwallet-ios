@@ -1600,7 +1600,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// edit would — or a funds verdict, unless an amount was entered that does
     /// not convert to DASH: it reads as 0, which would clear the verdict.
     private func canRecheck(fundsVerdictOnly: Bool) -> Bool {
-        if error is GiftCardPurchaseBlock { return true }
+        // A block is not re-judged while a purchase runs: the funds check would flag the amount just paid.
+        if error is GiftCardPurchaseBlock { return !isProcessingPayment }
         guard let shown = error as? SendAmountError else { return false }
         if shown == .syncingChain { return !fundsVerdictOnly }
         return shown.isFundsVerdict && (amount == 0 || requestedDashDuffs > 0)

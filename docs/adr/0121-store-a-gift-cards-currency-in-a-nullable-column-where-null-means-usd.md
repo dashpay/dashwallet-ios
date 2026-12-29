@@ -68,7 +68,8 @@ read as USD).
 - A downgrade keeps the column, and the older version shows such a card in dollars. It keeps a
   card's value only until the older version saves that card again: its whole-row
   `insert(or: .replace)` does not name the column, so the currency becomes NULL. After an upgrade
-  such a card reads as USD until the CTX refetch of its details records the currency again.
+  such a card reads as USD while its order is still polled until CTX's answer records the currency again; a card
+  already delivered is no longer polled and keeps reading as USD.
 
 ## Links
 

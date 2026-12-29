@@ -106,11 +106,11 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
                 setters.append(GiftCard.currency <- Self.currencyToStore(for: dto))
             }
             try await execute(GiftCard.table.insert(or: .replace, setters))
+            // The written row is visible at once, as on develop; a row that kept a currency the DTO does not
+            // carry is then read back, and a failed read leaves the DTO in place.
+            cacheSet(dto, forKey: dto.txId.hexEncodedString())
             if dto.currency == nil {
-                // The row may have kept a currency the DTO does not carry.
                 _ = await get(byTxId: dto.txId)
-            } else {
-                cacheSet(dto, forKey: dto.txId.hexEncodedString())
             }
             self.giftCardTxId = dto.txId
             updateAllCardsSubject()
