@@ -37,6 +37,7 @@ struct SendAmountScreen: View {
                     DashUIKit.TopIntroView(title: String(localized: "Send", comment: "Send › Enter amount: screen title, a verb: send Dash to the destination shown below it."))
                     amountField
                     endpoints
+                    if let caption = viewModel.fixedSourceCaption { captionText(caption) }
                     amountError
                     notices
                 }
@@ -65,7 +66,7 @@ struct SendAmountScreen: View {
                 dashBalance: Int64(viewModel.sourceBalanceDuffs ?? 0),
                 fiat: viewModel.sourceBalanceFiatText,
                 trailingView: viewModel.sourceBalanceDuffs == nil ? AnyView(Text(verbatim: "—")) : nil,
-                onTap: onSelectSource),
+                onTap: viewModel.isSourceFixed ? nil : onSelectSource),
             toItem: DashUIKit.ConverterCardItem(
                 id: "to",
                 icon: viewModel.destinationIcon,
@@ -146,12 +147,17 @@ struct SendAmountScreen: View {
         if let text = viewModel.reserveWarning {
             DashUIKit.SystemMessageView(title: text, backgroundColor: Color.dash.orangeAlpha10)
         }
-        if viewModel.isBlockedBySync { SyncGateNote() }
-        if let caption = viewModel.lockedCaption {
-            Text(caption)
-                .dashFont(.footnote)
-                .foregroundStyle(Color.dash.secondaryText)
+        if let text = viewModel.contactFeeWarning {
+            DashUIKit.SystemMessageView(title: text, backgroundColor: Color.dash.orangeAlpha10)
         }
+        if viewModel.isBlockedBySync { SyncGateNote() }
+        if let caption = viewModel.lockedCaption { captionText(caption) }
+    }
+
+    private func captionText(_ text: String) -> some View {
+        Text(text)
+            .dashFont(.footnote)
+            .foregroundStyle(Color.dash.secondaryText)
     }
 
     // MARK: - Fee failure
@@ -304,6 +310,12 @@ private func previewScreen(
 
 #Preview("No source funds") {
     previewScreen(Destination(type: .identityID, text: previewIdentityID), source: .shielded, balance: 0)
+}
+
+#Preview("Contact, amount below their fee") {
+    let contact = ContactTarget(identityId: Data(repeating: 1, count: 32), username: "alice", name: "Alice")
+    previewScreen(Destination(type: .dashPayContact(contact), text: previewAddress), source: .shielded,
+                  text: "0.0001", duffs: 10_000, fee: 21_140)
 }
 
 #Preview("Fiat unit") { previewScreen(unit: .fiat, text: "75", duffs: 150_000_000) }

@@ -28,6 +28,8 @@ enum SendRoute: Equatable {
     case coreToPlatform
     case shieldedToCore
     case shieldedToShielded
+    /// A Shielded payment to the private address a DashPay contact gave (`Destination.Kind.dashPayContact`).
+    case shieldedToContact
     case shieldedToPlatform
     case shieldedToIdentity
     case platformToCore
@@ -44,7 +46,8 @@ extension SendRoute {
     var source: SendSource {
         switch self {
         case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform: return .core
-        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity: return .shielded
+        case .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity:
+            return .shielded
         case .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity: return .platform
         case .identityToCore, .identityToPlatform, .identityToIdentity: return .identity
         }
@@ -59,7 +62,8 @@ extension SendRoute {
     /// - An estimate: every other route, which has neither a price nor a limit from the SDK.
     var feePrecision: TransferCost.Precision {
         switch self {
-        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
+        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform,
+             .shieldedToIdentity:
             return .exact
         case .platformToCore, .platformToShielded, .platformToPlatform, .identityToPlatform:
             return .limit

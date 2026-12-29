@@ -206,10 +206,10 @@ final class SwiftDashSDKContactsService: ObservableObject {
         let read: KeyExchangeRead
     }
 
-    private var keyExchangeReadRecord: KeyExchangeReadRecord?
+    @Published private var keyExchangeReadRecord: KeyExchangeReadRecord?
 
     /// The background read under way, so two callers share one.
-    private var keyExchangeReadTask: Task<Void, Never>?
+    private var keyExchangeReadTask: Task<KeyExchangeRead?, Never>?
 
     /// The wallet object the last read was started for, and when.
     private weak var lastKeyExchangeReadWallet: ManagedPlatformWallet?
@@ -362,7 +362,8 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 incomingCreatedAt: incomingMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) },
                 outgoingCreatedAt: outgoingMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) },
                 requestKind: requestState.kind(for: relationship),
-                hold: payments[contactId] == nil ? requestState.hold : .sending)
+                hold: payments[contactId] == nil ? requestState.hold : .sending,
+                holdsPrivateAddress: requestState.holdsPrivateAddress)
 
             switch relationship {
             case .established: established.append(item)
@@ -440,7 +441,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 contactIdentityId: contactId, relationship: .outgoing, username: name,
                 profileDisplayName: nil, alias: nil, note: nil, isHidden: false, paymentChannelBroken: false,
                 avatarURL: nil, publicMessage: nil, createdAt: since, incomingCreatedAt: nil,
-                outgoingCreatedAt: since, requestKind: .unknown, hold: hold)
+                outgoingCreatedAt: since, requestKind: .unknown, hold: hold, holdsPrivateAddress: false)
         }
         let paying = payments.filter { !stored.contains($0.key) }.map { contactId, payment in
             item(contactId, name: payment.contactName ?? username(contactId), since: payment.since, hold: .sending)
@@ -499,20 +500,29 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
     /// What the last read of the active wallet's requests left; `nil` while
     /// none has finished in this process.
-    var keyExchangeRead: KeyExchangeRead? {
-        guard let record = keyExchangeReadRecord, let wallet = record.wallet,
-              wallet === SwiftDashSDKHost.shared.wallet else { return nil }
+    var keyExchangeRead: KeyExchangeRead? { Self.read(in: keyExchangeReadRecord) }
+
+    /// `keyExchangeRead` now and after every read that ended. A read that
+    /// failed leaves the record of the one before it, so it is not told here.
+    var keyExchangeReads: AnyPublisher<KeyExchangeRead?, Never> {
+        $keyExchangeReadRecord.map { Self.read(in: $0) }.eraseToAnyPublisher()
+    }
+
+    private static func read(in record: KeyExchangeReadRecord?) -> KeyExchangeRead? {
+        guard let record, let wallet = record.wallet, wallet === SwiftDashSDKHost.shared.wallet else { return nil }
         return record.read
     }
 
     /// Reads the requests that come through key exchanges. Every action runs
     /// this before it asks for the route, and the background read uses it too.
-    private func readKeyExchangeRequests(of wallet: ManagedPlatformWallet) async throws {
+    @discardableResult
+    private func readKeyExchangeRequests(of wallet: ManagedPlatformWallet) async throws -> KeyExchangeRead {
         lastKeyExchangeReadWallet = wallet
         lastKeyExchangeRead = Date()
+        let read: KeyExchangeRead
         do {
             let result = try await wallet.syncKeyExchangeContactRequests(secretStore: KeyExchangeSecretStore())
-            let read = KeyExchangeRead(
+            read = KeyExchangeRead(
                 disposition: result.disposition, wrappingKeyUnavailable: result.wrappingKeyUnavailable)
             keyExchangeReadRecord = KeyExchangeReadRecord(wallet: wallet, read: read)
             Self.logger.info("👥 CONTACTS :: key exchange requests read — \(result.requests.count, privacy: .public) new, \(String(describing: read), privacy: .public)")
@@ -524,30 +534,34 @@ final class SwiftDashSDKContactsService: ObservableObject {
         lastRequestStatesRead = .distantPast
         // Only now may the wallet name the contact a private address was given to.
         PlatformAddressSyncCoordinator.shared.receivedPrivatePayments.refresh()
+        return read
     }
 
     /// The background read: a failure is logged, and the next one is due as
     /// usual. The answer to a route says whether a missed request matters.
-    private func readKeyExchangeRequests() async {
-        if let running = keyExchangeReadTask {
-            await running.value
-            return
-        }
+    /// Returns what this very read left, nil when it failed.
+    @discardableResult
+    private func readKeyExchangeRequests() async -> KeyExchangeRead? {
+        if let running = keyExchangeReadTask { return await running.value }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
-              DWCurrentUserIdentityInfo.shared.identityId != nil else { return }
-        let task = Task {
+              DWCurrentUserIdentityInfo.shared.identityId != nil else { return nil }
+        let task = Task<KeyExchangeRead?, Never> {
             do {
-                try await self.readKeyExchangeRequests(of: wallet)
+                let read = try await self.readKeyExchangeRequests(of: wallet)
                 self.refresh()
+                return read
             } catch PlatformWalletError.protocolVersionNotActive {
                 // There are none to read.
+                return .notActive
             } catch {
                 Self.logger.error("👥 CONTACTS :: background read of key exchange requests failed: \(error)")
+                return nil
             }
         }
         keyExchangeReadTask = task
-        await task.value
+        let read = await task.value
         keyExchangeReadTask = nil
+        return read
     }
 
     private func readKeyExchangeRequestsIfDue(every interval: TimeInterval) {
@@ -582,14 +596,17 @@ final class SwiftDashSDKContactsService: ObservableObject {
         let known = requestStates
         let hasKeyExchanges = keyExchangeRead != .notActive
         requestStatesTask = Task {
-            let holds = await Task.detached(priority: .utility) {
-                Self.holds(wallet: wallet, ownerId: ownerId, contactIds: contactIds)
+            let pairs = await Task.detached(priority: .utility) {
+                Self.pairStates(wallet: wallet, ownerId: ownerId, contactIds: contactIds)
             }.value
             var states: [Data: ContactRequestState] = [:]
             for contactId in contactIds {
                 var state = known[contactId] ?? ContactRequestState()
                 // A read that failed keeps what was known before it.
-                if let hold = holds[contactId] { state.hold = hold }
+                if let pair = pairs[contactId] {
+                    state.hold = pair.hold
+                    if let holds = pair.holdsPrivateAddress { state.holdsPrivateAddress = holds }
+                }
                 if !hasKeyExchanges {
                     state.sentKind = .older
                     state.receivedKind = .older
@@ -613,25 +630,40 @@ final class SwiftDashSDKContactsService: ObservableObject {
         }
     }
 
-    /// The hold on each pair, without an entry for a contact whose hold could
-    /// not be read. The SDK's reads wait for its locks, so this runs off the
-    /// main actor.
-    private nonisolated static func holds(
+    /// The wallet's own state of a pair, read without the network.
+    private struct PairState: Sendable {
+        let hold: ContactHold?
+        /// nil when it could not be read.
+        let holdsPrivateAddress: Bool?
+    }
+
+    /// The state of each pair, without an entry for a contact whose hold could
+    /// not be read. The SDK's reads wait for its locks, so this runs off the main
+    /// actor.
+    private nonisolated static func pairStates(
         wallet: ManagedPlatformWallet, ownerId: Data, contactIds: [Data]
-    ) -> [Data: ContactHold?] {
+    ) -> [Data: PairState] {
         guard let identity = try? wallet.managedIdentity(identityId: ownerId) else { return [:] }
-        var holds: [Data: ContactHold?] = [:]
+        var states: [Data: PairState] = [:]
         for contactId in contactIds {
-            guard let unconfirmed = try? wallet.publicContactRequestUnconfirmed(
-                    senderId: ownerId, recipientId: contactId),
-                  let held = try? wallet.privatePairHeld(senderId: ownerId, recipientId: contactId),
-                  let pending = try? identity.isKeyExchangeRequestPending(contactId: contactId) else { continue }
-            holds.updateValue(
-                ContactHold.hold(
-                    publicRequestUnconfirmed: unconfirmed, privatePairHeld: held, keyExchangePending: pending),
-                forKey: contactId)
+            states[contactId] = try? PairState(
+                hold: ContactHold.hold(
+                    publicRequestUnconfirmed: wallet.publicContactRequestUnconfirmed(
+                        senderId: ownerId, recipientId: contactId),
+                    privatePairHeld: wallet.privatePairHeld(senderId: ownerId, recipientId: contactId),
+                    keyExchangePending: identity.isKeyExchangeRequestPending(contactId: contactId)),
+                holdsPrivateAddress: holdsPrivateAddress(of: contactId, in: identity))
         }
-        return holds
+        return states
+    }
+
+    private nonisolated static func holdsPrivateAddress(of contactId: Data, in identity: ManagedIdentity) -> Bool? {
+        do {
+            return try LiveContactRequestAddressReader.latestAddress(of: contactId, in: identity) != nil
+        } catch {
+            logger.error("👥 CONTACTS :: a contact's private address could not be read: \(error)")
+            return nil
+        }
     }
 
     // MARK: - Notifications read-state (bell badge)
@@ -700,18 +732,22 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// user-visible action. It also reads the requests that come through key
     /// exchanges, which that loop does not. Errors are logged, not thrown —
     /// the background reads retry anyway.
-    func syncNow() async {
-        guard let manager = SwiftDashSDKHost.shared.manager else { return }
+    /// Returns what this pass's read of those requests left, nil when it failed:
+    /// `keyExchangeRead` then still tells of the read before it.
+    @discardableResult
+    func syncNow() async -> KeyExchangeRead? {
+        guard let manager = SwiftDashSDKHost.shared.manager else { return nil }
         do {
             let summary = try await manager.dashPaySyncNow()
             Self.logger.info("👥 CONTACTS :: syncNow — \(summary.success, privacy: .public) ok, \(summary.errors, privacy: .public) failed")
         } catch {
             Self.logger.error("👥 CONTACTS :: syncNow failed: \(error)")
         }
-        await readKeyExchangeRequests()
+        let read = await readKeyExchangeRequests()
         // A pass may have recorded new payment entries Rust-side;
         // pull them into SwiftData so the profile sheet sees them.
         refreshPaymentsProjection()
+        return read
     }
 
     // MARK: - Actions
@@ -845,7 +881,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
         let (ownerId, contactId) = (pair.ownerId, pair.contactId)
         // The SDK's reads wait for its locks.
         let (hold, hasKeyExchange) = await Task.detached(priority: .userInitiated) {
-            (Self.holds(wallet: wallet, ownerId: ownerId, contactIds: [contactId])[contactId] ?? nil,
+            (Self.pairStates(wallet: wallet, ownerId: ownerId, contactIds: [contactId])[contactId]?.hold,
              (try? wallet.keyExchanges(ownerId: ownerId))?.contains { $0.counterpartyId == contactId } ?? false)
         }.value
         guard step == .keyExchange, hold == nil else { return ContactActionPreview(step: step, hold: hold) }

@@ -2764,6 +2764,72 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(rows.filter(\.isSelectable).map(\.source), [.core])
     }
 
+    // MARK: - A contact paid privately (ADR-0129)
+
+    private let bob = ContactTarget(identityId: Data(repeating: 0xB0, count: 32), username: "bob", name: "Bob")
+
+    func testAPaymentToAContactOpensAtSendWithNothingToEditOrChoose() async throws {
+        let harness = makeHarness()
+
+        harness.flow.start(contact: bob, address: shieldedAddress)
+
+        XCTAssertEqual(harness.flow.step, .send)
+        XCTAssertNil(harness.flow.addressViewModel, "no Address step")
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        XCTAssertEqual(send.destinationTypeText, "Bob")
+        await send.load()
+        XCTAssertEqual(send.source, .shielded)
+        XCTAssertEqual(send.route, .shieldedToContact)
+
+        await harness.flow.showSelectSource()
+        XCTAssertEqual(harness.flow.step, .send, "only Shielded pays a contact")
+        XCTAssertNil(harness.flow.selectSourceViewModel)
+    }
+
+    func testBackFromAContactsSendClosesTheFlow() {
+        let harness = makeHarness()
+        harness.flow.start(contact: bob, address: shieldedAddress)
+
+        harness.flow.backFromSend()
+
+        XCTAssertEqual(harness.finishes.all, [.closed])
+    }
+
+    func testAPaymentToAContactReachesTheSendWithTheAddressItWasOpenedWith() async throws {
+        let harness = makeHarness()
+        harness.flow.start(contact: bob, address: shieldedAddress)
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await send.load()
+        await send.setAmountText("1")
+        await send.proceed()
+
+        let confirm = try XCTUnwrap(harness.flow.confirmViewModel)
+        XCTAssertEqual(harness.executor.preparedDestinations,
+                       [Destination(type: .dashPayContact(bob), text: shieldedAddress)])
+        XCTAssertTrue(confirm.toText.hasPrefix("Bob · "), confirm.toText)
+        XCTAssertEqual(confirm.toAccessibilityValue, "Bob · " + shieldedAddress)
+    }
+
+    /// A refusal at Continue ends the payment: there is no Retry, and closing it ends the flow.
+    func testAContactRefusedAtContinueShowsWhyWithoutRetry() async throws {
+        let harness = makeHarness()
+        harness.executor.prepareResults = [.failure(.refused(.contact(.addressChanged)))]
+        harness.flow.start(contact: bob, address: shieldedAddress)
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await send.load()
+        await send.setAmountText("1")
+        await send.proceed()
+
+        await eventually(harness.flow.step != .send, "the refusal never showed")
+        guard case .sendFailed(let content)? = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        XCTAssertFalse(content.offersRetry)
+        XCTAssertEqual(content.reason, ContactPaymentRefusal.addressChanged.localizedMessage)
+        harness.flow.closeFromSendFailed()
+        XCTAssertEqual(harness.finishes.all, [.closed])
+    }
+
     /// Address is a step of the Payments sheet: back returns to the Send menu, not out of Payments (SCR-02).
     func testBackFromAddressReturnsToTheSendMenu() {
         let harness = makeHarness()

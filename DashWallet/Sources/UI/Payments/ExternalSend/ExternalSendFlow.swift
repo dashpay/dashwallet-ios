@@ -92,6 +92,7 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     @Published private(set) var step: Step?
+    /// nil in a payment to a contact (`start(contact:address:)`), which has no Address step.
     @Published private(set) var addressViewModel: AddressViewModel?
     @Published private(set) var sendViewModel: SendAmountViewModel?
     @Published private(set) var confirmViewModel: ConfirmViewModel?
@@ -238,6 +239,13 @@ final class ExternalSendFlow: ObservableObject {
         await task.value
     }
 
+    /// Opens Send for a DashPay contact, paid at `address`: the private address their latest contact request gave, as
+    /// the caller has just read it. There is no Address step, so the recipient cannot be edited and Back ends the flow.
+    func start(contact: ContactTarget, address: String) {
+        guard !isEnded else { return }
+        openSend(Destination(type: .dashPayContact(contact), text: address), nil)
+    }
+
     /// The one entry for the Send menu's scanner, the address field's scanner and dash: links, with the scan or link
     /// read once into `input`. Address shows at once and `isOpening` holds from this call until the input reached a
     /// screen the holder can act on, a request failed, or the flow ended; an earlier open that ends later does not
@@ -272,6 +280,11 @@ final class ExternalSendFlow: ObservableObject {
             DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
             return
         }
+        // Nothing is behind the Send of a contact but the screen that opened it.
+        guard addressViewModel != nil else {
+            finish(.closed)
+            return
+        }
         abandonPreparation()
         // A Confirm still shown reports nothing back once the flow left Send.
         if let confirm = confirmViewModel { abandon(confirm) }
@@ -284,7 +297,8 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     func showSelectSource() async {
-        guard !isEnded, let sendViewModel, let destination else { return }
+        // Only Shielded pays a contact, so there is nothing to choose.
+        guard !isEnded, let sendViewModel, let destination, destination.contact == nil else { return }
         abandonPreparation()
         let select = SelectSourceViewModel(
             destination: destination, selected: sendViewModel.source, currentIdentity: currentIdentity,
@@ -488,8 +502,8 @@ final class ExternalSendFlow: ObservableObject {
     private func openSend(_ destination: Destination, _ recipient: IdentityRecipient?,
                           pinnedSource: SendSource? = nil) {
         guard !isEnded else { return }
-        // A Shielded address is paid with a proof from every source: the key is built ahead of it.
-        if destination.type == .shieldedAddress { proverWarmUp.startIfNeeded(paysShielded: true) }
+        // A Shielded address, a contact's too, is paid with a proof from every source: the key is built ahead of it.
+        if destination.type == .shieldedAddress || destination.contact != nil { proverWarmUp.startIfNeeded(paysShielded: true) }
         abandonPreparation()
         self.destination = destination
         self.recipient = recipient

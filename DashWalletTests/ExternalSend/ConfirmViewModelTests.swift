@@ -100,6 +100,10 @@ final class ConfirmViewModelTests: XCTestCase {
         switch route {
         case .coreToShielded, .shieldedToShielded, .platformToShielded:
             return shieldedDestination
+        case .shieldedToContact:
+            return Destination(
+                type: .dashPayContact(ContactTarget(identityId: Data([7]), username: "bob", name: "Bob")),
+                text: shieldedDestination.text)
         case .coreToIdentity, .shieldedToIdentity, .platformToIdentity, .identityToIdentity:
             return Destination(type: .identityID, text: "7Zp3MqIdentityIDxxxxxxxxxxxxxxxxxxxxxxoVyBn")
         case .coreToPlatform, .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
@@ -429,7 +433,8 @@ final class ConfirmViewModelTests: XCTestCase {
     /// A Shielded spend runs the SDK plan made at Continue, so the amount, its pool fee and the total are exact. A
     /// withdrawal's Core fee is only the plan's quote: Confirm says what the recipient receives after it, "about".
     func testAShieldedSpendShowsThePlansExactFee() async {
-        for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
+        for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform,
+                      .shieldedToIdentity] {
             executor = FakeExecutor()
             executor.prepareResults = [.success(fee)]
             let vm = makeVM(route: route)
@@ -567,7 +572,7 @@ final class ConfirmViewModelTests: XCTestCase {
     }
 
     func testEveryShieldedRouteShowsFromShieldedBalance() async {
-        for route in [SendRoute.shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
+        for route in [SendRoute.shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity] {
             let vm = await readyVM(route: route)
             XCTAssertEqual(vm.fromText, "Shielded balance", "\(route)")
         }
@@ -903,7 +908,7 @@ final class ConfirmViewModelTests: XCTestCase {
     /// on top, and a Platform Max goes only at the amount Confirm showed), pays the amount shown.
     func testTheRecipientGetsAnEstimateOnlyWhereThePayoutDiffersFromTheAmount() {
         for route in [SendRoute.coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
-                      .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded,
+                      .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded,
                       .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform,
                       .identityToIdentity] {
             let always = route == .coreToIdentity
@@ -1035,9 +1040,9 @@ final class ConfirmViewModelTests: XCTestCase {
 
     func testNoOtherRouteMentionsTheUnusedPlatformFee() async {
         let routes: [SendRoute] = [
-            .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-            .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-            .identityToCore, .identityToPlatform, .identityToIdentity
+            .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToContact,
+            .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
+            .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity
         ]
         for route in routes {
             let vm = await readyVM(route: route)

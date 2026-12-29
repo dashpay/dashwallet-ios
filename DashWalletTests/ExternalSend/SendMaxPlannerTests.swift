@@ -366,7 +366,9 @@ final class SendMaxPlannerTests: XCTestCase {
     /// Every Shielded route's Max is the SDK's sweep plan of that route's own spend; while an earlier spend still
     /// confirms, the planner says so without asking the SDK.
     func testTheLivePlannerAsksTheSDKForEachShieldedRoutesSweep() async {
-        let routes: [SendRoute] = [.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity]
+        let routes: [SendRoute] = [
+            .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity
+        ]
         shieldedPlans.answer = .success(Self.planned(6_082_800, fee: 7_000_001))
         let live = livePlanner()
         for route in routes {
@@ -377,7 +379,7 @@ final class SendMaxPlannerTests: XCTestCase {
         XCTAssertEqual(shieldedPlans.calls.map(\.route), routes)
         XCTAssertEqual(shieldedPlans.calls.map(\.amount), routes.map { _ in .sweepAll })
         // A withdrawal's sweep is planned for its destination, as the spend runs it; the others for no Core address.
-        XCTAssertEqual(shieldedPlans.coreAddresses, [sendMaxPlannerTestDestination.text, nil, nil, nil])
+        XCTAssertEqual(shieldedPlans.coreAddresses, [sendMaxPlannerTestDestination.text, nil, nil, nil, nil])
 
         shieldedWaiting = .waiting(5_000_000)
         let waiting = await live.maxPlan(route: .shieldedToCore)

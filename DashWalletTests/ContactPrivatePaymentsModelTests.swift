@@ -6,7 +6,10 @@ import XCTest
 final class ContactPrivatePaymentsModelTests: XCTestCase {
     private let sdk = FakeIdentityShieldedReader()
     private lazy var store = ReceivedPrivatePayments(sdk: sdk, busyRetryDelay: .milliseconds(1))
-    private lazy var model = ContactPrivatePaymentsModel(contactId: alice, payments: store)
+    private lazy var model = ContactPrivatePaymentsModel(
+        contactId: alice, payments: store, readSent: { [unowned self] in sent })
+    /// What the wallet's own history says was sent to the contact's address; nil when it cannot be read.
+    private var sent: [ContactPrivatePaymentsModel.SentPayment]? = []
     private let alice = Data(repeating: 7, count: 32)
     private let bob = Data(repeating: 8, count: 32)
 
@@ -42,6 +45,56 @@ final class ContactPrivatePaymentsModelTests: XCTestCase {
         XCTAssertFalse(model.isComplete)
         await read(.stub())
         XCTAssertTrue(model.isComplete)
+    }
+
+    // MARK: Sent payments
+
+    func testTheSentPaymentsAreReadWithTheListAndAgainWhenAsked() {
+        let payment = ContactPrivatePaymentsModel.SentPayment(id: Data([1]), amountDuffs: 5, date: nil, isPending: true)
+        XCTAssertEqual(model.sent, [])
+        sent = [payment]
+        model.reloadSent()
+        XCTAssertEqual(model.sent, [payment])
+        sent = nil
+        model.reloadSent()
+        XCTAssertEqual(model.sent, [payment], "a failed read takes nothing away")
+    }
+
+    func testAListWhoseSentPaymentsCannotBeReadIsNotComplete() async {
+        sent = nil
+        await read(.stub())
+        XCTAssertFalse(model.isComplete)
+        sent = []
+        model.reloadSent()
+        XCTAssertTrue(model.isComplete)
+    }
+
+    /// Only the payments to the address the contact gives now: one to an address they replaced is not told apart from
+    /// a payment to someone else.
+    func testOnlyPaymentsToTheContactsCurrentAddressThatWereNotRefusedAreListed() {
+        let address = Data(repeating: 7, count: 43)
+        typealias Status = ShieldedActivityItem.Status
+        let rows = [
+            row(1, to: address, .confirmed, createdAtMs: 2_000), row(2, to: address, .pending, createdAtMs: 3_000),
+            row(3, to: address, .failed), row(4, to: Data(repeating: 8, count: 43), .confirmed),
+            row(5, to: Data(), .confirmed), row(6, to: address, .unknown, credits: 0),
+        ]
+        XCTAssertEqual(ContactPrivatePaymentsModel.sentPayments(to: address, in: rows), [
+            .init(id: Data([1]), amountDuffs: 5, date: Date(timeIntervalSince1970: 2), isPending: false),
+            .init(id: Data([2]), amountDuffs: 5, date: Date(timeIntervalSince1970: 3), isPending: true),
+            .init(id: Data([6]), amountDuffs: nil, date: nil, isPending: false),
+        ])
+    }
+
+    private func row(
+        _ id: UInt8, to address: Data, _ status: ShieldedActivityItem.Status, credits: UInt64 = 5_999,
+        createdAtMs: UInt64 = 0
+    ) -> PersistentShieldedActivity {
+        PersistentShieldedActivity(
+            walletId: Data([1]), accountIndex: 0, entryId: Data([id]), kindTag: ShieldedActivityItem.Kind.sent.rawValue,
+            direction: ShieldedActivityItem.Direction.outgoing.rawValue, status: status.rawValue, amount: credits, fee: 0,
+            hasFee: false, blockHeight: 0, hasBlockHeight: false, createdAtMs: createdAtMs, identityId: Data(),
+            counterparty: address, memo: Data(), noteCmxs: Data(), spentNullifiers: Data())
     }
 
     // MARK: The line under a history row

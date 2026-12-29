@@ -17,6 +17,15 @@
 
 import Foundation
 
+/// A DashPay contact a payment goes to, named as the contact list names them.
+struct ContactTarget: Equatable, Hashable {
+    /// 32-byte Platform identity ID.
+    let identityId: Data
+    /// The contact's DPNS name; nil when the wallet does not know one.
+    let username: String?
+    let name: String
+}
+
 /// What a typed, pasted, scanned or linked text turned out to be, for the selected network.
 /// A pure value: no SDK types.
 struct Destination: Equatable {
@@ -27,6 +36,9 @@ struct Destination: Equatable {
         case identityID
         /// An address-less `dash:?r=…` link: the address and amount come from the merchant's request.
         case paymentRequest
+        /// A contact paid at the private address their latest contact request gave. `text` is that address as the
+        /// wallet held it when the payment was opened. No text is read into it: only a contact's screen opens it.
+        case dashPayContact(ContactTarget)
     }
 
     let type: Kind
@@ -73,6 +85,12 @@ struct Destination: Equatable {
         self.isInstantSendRequired = isInstantSendRequired
         self.isVerifiedMerchant = isVerifiedMerchant
         self.verifiedRequest = verifiedRequest
+    }
+
+    /// The contact the payment goes to; nil for every other destination.
+    var contact: ContactTarget? {
+        guard case .dashPayContact(let contact) = type else { return nil }
+        return contact
     }
 
     /// The family of a Platform address, which decides whether the network credits it (`PlatformRecipientPolicy`);

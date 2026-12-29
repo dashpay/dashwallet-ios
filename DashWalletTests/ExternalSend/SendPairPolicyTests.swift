@@ -323,13 +323,49 @@ final class SendPairPolicyTests: XCTestCase {
         }
     }
 
+    // MARK: - A contact paid privately (ADR-0129)
+
+    private var contact: Destination {
+        destination(.dashPayContact(ContactTarget(identityId: Data([7]), username: "bob", name: "Bob")))
+    }
+
+    /// Every other source gives the one reason, an Identity that could not pay anyone included.
+    func testOnlyShieldedPaysAContact() {
+        let everyone = [facts, SendPairFacts(ownIdentityID: ownID, ownIdentityHasUsername: false),
+                        SendPairFacts(ownIdentityID: nil, ownIdentityHasUsername: false)]
+        for facts in everyone {
+            for source in SendSource.allCases {
+                XCTAssertEqual(
+                    SendPairPolicy.decide(source: source, destination: contact, facts: facts),
+                    source == .shielded ? .route(.shieldedToContact) : .unavailable(.onlyShieldedPaysContact), "\(source)")
+            }
+        }
+    }
+
+    func testAPaymentToAContactStartsFromShieldedWhateverTheBalances() {
+        for balances in [balances(9, 0, 9), balances(0, 0, 0), balances(nil, nil, nil), balances(1, 1, 1)] {
+            let start = start(contact, balances)
+            XCTAssertEqual(start.source, .shielded, "\(balances)")
+            XCTAssertFalse(start.sourceChanged, "\(balances)")
+        }
+    }
+
+    /// Nothing of the payment becomes public, so Confirm says about it what it says about a Shielded address.
+    func testAPaymentToAContactIsNotSaidToBecomePublic() {
+        for isMax in [false, true] {
+            XCTAssertEqual(warnings(.shielded, contact, isMax: isMax),
+                           warnings(.shielded, destination(.shieldedAddress), isMax: isMax))
+            XCTAssertFalse(warnings(.shielded, contact, isMax: isMax).contains(.shieldedMadePublic))
+        }
+    }
+
     func testUnavailableReasonsAreDistinctAndCarryText() {
         let reasons: [UnavailableReason] = [.coreToPlatformAddress,
                                             .platformToScriptFormPlatformAddress, .identityToOwnIdentity,
                                             .notSupportedYet, .paymentRequestCoreOnly, .linkRequirementCoreOnly,
-                                            .noCurrentIdentity]
-        XCTAssertEqual(Set(reasons).count, 7)
-        XCTAssertEqual(Set(reasons.map(\.localizedMessage)).count, 7)
+                                            .noCurrentIdentity, .onlyShieldedPaysContact]
+        XCTAssertEqual(Set(reasons).count, 8)
+        XCTAssertEqual(Set(reasons.map(\.localizedMessage)).count, 8)
         for reason in reasons {
             XCTAssertFalse(reason.localizedMessage.isEmpty, "\(reason)")
         }

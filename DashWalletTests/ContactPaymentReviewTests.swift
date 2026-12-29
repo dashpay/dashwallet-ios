@@ -160,7 +160,22 @@ final class ContactPaymentReviewTests: XCTestCase {
         XCTAssertEqual(hidden.payability, .privateOnly, "Another request would not help")
 
         XCTAssertNil(ContactItem.Payability.payable.unavailableMessage)
-        XCTAssertNotEqual(broken.payability.unavailableMessage, hidden.payability.unavailableMessage)
+        XCTAssertNil(hidden.payability.unavailableMessage, "paid from Shielded, not refused")
+        XCTAssertNotNil(broken.payability.unavailableMessage)
+    }
+
+    /// The kinds are read anew after every launch; a private address the wallet holds tells it until then.
+    func testAContactWithAPrivateAddressIsPaidPrivatelyBeforeTheRequestKindIsRead() {
+        func payability(_ kind: ContactRequestKind, broken: Bool = false) -> ContactItem.Payability {
+            ContactItem.fixture(
+                relationship: .established, paymentChannelBroken: broken, createdAt: Date(timeIntervalSince1970: 0),
+                requestKind: kind, holdsPrivateAddress: true).payability
+        }
+        XCTAssertEqual(payability(.unknown), .privateOnly)
+        XCTAssertEqual(payability(.unknown, broken: true), .privateOnly)
+        XCTAssertEqual(payability(.keyExchange), .privateOnly)
+        XCTAssertEqual(payability(.older), .payable, "a public request can carry a private address beside its Core one")
+        XCTAssertEqual(payability(.older, broken: true), .channelBroken)
     }
 
     @MainActor
@@ -172,7 +187,9 @@ final class ContactPaymentReviewTests: XCTestCase {
         viewModel.setContactRecipient(.fixture(relationship: .established, createdAt: date))
 
         XCTAssertTrue(viewModel.isContactPaymentUnavailable)
-        XCTAssertEqual(viewModel.contactUnavailableMessage, ContactItem.Payability.privateOnly.unavailableMessage)
+        XCTAssertEqual(
+            viewModel.contactUnavailableMessage, UnavailableReason.onlyShieldedPaysContact.localizedMessage,
+            "this step pays from Core")
     }
 
     @MainActor

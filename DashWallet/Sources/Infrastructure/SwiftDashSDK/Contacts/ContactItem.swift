@@ -148,6 +148,9 @@ struct ContactItem: Identifiable, Equatable {
     /// Set while the user's request or answer to this contact is unsettled.
     let hold: ContactHold?
 
+    /// The wallet holds a private address the contact's latest request gave.
+    let holdsPrivateAddress: Bool
+
     var id: Data { contactIdentityId }
 
     /// Whether the app can pay an established contact.
@@ -156,30 +159,27 @@ struct ContactItem: Identifiable, Equatable {
         /// See `paymentChannelBroken`.
         case channelBroken
         /// The contact's latest request came through a key exchange. Such a
-        /// contact gave no Core address to pay to, only a Shielded one.
-        ///
-        /// TODO(private-contact-payments): pay the contact's Shielded address.
+        /// contact gave no Core address to pay to, only a Shielded one: they
+        /// are paid from Shielded (`ContactPrivatePayModel`), not from Core.
         case privateOnly
 
         /// Why the app cannot pay, or `nil` when it can.
         var unavailableMessage: String? {
             switch self {
-            case .payable:
+            case .payable, .privateOnly:
                 return nil
             case .channelBroken:
                 return String(
                     localized: "Payments unavailable — ask them to send you a new contact request.",
                     comment: "DashPay: contact whose payment channel could not be built")
-            case .privateOnly:
-                return String(
-                    localized: "This contact can only be paid privately. This version of the app can't do that yet.",
-                    comment: "DashPay › Contact profile and Send to contact: why there is no Pay button for a contact added with a private contact request. Privately = from the private Shielded balance.")
             }
         }
     }
 
     var payability: Payability {
-        if requestKind == .keyExchange { return .privateOnly }
+        // The kinds are read anew after every launch. Until then a private
+        // address held for the contact says that they are paid privately.
+        if requestKind == .keyExchange || (requestKind == .unknown && holdsPrivateAddress) { return .privateOnly }
         return paymentChannelBroken ? .channelBroken : .payable
     }
 

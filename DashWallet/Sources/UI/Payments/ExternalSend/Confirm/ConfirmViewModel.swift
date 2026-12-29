@@ -180,9 +180,9 @@ final class ConfirmViewModel: ObservableObject {
         case .coreToShielded:
             // A Max shields what the SDK's drain picks at build time; the preview it was shown from binds no amount.
             return isMax
-        case .coreToCore, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-             .identityToCore, .identityToPlatform, .identityToIdentity:
+        case .coreToCore, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToContact,
+             .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
+             .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             // The amount shown is the recipient's, the fee paid apart: a withdrawal to Core carries its Core fee on top
             // (`WithdrawalCoreFee`). A Platform → Core Max submits the amount Confirm showed, or nothing when the
             // SDK's maximum moved (`platformMaxRefusal`); the transition fee is reserved on top of it.
@@ -373,6 +373,7 @@ final class ConfirmViewModel: ObservableObject {
 
     private func named(_ address: String) -> String {
         guard let name = recipient.flatMap({ SendAmountViewModel.recipientName(for: $0, isOwn: request.isOwnIdentityDestination) })
+            ?? request.destination.contact?.name
             ?? SendAmountViewModel.label(of: request.destination) else { return address }
         return name + " · " + address
     }
@@ -453,9 +454,9 @@ final class ConfirmViewModel: ObservableObject {
                                      comment: "Send › Confirm sheet: note under the amount of a payment to an identity: the part of the Platform fee that is not used is credited to the identity. Platform = Dash Platform.")
         // A Core asset lock to a Platform address pays the amount exactly; the unused reserve returns to one of this
         // wallet's own Platform addresses.
-        case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-             .identityToCore, .identityToPlatform, .identityToIdentity:
+        case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToContact,
+             .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
+             .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
         }
     }

@@ -225,7 +225,8 @@ extension ContactItem {
                         incomingCreatedAt: Date? = nil,
                         outgoingCreatedAt: Date? = nil,
                         requestKind: ContactRequestKind = .older,
-                        hold: ContactHold? = nil) -> ContactItem {
+                        hold: ContactHold? = nil,
+                        holdsPrivateAddress: Bool = false) -> ContactItem {
         ContactItem(
             contactIdentityId: Data(repeating: idByte, count: 32),
             relationship: relationship,
@@ -241,7 +242,8 @@ extension ContactItem {
             incomingCreatedAt: incomingCreatedAt,
             outgoingCreatedAt: outgoingCreatedAt,
             requestKind: requestKind,
-            hold: hold)
+            hold: hold,
+            holdsPrivateAddress: holdsPrivateAddress)
     }
 }
 

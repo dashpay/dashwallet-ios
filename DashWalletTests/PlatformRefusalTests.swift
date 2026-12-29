@@ -243,6 +243,20 @@ final class PlatformRefusalTests: XCTestCase {
         }
     }
 
+    /// The network's minimum is for a spend that leaves the pool. A payment to a Shielded address, a contact's too,
+    /// stays in it and is never stopped by its size.
+    @MainActor
+    func testAPaymentToAShieldedAddressIsNotStoppedByASmallPool() async {
+        let coordinator = ShieldedTransferCoordinator(
+            authorize: { XCTFail("asked for the PIN") },
+            poolNoteCount: { XCTFail("read the pool's size"); return 1 })
+        await coordinator.performShieldedTransfer(
+            amountCredits: 1_000_000, quote: nil, recipientRaw43: Data(repeating: 7, count: 43))
+        if case ShieldedTransferCoordinator.CoordinatorError.shieldedPoolTooSmall? = coordinator.lastFailure {
+            XCTFail("refused for the pool's size")
+        }
+    }
+
     @MainActor
     func testOnlyAnInternalTransferThatLeavesThePoolIsStoppedBeforeThePIN() {
         let small = ShieldedIdentityFundingReadiness.minimumPoolNotes - 1

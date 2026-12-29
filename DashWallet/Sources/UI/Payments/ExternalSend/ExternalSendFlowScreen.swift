@@ -18,7 +18,8 @@
 import SwiftUI
 
 /// Draws `ExternalSendFlow`: Address, with Send pushed on it, and Select source, Confirm, Send failed, the lock-held sheet
-/// and the warning about unfinished earlier payments as one bottom sheet over Send. Every transition is the flow's; this view only mirrors its `step`.
+/// and the warning about unfinished earlier payments as one bottom sheet over Send. A flow without an Address step (a
+/// contact's) has Send as its first screen. Every transition is the flow's; this view only mirrors its `step`.
 struct ExternalSendFlowScreen: View {
     @ObservedObject var flow: ExternalSendFlow
     var onScan: () -> Void
@@ -29,16 +30,18 @@ struct ExternalSendFlowScreen: View {
 
     var body: some View {
         NavigationStack(path: pages) {
-            addressPage
+            rootPage
                 .navigationDestination(for: Page.self) { _ in sendPage }
         }
         .sheet(isPresented: isSheetPresented) { sheet }
     }
 
-    @ViewBuilder private var addressPage: some View {
+    @ViewBuilder private var rootPage: some View {
         if let address = flow.addressViewModel {
             AddressScreen(viewModel: address, onBack: flow.backFromAddress, onScan: onScan)
                 .toolbar(.hidden, for: .navigationBar)
+        } else {
+            sendPage
         }
     }
 
@@ -53,7 +56,9 @@ struct ExternalSendFlowScreen: View {
 
     private var pages: Binding<[Page]> {
         Binding(
-            get: { flow.sendViewModel != nil && flow.step != .address ? [.send] : [] },
+            get: {
+                flow.addressViewModel != nil && flow.sendViewModel != nil && flow.step != .address ? [.send] : []
+            },
             set: { if $0.isEmpty, flow.sendViewModel != nil { flow.backFromSend() } })
     }
 

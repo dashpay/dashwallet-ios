@@ -128,7 +128,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
 
     func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
         switch route {
-        case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity:
+        case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToContact, .shieldedToIdentity:
             guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .unavailable(reason: nil) }
             return await sweepPlan(
                 route, feeKind: feeKind,

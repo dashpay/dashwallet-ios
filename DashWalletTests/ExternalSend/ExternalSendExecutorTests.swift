@@ -62,7 +62,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// Routes the coordinator's `perform*` calls carry. A Platform-source Identity destination goes through the
     /// identity top-up.
     private let shieldedCoordinatorRoutes: [SendRoute] = [
-        .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity
+        .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity
     ]
     private let platformCoordinatorRoutes: [SendRoute] = [.platformToCore, .platformToShielded, .platformToPlatform]
     private let identityTopUpRoutes: [SendRoute] = [.platformToIdentity]
@@ -490,6 +490,21 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// The private address the wallet holds for `contact`.
+    private final class FakeContactAddresses: ContactRequestAddressReading {
+        var held = ContactPrivateAddress.address(ExternalSendExecutorTests.contactRaw43)
+
+        func privateAddress(of contactId: Data) -> ContactPrivateAddress {
+            contactId == ExternalSendExecutorTests.contact.identityId ? held : .notKnown
+        }
+    }
+
+    private static let contact = ContactTarget(identityId: Data(repeating: 0xB0, count: 32), username: "bob", name: "Bob")
+    private static let contactRaw43 = Data(repeating: 0x07, count: 43)
+
+    private let contactAddresses = FakeContactAddresses()
+    private var keyExchangeRead: KeyExchangeRead? = .complete
+
     private let standard = FakeStandardSend()
     private let paymentRequest = FakePaymentRequestSend()
     private let twoStep = FakeTwoStep()
@@ -575,11 +590,16 @@ final class ExternalSendExecutorTests: XCTestCase {
             assetLockRefusal: { [unowned self] _, _, _, _ in lockRefusals.isEmpty ? nil : lockRefusals.removeFirst() },
             ensureOnline: { [unowned self] in if isOffline { throw walletSendError(offlineCode) } },
             verifiedProtocolVersion: { [unowned self] in protocolVersion },
+            contactAddresses: contactAddresses,
+            keyExchangeRead: { [unowned self] in keyExchangeRead },
             preflightDeadline: preflightDeadline)
     }
 
     private func destination(for route: SendRoute) -> Destination {
         switch route {
+        case .shieldedToContact:
+            let address = Bech32m.shieldedDisplayAddress(raw43: Self.contactRaw43, mainnet: WalletEnvironment.isMainnet)
+            return Destination(type: .dashPayContact(Self.contact), text: address ?? "")
         case .coreToShielded, .shieldedToShielded, .platformToShielded:
             return Destination(type: .shieldedAddress, text: "dash1-shielded-recipient")
         case .coreToPlatform, .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
@@ -662,6 +682,82 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(isNotSent(outcome, reason), "\(outcome)", file: file, line: line)
         XCTAssertEqual(prompt.spendAmounts.count, asked, "no PIN for a send that cannot go out", file: file, line: line)
         XCTAssertEqual(loggedLines.count, lines + 1, "one outcome line", file: file, line: line)
+    }
+
+    // MARK: - A contact paid privately (ADR-0129)
+
+    /// Each refusal of a contact payment, with what makes it true.
+    private var contactRefusals: [(ContactPaymentRefusal, String, () -> Void)] {
+        [
+            (.addressChanged, "another address",
+             { [unowned self] in contactAddresses.held = .address(Data(repeating: 0x08, count: 43)) }),
+            (.noAddress, "none", { [unowned self] in contactAddresses.held = .none }),
+            (.requestsNotRead, "the address cannot be read", { [unowned self] in contactAddresses.held = .notKnown }),
+            (.requestsNotRead, "nothing read yet", { [unowned self] in keyExchangeRead = nil }),
+            (.requestsNotRead, "some left", { [unowned self] in keyExchangeRead = .unsettled(.readAgain) }),
+            (.requestsNotRead, "a locked device", { [unowned self] in keyExchangeRead = .keyUnavailable }),
+            (.earlierPaymentConfirming, "a spend confirming", { [unowned self] in shieldedWaiting = .waiting(5_000) }),
+            (.earlierPaymentConfirming, "earlier spends not known", { [unowned self] in shieldedWaiting = .unknown }),
+        ]
+    }
+
+    private func makeContactPayable() {
+        contactAddresses.held = .address(Self.contactRaw43)
+        keyExchangeRead = .complete
+        shieldedWaiting = .clear
+    }
+
+    func testAContactWhoCannotBePaidIsRefusedAtContinue() async {
+        for (refusal, label, makeTrue) in contactRefusals {
+            makeContactPayable()
+            makeTrue()
+            do {
+                _ = try await prepare(makeExecutor(), .shieldedToContact)
+                XCTFail("\(label): prepared")
+            } catch {
+                XCTAssertEqual(error as? ExternalSendError, .refused(.contact(refusal)), label)
+            }
+        }
+        XCTAssertTrue(shieldedPlans.calls.isEmpty, "refused before the payment is planned")
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+    }
+
+    func testAContactWhoCannotBePaidAnyMoreIsRefusedBeforeThePIN() async throws {
+        for (refusal, _, makeTrue) in contactRefusals {
+            makeContactPayable()
+            let executor = makeExecutor()
+            let prepared = try await prepare(executor, .shieldedToContact)
+            makeTrue()
+            await assertRefusedBeforeThePrompt(executor, prepared, "contact.\(refusal)")
+        }
+        XCTAssertTrue(credits.runs.isEmpty)
+    }
+
+    /// What changed while the PIN was asked for stops the send too.
+    func testAContactWhoCannotBePaidAfterThePINIsNotPaid() async throws {
+        for (refusal, label, makeTrue) in contactRefusals {
+            makeContactPayable()
+            let executor = makeExecutor()
+            let prepared = try await prepare(executor, .shieldedToContact)
+            prompt.whileUp = makeTrue
+            let outcome = await confirmSend(executor, prepared)
+            prompt.whileUp = nil
+            XCTAssertTrue(isNotSent(outcome, "contact.\(refusal)"), "\(label): \(outcome)")
+        }
+        XCTAssertEqual(prompt.spendAmounts.count, contactRefusals.count)
+        XCTAssertTrue(credits.runs.isEmpty)
+    }
+
+    /// The contacts are no reason to refuse any other payment.
+    func testOnlyAContactPaymentReadsTheContactRequests() async throws {
+        contactAddresses.held = .none
+        keyExchangeRead = nil
+        let executor = makeExecutor()
+        for route in shieldedCoordinatorRoutes where route != .shieldedToContact {
+            let prepared = try await prepare(executor, route)
+            let outcome = await confirmSend(executor, prepared)
+            XCTAssertTrue(isSent(outcome), "\(route): \(outcome)")
+        }
     }
 
     /// ADR-0093: a Max no longer confirmed is refused before Confirm's prompt, on Platform to Core and from an Identity.
@@ -1624,8 +1720,8 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testPreparationChecksAsSendDoesOnEveryRouteButACoreAndAShieldedSource() {
         let routes: [SendRoute] = [
             .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
-            .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
-            .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity,
+            .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded,
+            .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity,
         ]
         for route in routes {
             XCTAssertEqual(ExternalSendExecutor.preparationChecksAsSendDoes(route),
@@ -2324,7 +2420,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// typed, whatever the ceiling Send read; Send marks it with that reason.
     func testPreparationOfAShieldedSourceIsDecidedByTheSDKPlanNotTheCeiling() async throws {
         balances.spendable = Self.amount * 10
-        for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
+        for route in shieldedCoordinatorRoutes {
             platformFunding.shieldedCeiling = Self.amount * 1000 - 1
             shieldedPlans.error = nil
             _ = try await prepare(makeExecutor(), route)
@@ -3261,10 +3357,10 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// The Shielded spends to Shielded and Platform and Platform to Shielded take any amount above zero.
     func testCreditRoutesWithoutAMinimumTakeAnyAmount() async throws {
         let executor = makeExecutor()
-        for route in [SendRoute.shieldedToShielded, .shieldedToPlatform, .platformToShielded] {
+        for route in [SendRoute.shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .platformToShielded] {
             _ = await confirmSend(executor, try await prepare(executor, route, amount: 1))
         }
-        XCTAssertEqual(credits.runs.count, 3)
+        XCTAssertEqual(credits.runs.count, 4)
     }
 
     /// One table of route minimums (`routeMinimum`), with the consensus values of the pinned platform: Platform's
@@ -3281,7 +3377,8 @@ final class ExternalSendExecutorTests: XCTestCase {
             .identityToPlatform: .credits(500_000), .platformToIdentity: .credits(200_000),
             .identityToIdentity: .credits(100_000), .shieldedToCore: .credits(1_000_000),
             .identityToCore: .credits(1_000_000), .platformToCore: .none, .coreToShielded: .none,
-            .shieldedToShielded: .none, .shieldedToPlatform: .none, .shieldedToIdentity: .none, .platformToShielded: .none
+            .shieldedToShielded: .none, .shieldedToContact: .none, .shieldedToPlatform: .none, .shieldedToIdentity: .none,
+            .platformToShielded: .none
         ]
         for (route, minimum) in expected {
             XCTAssertEqual(ExternalSendExecutor.routeMinimum(route), minimum, "\(route)")
@@ -3657,7 +3754,10 @@ final class ExternalSendExecutorTests: XCTestCase {
             shieldedPlans.sweepCredits = 6_082_800
             shieldedWaiting = .waiting(5_000)
             let asked = shieldedPlans.calls.count
-            await assertPrepareThrows(route, .balanceNotEnough, amount: 6_082, isMax: true)
+            // A contact is not paid at all while an earlier Shielded spend confirms.
+            await assertPrepareThrows(
+                route, route == .shieldedToContact ? .refused(.contact(.earlierPaymentConfirming)) : .balanceNotEnough,
+                amount: 6_082, isMax: true)
             XCTAssertEqual(shieldedPlans.calls.count, asked, "\(route)")
             XCTAssertTrue(prompt.spendAmounts.isEmpty, "\(route): no PIN for a Max planned again")
             shieldedWaiting = .clear
@@ -3700,6 +3800,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let raw43 = try XCTUnwrap(ShieldedDestination.raw43(shieldedText))
         let calls: [(SendRoute, Destination)] = [
             (.shieldedToShielded, Destination(type: .shieldedAddress, text: shieldedText)),
+            (.shieldedToContact, Destination(type: .dashPayContact(Self.contact), text: shieldedText)),
             (.shieldedToCore, Destination(type: .coreAddress, text: Self.coreAddress)),
             (.shieldedToPlatform, Destination(type: .platformAddress, text: "dash1-platform-recipient")),
             (.shieldedToIdentity, Destination(type: .identityID, text: identityText)),
@@ -3726,7 +3827,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                     XCTAssertEqual(id, identityId)
                     XCTAssertEqual(carried, plan)
                 case .transfer(let credits, let sweepAll, let recipient, let carried):
-                    XCTAssertEqual(route, .shieldedToShielded)
+                    XCTAssertTrue(route == .shieldedToShielded || route == .shieldedToContact, "\(route)")
                     XCTAssertEqual([credits, sweepAll ? 1 : 0], [6_082_800, isMax ? 1 : 0])
                     XCTAssertEqual(recipient, raw43)
                     XCTAssertEqual(carried, plan)
@@ -4358,8 +4459,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         fees.estimate = .fee((12_345_678 + 999) / 1000)
         let max: UInt64 = (1_234_567_890 - 12_345_678) / 1000
         let wholeBalanceRoutes: [SendRoute] = [
-            .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity, .platformToCore,
-            .platformToPlatform, .platformToShielded
+            .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity,
+            .platformToCore, .platformToPlatform, .platformToShielded
         ]
         let executor = makeExecutor()
         for route in wholeBalanceRoutes {

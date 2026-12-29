@@ -96,6 +96,9 @@ enum UnavailableReason: Equatable, Hashable {
     case linkRequirementCoreOnly
     /// The network does not credit this type of Platform address, whatever the source (ADR-0102).
     case platformRecipient(PlatformRecipientPolicy.Refusal)
+    /// A contact paid at the private address their request gave: a payment from another balance would link the two
+    /// people in public.
+    case onlyShieldedPaysContact
 
     var localizedMessage: String {
         switch self {
@@ -116,6 +119,8 @@ enum UnavailableReason: Equatable, Hashable {
                           comment: "Send › Select source sheet: why a balance other than Core is unavailable: the scanned or opened payment link requires something only a Core payment gives (InstantSend, or a reply to the app that opened it).")
         case .platformRecipient(let refusal):
             return refusal.localizedDescription
+        case .onlyShieldedPaysContact:
+            return String(localized: "Only your Shielded balance can pay this contact.", comment: "Send › Enter amount: caption under the From and To cards when the recipient is a contact who is paid privately; the source cannot be changed. Shielded = the private balance.")
         }
     }
 }
@@ -136,6 +141,8 @@ enum SendPairPolicy {
     private static let autoPickOrder: [SendSource] = [.core, .shielded, .platform]
 
     static func decide(source: SendSource, destination: Destination, facts: SendPairFacts) -> SendPairDecision {
+        // First, so every other source gives this one reason, an Identity that cannot pay at all included.
+        if destination.contact != nil, source != .shielded { return .unavailable(.onlyShieldedPaysContact) }
         // Identity pays only from the Current identity with a username, whatever the destination: without one, every
         // reader of this decision (Select source, which does not list it, the starting source, a pin) sees the same
         // refusal.
@@ -164,7 +171,7 @@ enum SendPairPolicy {
                 && destination.platformGeneration != .postQuantum {
                 return .unavailable(.platformToScriptFormPlatformAddress)
             }
-            return .route(platformRoute(destination.type))
+            return decideFromPlatform(destination)
         case .identity:
             return decideFromIdentity(destination, facts)
         }
@@ -192,6 +199,7 @@ enum SendPairPolicy {
         case .identityID:
             // Someone else's identity is paid through a lock that records it (dashpay/platform#5931).
             return .route(.coreToIdentity)
+        case .dashPayContact: return .unavailable(.onlyShieldedPaysContact)
         }
     }
 
@@ -203,6 +211,7 @@ enum SendPairPolicy {
         case .identityID:
             let own = isOwnIdentity(destination, facts)
             return own ? .unavailable(.identityToOwnIdentity) : .route(.identityToIdentity)
+        case .dashPayContact: return .unavailable(.onlyShieldedPaysContact)
         }
     }
 
@@ -212,15 +221,17 @@ enum SendPairPolicy {
         case .shieldedAddress: return .shieldedToShielded
         case .platformAddress: return .shieldedToPlatform
         case .identityID: return .shieldedToIdentity
+        case .dashPayContact: return .shieldedToContact
         }
     }
 
-    private static func platformRoute(_ type: Destination.Kind) -> SendRoute {
-        switch type {
-        case .coreAddress, .paymentRequest: return .platformToCore
-        case .shieldedAddress: return .platformToShielded
-        case .platformAddress: return .platformToPlatform
-        case .identityID: return .platformToIdentity
+    private static func decideFromPlatform(_ destination: Destination) -> SendPairDecision {
+        switch destination.type {
+        case .coreAddress, .paymentRequest: return .route(.platformToCore)
+        case .shieldedAddress: return .route(.platformToShielded)
+        case .platformAddress: return .route(.platformToPlatform)
+        case .identityID: return .route(.platformToIdentity)
+        case .dashPayContact: return .unavailable(.onlyShieldedPaysContact)
         }
     }
 
@@ -252,7 +263,8 @@ enum SendPairPolicy {
         let isCoreDrain = source == .core && destination.type == .shieldedAddress && isMax
         var list: [ConfirmWarning] = []
         if toCore && source == .shielded { list.append(.shieldedNotInstant) }
-        if source == .shielded && destination.type != .shieldedAddress { list.append(.shieldedMadePublic) }
+        let staysShielded = destination.type == .shieldedAddress || destination.contact != nil
+        if source == .shielded && !staysShielded { list.append(.shieldedMadePublic) }
         if toCore && source == .platform { list.append(.processingTime) }
         if isCoreDrain { list.append(.emptyingCoreBalance) }
         if !(toCore && source != .core) && !isCoreDrain { list.append(.wrongAddressReminder) }
