@@ -216,6 +216,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
     private let inputsChanged = PassthroughSubject<Void, Never>()
     /// The runtime, the wallet or the network changed (`contactSourceScopeEnded`).
     private let scopeEnded = PassthroughSubject<String, Never>()
+    /// The active-wallet generation Send reads.
+    private var generation: UInt64 = 1
     /// Reads of the smallest transfer fee so far.
     private var feeReads = 0
     private var logged: [String] = []
@@ -252,7 +254,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
             sourceReadability: states.readability, log: { [unowned self] in logged.append($0) },
             announce: { [unowned self] in announced.append($0) },
             contactSourceInputsChanged: inputsChanged.eraseToAnyPublisher(),
-            contactSourceScopeEnded: scopeEnded.eraseToAnyPublisher())
+            contactSourceScopeEnded: scopeEnded.eraseToAnyPublisher(),
+            walletGeneration: { [unowned self] in generation })
         return vm
     }
 
@@ -572,6 +575,22 @@ final class SendAmountViewModelContactTests: XCTestCase {
         identity.id = "other"
         balances.releaseIdentityShieldedRead()
         await waitUntil { logged.contains { $0.contains("Current identity changed") } }
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+    }
+
+    /// A wallet change whose notification Send never heard (it came during the load) still ends the wait: the
+    /// active-wallet generation read when Send opened has moved.
+    func testAWalletChangeSendDidNotHearMovesNothing() async throws {
+        balances.identityShielded = 200_000
+        let vm = try makeVM()
+        identity.isKnown = false
+        await vm.load()
+        generation += 1
+        identity.isKnown = true
+        identity.walletId = Data(repeating: 0x0B, count: 32)
+        inputsChanged.send()
+        await waitUntil { logged.contains { $0.contains("the wallet changed since Send opened") } }
         XCTAssertEqual(vm.source, .shielded)
         XCTAssertTrue(announced.isEmpty)
     }

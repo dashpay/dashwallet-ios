@@ -455,6 +455,10 @@ final class SendAmountViewModel: ObservableObject {
     /// The wait's Current identity is known (at load, or by the wait's first known read): a switch needs the same
     /// identity of the same wallet. Not known yet, the wait ends when the runtime, the wallet or the network changes.
     private var contactSourceIdentityKnownAtWait = false
+    /// The active-wallet generation (`SwiftDashSDKWalletRuntime.activeWalletGeneration`) when Send opened, and its
+    /// reader: a wallet, network or store change since then ends the wait, whenever its notification lands.
+    private let openedWalletGeneration: UInt64
+    private let walletGeneration: @MainActor () -> UInt64
     private var contactSourceInputsCancellable: AnyCancellable?
     private var contactSourceScopeCancellable: AnyCancellable?
     /// A sync ended before the starting source was settled.
@@ -491,8 +495,11 @@ final class SendAmountViewModel: ObservableObject {
          log: @escaping (String) -> Void = { DWLogger.log($0) },
          announce: @escaping (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) },
          contactSourceInputsChanged: AnyPublisher<Void, Never>? = nil,
-         contactSourceScopeEnded: AnyPublisher<String, Never>? = nil) {
+         contactSourceScopeEnded: AnyPublisher<String, Never>? = nil,
+         walletGeneration: @escaping @MainActor () -> UInt64 = { SwiftDashSDKWalletRuntime.activeWalletGeneration }) {
         self.destination = destination
+        self.walletGeneration = walletGeneration
+        openedWalletGeneration = walletGeneration()
         self.announce = announce
         self.contacts = contacts
         self.log = log
@@ -1085,6 +1092,10 @@ final class SendAmountViewModel: ObservableObject {
     private func isContactSourceIdentityInScope() async -> Bool {
         let identity = SendPairFacts(read: await currentIdentity.currentIdentityRead())
         guard awaitsContactSourceRead else { return false }
+        guard walletGeneration() == openedWalletGeneration else {
+            endContactSourceWait("stays on shielded, the wallet changed since Send opened")
+            return false
+        }
         guard identity.isIdentityKnown else { return false }
         guard contactSourceIdentityKnownAtWait else {
             adopt(identity)
