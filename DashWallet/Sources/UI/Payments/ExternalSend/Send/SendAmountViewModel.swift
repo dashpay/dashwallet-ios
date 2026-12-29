@@ -545,7 +545,7 @@ final class SendAmountViewModel: ObservableObject {
 
     /// The address with its first six and last five characters; a payment request names its host.
     var shortAddress: String { Self.shortAddress(of: destination) }
-    /// The To card's line under its title: a contact's «@username», so the name and the username each get the
+    /// The To card's line under its title: a contact's username, so the name and the username each get the
     /// card's width (SCR-04); nil for every other destination.
     var toCardSubtitle: String? {
         if case .dashPayContact = destination.type { return shortAddress }

@@ -292,7 +292,7 @@ private func previewScreen(
 #Preview("Amount empty") { previewScreen() }
 
 #if DASHPAY
-/// A contact payment (pay-contact-shielded SCR-04): the contact's name and @username on the To card.
+/// A contact payment (pay-contact-shielded SCR-04): the contact's name and username on the To card.
 private func previewContact(name: String? = "Alice Smith", username: String = "alice") -> Destination {
     guard let target = ContactTarget(contact: previewContactItem(name: name, username: username)) else {
         return Destination(type: .coreAddress, text: "")

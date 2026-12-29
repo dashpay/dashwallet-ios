@@ -198,7 +198,7 @@ private func previewDetails(
     SendSuccessDetailsView(details: SendSuccessDetails(
         amountDuffs: 2_000_000, exactAmountFigure: figure, isAmountEstimate: false,
         amountAccessibilityText: ExactDashAmount.spoken(figure) + ", € 0.50", fiatText: "€ 0.50",
-        fromText: "Identity Shielded", toText: "Alice Smith\n@alice", feeText: "0.00114140787 DASH",
+        fromText: "Identity Shielded", toText: "Alice Smith\nalice", feeText: "0.00114140787 DASH",
         feeAccessibilityText: "0.00114140787 DASH", date: Date(timeIntervalSince1970: 1_796_000_000),
         dateText: "29 November 2026 at 10:13")) {}
 }
