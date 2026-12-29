@@ -41,7 +41,7 @@ struct BuyDashView: View {
 
                 ReceiveEstimateView(
                     isVisible: viewModel.receiveAmount != nil || viewModel.errorMessage != nil,
-                    title: String(localized: "You will receive", comment: "Coinbase"),
+                    title: String(localized: "You will receive", comment: "Coinbase › Transfer Dash: label above the amount that arrives."),
                     amount: viewModel.receiveAmount,
                     fiat: viewModel.receiveFiat,
                     errorMessage: viewModel.errorMessage
@@ -58,11 +58,11 @@ struct BuyDashView: View {
                 HardwareNumericKeyboardView(
                     value: Binding(get: { viewModel.inputValue }, set: { viewModel.setInput($0) }),
                     showDecimalSeparator: true,
-                    actionButtonText: String(localized: "Continue", comment: "Buy Dash"),
+                    actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                     actionEnabled: viewModel.canContinue,
                     inProgress: viewModel.isProcessing,
-                    helperText: String(localized: "Sending to:", comment: "Buy Dash") + " "
-                        + String(localized: "Dash Wallet on this device", comment: "Buy Dash"),
+                    helperText: String(localized: "Sending to:", comment: "Coinbase › Buy Dash: label before where the bought Dash is sent.") + " "
+                        + String(localized: "Dash Wallet on this device", comment: "Coinbase › Buy Dash: the destination shown after 'Sending to:', this Dash Wallet app on the user's phone."),
                     actionHandler: { viewModel.buy() }
                 )
             } else {

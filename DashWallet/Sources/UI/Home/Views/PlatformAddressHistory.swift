@@ -47,7 +47,7 @@ struct PlatformAddressActivityItem: Identifiable {
     var id: String { "platform-activity-\(recordId)" }
 
     var title: String {
-        String(localized: "Received", comment: "")
+        String(localized: "Received", comment: "Home › transaction list: title of a payment received to a Platform address. Adjective, the payment was received.")
     }
 
     /// Row pill: the receiving address, shortened — mirrors the external
@@ -108,11 +108,13 @@ struct PlatformAddressActivityDetailsView: View {
 
             VStack(spacing: 0) {
                 infoRow(
-                    String(localized: "Type", comment: ""),
-                    String(localized: "Platform", comment: ""))
-                copyableRow(String(localized: "To", comment: ""), item.address)
+                    String(localized: "Type",
+                        comment: "Home › Platform activity › transfer details: row title; the value is the kind of transfer (Platform). A noun."),
+                    String(localized: "Platform", comment: "Home › Platform payment details: value of the Type row. Platform = Dash Platform, a proper name."))
+                copyableRow(String(localized: "To",
+                    comment: "Home › Platform payment details: label of the row with the receiving address. Preposition, where the money went."), item.address)
                 HStack(alignment: .firstTextBaseline) {
-                    Text(String(localized: "Balance after", comment: "Platform address payment detail"))
+                    Text(String(localized: "Balance after", comment: "Home › Platform address payment detail: label of the address's balance after this payment."))
                         .font(.footnote)
                         .foregroundColor(.dash.tertiaryText)
                     Spacer()
@@ -120,7 +122,7 @@ struct PlatformAddressActivityDetailsView: View {
                 }
                 .padding(.vertical, 10)
                 infoRow(
-                    String(localized: "Date", comment: ""),
+                    String(localized: "Date", comment: "Transaction details: row title, the date and time of the transaction. Noun."),
                     DWDateFormatter.sharedInstance.longString(from: item.date))
             }
             .padding(.horizontal, 16)
@@ -130,7 +132,8 @@ struct PlatformAddressActivityDetailsView: View {
             .padding(.horizontal, 20)
             .padding(.top, 24)
 
-            Text(String(localized: "Platform payments don't identify the sender. This payment was recorded when the wallet noticed the balance change — it may have arrived earlier.", comment: "Platform address payment detail"))
+            Text(String(localized: "Platform payments don't identify the sender. This payment was recorded when the wallet noticed the balance change — it may have arrived earlier.",
+                comment: "Home › Platform address payment detail: note at the bottom. Platform = Dash Platform, a part of the Dash network."))
                 .font(.caption)
                 .foregroundColor(.dash.tertiaryText)
                 .multilineTextAlignment(.center)

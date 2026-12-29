@@ -21,7 +21,7 @@ extension BaseViewController {
     public func showSuccessTransactionStatus(text: String) {
         let viewModel = OperationStatusViewModel(
             kind: .success,
-            title: String(localized: "Transfer successful", comment: "Coinbase"),
+            title: String(localized: "Transfer successful", comment: "Coinbase: title of the screen shown when a transfer succeeded."),
             message: text
         )
         viewModel.onClose = { [weak self] in
@@ -54,9 +54,10 @@ extension BaseViewController {
     public func showFailedTransactionStatus(text: String) {
         let viewModel = OperationStatusViewModel(
             kind: .failure,
-            title: String(localized: "Transfer Failed", comment: "Coinbase"),
+            title: String(localized: "Transfer Failed", comment: "Coinbase: title of the screen shown when a transfer failed."),
             message: text,
-            supportButtonTitle: String(localized: "Contact Coinbase Support", comment: "Coinbase")
+            supportButtonTitle: String(localized: "Contact Coinbase Support",
+                comment: "Coinbase: link on the two-factor code screen and button on the failed transfer screen, a verb phrase: contact Coinbase's support team.")
         )
         viewModel.onRetry = { [weak self] in
             guard let wSelf = self else { return }
@@ -141,7 +142,7 @@ extension CoinbaseTransactionHandling where Self: BaseViewController {
     func transferFromCoinbaseToWalletDidSucceed() {
         let successText = String(
             localized: "It could take up to 10 minutes to transfer Dash from Coinbase to Dash Wallet on this device",
-            comment: "Coinbase"
+            comment: "Coinbase › Transfer Dash: message on the success screen after Dash was sent from Coinbase to this wallet."
         )
 
         if let confirmationController = codeConfirmationController,

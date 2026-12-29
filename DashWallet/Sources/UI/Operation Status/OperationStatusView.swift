@@ -84,7 +84,7 @@ struct OperationStatusView: View {
         switch viewModel.kind {
         case .success:
             DashUIKit.DashButton(
-                text: String(localized: "Close", comment: "Action Button"),
+                text: String(localized: "Close", comment: "Operation success screen: button that closes the screen after an operation finished."),
                 fillsWidth: true,
                 size: .large,
                 style: .filledBlue
@@ -94,7 +94,7 @@ struct OperationStatusView: View {
         case .failure:
             VStack(spacing: 16) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Retry", comment: "Coinbase"),
+                    text: String(localized: "Retry", comment: "Button, a verb: try the failed action again."),
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue
@@ -103,7 +103,7 @@ struct OperationStatusView: View {
                 }
 
                 DashUIKit.DashButton(
-                    text: String(localized: "Cancel", comment: "Coinbase"),
+                    text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     fillsWidth: true,
                     size: .large,
                     style: .tintedGray

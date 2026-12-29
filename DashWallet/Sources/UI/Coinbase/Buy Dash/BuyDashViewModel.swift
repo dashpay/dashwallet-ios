@@ -79,7 +79,7 @@ final class BuyDashViewModel: ObservableObject, NetworkReachabilityHandling {
 
     // MARK: Display
 
-    var title: String { String(localized: "Buy Dash", comment: "Coinbase/Buy Dash") }
+    var title: String { String(localized: "Buy Dash", comment: "A verb phrase, buy Dash: a menu item and screen title on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore.") }
 
     /// "1 DASH ≈ $…", or "Syncing..." until the Coinbase rate is known.
     var dashPrice: String { model.dashPriceDisplayString }

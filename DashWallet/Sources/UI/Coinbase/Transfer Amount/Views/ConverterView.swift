@@ -70,12 +70,6 @@ class ConverterView: UIView {
         }
     }
 
-    public var isChevronHidden = true {
-        didSet {
-            fromView.isChevronHidden = isChevronHidden
-        }
-    }
-
     public var isSwappingAllowed = true {
         didSet {
             swapGesture.isEnabled = isSwappingAllowed
@@ -102,13 +96,6 @@ class ConverterView: UIView {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-
-    public func reloadView() {
-        updateView()
-    }
-
-    @objc
-    func fromViewTapAction() { }
 
     @objc
     func swapAction() {
@@ -141,10 +128,7 @@ extension ConverterView {
         rightContainer.backgroundColor = .clear
         addSubview(rightContainer)
 
-        let tapGesture = UITapGestureRecognizer(target: self, action: #selector(fromViewTapAction))
         fromView = SourceItemView(frame: .zero)
-        fromView.isChevronHidden = isChevronHidden
-        fromView.addGestureRecognizer(tapGesture)
         fromView.translatesAutoresizingMaskIntoConstraints = false
         rightContainer.addArrangedSubview(fromView)
 
@@ -219,14 +203,7 @@ private enum Source {
 // MARK: - SourceItemView
 
 private final class SourceItemView: UIView {
-    var isChevronHidden = true {
-        didSet {
-            chevronView?.isHidden = isChevronHidden
-        }
-    }
-
     private var sourceView: SourceView!
-    private var chevronView: UIImageView!
 
     override var intrinsicContentSize: CGSize { .init(width: SourceItemView.noIntrinsicMetric, height: 54.0) }
 
@@ -256,12 +233,6 @@ private final class SourceItemView: UIView {
         sourceView.translatesAutoresizingMaskIntoConstraints = false
         stackView.addArrangedSubview(sourceView)
 
-        chevronView = UIImageView(image: UIImage(systemName: "chevron.right"))
-        chevronView.translatesAutoresizingMaskIntoConstraints = false
-        chevronView.tintColor = .dw_secondaryText()
-        chevronView.isHidden = isChevronHidden
-        stackView.addArrangedSubview(chevronView)
-
         NSLayoutConstraint.activate([
             stackView.topAnchor.constraint(equalTo: topAnchor),
             stackView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -274,7 +245,6 @@ private final class SourceItemView: UIView {
 // MARK: - SourceItemImage
 
 enum SourceItemImage {
-    case remote(URL)
     case asset(String)
 }
 
@@ -310,16 +280,11 @@ final class SourceView: UIView {
     }
 
     public func update(with item: SourceViewDataProvider?, isBalanceHidden: Bool) {
-        guard let item else {
-            titleLabel.text = String(localized: "Select the coin", comment: "Coinbase")
-            return
-        }
+        guard let item else { return }
 
         switch item.image {
         case .asset(let name):
             imageView.image = UIImage(named: name)
-        case .remote(let url):
-            imageView.sd_setImage(with: url)
         }
 
         titleLabel.text = item.title

@@ -108,12 +108,12 @@ final class TwoFactorAuthHostingController: UIHostingController<TwoFactorAuthVie
     }
 
     private func presentCancelConfirmation() {
-        let title = String(localized: "Are you sure you want to cancel this transaction?", comment: "Coinbase/Buy Dash/Cancel Order")
+        let title = String(localized: "Are you sure you want to cancel this transaction?", comment: "Coinbase › Two-factor code screen: title of the alert shown when the user goes back from the screen after the purchase was placed.")
         let message = String(localized: "Canceling this transaction does not cancel the trade order. You will receive DASH on your Coinbase account shortly.",
-                             comment: "Coinbase/Buy Dash/Cancel Order")
+                             comment: "Coinbase › Two-factor code screen: message of the alert shown when the user goes back; the purchase on Coinbase stays and the Dash stays in the Coinbase account.")
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "No", comment: ""), style: .cancel))
-        alert.addAction(UIAlertAction(title: String(localized: "Yes", comment: ""), style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "No", comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: no, keep it."), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Yes", comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: yes, cancel it."), style: .default) { [weak self] _ in
             self?.cancel()
         })
         present(alert, animated: true)

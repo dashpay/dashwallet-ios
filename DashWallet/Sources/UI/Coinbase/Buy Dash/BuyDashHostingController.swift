@@ -65,15 +65,15 @@ final class BuyDashHostingController: BaseViewController, NavigationBarDisplayab
 
         switch error {
         case .general(.noCashAccount), .general(.noPaymentMethods):
-            title = error.failureReason ?? String(localized: "Error", comment: "")
+            title = error.failureReason ?? String(localized: "Error", comment: "Title of an error alert. Noun.")
             message = error.localizedDescription
-            action = UIAlertAction(title: String(localized: "Add", comment: "Coinbase"), style: .default) { _ in
+            action = UIAlertAction(title: String(localized: "Add", comment: "Coinbase › Buy Dash: button in the 'no payment method' alert, a verb: add a payment method in Coinbase."), style: .default) { _ in
                 UIApplication.shared.open(kCoinbaseAddPaymentMethodsURL)
             }
         case .transactionFailed(.notEnoughFunds):
-            title = String(localized: "You don’t have enough balance", comment: "Coinbase")
-            message = String(localized: "Would you like to make a deposit for your purchase using a linked bank account?", comment: "Coinbase")
-            action = UIAlertAction(title: String(localized: "Confirm", comment: "Coinbase"), style: .default) { [weak self] _ in
+            title = String(localized: "You don’t have enough balance", comment: "Coinbase › Buy Dash: title of the alert when the Coinbase balance is too low for the purchase.")
+            message = String(localized: "Would you like to make a deposit for your purchase using a linked bank account?", comment: "Coinbase › Buy Dash: message of the alert when the Coinbase balance is too low; it offers to pay from a linked bank account.")
+            action = UIAlertAction(title: String(localized: "Confirm", comment: "Coinbase › Buy Dash: alert button, a verb: pay for the purchase with a deposit from the linked bank account."), style: .default) { [weak self] _ in
                 self?.viewModel.buy(retryWithDeposit: true)
             }
         case .transactionFailed(.limitExceded):
@@ -81,7 +81,7 @@ final class BuyDashHostingController: BaseViewController, NavigationBarDisplayab
             presentCoinbaseInfoSheet()
             return
         default:
-            title = error.failureReason ?? String(localized: "Error", comment: "")
+            title = error.failureReason ?? String(localized: "Error", comment: "Title of an error alert. Noun.")
             message = error.localizedDescription
             action = nil
         }
@@ -90,7 +90,7 @@ final class BuyDashHostingController: BaseViewController, NavigationBarDisplayab
         if let action {
             alert.addAction(action)
         }
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel))
         present(alert, animated: true)
     }
 }

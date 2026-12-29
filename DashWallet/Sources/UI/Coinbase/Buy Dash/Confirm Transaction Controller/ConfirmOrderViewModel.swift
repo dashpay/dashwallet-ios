@@ -28,15 +28,15 @@ enum ConfirmOrderItem: CaseIterable {
     var localizedTitle: String {
         switch self {
         case .paymentMethod:
-            return String(localized: "Payment method", comment: "Coinbase/Buy Dash")
+            return String(localized: "Payment method", comment: "Coinbase › Buy Dash › Confirm order: row title, the payment method used.")
         case .purchaseAmount:
-            return String(localized: "Purchase", comment: "Coinbase/Buy Dash")
+            return String(localized: "Purchase", comment: "Order preview (Coinbase, Dash DEX): row title, the amount being bought. Noun.")
         case .feeAmount:
-            return String(localized: "Coinbase Fee", comment: "Coinbase/Buy Dash")
+            return String(localized: "Coinbase Fee", comment: "Coinbase › Buy Dash order preview: row title, the fee Coinbase charges for the order.")
         case .totalAmount:
-            return String(localized: "Total", comment: "Coinbase/Buy Dash")
+            return String(localized: "Total", comment: "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.")
         case .amountInDash:
-            return String(localized: "Amount in Dash", comment: "Coinbase/Buy Dash")
+            return String(localized: "Amount in Dash", comment: "Coinbase › Buy Dash › Confirm order: row title, the amount of Dash being bought.")
         }
     }
 
@@ -90,7 +90,7 @@ final class ConfirmOrderViewModel: ObservableObject, NetworkReachabilityHandling
         stopNetworkMonitoring()
     }
 
-    var title: String { String(localized: "Order Preview", comment: "Coinbase/Buy Dash/Confirm Order") }
+    var title: String { String(localized: "Order Preview", comment: "Coinbase › Buy Dash: title of the screen that shows the purchase before it is confirmed. Order = a purchase.") }
 
     var orderRows: [Row] {
         [ConfirmOrderItem.paymentMethod, .purchaseAmount, .feeAmount, .totalAmount].map {
@@ -111,7 +111,7 @@ final class ConfirmOrderViewModel: ObservableObject, NetworkReachabilityHandling
     /// "You will receive … Dash on your Dash Wallet on this device. …"
     var amountInDashNote: String {
         String(format: String(localized: "You will receive %@ Dash on your Dash Wallet on this device. Please note that it can take up to 2-3 minutes to complete a transfer.",
-                              comment: "Coinbase/Buy Dash/Confirm Order"),
+                              comment: "Coinbase › Buy Dash › Confirm order: note under the Dash amount. %@ = the Dash amount, shown with the Dash symbol (e.g. 0.5)."),
                dashAmountText)
     }
 

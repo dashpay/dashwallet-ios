@@ -71,7 +71,7 @@ struct ConfirmOrderView: View {
             if viewModel.isNetworkOnline {
                 HStack(spacing: 10) {
                     DashUIKit.DashButton(
-                        text: String(localized: "Cancel", comment: "Coinbase"),
+                        text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                         isEnabled: !viewModel.isPlacingOrder,
                         fillsWidth: true,
                         size: .large,
@@ -80,7 +80,7 @@ struct ConfirmOrderView: View {
                     )
 
                     DashUIKit.DashButton(
-                        text: String(localized: "Confirm", comment: "Coinbase/Buy Dash/Confirm Order"),
+                        text: String(localized: "Confirm", comment: "Coinbase › Buy Dash › Order preview: button, a verb: confirm and place the order."),
                         isLoading: viewModel.isPlacingOrder,
                         fillsWidth: true,
                         size: .large,
@@ -120,7 +120,7 @@ struct ConfirmOrderView: View {
                             .foregroundColor(Color.dash.blue)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "Fees in crypto purchases", comment: "Coinbase/Buy Dash/Fee Info"))
+                    .accessibilityLabel(String(localized: "Fees in crypto purchases", comment: "Title of the sheet that explains the fees of a crypto purchase (Coinbase order preview and Dash DEX order preview)."))
                 }
             }
 

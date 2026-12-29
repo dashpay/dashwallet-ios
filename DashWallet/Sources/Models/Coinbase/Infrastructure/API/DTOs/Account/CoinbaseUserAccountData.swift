@@ -7,16 +7,6 @@
 
 import Foundation
 
-// MARK: - CoinbaseUserAccountData + Equatable
-
-extension CoinbaseUserAccountData: Equatable {
-    static func == (lhs: CoinbaseUserAccountData, rhs: CoinbaseUserAccountData) -> Bool {
-        lhs.name == rhs.name &&
-            lhs.currency.code == rhs.currency.code &&
-            lhs.balance.amount == rhs.balance.amount
-    }
-}
-
 // MARK: - CoinbaseUserAccountData
 
 struct CoinbaseUserAccountData: Codable, Identifiable {
@@ -33,12 +23,6 @@ struct CoinbaseUserAccountData: Codable, Identifiable {
     let allowWithdrawals: Bool
     let rewards: Rewards?
     let rewardsApy: String?
-
-    var iconURL: URL {
-        let code = currency.code.lowercased()
-        let urlString = "https://raw.githubusercontent.com/jsupa/crypto-icons/main/icons/\(code).png"
-        return URL(string: urlString) ?? URL(fileURLWithPath: "/")
-    }
 
     var balanceString: String {
         balance.amount
@@ -64,7 +48,7 @@ struct CoinbaseUserAccountData: Codable, Identifiable {
         guard let fiatAmount = try? Coinbase.shared.currencyExchanger.convert(to: App.fiatCurrency,
                                                                               amount: amount,
                                                                               amountCurrency: balance.currency) else {
-            return String(localized: "Updating Price", comment: "Exchange")
+            return String(localized: "Updating Price", comment: "Coinbase › account balance: shown in place of the local-currency amount while exchange rates are still loading.")
         }
 
         let nf = NumberFormatter.fiatFormatter(currencyCode: App.fiatCurrency)

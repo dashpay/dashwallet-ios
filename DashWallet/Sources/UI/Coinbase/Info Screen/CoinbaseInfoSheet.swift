@@ -55,7 +55,7 @@ struct CoinbaseInfoSheet: View {
                 .padding(.bottom, 12)
 
                 DashUIKit.DashButton(
-                    text: String(localized: "I got it", comment: "Coinbase authorization limit info screen"),
+                    text: String(localized: "I got it", comment: "Coinbase › authorization limit info screen: button that closes the screen, meaning I understand."),
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue,

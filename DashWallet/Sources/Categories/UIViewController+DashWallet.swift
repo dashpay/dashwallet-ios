@@ -121,7 +121,8 @@ extension UIViewController {
             let email = Bundle.main.infoDictionary?["SupportEmail"] as? String ?? ""
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
             mailComposer.setToRecipients([email])
-            mailComposer.setSubject(String(localized: "iOS Dash Wallet: \(version) Reported issue", comment: ""))
+            mailComposer.setSubject(String(localized: "iOS Dash Wallet: \(version) Reported issue",
+                comment: "Subject of the email to support when the user reports a problem. %@ = the app's version number (e.g. 9.1.6)."))
 
             var totalSize: Int64 = 0
             let maxSize: Int64 = 25 * 1024 * 1024 // 25MB in bytes
@@ -171,7 +172,8 @@ extension UIViewController {
             // only, which is why reports arrived with an empty "To" field.
             let email = Bundle.main.infoDictionary?["SupportEmail"] as? String ?? ""
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-            let subject = String(localized: "iOS Dash Wallet: \(version) Reported issue", comment: "")
+            let subject = String(localized: "iOS Dash Wallet: \(version) Reported issue",
+                comment: "Subject of the email to support when the user reports a problem. %@ = the app's version number (e.g. 9.1.6).")
 
             var activityItems: [Any] = []
             if !email.isEmpty {

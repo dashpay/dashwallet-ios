@@ -97,10 +97,10 @@ final class ConfirmOrderHostingController: BaseViewController, NavigationBarDisp
     private func askToCancel() {
         guard !viewModel.isPlacingOrder else { return }
         let alert = UIAlertController(title: nil,
-                                      message: String(localized: "Are you sure you want to cancel this order?", comment: "Coinbase/Buy Dash/Cancel Order"),
+                                      message: String(localized: "Are you sure you want to cancel this order?", comment: "Coinbase › Buy Dash › Order preview: message of the alert that asks to confirm cancelling the purchase (Yes / No)."),
                                       preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "No", comment: ""), style: .cancel))
-        alert.addAction(UIAlertAction(title: String(localized: "Yes", comment: ""), style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "No", comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: no, keep it."), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Yes", comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: yes, cancel it."), style: .default) { [weak self] _ in
             self?.navigationController?.popViewController(animated: true)
         })
         present(alert, animated: true)
@@ -110,12 +110,12 @@ final class ConfirmOrderHostingController: BaseViewController, NavigationBarDisp
         let vc = BasicInfoController()
         vc.mainAction = { UIApplication.shared.open(kCoinbaseFeeInfoURL) }
         vc.icon = "coinbase.fee.info"
-        vc.headerText = String(localized: "Fees in crypto purchases", comment: "Coinbase/Buy Dash/Fee Info")
+        vc.headerText = String(localized: "Fees in crypto purchases", comment: "Title of the sheet that explains the fees of a crypto purchase (Coinbase order preview and Dash DEX order preview).")
         vc.descriptionText = String(localized: """
             In addition to the displayed Coinbase fee, we include a spread in the price. When using Advanced Trade, no spread is included because you are interacting directly with the order book.\n
             Cryptocurrency markets are volatile, and this allows us to temporarily lock in a price for trade execution.
-            """, comment: "Coinbase/Buy Dash/Fee Info")
-        vc.actionButtonText = String(localized: "Learn More...", comment: "Coinbase")
+            """, comment: "Coinbase › Fees in crypto purchases sheet: text. Spread: a margin added to the price. Advanced Trade: a Coinbase product name.")
+        vc.actionButtonText = String(localized: "Learn More...", comment: "Coinbase › Fee info sheet: button, a verb phrase, that opens Coinbase's page about fees.")
 
         present(BaseNavigationController(rootViewController: vc), animated: true)
     }
@@ -140,6 +140,6 @@ extension ConfirmOrderHostingController: CoinbaseCodeConfirmationPreviewing, Coi
     func codeConfirmationControllerDidCancel() {
         hideActivityIndicator()
         showFailedTransactionStatus(text: String(localized: "The Dash was successfully deposited to your Coinbase account. But there was a problem transfering it to Dash Wallet on this device.",
-                                                 comment: "Coinbase/Buy Dash/Confirm Order"))
+                                                 comment: "Coinbase › Buy Dash: message on the failed transfer screen; the purchase worked but the Dash stayed in the Coinbase account."))
     }
 }
