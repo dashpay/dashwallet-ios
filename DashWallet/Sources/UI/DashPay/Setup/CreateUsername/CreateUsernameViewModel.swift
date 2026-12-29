@@ -505,14 +505,16 @@ class CreateUsernameViewModel: ObservableObject {
     /// The cost row when nothing but the price stops the name: the price,
     /// stated as the least the source must hold.
     nonisolated static func minimumCostMessage(requiredDuffs: UInt64) -> String {
-        String(localized: "You need at least \(requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash to create this username", comment: "Usernames")
+        String(localized: "You need at least \(requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash to create this username",
+            comment: "DashPay › Create username: requirement in the checklist under the username field. %@ = the username's price in Dash (e.g. 0.25).")
     }
 
     /// Why a private registration waits on the shared pool rather than on
     /// the user's own funds. One wording for every screen that says it.
     nonisolated static func shieldedPoolTooSmallMessage(current: UInt64) -> String {
         let count: (UInt64) -> String = { NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal) }
-        return String(localized: "The shared privacy pool holds \(count(current)) of the \(count(ShieldedIdentityFundingReadiness.minimumPoolNotes)) notes a private registration needs. That count comes from everyone's shielded activity, so it grows on its own — try again later.", comment: "Usernames")
+        return String(localized: "The shared privacy pool holds \(count(current)) of the \(count(ShieldedIdentityFundingReadiness.minimumPoolNotes)) notes a private registration needs. That count comes from everyone's shielded activity, so it grows on its own — try again later.",
+            comment: "DashPay › Create username, private payment: status. First %@ = notes in the pool now, second %@ = notes needed. Note = a unit of private funds.")
     }
 
     /// What a ready Shielded balance pays for, where it changes what the
@@ -840,7 +842,8 @@ class CreateUsernameViewModel: ObservableObject {
         if let fiatAmount = try? CurrencyExchanger.shared.convertDash(amount: DWDP_MIN_BALANCE_TO_CREATE_USERNAME.dashAmount, to: App.fiatCurrency) {
             fiat = NumberFormatter.fiatFormatter.string(from: fiatAmount as NSNumber)!
         } else {
-            fiat = String(localized: "Syncing…", comment: "Balance")
+            fiat = String(localized: "Syncing…",
+                comment: "DashPay › Create username: shown in place of the minimum balance in local currency while the exchange rates are not loaded yet.")
         }
 
         return fiat
@@ -1019,7 +1022,7 @@ class CreateUsernameViewModel: ObservableObject {
             guard Self.invitationPays(for: submittedUsername, tier: invitationTier) else {
                 return .failure(String(
                     localized: "You can only create a non-contested username using this invitation",
-                    comment: "DashPay Invitations"))
+                    comment: "DashPay › Create username with an invitation: hint and error. Non-contested = a name registered without a masternode vote."))
             }
             // The card's check again, right before the claim: an identity
             // that appeared since (a recovered one, another registration)
@@ -1153,9 +1156,11 @@ class CreateUsernameViewModel: ObservableObject {
                         logger.error("CreateUsername: registration refused over the asset-lock input limit")
                         continuation.resume(returning: .needsCoinConsolidation(check))
                     } else {
+                        let paidFromShielded = DWIdentityRegistrationCoordinator.shared.currentFundingSource == .shielded
                         continuation.resume(
                             returning: .failure(
-                                Self.registrationFailureMessage(error, username: submittedUsername)))
+                                Self.registrationFailureMessage(
+                                    error, username: submittedUsername, paidFromShielded: paidFromShielded)))
                     }
                 }
             }
@@ -1186,7 +1191,9 @@ class CreateUsernameViewModel: ObservableObject {
              .shieldedBalanceImmature, .shieldedPoolTooSmall, .noShieldedFallbackAddress, .shieldedCreateUnconfirmed,
              .platformWriteUnconfirmed, .missingInvitation, .alreadyInFlight, .invalidTemporaryUsername,
              .contextChanged, .usernameUnavailable, .identityTopUp, .identityBalanceUnavailable,
-             .insufficientCoreBalanceForTopUp, .shieldedTopUpUnavailable, .topUpExceedsConfirmed, .topUpNotConfirmed:
+             .insufficientCoreBalanceForTopUp, .shieldedTopUpUnavailable, .topUpExceedsConfirmed, .topUpNotConfirmed,
+             .shieldedRegistrationCharged, .shieldedRegistrationNotClassified, .usernameAvailabilityUnknown,
+             .contestFundUnavailable:
             return nil
         }
     }
@@ -1208,7 +1215,8 @@ class CreateUsernameViewModel: ObservableObject {
             // The gate (`canPurchaseListedNameDirectly`) shouldn't let a
             // priceless state reach here; answer with the marketplace's
             // canonical wording rather than crashing.
-            return .failure(String(localized: "This username is not for sale.", comment: "Username marketplace"))
+            return .failure(String(localized: "This username is not for sale.",
+                comment: "DashPay › Username marketplace and Create username: error when the user tries to buy a username that its owner has not listed for sale."))
         }
         do {
             _ = try await DWIdentityRegistrationCoordinator.shared.startPurchaseUsername(
@@ -1242,13 +1250,14 @@ class CreateUsernameViewModel: ObservableObject {
     /// Human wording for a failed registration — the shared mapping
     /// (`UsernameRegistrationFailureWording`) the Home / More row reports with
     /// too. The log gets the error's summary, never its text.
-    private static func registrationFailureMessage(
+    static func registrationFailureMessage(
         _ error: Error,
-        username: String
+        username: String,
+        paidFromShielded: Bool = false
     ) -> String {
-        let raw = error.localizedDescription
         logger.error("CreateUsername: registration failed: \(error)")
-        return UsernameRegistrationFailureWording.message(forRaw: raw, username: username)
+        return UsernameRegistrationFailureWording.message(
+            for: error, username: username, paidFromShielded: paidFromShielded)
     }
 
     private func registrationOutcome(for username: String) -> UsernameRegistrationOutcome {

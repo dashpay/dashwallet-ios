@@ -54,10 +54,9 @@ final class String_DashWallet: XCTestCase {
             let isCurrencySymbolAtTheEnd = (currencySymbolRange.location + currencySymbolRange.length) == format.count
 
             if !isCurrencySymbolAtTheBeginning && !isCurrencySymbolAtTheEnd {
-                // skip check for Persian formats "fa", "fa_IR"
-
+                // A format that opens with a left-to-right mark (Persian "fa", "fa_IR"; "en_SA" since iOS 27)
+                // takes the shortcut in `extractCurrencySymbol`, whatever the locale.
                 if format.hasPrefix(nullAndLeftToRight) {
-                    XCTAssert(item == "fa" || item == "fa_IR");
                     continue;
                 }
             }
@@ -133,6 +132,14 @@ final class String_DashWallet: XCTestCase {
                           "Failed with input \(input) result \(wysiwygResult) for \(item)")
             }
         }
+    }
+
+    /// The one sanitizing both Sends use on a payment request's merchant and memo and a link's label and message:
+    /// every non-ASCII character spelled out by its Unicode name, so no text can pass for the verified lock.
+    func testSpellingOutUnicodeNamesKeepsASCIIAndNamesEverythingElse() {
+        XCTAssertEqual("🔒 Amazon".spellingOutUnicodeNames, "\\N{LOCK} Amazon")
+        XCTAssertEqual("Merchant".spellingOutUnicodeNames, "Merchant")
+        XCTAssertEqual(("🔒 Amazon" as NSString).spellingOutUnicodeNames, "\\N{LOCK} Amazon")
     }
 
     func testPerformanceExample() throws {

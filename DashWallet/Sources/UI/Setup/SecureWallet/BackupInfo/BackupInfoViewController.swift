@@ -15,47 +15,7 @@
 //  limitations under the License.
 //
 
-import Foundation
-import SwiftUI
 import UIKit
-
-// MARK: - BackupInfoItem
-
-private enum BackupInfoItem {
-    case notStoredByDash
-    case unableToRestore
-}
-
-extension BackupInfoItem {
-    var title: String {
-        switch self {
-        case .notStoredByDash:
-            return String(localized: "Dash Core Group does NOT store this recovery phrase",
-                                     comment: "Recovery phrase backup: security warning title — Dash Core Group does not store the phrase")
-        case .unableToRestore:
-            return String(localized: "You will NOT be able to restore the wallet without a recovery phrase",
-                                     comment: "Recovery phrase backup: security warning title — the phrase is required to restore the wallet")
-        }
-    }
-
-    var description: String {
-        switch self {
-        case .notStoredByDash:
-            return String(localized: "Anyone that has your recovery phrase can access your funds.",
-                                     comment: "Recovery phrase backup: security warning body — anyone with the phrase can spend the funds")
-        case .unableToRestore:
-            return String(localized: "Write it in a safe place and don’t show it to anyone.",
-                                     comment: "Recovery phrase backup: security warning body — keep the phrase written down and private")
-        }
-    }
-
-    var icon: UIImage {
-        switch self {
-        case .notStoredByDash: return UIImage(named: "backup-not-stored-icon")!
-        case .unableToRestore: return UIImage(named: "backup-recovery-icon")!
-        }
-    }
-}
 
 // MARK: - SecureWalletInfoType
 
@@ -73,32 +33,29 @@ enum SecureWalletInfoType: Int {
 @objc(DWBackupInfoViewControllerDelegate)
 protocol BackupInfoViewControllerDelegate: DWSecureWalletDelegate { }
 
+// MARK: - RevealSession
+
+/// A request to show the recovery phrase belongs to the foreground session
+/// it was made in. Leaving the app ends the session, and a request made
+/// before that must not show the words afterwards: the user asks again.
+final class RevealSession {
+    private(set) var token = 0
+
+    func end() {
+        token += 1
+    }
+
+    func isCurrent(_ requestToken: Int) -> Bool {
+        requestToken == token
+    }
+}
+
 // MARK: - BackupInfoViewController
 
+/// Hosts `BackupInfoView`: why the recovery phrase matters, then Show
+/// Recovery Phrase (after the PIN, unless setup just asked for it) or Skip.
 @objc(DWBackupInfoViewController)
 final class BackupInfoViewController: BaseViewController {
-    @IBOutlet private var titleLabel: UILabel!
-    @IBOutlet private var subtitleLabel: UILabel!
-
-    @IBOutlet private var contentView: UIStackView!
-
-    @IBOutlet private var bottomButtonStack: UIStackView!
-    @IBOutlet private var showRecoveryPhraseButton: UIButton!
-    @IBOutlet private var skipButton: UIButton!
-
-    private var closeButton: UIBarButtonItem!
-    private var seedPhraseModel: DWPreviewSeedPhraseModel!
-
-    /// `true` when this screen is the onboarding create-wallet step and no
-    /// wallet exists yet — i.e. it will generate the phrase and create the
-    /// wallet (lazily, in `createNewWalletIfNeeded`). `.setup` is also used
-    /// for the "back up existing wallet" entry points, where it's `false`.
-    private var createsNewWallet = false
-    /// Picker state (selection + locked-after-creation), observed by the hosted
-    /// SwiftUI picker; `selection` is read when the wallet is created.
-    private let phraseLengthModel = RecoveryPhraseLengthPickerModel()
-    private var phraseLengthPickerHost: UIHostingController<RecoveryPhraseLengthPickerHost>?
-
     @objc
     public weak var delegate: BackupInfoViewControllerDelegate?
 
@@ -106,210 +63,205 @@ final class BackupInfoViewController: BaseViewController {
 
     @objc
     var isSkipButtonHidden = true {
-        didSet {
-            if isViewLoaded {
-                skipButton?.isHidden = isSkipButtonHidden
-            }
-        }
+        didSet { viewModel.isSkipButtonHidden = isSkipButtonHidden }
     }
 
     @objc
     var isCloseButtonHidden = false {
-        didSet {
-            if isViewLoaded {
-                reloadCloseButton()
-            }
-        }
+        didSet { reloadCloseButton() }
     }
 
+    /// Only explains, with no buttons: opened from "Why I should not take a
+    /// screenshot?".
     @objc
     var isAllActionHidden = false {
         didSet {
-            if isViewLoaded {
-                reloadView()
-            }
+            viewModel.areActionsHidden = isAllActionHidden
+            reloadCloseButton()
         }
     }
+
+    private let viewModel = BackupInfoViewModel()
+    private let navigationBar = NavigationBarModel()
+    let revealSession = RevealSession()
+    private weak var failureAlert: UIAlertController?
+    /// Generates the phrase and creates the wallet, when `createsNewWallet`.
+    private var seedPhraseModel: DWPreviewSeedPhraseModel?
+
+    /// `true` when this screen is the onboarding create-wallet step and no
+    /// wallet exists yet — i.e. it will generate the phrase and create the
+    /// wallet (lazily, in `createNewWallet(then:)`). `.setup` is also used
+    /// for the "back up existing wallet" entry points, where it's `false`.
+    private var createsNewWallet = false
+    /// Picker state (selection + locked-after-creation); `selection` is read
+    /// when the wallet is created.
+    private let phraseLengthModel = RecoveryPhraseLengthPickerModel()
+
+    @objc
+    static func controller(with type: SecureWalletInfoType) -> BackupInfoViewController {
+        let controller = BackupInfoViewController()
+        controller.type = type
+        return controller
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+
+        if type == .setup && !WalletEnvironment.hasWallet {
+            // Create-wallet entry point. The wallet itself is created lazily —
+            // on "Show Recovery Phrase" or "Skip" — so the user can still pick
+            // the phrase length on this screen first.
+            seedPhraseModel = DWPreviewSeedPhraseModel()
+            createsNewWallet = true
+        }
+
+        viewModel.isSkipButtonHidden = isSkipButtonHidden
+        viewModel.areActionsHidden = isAllActionHidden
+        viewModel.phraseLength = createsNewWallet ? phraseLengthModel : nil
+        viewModel.onShowPhrase = { [weak self] in self?.backupButtonAction() }
+        viewModel.onSkip = { [weak self] in self?.skipButtonAction() }
+
+        view.backgroundColor = UIColor(named: "SecondaryBackgroundColor")
+        embedSwiftUI(BackupInfoView(viewModel: viewModel))
+        installNavigationBar(navigationBar)
+        reloadCloseButton()
+
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(applicationWillResignActive),
+                                               name: UIApplication.willResignActiveNotification,
+                                               object: nil)
+    }
+
+    /// Wallet storage goes on, but a pending request to show the phrase ends,
+    /// and an alert offering a retry goes with it. A new request starts from
+    /// Show Recovery Phrase again, and with the PIN where that asks for it.
+    @objc
+    private func applicationWillResignActive() {
+        revealSession.end()
+        failureAlert?.dismiss(animated: false)
+    }
+
+    // MARK: Actions
 
     @objc
     private func closeAction() {
         delegate?.secureWalletRoutineDidCancel(self)
     }
 
-    @IBAction
-    func skipButtonAction() {
-        // Skipping the backup must still leave the user with a wallet.
-        createNewWalletIfNeeded()
-        delegate?.secureWalletRoutineDidCancel(self)
+    private func skipButtonAction() {
+        // Skipping the backup must still leave the user with a wallet: setup
+        // ends only once it is stored.
+        guard createsNewWallet else {
+            delegate?.secureWalletRoutineDidCancel(self)
+            return
+        }
+        createNewWallet { [weak self] in
+            guard let self else { return }
+            self.delegate?.secureWalletRoutineDidCancel(self)
+        }
     }
 
-    @IBAction
-    func backupButtonAction() {
+    private func backupButtonAction() {
         let authManager = AuthenticationService.shared
-        
+        // Taken before the PIN prompt, so an answer that arrives after the
+        // app left the foreground does not show the words.
+        let token = revealSession.token
+
         if type == .setup && authManager.didAuthenticate {
-            createNewWalletIfNeeded()
-            showSeedPhraseViewController()
+            showSeedPhrase(token: token)
         } else {
             authManager.authenticate(withPrompt: nil,
-                   usingBiometricAuthentication: false,
-                   alertIfLockout: true) { [weak self] authenticated, _, _ in
-                guard authenticated else {
-                    return
-                }
-
-                guard let self else {
-                    return
-                }
-
-                if type != .setup {
-                    self.seedPhraseModel = DWPreviewSeedPhraseModel()
-                    self.seedPhraseModel.getOrCreateNewWallet()
-                }
-
-                self.createNewWalletIfNeeded()
-                self.showSeedPhraseViewController()
+                                     usingBiometricAuthentication: false,
+                                     alertIfLockout: true) { [weak self] authenticated, _, _ in
+                guard authenticated, let self else { return }
+                self.showSeedPhrase(token: token)
             }
         }
     }
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
+    /// A new wallet's phrase once the wallet is stored; an existing wallet's
+    /// phrase only when it can be read and is a valid phrase, so the backup
+    /// never runs on anything else.
+    func showSeedPhrase(token: Int) {
+        guard revealSession.isCurrent(token) else { return }
 
-        if type == .setup {
-            // Create-wallet entry point. The wallet itself is created lazily —
-            // on "Show Recovery Phrase" or "Skip" — so the user can still pick
-            // the phrase length on this screen first.
-            seedPhraseModel = DWPreviewSeedPhraseModel()
-            createsNewWallet = !WalletEnvironment.hasWallet
+        if createsNewWallet, let seedPhraseModel {
+            createNewWallet(then: { [weak self] in
+                guard let self, self.revealSession.isCurrent(token) else { return }
+                self.showSeedPhraseViewController(model: seedPhraseModel)
+            }, retry: { [weak self] in self?.backupButtonAction() })
+            return
         }
 
-
-        configureHierarchy()
+        let mnemonic: String
+        do {
+            mnemonic = try DWPreviewSeedPhraseModel.activeWalletMnemonic()
+        } catch {
+            showFailure { [weak self] in self?.backupButtonAction() }
+            return
+        }
+        showSeedPhraseViewController(model: DWPreviewSeedPhraseModel(existingSeedPhrase: mnemonic))
     }
 
-    @objc
-    static func controller(with type: SecureWalletInfoType) -> BackupInfoViewController {
-        let controller = vc(BackupInfoViewController.self, from: sb("BackupInfo"))
-        controller.type = type
-        return controller
-    }
-}
-
-extension BackupInfoViewController {
-    private func configureHierarchy() {
-        titleLabel.text = String(localized: "Backup your recovery phrase", comment: "Back up wallet")
-        subtitleLabel
-            .text = String(localized: "You will need this recovery phrase to access your funds if this device is lost, damaged or if Dash Wallet is uninstalled from this device.",
-                                      comment: "Back up wallet")
-        showRecoveryPhraseButton.setTitle(String(localized: "Show Recovery Phrase", comment: "Back up wallet"), for: .normal)
-        skipButton.setTitle(String(localized: "Skip", comment: "Back up wallet"), for: .normal)
-        showRecoveryPhraseButton.accessibilityIdentifier = "show_recovery_button"
-        skipButton.accessibilityIdentifier = "backup_skip_button"
-
-        show(item: .notStoredByDash)
-        show(item: .unableToRestore)
-        installPhraseLengthPickerIfNeeded()
-
-        skipButton.isHidden = isSkipButtonHidden
+    /// Generates the recovery phrase at the chosen length and creates the
+    /// wallet from it, then runs `next`. `DWPreviewSeedPhraseModel` keeps the
+    /// phrase, so the next screen shows exactly the words stored, and a retry
+    /// after a failure stores the same words.
+    /// A failure offers `retry`, which by default creates the wallet again.
+    private func createNewWallet(then next: @escaping () -> Void, retry: (() -> Void)? = nil) {
+        guard let seedPhraseModel, !viewModel.isCreatingWallet else { return }
+        viewModel.isCreatingWallet = true
         reloadCloseButton()
-        reloadView()
-    }
+        seedPhraseModel.newWalletWordCount = UInt(phraseLengthModel.selection.rawValue)
+        phraseLengthModel.isLocked = true
 
-    private func reloadView() {
-        if isAllActionHidden {
-            hideCloseButton()
-            bottomButtonStack.isHidden = true
-        } else {
-            showCloseButtonIfNeeded()
-            bottomButtonStack.isHidden = false
+        seedPhraseModel.createNewWallet { [weak self] error in
+            guard let self else { return }
+            self.viewModel.isCreatingWallet = false
+            self.reloadCloseButton()
+            if error == nil {
+                next()
+            } else {
+                self.showFailure(retry: retry ?? { [weak self] in self?.createNewWallet(then: next) })
+            }
         }
     }
 
-    /// Onboarding only (`createsNewWallet`): lets the user pick 12 or 24 words
-    /// before the phrase is generated. Hosted SwiftUI at the top of the button
-    /// stack, driven by `phraseLengthModel`; the host view is collapsed once
-    /// the model is locked (wallet created).
-    private func installPhraseLengthPickerIfNeeded() {
-        guard createsNewWallet, phraseLengthPickerHost == nil else { return }
-
-        let host = UIHostingController(rootView: RecoveryPhraseLengthPickerHost(model: phraseLengthModel))
-        host.view.backgroundColor = .clear
-        host.sizingOptions = .intrinsicContentSize
-        addChild(host)
-        bottomButtonStack.insertArrangedSubview(host.view, at: 0)
-        bottomButtonStack.setCustomSpacing(20, after: host.view)
-        host.didMove(toParent: self)
-        phraseLengthPickerHost = host
-    }
-
-    /// Generates the recovery phrase at the chosen length and kicks off wallet
-    /// creation — once. `DWPreviewSeedPhraseModel` caches the phrase it
-    /// generated, so the preview screen shows exactly the words being
-    /// persisted even if this runs again.
-    private func createNewWalletIfNeeded() {
-        guard createsNewWallet else { return }
-        seedPhraseModel.newWalletWordCount = UInt(phraseLengthModel.selection.rawValue)
-        seedPhraseModel.getOrCreateNewWallet()
-        phraseLengthModel.isLocked = true
-        phraseLengthPickerHost?.view.isHidden = true
-    }
-
-    private func showSeedPhraseViewController() {
-        let controller = BackupSeedPhraseViewController(model: seedPhraseModel)
-        controller.shouldCreateNewWalletOnScreenshot = shouldCreateNewWalletOnScreenshot
+    private func showSeedPhraseViewController(model: DWPreviewSeedPhraseModel) {
+        let controller = RecoveryPhraseViewController(model: model, mode: .backup)
         controller.delegate = delegate
         navigationController?.pushViewController(controller, animated: true)
     }
 
+    /// The alert keeps the cause, which can name SDK internals, off screen.
+    private func showFailure(retry: @escaping () -> Void) {
+        let alert = UIAlertController(
+            title: String(localized: "Error"),
+            message: String(localized: "An unknown error occurred. Please try again later."),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Try Again"), style: .default) { _ in retry() })
+        failureAlert = alert
+        present(alert, animated: true)
+    }
+
+    // MARK: Navigation bar
+
+    /// Back when the screen only explains; Close when it can be closed, and
+    /// not while the wallet is being created.
     private func reloadCloseButton() {
-        if isCloseButtonHidden {
-            hideCloseButton()
-        } else {
-            showCloseButton()
-        }
-    }
-
-    private func show(item: BackupInfoItem) {
-        let view = itemView(from: item)
-        contentView.addArrangedSubview(view)
-    }
-
-    private func itemView(from item: BackupInfoItem) -> BackupInfoItemView {
-        let view = BackupInfoItemView.view()
-        view.titleLabel.text = item.title
-        view.descriptionLabel.text = item.description
-        view.iconView.image = item.icon
-        return view
-    }
-
-    private func showCloseButtonIfNeeded() {
-        if !isCloseButtonHidden {
-            showCloseButton()
-        }
-    }
-
-    private func showCloseButton() {
-        let item = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(closeAction))
-        navigationItem.rightBarButtonItem = item
-
-        closeButton = item
-    }
-
-    private func hideCloseButton() {
-        navigationItem.rightBarButtonItem = nil
-        closeButton = nil
-    }
-}
-
-extension BackupInfoViewController {
-    var shouldCreateNewWalletOnScreenshot: Bool {
-        false
+        guard isViewLoaded else { return }
+        navigationBar.leading = isAllActionHidden
+            ? .init(element: .back) { [weak self] in self?.navigationController?.popViewController(animated: true) }
+            : nil
+        navigationBar.trailing = isCloseButtonHidden || isAllActionHidden || viewModel.isCreatingWallet
+            ? nil
+            : .init(element: .close) { [weak self] in self?.closeAction() }
     }
 }
 
 // MARK: NavigationBarDisplayable
 
 extension BackupInfoViewController: NavigationBarDisplayable {
-    var isBackButtonHidden: Bool { isAllActionHidden == false }
+    var isNavigationBarHidden: Bool { true }
 }

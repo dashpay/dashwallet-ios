@@ -120,12 +120,14 @@ struct ConnectionSheet: View {
         // On the whole sheet: a status change while it asks does not take
         // the question with it; confirming checks what holds then.
         .confirmationDialog(
-            String(localized: "Disconnect \(item.name)?", comment: "DashConnect: confirm a disconnect; the app's name"),
+            String(localized: "Disconnect \(item.name)?",
+                comment: "DashConnect › connection details sheet: title of the question asked before disconnecting. %@ = the app's name."),
             isPresented: $isConfirmingDisconnect,
             titleVisibility: .visible
         ) {
-            Button(String(localized: "Disconnect", comment: "DashConnect"), role: .destructive, action: onDisconnect)
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
+            Button(String(localized: "Disconnect",
+                comment: "DashConnect › Connections: button, a verb, that ends an app's connection and turns off its keys."), role: .destructive, action: onDisconnect)
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
         } message: {
             Text(String(
                 localized: "Its keys are turned off on Platform for good. To connect again, the app asks with a new code.",
@@ -164,7 +166,7 @@ struct ConnectionSheet: View {
 
     private var statusCard: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(String(localized: "Status", comment: "DashConnect connection sheet"))
+            Text(String(localized: "Status", comment: "DashConnect › connection details sheet: label above the connection's status (e.g. active). Status is a noun."))
                 .dashFont(.caption1)
                 .foregroundColor(Color.dash.tertiaryText)
             HStack(spacing: 6) {
@@ -187,13 +189,16 @@ struct ConnectionSheet: View {
 
     private var detailsCard: some View {
         VStack(spacing: 2) {
-            DashConnectDetailLine(title: String(localized: "App ID", comment: "DashConnect connection sheet"), value: item.id)
+            DashConnectDetailLine(title: String(localized: "App ID",
+                comment: "DashConnect › approval and connection details sheets: label of the row with the app's ID on Dash Platform, a long code."), value: item.id)
             if let username = details?.username, !username.isEmpty {
-                DashConnectDetailLine(title: String(localized: "Username", comment: "DashConnect connection sheet"), value: username)
+                DashConnectDetailLine(title: String(localized: "Username",
+                    comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."), value: username)
             }
             if let identityId = details?.identityId {
                 DashConnectDetailLine(
-                    title: String(localized: "Identity", comment: "DashConnect connection sheet"),
+                    title: String(localized: "Identity",
+                        comment: "DashConnect › connection details sheet: row title above the user's identity ID. Identity = the user's account on Dash Platform."),
                     value: DashConnectIdentifierFormatting.truncateMiddle(identityId))
             }
         }
@@ -207,7 +212,8 @@ struct ConnectionSheet: View {
     private var detailsPlaceholder: some View {
         if detailsFailed {
             Text(String(
-                localized: "The details of this connection could not be read.", comment: "DashConnect connection sheet"))
+                localized: "The details of this connection could not be read.",
+                comment: "DashConnect › connection details sheet: message when the connection's details could not be loaded."))
                 .dashFont(.footnote)
                 .foregroundColor(Color.dash.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -216,7 +222,8 @@ struct ConnectionSheet: View {
             SwiftUI.ProgressView()
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(Text(String(
-                    localized: "Reading the details of this connection", comment: "DashConnect connection sheet")))
+                    localized: "Reading the details of this connection",
+                    comment: "DashConnect › connection details sheet: VoiceOver label of the spinner while the connection's details load.")))
         }
     }
 
@@ -228,7 +235,8 @@ struct ConnectionSheet: View {
                 if let access {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
-                            Text(String(localized: "Identity funding limits", comment: "DashConnect connection sheet"))
+                            Text(String(localized: "Identity funding limits",
+                                comment: "DashConnect › connection details sheet: label above the most the app may spend from the identity's Platform balance."))
                                 .dashFont(.footnote)
                                 .foregroundColor(Color.dash.tertiaryText)
                             Button(action: onShowFundingLimitsInfo) {
@@ -238,7 +246,8 @@ struct ConnectionSheet: View {
                             }
                             .frame(width: 18, height: 18)
                             .accessibilityLabel(Text(String(
-                                localized: "What are identity funding limits?", comment: "DashConnect connection sheet")))
+                                localized: "What are identity funding limits?",
+                                comment: "DashConnect: title of the info sheet about identity funding limits, and VoiceOver label of the button that opens it.")))
                         }
                         Text(fundingLimitText(access))
                             .dashFont(.subhead)
@@ -249,11 +258,12 @@ struct ConnectionSheet: View {
                 }
                 if let funding, !funding.isEmpty, item.connection != nil {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(String(localized: "Funding left", comment: "DashConnect connection sheet"))
+                        Text(String(localized: "Funding left", comment: "DashConnect › connection details sheet: label above how much of each app key's spending budget is left."))
                             .dashFont(.footnote)
                             .foregroundColor(Color.dash.tertiaryText)
                         ForEach(Array(funding.enumerated()), id: \.offset) { _, line in
-                            Text(String(localized: "\(line.title): \(line.value)", comment: "DashConnect connection sheet: a key's name, then its budget"))
+                            Text(String(localized: "\(line.title): \(line.value)",
+                                comment: "DashConnect › connected app sheet › Funding left: first %@ = a key's name (e.g. App key), second %@ = what is left of its budget."))
                                 .dashFont(.subhead)
                                 .foregroundColor(Color.dash.primaryText)
                         }
@@ -264,7 +274,8 @@ struct ConnectionSheet: View {
                 }
                 if fundingFailed, item.connection != nil {
                     Text(String(
-                        localized: "What is left of the keys' budgets could not be read.", comment: "DashConnect connection sheet"))
+                        localized: "What is left of the keys' budgets could not be read.",
+                        comment: "DashConnect › connection details sheet: message when how much of each app key's spending budget is left could not be loaded."))
                         .dashFont(.footnote)
                         .foregroundColor(Color.dash.tertiaryText)
                         .padding(.leading, 14)
@@ -272,7 +283,7 @@ struct ConnectionSheet: View {
                 }
                 if let connectedAt {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(String(localized: "Connected", comment: "DashConnect connection sheet: when the connection was made"))
+                        Text(String(localized: "Connected", comment: "DashConnect › connection details sheet: label above the date the connection was made. A past participle."))
                             .dashFont(.footnote)
                             .foregroundColor(Color.dash.tertiaryText)
                         Text(Self.dateFormatter.string(from: connectedAt))
@@ -319,7 +330,8 @@ struct ConnectionSheet: View {
             }
             if actions.contains(.remove) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Remove", comment: "DashConnect: takes a refused connection off the list"),
+                    text: String(localized: "Remove",
+                        comment: "DashConnect › Connections: button, a verb, that takes a refused connection off the list; nothing changes on the network."),
                     isEnabled: !isBusy, fillsWidth: true, size: .large, style: .tintedGray, action: onRemove)
             }
         }
@@ -327,13 +339,14 @@ struct ConnectionSheet: View {
 
     private var reconnectButton: some View {
         DashUIKit.DashButton(
-            text: String(localized: "Reconnect", comment: "DashConnect connection sheet"),
+            text: String(localized: "Reconnect",
+                comment: "DashConnect › Connections: button, a verb, that connects an app again by scanning its new QR code; on a list row and the details sheet."),
             isEnabled: !isBusy, fillsWidth: true, size: .large, style: .filledBlue, action: onScan)
     }
 
     private var disconnectButton: some View {
         DashUIKit.DashButton(
-            text: String(localized: "Disconnect", comment: "DashConnect"),
+            text: String(localized: "Disconnect", comment: "DashConnect › Connections: button, a verb, that ends an app's connection and turns off its keys."),
             // Enabled even when what it does is not known: the tap reads it
             // again, or says why it cannot ask.
             isEnabled: !isBusy, isLoading: isBusy, fillsWidth: true, size: .large, style: .tintedRed,
@@ -372,8 +385,10 @@ struct ConnectionSheet: View {
     private var grantedTitle: String {
         String(
             format: isPast
-                ? String(localized: "See what you allowed %@ to do", comment: "DashConnect connection sheet: the app's name")
-                : String(localized: "See what %@ will be able to do", comment: "DashConnect connection sheet: the app's name"),
+                ? String(localized: "See what you allowed %@ to do",
+                    comment: "DashConnect › connection details sheet, a connection that ended: title of a list of what the app was allowed to do. %@ = the app's name.")
+                : String(localized: "See what %@ will be able to do",
+                    comment: "DashConnect › approval and connection details sheets: title of a list of what the app can do. %@ = the app's name."),
             item.name)
     }
 
@@ -382,10 +397,10 @@ struct ConnectionSheet: View {
             format: isPast
                 ? String(
                     localized: "See what %@ did NOT have access to",
-                    comment: "DashConnect connection sheet: the app's name")
+                    comment: "DashConnect › connection details sheet, a connection that ended: title of a list of what the app could not do. %@ = the app's name. NOT is stressed.")
                 : String(
                     localized: "See what %@ will NOT have access to",
-                    comment: "DashConnect connection sheet: the app's name"),
+                    comment: "DashConnect › approval and connection details sheets: title of a list of what the app cannot do. %@ = the app's name. NOT is stressed."),
             item.name)
     }
 
@@ -394,20 +409,23 @@ struct ConnectionSheet: View {
             return String(localized: "No limit", comment: "DashConnect connection sheet: a key with no spending limit")
         }
         guard let budget = access.budgetLimit else {
-            return String(localized: "Not known", comment: "DashConnect connection sheet")
+            return String(localized: "Not known",
+                comment: "DashConnect › connection details sheet: value shown when the identity funding limit cannot be read. An adjective, like 'unknown'.")
         }
-        return String(localized: "Maximum of \(PlatformCreditsFormatter.dashString(budget))", comment: "DashConnect connection sheet: an amount with its unit, e.g. 0.5 DASH")
+        return String(localized: "Maximum of \(PlatformCreditsFormatter.dashString(budget))",
+            comment: "DashConnect › approval sheet and connection details sheet: a spending limit. %@ = an amount with unit (e.g. 0.5 DASH).")
     }
 
     private var dateLine: (title: String, date: Date)? {
         if let disconnectedAt = item.disconnectedAt {
-            return (String(localized: "Connection disconnected", comment: "DashConnect connection sheet"), disconnectedAt)
+            return (String(localized: "Connection disconnected",
+                comment: "DashConnect › connection details sheet: label above the date the user ended the connection."), disconnectedAt)
         }
         guard let expiresAt = details?.access(shownAs: item.status)?.expiresAt else { return nil }
         // Expired once Platform's proved block time is past every key of
         // the connection the row follows.
         return item.status == .expired
-            ? (String(localized: "Connection expired", comment: "DashConnect connection sheet"), expiresAt)
+            ? (String(localized: "Connection expired", comment: "DashConnect › connection details sheet: label above the date an expired connection ended."), expiresAt)
             : (String(localized: "Connection expiry", comment: "DashConnect connection sheet: the date its keys expire"), expiresAt)
     }
 

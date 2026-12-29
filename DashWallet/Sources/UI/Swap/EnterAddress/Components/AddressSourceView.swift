@@ -39,7 +39,8 @@ enum AddressSourceType: Identifiable {
         switch self {
         case .uphold: return "Uphold"
         case .coinbase: return "Coinbase"
-        case .clipboard: return String(localized: "Clipboard", comment: "Dash DEX")
+        case .clipboard: return String(localized: "Clipboard",
+            comment: "Dash DEX › Enter address › Paste address from: menu item, a noun: paste the address copied to the clipboard.")
         }
     }
 }
@@ -117,9 +118,10 @@ struct AddressSourceView: View {
         case .available(let address):
             address
         case .notAvailable:
-            String(localized: "Not available", comment: "Dash DEX")
+            String(localized: "Not available", comment: "Dash DEX › Enter address › Paste address from: shown instead of the address when this source has none. Adjective phrase.")
         case .loading:
-            String(localized: "Loading...", comment: "Dash DEX")
+            String(localized: "Loading...",
+                comment: "Dash DEX › Enter address › Paste address from: shown in place of the address of a linked Coinbase or Uphold account while it loads.")
         case .loggedOut:
             nil
         }
@@ -129,7 +131,8 @@ struct AddressSourceView: View {
         switch state {
         case .loggedOut:
             AnyView(
-                Text(String(localized: "Log In", comment: "Dash DEX"))
+                Text(String(localized: "Log In",
+                    comment: "Dash DEX › Enter address › Paste address from: small button, a verb: sign in to Coinbase or Uphold to paste its address. Keep it short."))
                     .font(.subheadMedium)
                     .foregroundColor(.dash.blue)
             )

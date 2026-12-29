@@ -108,6 +108,14 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// live balance mid-flow, but the sheet keeps showing what's being moved.
     let amountDuffs: UInt64
 
+    /// The coins, fee and payout of the move to the Dash Wallet balance, read
+    /// when the choice is shown; nil when the coins could not be read. The
+    /// move spends exactly these coins.
+    @Published private(set) var walletMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
+
+    var walletMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(walletMoveQuote) }
+    var canMoveToWallet: Bool { walletMoveQuote?.canMove ?? false }
+
     let coordinator = ShieldedTransferCoordinator()
 
     /// The wallet and network the sheet was opened for (its `amountDuffs`
@@ -138,6 +146,9 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
 
     init(amountDuffs: UInt64) {
         self.amountDuffs = amountDuffs
+        self.walletMoveQuote = binding.flatMap { binding in
+            SwiftDashSDKWalletSource.onMain { SwiftDashSDKTransactionSender.coinJoinMoveQuote(expecting: binding) }
+        }
         // The step checklist reads `coordinator.phase` — republish its
         // changes so SwiftUI re-renders while `stage` itself is stable.
         coordinator.objectWillChange
@@ -196,12 +207,10 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             stage = Self.unresumedLockStage
             return
         }
+        guard let quote = walletMoveQuote, quote.canMove else { return }
         stage = .movingToWallet
         do {
-            guard let binding else {
-                throw SwiftDashSDKTransactionSender.SendError.walletNotReady("no wallet when the sheet opened")
-            }
-            _ = try await WalletSendService.shared.sweepCoinJoin(expecting: binding)
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
             stage = .success(.wallet)
         } catch {
             if let message = WalletSendService.coinJoinSweepUserMessage(for: error) {
@@ -212,6 +221,15 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                 stage = .choice
             }
         }
+    }
+
+    /// Back to the choice with a fresh quote for the move to the Dash Wallet
+    /// balance, so a retry is confirmed for the coins that are left.
+    func reviewWalletMoveAgain() {
+        walletMoveQuote = binding.flatMap { binding in
+            SwiftDashSDKWalletSource.onMain { SwiftDashSDKTransactionSender.coinJoinMoveQuote(expecting: binding) }
+        }
+        stage = .choice
     }
 
     /// Destination 2: one CoinJoin-drain asset lock — every mixed-coin UTXO
@@ -691,29 +709,30 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     private static var partialPreparationMessage: String {
         String(
             localized: "Some of your mixed coins were prepared. Please try again to move them to your Shielded balance.",
-            comment: "CoinJoin")
+            comment: "Home › Move your mixed coins: error when only part of the coins were prepared for the Shielded balance (a private balance).")
     }
 
     private static var preparingMessage: String {
         String(
             localized: "Your mixed coins are being prepared for the Shielded balance. Please try again in a few minutes.",
-            comment: "CoinJoin")
+            comment: "Home › Move your mixed coins: error message while an earlier preparation is still running. Shielded balance = the private balance.")
     }
 
     nonisolated private static var unresumedLockMessage: String {
         String(
             localized: "Your mixed coins are locked for the Shielded balance. Please try again to finish moving them.",
-            comment: "CoinJoin")
+            comment: "Home › Move your mixed coins: error message when the coins are locked but the move did not finish. Shielded balance = the private balance.")
     }
 
     private static var unconfirmedMessage: String {
         String(
             localized: "Not all of your mixed coins are confirmed yet. Please try again in a few minutes.",
-            comment: "CoinJoin")
+            comment: "Home › Move your mixed coins: error when some coins are not yet confirmed by the network.")
     }
 
     private static var genericFailureMessage: String {
-        String(localized: "Couldn't move your CoinJoin funds. Please try again.", comment: "CoinJoin")
+        String(localized: "Couldn't move your CoinJoin funds. Please try again.",
+            comment: "Home › Move your mixed coins: error message when moving the CoinJoin coins failed. CoinJoin = a coin mixing feature, keep as is.")
     }
 
     /// Exported-log line.

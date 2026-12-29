@@ -167,11 +167,12 @@ extension ConfirmPaymentModel {
                 case 3:
                     return String(localized: "Sending...", comment: "4 out of 4 in the Sending Animation")
                 default:
-                    return String(localized: "Sending", comment: "1 out of 4 in the Sending Animation")
+                    return String(localized: "Sending",
+                        comment: "Send › Confirm payment sheet: button text while the payment is being sent; frame 1 of 4 of an animation that adds dots. Sending is a status.")
                 }
             }
         } else {
-            return String(localized: "Confirm", comment: "Payment confirmation")
+            return String(localized: "Confirm", comment: "Send › Confirm payment sheet: button, a verb: confirm and send the payment.")
         }
     }
 }
@@ -190,7 +191,7 @@ extension ConfirmPaymentModel: BalanceViewDataSource {
             let nf = NumberFormatter.fiatFormatter(currencyCode: fiatCurrency)
             fiat = nf.string(from: fiatAmount as NSNumber)!
         } else {
-            fiat = String(localized: "Syncing...", comment: "Balance")
+            fiat = String(localized: "Syncing...", comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")
         }
 
         return fiat

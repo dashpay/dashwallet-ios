@@ -62,7 +62,8 @@ NSInteger const DW_PHRASE_MULTIPLE = 3;
 }
 
 - (NSString *)wipeAcceptPhrase {
-    return NSLocalizedString(@"I accept that I will lose my coins if I no longer possess the recovery phrase", nil);
+    return NSLocalizedString(@"I accept that I will lose my coins if I no longer possess the recovery phrase",
+                             @"Recover Wallet › wipe shortcut: phrase the user must type exactly to confirm wiping the wallet without its recovery phrase.");
 }
 
 @end

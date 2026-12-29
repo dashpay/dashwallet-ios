@@ -1,7 +1,7 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
 import SwiftData
-import SwiftDashSDK
+@testable import SwiftDashSDK
 import SwiftUI
 import UIKit
 
@@ -88,7 +88,8 @@ final class ShieldedWithdrawalHistoryFixture: ObservableObject {
     }
 
     /// Persists an owned Core output at the same destination used by the shielded attempts.
-    func insertReceipt(id: UInt8 = 0x70, amountDuffs: UInt64 = 5_000_000) throws {
+    /// The default is the payout of the smaller withdrawal: its amount less the Core fee.
+    func insertReceipt(id: UInt8 = 0x70, amountDuffs: UInt64 = 5_000_000 - WithdrawalCoreFee.feeDuffs) throws {
         let transaction = PersistentTransaction(txid: Data(repeating: id, count: 32), transactionData: Data(),
             context: 2, blockHeight: 100, direction: 0, netAmount: Int64(amountDuffs), firstSeen: 1_800_000_001)
         let output = PersistentTxo(transaction: transaction, vout: 0, amount: amountDuffs,
@@ -97,6 +98,9 @@ final class ShieldedWithdrawalHistoryFixture: ObservableObject {
         output.coreAddress = address
         output.walletId = Self.walletId
         transaction.outputs = [output]
+        transaction.walletAccounting = [PersistentTransactionAccounting(
+            walletId: Self.walletId, txid: transaction.txid, netAmount: Int64(amountDuffs),
+            direction: 0, fee: nil, transaction: transaction)]
         container.mainContext.insert(transaction)
         container.mainContext.insert(output)
         try container.mainContext.save()

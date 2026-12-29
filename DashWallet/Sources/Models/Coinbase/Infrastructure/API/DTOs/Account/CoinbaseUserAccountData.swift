@@ -64,7 +64,7 @@ struct CoinbaseUserAccountData: Codable, Identifiable {
         guard let fiatAmount = try? Coinbase.shared.currencyExchanger.convert(to: App.fiatCurrency,
                                                                               amount: amount,
                                                                               amountCurrency: balance.currency) else {
-            return String(localized: "Updating Price", comment: "Exchange")
+            return String(localized: "Updating Price", comment: "Coinbase › account balance: shown in place of the local-currency amount while exchange rates are still loading.")
         }
 
         let nf = NumberFormatter.fiatFormatter(currencyCode: App.fiatCurrency)

@@ -10,7 +10,7 @@
 import Combine
 import Moya
 import SQLite
-import SwiftDashSDK
+@testable import SwiftDashSDK
 import XCTest
 @testable import dashpay
 
@@ -44,7 +44,7 @@ final class CapturingLogger: DDAbstractLogger, @unchecked Sendable {
     }
 
     @objc(logMessage:)
-    func log(message logMessage: DDLogMessage) {
+    override func log(message logMessage: DDLogMessage) {
         guard marker.isEmpty || logMessage.message.contains(marker) else { return }
         lock.lock()
         captured.append(logMessage.flag)
@@ -498,11 +498,11 @@ final class AppLoggerTests: XCTestCase {
         let lock = recipient + 1_000_000
         try await assertRedactedInExport(
             ":: core→platform fund route recipient=<private> lock=<private>", amounts: [recipient, lock]) {
-            await coordinator().performFundPlatform(recipientAmountDuffs: recipient, lockValueDuffs: lock)
+            await coordinator().performFundPlatform(recipientAmountDuffs: recipient, lockValueDuffs: lock, maxFeeDuffs: 30_000)
         }
         let assetLock = randomAmount()
         try await assertRedactedInExport(":: asset-lock route funding=bip44 external=false", amounts: [assetLock]) {
-            await coordinator().performAssetLock(funding: .bip44(recipientAmountDuffs: assetLock))
+            await coordinator().performAssetLock(funding: .bip44(recipientAmountDuffs: assetLock, maxFeeDuffs: 30_000))
         }
     }
 
@@ -1316,7 +1316,7 @@ final class AppLoggerTests: XCTestCase {
         DDLog.add(capture, with: .all)
         defer { DDLog.remove(capture) }
 
-        XCTAssertNil(ObservedTransaction(row: row, network: .testnet))
+        XCTAssertNil(ObservedTransaction(row: row, walletId: Data(repeating: 1, count: 32), network: .testnet))
         DDLog.flushLog()
 
         XCTAssertEqual(capture.flags, [.error], "\(capture.texts)")
@@ -1417,6 +1417,7 @@ final class AppLoggerTests: XCTestCase {
     /// Values redacted on purpose: an address and the amounts.
     private static let redactedInFile: [String: Set<String>] = [
         "WalletSendService.swift": ["destination", "amount", "Double(amount) / 1e8", "post"],
+        "BIP70PaymentService.swift": ["prepared.fee", "confirmation.estimatedFee"],
         "DWIdentityRegistrationCoordinator.swift": [
             "requiredIdentityFundingDuffs", "targetCredits", "requiredCredits", "heldCredits", "topUpDuffs",
             "priceCredits", "shortfallDuffs", "denomination",
@@ -1502,8 +1503,8 @@ final class AppLoggerTests: XCTestCase {
         "UI/Swap/Convert/SwapConvertViewModel.swift",
         "UI/Swap/EnterAddress/EnterAddressHostingController.swift",
         "UI/Swap/OrderPreview/OrderPreviewViewModel.swift",
-        "UI/Swap/QRScanner/QRCaptureView.swift",
         "UI/Swap/SelectCoin/SelectCoinViewModel.swift",
+        "UI/SwiftUI Components/QR/Scanner/QRCaptureView.swift",
         "UI/Uphold/Portal/UpholdPortalModel.swift",
         "Utils/TimeUtils.swift",
     ]
@@ -1639,6 +1640,8 @@ final class AppLoggerTests: XCTestCase {
         let avatar = sources + "Infrastructure/Networking/DWAvatarUploadClient.swift"
         let dashConnect = sources + "Models/DashConnect/PlatformDashConnectDataSource.swift"
         let votingStore = sources + "UI/DashPay/Voting/Store/VotingStore.swift"
+        let cardsRelay = sources + "Models/Explore Dash/Services/DashSpend/CardsRelay/"
+        let poiDetails = sources + "UI/Explore Dash/Merchants & ATMs/Details/Views/POIDetailsViewModel.swift"
         let rows: [(path: String, fragment: String, expected: String)] = [
             // A: AppLogger warnings on a user path.
             (sdk + "Identity/DWIdentityRegistrationCoordinator.swift", "IDENT-COORD :: shielded create unconfirmed", error),
@@ -1742,8 +1745,8 @@ final class AppLoggerTests: XCTestCase {
              "ZenLedger error: ", error),
             (sources + "UI/Swap/EnterAddress/EnterAddressHostingController.swift",
              "Maya: Coinbase login failed", error),
-            (sources + "UI/Swap/QRScanner/QRCaptureView.swift",
-             "Maya QR Scanner: Torch toggle failed", error),
+            (sources + "UI/SwiftUI Components/QR/Scanner/QRCaptureView.swift",
+             "QR Scanner: Torch toggle failed", error),
             (sources + "UI/Explore Dash/Merchants & ATMs/Details/POIDetailsViewController.swift",
              "PiggyCards: Token refresh failed with error", error),
             (sources + "Models/Uphold/Topper.swift",
@@ -1818,6 +1821,7 @@ final class AppLoggerTests: XCTestCase {
             (dashSpend + "DashSpendPayViewModel.swift", "DashSpend updateMerchantInfo failed for provider", warning),
             (sources + "Models/Explore Dash/Services/ExploreDatabaseSyncManager.swift", "failed to open DB archive", warning),
             (sources + "Infrastructure/Notifications/NotificationDispatcher.swift", "NotificationDispatcher: failed to post", warning),
+            (dashSpend + "GiftCardDetails/GiftCardDetailsViewModel.swift", "DashSpend: CTX gift card details not saved", error),
             (dashSpend + "GiftCardDetails/GiftCardDetailsViewModel.swift", "DashSpend: Failed to fetch gift card info", warning),
             (sdk + "SwiftDashSDKHost.swift", "DashPay unlock FAILED", warning),
             (sdk + "SwiftDashSDKHost.swift", " re-unlock failed", warning),
@@ -1848,6 +1852,15 @@ final class AppLoggerTests: XCTestCase {
              "PiggyCards: Token refresh failed\"", warning),
             (sources + "Models/Explore Dash/Services/DashSpend/PiggyCards/PiggyCardsTokenService.swift",
              "PiggyCards: Auto-login failed", warning),
+            // CardsRelay sign-in: Log Out and sign-in are user actions; the sweeps, the state refresh and the check on
+            // appear are background paths.
+            (cardsRelay + "CardsRelayRepository.swift", "call=logout outcome=\\(outcome", error),
+            (cardsRelay + "CardsRelayRepository.swift", "call=login outcome=storeUnreadable", error),
+            (cardsRelay + "CardsRelayRepository.swift", "call=readState outcome=storeUnreadable", warning),
+            (cardsRelay + "KeychainCardsRelaySessionStore.swift", "install sweep failed", warning),
+            (cardsRelay + "KeychainCardsRelaySessionStore.swift", "sweep item failed", warning),
+            (poiDetails, "call=checkSession outcome=unexpectedError", warning),
+            (poiDetails, "call=logout outcome=failed", error),
         ]
         for row in rows {
             let lines = try sourceText(row.path).components(separatedBy: "\n")
@@ -1860,8 +1873,9 @@ final class AppLoggerTests: XCTestCase {
         }
         // A row above is satisfied by any hit: each DAO keeps all its failure lines.
         let failureLines = [
-            "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 7,
-            "Models/Tx Metadata/DAO/TransactionMetadataDAO.swift": 7,
+            // updateCardDetails throws its failure to GiftCardDetailsViewModel, which logs it.
+            "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 5,
+            "Models/Tx Metadata/DAO/TransactionMetadataDAO.swift": 8,
             "Models/Tx Metadata/DAO/IconBitmapDAO.swift": 4,
             "Models/Swap/DAO/SwapOrdersDAO.swift": 6,
             "Models/Voting/VoteHistoryDAO.swift": 3,

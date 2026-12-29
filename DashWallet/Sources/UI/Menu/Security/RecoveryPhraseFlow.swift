@@ -480,8 +480,9 @@ final class RecoveryPhraseFlowViewModel: ObservableObject {
             case .failed, .timedOut:
                 retryRequest = request
                 alertState = AlertState(
-                    title: String(localized: "Authentication failed", comment: ""),
-                    message: String(localized: "Please try again", comment: ""))
+                    title: String(localized: "Authentication failed", comment: "Settings › Security › View recovery phrase: alert title when the PIN or biometric check failed."),
+                    message: String(localized: "Please try again",
+                        comment: "Error description under a failure title (sync failed, authentication failed), asking the user to try again."))
             }
         }
     }
@@ -542,16 +543,17 @@ final class RecoveryPhraseFlowViewModel: ObservableObject {
     private static func readErrorAlert(for error: Error) -> AlertState {
         if case RecoveryPhraseInventoryError.noRecoveryPhrase = error {
             return AlertState(
-                title: String(localized: "No Recovery Phrase Found", comment: "Recovery phrase"),
+                title: String(localized: "No Recovery Phrase Found", comment: "View Recovery Phrase: title of the alert shown when this device stores no recovery phrase to show."),
                 message: String(
                     localized: "No recovery phrase is stored on this device.",
-                    comment: "Recovery phrase"))
+                    comment: "View Recovery Phrase: message of the No Recovery Phrase Found alert."))
         } else {
             return AlertState(
-                title: String(localized: "Couldn’t Read Recovery Phrases", comment: "Recovery phrase"),
+                title: String(localized: "Couldn’t Read Recovery Phrases",
+                    comment: "View Recovery Phrase: title of the alert shown when the stored recovery phrases could not be read from the device."),
                 message: String(
                     localized: "The recovery phrases stored on this device could not be read. Please try again.",
-                    comment: "Recovery phrase"))
+                    comment: "View Recovery Phrase: message of the alert shown when the stored recovery phrases could not be read from the device."))
         }
     }
 }
@@ -612,7 +614,8 @@ struct RecoveryPhrasePickerScreen: View {
                     DashUIKit.NavigationBarElement.back.button { viewModel.cancel() }
                 })
 
-                Text(String(localized: "Choose Wallet", comment: "Recovery phrase"))
+                Text(String(localized: "Choose Wallet",
+                    comment: "View Recovery Phrase › Choose Wallet: screen title, shown when this device has several wallets. A verb: choose a wallet."))
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundColor(.dash.primaryText)
@@ -621,7 +624,7 @@ struct RecoveryPhrasePickerScreen: View {
 
                 Text(String(
                     localized: "Select the wallet whose recovery phrase you want to view.",
-                    comment: "Recovery phrase"))
+                    comment: "View Recovery Phrase › Choose Wallet: description under the title, above the list of wallets."))
                     .font(.subheadline)
                     .foregroundColor(.dash.secondaryText)
                     .padding(.horizontal, 20)
@@ -686,10 +689,10 @@ struct RecoveryPhrasePickerScreen: View {
                 get: { flowModel.pickerAlertState != nil },
                 set: { if !$0 { flowModel.dismissPickerAlert() } })
         ) {
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {
                 flowModel.dismissPickerAlert()
             }
-            Button(String(localized: "Retry", comment: "")) {
+            Button(String(localized: "Retry", comment: "Button, a verb: try the failed action again.")) {
                 flowModel.retryPickerSelection()
             }
         } message: {
@@ -721,9 +724,9 @@ enum RecoveryPhraseNavigation {
         delegate: DWSecureWalletDelegate?
     ) -> UIViewController {
         let model = DWPreviewSeedPhraseModel(existingSeedPhrase: presentation.mnemonic)
-        let controller = DWPreviewSeedPhraseViewController(model: model)
+        let controller = RecoveryPhraseViewController(model: model, mode: .preview)
         controller.delegate = delegate
-        controller.navigationItem.prompt = presentation.contextLabel
+        controller.prompt = presentation.contextLabel
         controller.hidesBottomBarWhenPushed = true
         return controller
     }
@@ -842,10 +845,10 @@ struct RecoveryPhraseFlowAlert: ViewModifier {
                 get: { flowModel.alertState != nil },
                 set: { if !$0 { flowModel.dismissAlert() } })
         ) {
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {
                 flowModel.dismissAlert()
             }
-            Button(String(localized: "Retry", comment: "")) {
+            Button(String(localized: "Retry", comment: "Button, a verb: try the failed action again.")) {
                 flowModel.retry()
             }
         } message: {

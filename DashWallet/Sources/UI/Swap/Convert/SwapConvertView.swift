@@ -44,7 +44,7 @@ struct SwapConvertView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.NavigationBar(leading: { DashUIKit.NavigationBarElement.back.button { onBack?() } })
-            TopIntro(title: String(localized: "Enter amount", comment: "Dash DEX"))
+            TopIntro(title: String(localized: "Enter amount", comment: "Dash DEX › Sell Dash: title of the screen where the user enters how much Dash to convert."))
                 .padding(.horizontal, Layout.hPadding)
                 .padding(.bottom, 6)
             amountSection
@@ -89,6 +89,7 @@ struct SwapConvertView: View {
         .padding(.top, Layout.topPadding)
         .frame(maxHeight: .infinity, alignment: .top)
         .animation(.easeInOut(duration: 0.2), value: viewModel.inputValue.isEmpty)
+        .animation(.easeInOut(duration: 0.2), value: viewModel.isShowingMaxUnavailable)
     }
 
     // MARK: - Conversion Card
@@ -100,8 +101,9 @@ struct SwapConvertView: View {
         ConverterCard(
             fromItem: ConverterCardItem(
                 icon: .custom("dashCircleFilled", bundle: .main),
-                title: String(localized: "Dash", comment: "Dash DEX"),
-                subtitle: String(localized: "Dash Wallet", comment: "Dash DEX"),
+                title: String(localized: "Dash", comment: "Dash DEX › Convert screen: title of the source coin card, the Dash currency. Name of the currency, keep as is."),
+                subtitle: String(localized: "Dash Wallet",
+                    comment: "Dash DEX and DashSpend: label of the source of the funds, the user's main Dash balance in this app. Dash Wallet is the app's name."),
                 trailingView: AnyView(
                     DashBalanceView(
                         balance: viewModel.enteredDashFormatted,
@@ -123,7 +125,8 @@ struct SwapConvertView: View {
 
     @ViewBuilder
     private var receiveSection: some View {
-        if !viewModel.inputValue.isEmpty {
+        // Max's reason for not filling in anything is shown on the empty field too.
+        if !viewModel.inputValue.isEmpty || viewModel.isShowingMaxUnavailable {
             VStack(alignment: .center, spacing: 0) {
                 if viewModel.isLoading {
                     SwiftUI.ProgressView()
@@ -135,7 +138,7 @@ struct SwapConvertView: View {
                         .foregroundColor(Color.dash.red)
                         .multilineTextAlignment(.center)
                 } else if let amount = viewModel.receiveAmount {
-                    Text(String(localized: "Receive amount", comment: "Dash DEX"))
+                    Text(String(localized: "Receive amount", comment: "Dash DEX › Enter amount: label above the amount of the other coin the user gets."))
                         .dashFont(.caption1)
                         .foregroundStyle(Color.dash.tertiaryText)
 
@@ -158,7 +161,7 @@ struct SwapConvertView: View {
                 set: { viewModel.setInput($0) }
             ),
             showDecimalSeparator: true,
-            actionButtonText: String(localized: "Convert", comment: "Dash Dex"),
+            actionButtonText: String(localized: "Convert", comment: "Dash DEX › Convert screen: button under the amount keypad, a verb: start the swap of one coin into another."),
             actionEnabled: viewModel.canOpenOrderPreview,
             inProgress: viewModel.isLoading,
             actionHandler: onContinue
