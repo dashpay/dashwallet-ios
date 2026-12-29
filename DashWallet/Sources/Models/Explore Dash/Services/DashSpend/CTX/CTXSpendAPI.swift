@@ -20,53 +20,99 @@ import Moya
 
 final class CTXSpendAPI: HTTPClient<CTXSpendEndpoint> {
     weak var ctxSpendAPIAccessTokenProvider: CTXSpendTokenProvider!
+    /// Renews the access token after a 401; tests replace it.
+    var refreshSession: () async throws -> Void = { try await CTXSpendTokenService.shared.refreshAccessToken() }
     
     override func request(_ target: CTXSpendEndpoint) async throws {
-        do {
-            try checkAccessTokenIfNeeded(for: target)
-            try await super.request(target)
-        } catch HTTPClientError.statusCode(let r) where r.statusCode == 401 {
-            try await handleUnauthorizedError(for: target)
-            try await super.request(target)
-        } catch HTTPClientError.statusCode(let r) where r.statusCode == 400 {
-            if target.path.contains("/api/verify") {
-                throw DashSpendError.invalidCode
-            }
-            throw DashSpendError.invalidAmount
-        } catch HTTPClientError.statusCode(let r) where r.statusCode == 409 {
-            throw DashSpendError.transactionRejected
-        } catch HTTPClientError.statusCode(let r) where r.statusCode == 422 {
-            throw DashSpendError.invalidAmount
-        } catch HTTPClientError.statusCode(let r) where r.statusCode >= 500 {
-            throw DashSpendError.serverError
-        } catch HTTPClientError.decoder {
-            throw DashSpendError.parsingError
-        }
+        try await sendRefreshingSession(target) { try await super.request(target) }
     }
     
     override func request<R>(_ target: CTXSpendEndpoint) async throws -> R where R: Decodable {
+        try await sendRefreshingSession(target) { try await super.request(target) }
+    }
+
+    /// Sends `target`; on a 401 refreshes the session once and sends it again. Both sends go
+    /// through `sendMappingRefusals`, so a refusal after a refresh reads the same as one before it.
+    private func sendRefreshingSession<T>(_ target: CTXSpendEndpoint,
+                                          _ send: () async throws -> T) async throws -> T {
+        try checkAccessTokenIfNeeded(for: target)
         do {
-            try checkAccessTokenIfNeeded(for: target)
-            return try await super.request(target)
+            return try await sendMappingRefusals(target, send)
         } catch HTTPClientError.statusCode(let r) where r.statusCode == 401 {
-            try await handleUnauthorizedError(for: target)
-            return try await super.request(target)
-        } catch HTTPClientError.statusCode(let r) where r.statusCode == 400 {
-            if target.path.contains("/api/verify") {
-                throw DashSpendError.invalidCode
-            }
-            throw DashSpendError.invalidAmount
-        } catch HTTPClientError.statusCode(let r) where r.statusCode == 409 {
-            throw DashSpendError.transactionRejected
-        } catch HTTPClientError.statusCode(let r) where r.statusCode == 422 {
-            throw DashSpendError.invalidAmount
-        } catch HTTPClientError.statusCode(let r) where r.statusCode >= 500 {
-            throw DashSpendError.serverError
+            try await handleUnauthorizedError(for: target, response: r)
+            return try await sendMappingRefusals(target, send)
+        }
+    }
+
+    /// A 401 is passed on as it is: the caller decides whether a session refresh applies.
+    private func sendMappingRefusals<T>(_ target: CTXSpendEndpoint,
+                                        _ send: () async throws -> T) async throws -> T {
+        do {
+            return try await send()
+        } catch HTTPClientError.statusCode(let r) where r.statusCode != 401 {
+            throw Self.dashSpendError(statusCode: r.statusCode, body: r.data, isCodeCheck: target.isCodeCheck)
+                ?? HTTPClientError.statusCode(r)
         } catch HTTPClientError.decoder {
             throw DashSpendError.parsingError
         }
     }
     
+    // MARK: - Error responses
+
+    /// The error for a CTX refusal. CTX answers `{"error": "<key>", "message": "<text>"}`; a key
+    /// we know gives its own error, any other refusal falls back to its HTTP status. `nil` leaves
+    /// the response to the caller (403 and 404 are mapped by the repository, a 401 on a signed-in
+    /// request refreshes the session first).
+    static func dashSpendError(statusCode: Int, body: Data, isCodeCheck: Bool) -> DashSpendError? {
+        let key = (try? JSONDecoder().decode(CTXErrorBody.self, from: body))?.error
+        if let key {
+            DWLogger.log("DashSpend: CTX refused a request, status \(statusCode), key \(loggableKey(key))")
+        }
+        if let error = key.flatMap(dashSpendError(forKey:)) {
+            return error
+        }
+
+        switch statusCode {
+        case 400:
+            return isCodeCheck ? .invalidCode : .invalidAmount
+        case 409:
+            return .transactionRejected
+        case 422:
+            return .invalidAmount
+        case 429:
+            return .tooManyRequests
+        case 500...:
+            return .serverError
+        default:
+            return nil
+        }
+    }
+
+    /// The key as it may be written to the exported log: a short identifier as it is, anything
+    /// else only as its length, so text from the server never reaches the log.
+    static func loggableKey(_ key: String) -> String {
+        let isIdentifier = (1...40).contains(key.count)
+            && key.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_") }
+        return isIdentifier ? key : "<text, \(key.count) chars>"
+    }
+
+    private static func dashSpendError(forKey key: String) -> DashSpendError? {
+        switch key {
+        case "ErrMerchantDisabled", "ErrNoAvailableStock", "ErrNoDiscountsAvailable":
+            return .merchantUnavailable
+        case "ErrPurchaseLimitExceeded":
+            return .purchaseLimitExceeded
+        case "ErrDiscountsExpired", "ErrProviderDiscountNotFound":
+            return .discountChanged
+        case "ErrInvalidCode", "Err2FAInvalidCode":
+            return .invalidCode
+        case "ErrRateLimitReached", "Err2FATooManyAttempts":
+            return .tooManyRequests
+        default:
+            return nil
+        }
+    }
+
     // Direct request method that bypasses refresh logic (used by token service)
     func requestDirectly<R>(_ target: CTXSpendEndpoint) async throws -> R where R: Decodable {
         return try await super.request(target)
@@ -76,12 +122,13 @@ final class CTXSpendAPI: HTTPClient<CTXSpendEndpoint> {
         try await super.request(target)
     }
     
-    private func handleUnauthorizedError(for target: CTXSpendEndpoint) async throws {
+    private func handleUnauthorizedError(for target: CTXSpendEndpoint, response: Moya.Response) async throws {
         guard target.authorizationType == .bearer else {
-            throw DashSpendError.unauthorized
+            throw Self.dashSpendError(statusCode: response.statusCode, body: response.data, isCodeCheck: target.isCodeCheck)
+                ?? DashSpendError.unauthorized
         }
         
-        try await CTXSpendTokenService.shared.refreshAccessToken()
+        try await refreshSession()
         
         // Update the access token provider after refresh
         accessTokenProvider = { [weak self] in
@@ -116,4 +163,20 @@ final class CTXSpendAPI: HTTPClient<CTXSpendEndpoint> {
             CTXSpendTokenService.shared.configure(with: tokenProvider)
         }
     }
-} 
+}
+
+private struct CTXErrorBody: Decodable {
+    let error: String
+}
+
+extension CTXSpendEndpoint {
+    /// The request that checks the code e-mailed at sign-in.
+    var isCodeCheck: Bool {
+        switch self {
+        case .verifyEmail:
+            return true
+        case .login, .refreshToken, .purchaseGiftCard, .getMerchant, .getGiftCardByTxid, .getGiftCardByOrderId:
+            return false
+        }
+    }
+}

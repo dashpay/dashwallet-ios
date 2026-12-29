@@ -534778,6 +534778,9 @@
         }
       }
     },
+    "The discount for this merchant has changed. Please try again." : {
+      "comment" : "DashSpend: error message when the gift card provider no longer offers the discount the price was based on."
+    },
     "The displayed fee combines SwapKit routing costs, including service, outbound, and on-chain network fees. It is shown in the coin you are buying, and the quoted receive amount already accounts for it." : {
       "comment" : "Dash DEX › Fee info sheet: explanation of the swap fee. SwapKit is a service name.",
       "localizations" : {
@@ -605039,6 +605042,9 @@
           }
         }
       }
+    },
+    "Too many attempts. Please wait a few minutes and try again." : {
+      "comment" : "DashSpend: error message when the gift card provider refused because of too many requests or verification code attempts."
     },
     "Too many coins for one transfer" : {
       "comment" : "Internal transfer and Send: alert title when a transfer to Platform would use more coins (separate wallet inputs) than the network allows.",

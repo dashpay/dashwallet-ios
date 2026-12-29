@@ -28,6 +28,10 @@ enum DashSpendError: Error, LocalizedError {
     case merchantUnavailable
     case transactionRejected
     case purchaseLimitExceeded
+    /// The provider no longer offers the discount the price was built from.
+    case discountChanged
+    /// The provider refused because of too many requests or code attempts.
+    case tooManyRequests
     case serverError
     case customError(String)
     case unknown
@@ -88,6 +92,12 @@ enum DashSpendError: Error, LocalizedError {
         case .purchaseLimitExceeded:
             return String(localized: "The purchase limits for this merchant have changed. Please contact CTX Support for more information.",
                 comment: "DashSpend: error message when the store's amount limits changed. CTX is the name of a gift card provider.")
+        case .discountChanged:
+            return String(localized: "The discount for this merchant has changed. Please try again.",
+                comment: "DashSpend: error message when the gift card provider no longer offers the discount the price was based on.")
+        case .tooManyRequests:
+            return String(localized: "Too many attempts. Please wait a few minutes and try again.",
+                comment: "DashSpend: error message when the gift card provider refused because of too many requests or verification code attempts.")
         case .serverError:
             return String(localized: "Server error occurred. Please try again later.", comment: "DashSpend: error message when the gift card provider's server failed.")
         case .customError(let message):
