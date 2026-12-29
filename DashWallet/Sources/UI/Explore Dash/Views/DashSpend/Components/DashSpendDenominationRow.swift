@@ -23,6 +23,8 @@ struct DashSpendDenominationRow: View {
     let iconName: String
     @Binding var count: Int
     var inventoryLimit: Int? = nil
+    /// The card value as the card's currency writes it; `nil` writes `denomination` in US dollars.
+    var label: String? = nil
 
     /// The icons differ in shape (square, 2:1, wide); one width keeps every provider's amounts in the same column.
     private static let iconWidth: CGFloat = 52
@@ -40,7 +42,7 @@ struct DashSpendDenominationRow: View {
                     .frame(width: Self.iconWidth, alignment: .leading)
                     .accessibilityHidden(true)
 
-                Text(fiatFormatter.string(from: NSDecimalNumber(decimal: denomination)) ?? "")
+                Text(label ?? fiatFormatter.string(from: NSDecimalNumber(decimal: denomination)) ?? "")
                     .font(.headline)
                     .fontWeight(.semibold)
                     .foregroundColor(.dash.primaryText)

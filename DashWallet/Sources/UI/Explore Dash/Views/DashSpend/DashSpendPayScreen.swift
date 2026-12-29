@@ -156,6 +156,9 @@ struct DashSpendPayScreen: View {
         .onChange(of: isFormCovered) { isCovered in
             if !isCovered { announceIfHeard(outcomeSpeech.uncovered(notice: viewModel.cardsRelayNotice)) }
         }
+        .onChange(of: viewModel.selectionResets) { _ in
+            quantities.removeAll()
+        }
         .onChange(of: viewModel.isUserSignedIn) { isSignedIn in
             // How a purchase ended is read first; the dialog that says it closes the screen itself.
             if !isSignedIn, viewModel.closesOnSignOut, !(provider == .cardsRelay && isPurchaseDialogUp) {
@@ -587,6 +590,7 @@ private struct DashSpendPurchaseSheet: View {
                 originalPrice: snapshot.price,
                 discount: snapshot.discount,
                 youPay: snapshot.approval.fiatAmount,
+                currency: snapshot.currency,
                 dashAmount: snapshot.approval.amount,
                 quantities: snapshot.quantities.isEmpty ? nil : snapshot.quantities,
                 isWaiting: isWaiting,
@@ -599,6 +603,7 @@ private struct DashSpendPurchaseSheet: View {
         case .priceUpdated(let change):
             DashSpendPriceUpdatedDialog(
                 change: change,
+                currency: viewModel.purchaseCurrency,
                 maxHeight: contentHeightLimit,
                 onPay: { viewModel.resolvePriceChange(pay: true) },
                 onCancel: { viewModel.resolvePriceChange(pay: false) }

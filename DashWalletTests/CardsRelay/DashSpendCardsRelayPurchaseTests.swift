@@ -158,7 +158,9 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
             active: true, city: nil, territory: nil, address1: nil, address2: nil, address3: nil, address4: nil,
             latitude: nil, longitude: nil, website: "https://mock.example", phone: nil, logoLocation: nil,
             coverImage: nil, source: nil)
-        let viewModel = DashSpendPayViewModel(merchant: explore, provider: provider, exchangeRate: { rate }, now: clock,
+        let viewModel = DashSpendPayViewModel(merchant: explore, provider: provider,
+                                              confirmedTerms: CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["1", "1000"]),
+                                              exchangeRate: { _ in rate }, now: clock,
                                               dependencies: dependencies)
         viewModel.sheetDismissalWait = 0.01
         created.append(viewModel)
@@ -1023,7 +1025,7 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
             catalogue.heldThrough = before + 1
             NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
             await waitUntil { catalogue.reads == before + 1 }
-            var atPIN: (notice: CardsRelayNotice?, denominations: [Int])?
+            var atPIN: (notice: CardsRelayNotice?, denominations: [Decimal])?
             world.orders.whilePlacing = { [unowned self] in
                 catalogue.failure = failure
                 catalogue.merchant = fixedCard(["10"])

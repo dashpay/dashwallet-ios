@@ -24,15 +24,7 @@ struct DashSpendFixedContent: View {
     let onAction: () -> Void
 
     private var total: String {
-        let formatter = NumberFormatter()
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 2
-        let sum = quantities.reduce(Decimal(0)) { $0 + $1.key * Decimal($1.value) }
-        return formatter.string(from: NSDecimalNumber(decimal: sum)) ?? "0"
-    }
-
-    private var denominations: [Decimal] {
-        viewModel.denominations.map { Decimal($0) }
+        viewModel.plainAmount(quantities.reduce(Decimal(0)) { $0 + $1.key * Decimal($1.value) })
     }
 
     private var actionEnabled: Bool {
@@ -62,7 +54,7 @@ struct DashSpendFixedContent: View {
             .padding(.top, 10)
 
             DashSpendMultiplePanel(
-                denominations: denominations,
+                denominations: viewModel.denominations,
                 iconName: viewModel.denominationIconName,
                 quantities: $quantities,
                 actionEnabled: actionEnabled,
@@ -73,6 +65,8 @@ struct DashSpendFixedContent: View {
                 inventoryLimits: viewModel.denominationInventory.reduce(into: [:]) { $0[Decimal($1.key)] = $1.value },
                 totalCap: viewModel.cartTotalCap,
                 isListLocked: viewModel.locksAmount,
+                cardValueLabel: { viewModel.cardValueLabel($0) },
+                onRetry: viewModel.canRetryMerchantLoad ? { viewModel.retryMerchantLoad() } : nil,
                 onContinue: onAction,
                 onReset: { quantities.removeAll() }
             )

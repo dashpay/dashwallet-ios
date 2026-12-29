@@ -34,6 +34,8 @@ protocol GiftCardsDAO {
     /// reference only with them, so a failed write leaves the order to be fetched again.
     func updateCardDetails(txId: Data, number: String, pin: String?, barcodeValue: String, barcodeFormat: String) async throws
     func updateRedeemUrl(txId: Data, url: String, challenge: String?) async
+    /// Records the currency of a card that has none. A stored currency is never replaced.
+    func backfillCurrency(txId: Data, currency: String) async
     func delete(byTxId txId: Data) async
     func all() async -> [GiftCard]
 }
@@ -88,21 +90,28 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
     
     func create(dto: GiftCard) async {
         do {
-            let insert = GiftCard.table.insert(or: .replace,
-                                              GiftCard.txId <- dto.txId,
-                                              GiftCard.merchantName <- dto.merchantName,
-                                              GiftCard.merchantUrl <- dto.merchantUrl,
-                                              GiftCard.price <- dto.price.description,
-                                              GiftCard.number <- dto.number,
-                                              GiftCard.pin <- dto.pin,
-                                              GiftCard.barcodeValue <- dto.barcodeValue,
-                                              GiftCard.barcodeFormat <- dto.barcodeFormat,
-                                              GiftCard.note <- dto.note,
-                                              GiftCard.provider <- dto.provider,
-                                              GiftCard.redeemUrlChallenge <- dto.redeemUrlChallenge)
-            try await execute(insert)
-            let key = dto.txId.hexEncodedString()
-            cacheSet(dto, forKey: key)
+            var setters = [GiftCard.txId <- dto.txId,
+                           GiftCard.merchantName <- dto.merchantName,
+                           GiftCard.merchantUrl <- dto.merchantUrl,
+                           GiftCard.price <- dto.price.description,
+                           GiftCard.number <- dto.number,
+                           GiftCard.pin <- dto.pin,
+                           GiftCard.barcodeValue <- dto.barcodeValue,
+                           GiftCard.barcodeFormat <- dto.barcodeFormat,
+                           GiftCard.note <- dto.note,
+                           GiftCard.provider <- dto.provider,
+                           GiftCard.redeemUrlChallenge <- dto.redeemUrlChallenge]
+            // A failed migration is logged and the app goes on; the paid card must still be saved.
+            if hasCurrencyColumn() {
+                setters.append(GiftCard.currency <- Self.currencyToStore(for: dto))
+            }
+            try await execute(GiftCard.table.insert(or: .replace, setters))
+            if dto.currency == nil {
+                // The row may have kept a currency the DTO does not carry.
+                _ = await get(byTxId: dto.txId)
+            } else {
+                cacheSet(dto, forKey: dto.txId.hexEncodedString())
+            }
             self.giftCardTxId = dto.txId
             updateAllCardsSubject()
         } catch {
@@ -157,7 +166,8 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
                 barcodeFormat: barcodeFormat,
                 note: nil,
                 provider: existingCard.provider,
-                redeemUrlChallenge: existingCard.redeemUrlChallenge
+                redeemUrlChallenge: existingCard.redeemUrlChallenge,
+                currency: existingCard.currency
             )
             let key = txId.hexEncodedString()
             cacheSet(updatedCard, forKey: key)
@@ -193,7 +203,8 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
                     barcodeFormat: existingCard.barcodeFormat,
                     note: existingCard.note,
                     provider: existingCard.provider,
-                    redeemUrlChallenge: existingCard.redeemUrlChallenge
+                    redeemUrlChallenge: existingCard.redeemUrlChallenge,
+                    currency: existingCard.currency
                 )
                 let key = txId.hexEncodedString()
                 cacheSet(updatedCard, forKey: key)
@@ -205,6 +216,35 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
         }
     }
     
+    func backfillCurrency(txId: Data, currency: String) async {
+        do {
+            let update = GiftCard.table.filter(GiftCard.txId == txId && GiftCard.currency == nil)
+                .update(GiftCard.currency <- currency)
+            try await execute(update)
+
+            if await get(byTxId: txId) != nil {
+                self.giftCardTxId = txId
+                updateAllCardsSubject()
+            }
+        } catch {
+            print(error)
+        }
+    }
+
+    private func hasCurrencyColumn() -> Bool {
+        let query = "SELECT COUNT(*) FROM pragma_table_info('gift_cards') WHERE name = 'currency'"
+        let count = try? db.scalar(query) as? Int64
+        return count == 1
+    }
+
+    /// The currency a full-row write stores: the DTO's, or the one the row already has. A
+    /// writer that does not know the currency must not put a stored one back to NULL.
+    private static func currencyToStore(for dto: GiftCard) -> SQLite.Expression<String?> {
+        SQLite.Expression<String?>(
+            "COALESCE(?, (SELECT \"currency\" FROM \"gift_cards\" WHERE \"txId\" = ?))",
+            [dto.currency, dto.txId.datatypeValue])
+    }
+
     func delete(byTxId txId: Data) async {
         let key = txId.hexEncodedString()
         cacheSet(nil, forKey: key)
