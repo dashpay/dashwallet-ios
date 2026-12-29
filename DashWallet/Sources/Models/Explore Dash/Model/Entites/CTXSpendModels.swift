@@ -170,10 +170,11 @@ struct MerchantResponse: Decodable {
         logoUrl = try container.decodeIfPresent(String.self, forKey: .logoUrl) ?? ""
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
 
-        // A value of another type must not make the whole merchant unreadable.
-        userDiscountBasisPoints = try? container.decodeIfPresent(Int.self, forKey: .userDiscountBasisPoints)
-        savingsPercentage = try container.decodeIfPresent(Int.self, forKey: .savingsPercentage)
-        userDiscount = try container.decodeIfPresent(Int.self, forKey: .userDiscount)
+        // A discount that is not a whole number from 0 to 10,000 basis points is read as absent, so
+        // the next name decides and the merchant stays readable.
+        userDiscountBasisPoints = Self.decodeBasisPoints(from: container, forKey: .userDiscountBasisPoints)
+        savingsPercentage = Self.decodeBasisPoints(from: container, forKey: .savingsPercentage)
+        userDiscount = Self.decodeBasisPoints(from: container, forKey: .userDiscount)
 
         let primaryDenominationType = try container.decodeIfPresent(String.self, forKey: .denominationsType)
         let legacyDenominationType = try container.decodeIfPresent(String.self, forKey: .denominationType)
@@ -190,6 +191,12 @@ struct MerchantResponse: Decodable {
         info = try container.decodeIfPresent(MerchantInfo.self, forKey: .info)
         cardImageUrl = try container.decodeIfPresent(String.self, forKey: .cardImageUrl) ?? ""
         currency = try container.decodeIfPresent(String.self, forKey: .currency) ?? ""
+    }
+
+    private static func decodeBasisPoints(from container: KeyedDecodingContainer<CodingKeys>,
+                                          forKey key: CodingKeys) -> Int? {
+        (try? container.decodeIfPresent(Int.self, forKey: key))
+            .flatMap { (0...10_000).contains($0) ? $0 : nil }
     }
 
     private static func decodeDenominations(from container: KeyedDecodingContainer<CodingKeys>) -> [String] {

@@ -163,6 +163,21 @@ final class CTXMerchantResponseDecodingTests: XCTestCase {
         XCTAssertEqual(try merchantDiscount(#""userDiscountBasisPoints": "380", "userDiscount": 400"#), 400)
     }
 
+    func testMerchantDiscountFallsBackWhenAnOldNameIsUnusable() throws {
+        XCTAssertEqual(try merchantDiscount(#""savingsPercentage": "380", "userDiscount": 400"#), 400)
+        XCTAssertEqual(try merchantDiscount(#""savingsPercentage": 380, "userDiscount": "400""#), 380)
+        XCTAssertEqual(try merchantDiscount(#""savingsPercentage": "380", "userDiscount": "400""#), 0)
+    }
+
+    /// A discount outside 0...100% would price the card above its value or below zero.
+    func testMerchantDiscountOutsideItsRangeIsIgnored() throws {
+        XCTAssertEqual(try merchantDiscount(#""userDiscountBasisPoints": -100, "savingsPercentage": 380"#), 380)
+        XCTAssertEqual(try merchantDiscount(#""userDiscountBasisPoints": 10001, "savingsPercentage": 380"#), 380)
+        XCTAssertEqual(try merchantDiscount(#""userDiscountBasisPoints": 10000"#), 10_000)
+        XCTAssertEqual(try merchantDiscount(#""savingsPercentage": 20000, "userDiscount": 400"#), 400)
+        XCTAssertEqual(try merchantDiscount(#""userDiscount": -1"#), 0)
+    }
+
     func testMerchantWithoutADiscountHasNone() throws {
         XCTAssertEqual(try merchantDiscount(#""name": "Example Pizza""#), 0)
     }
