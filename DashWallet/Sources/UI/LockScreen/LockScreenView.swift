@@ -95,8 +95,9 @@ struct LockScreenView: View {
             .scaledToFit()
             .frame(width: 109)
             .foregroundColor(.white)
-            .padding(.top, topInset + 42)
-            .accessibilityLabel("Dash") // a11y-ignore: A11Y009 the brand name, never translated
+            // Less room above the logo on a 4.7" screen.
+            .padding(.top, topInset + (UIScreen.main.bounds.height <= 667 ? 16 : 42))
+            .accessibilityHidden(true)
     }
 
     private var pinPanel: some View {

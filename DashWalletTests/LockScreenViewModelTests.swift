@@ -215,4 +215,11 @@ final class LockScreenViewModelTests: XCTestCase {
             RecoverWalletViewControllerDelegate.recoverViewControllerDidVerifyPhraseForPinReset(_:))
         XCTAssertTrue(LockScreenViewController.instancesRespond(to: selector))
     }
+
+    func testNoDigitsAreKeptAfterTheUnlock() {
+        auth.verification = .authenticated
+        type([1, 2, 3, 4])
+        XCTAssertEqual(auth.verifiedPins, ["1234"])
+        XCTAssertEqual(model.pin, "")
+    }
 }

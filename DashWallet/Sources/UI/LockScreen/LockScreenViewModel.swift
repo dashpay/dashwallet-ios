@@ -201,6 +201,8 @@ final class LockScreenViewModel: ObservableObject {
         switch service.verifyPin(pin) {
         case .authenticated:
             onUnlock?()
+            // The hidden keyboard field may outlive the screen: keep no digits.
+            pin = ""
             return
         case .storeError:
             // Not a wrong PIN: no attempt was counted, so no shake. Say that
