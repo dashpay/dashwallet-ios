@@ -547,13 +547,13 @@ extension MerchantDAO {
         return nil
     }
 
-    func onlineMerchants(query: String?, userPoint: CLLocationCoordinate2D?, sortBy: PointOfUseListFilters.SortBy?,
+    func onlineMerchants(query: String?, sortBy: PointOfUseListFilters.SortBy?,
                          paymentMethods: [PointOfUseListFilters.SpendingOptions]?, denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
                          completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
-        // Everything that sells online, a merchant with stores too. Never by distance: it would put the merchants
-        // with a store first and the online-only ones last.
-        items(query: query, bounds: nil, userLocation: userPoint, types: [.online, .onlineAndPhysical],
-              paymentMethods: paymentMethods, sortBy: sortBy == .discount ? .discount : .name, territory: nil, denominationType: denominationType, offset: offset, completion: completion)
+        // Everything that sells online, a merchant with stores too. No user location: the rows show no distance and
+        // do not change when the user moves.
+        items(query: query, bounds: nil, userLocation: nil, types: [.online, .onlineAndPhysical],
+              paymentMethods: paymentMethods, sortBy: sortBy, territory: nil, denominationType: denominationType, offset: offset, completion: completion)
     }
 
     func nearbyMerchants(by query: String?, in bounds: ExploreMapBounds?, userPoint: CLLocationCoordinate2D?,

@@ -340,10 +340,7 @@ final class PointOfUseListViewModel: ObservableObject {
     func locationDidChange(to newLocation: CLLocation, bounds: ExploreMapBounds) {
         let leavesPannedCenter = model.searchCenterCoordinate != nil
         model.searchCenterCoordinate = nil
-        guard model.showMap else {
-            refreshOnlineList()
-            return
-        }
+        guard model.showMap else { return }
 
         model.currentMapBounds = bounds
         let movedSignificantly = lastLocationDrivenFetch
@@ -357,21 +354,11 @@ final class PointOfUseListViewModel: ObservableObject {
     /// Location was turned on or off. Without a fix yet, the next
     /// `locationDidChange` fetches instead.
     func locationAvailabilityDidChange() {
-        guard model.showMap else {
-            refreshOnlineList()
-            return
-        }
+        guard model.showMap else { return }
 
         if !location.isAuthorized || location.currentLocation != nil {
             model.fetch(query: nil)
         }
-    }
-
-    /// The Online list has no map, but its merchants with stores are placed by the user's location. Its provider
-    /// answers from its cache unless the user moved far.
-    private func refreshOnlineList() {
-        guard case .merchants = configuration.kind, model.currentSegment == MerchantsListSegment.online else { return }
-        model.refreshItems()
     }
 
     /// Leaving the screen, not pushing details over it: the next visit starts
@@ -421,7 +408,8 @@ final class PointOfUseListViewModel: ObservableObject {
         }
 
         var subtitle: String?
-        if merchant.type != .online {
+        // Online is where to buy online: how far a store is plays no part there.
+        if merchant.type != .online && !isOnlineList {
             // From the panned map center when there is one, else the device.
             let origin = searchCenterCoordinate.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
                 ?? (location.isAuthorized ? location.currentLocation : nil)
@@ -465,9 +453,15 @@ final class PointOfUseListViewModel: ObservableObject {
                 pointOfUse: pointOfUse,
                 isShowAllHidden: merchant.type == .online,
                 searchRadius: searchRadius,
-                searchCenterCoordinate: model.searchCenterCoordinate,
+                searchCenterCoordinate: isOnlineList ? nil : model.searchCenterCoordinate,
                 filters: model.filters)
         }
+    }
+
+    /// Whether the merchants' Online list is shown. A point the user panned to on another list does not apply to it.
+    private var isOnlineList: Bool {
+        guard case .merchants = configuration.kind else { return false }
+        return model.currentSegment == MerchantsListSegment.online
     }
 
     // MARK: Database sync

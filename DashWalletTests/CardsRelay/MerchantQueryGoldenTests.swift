@@ -100,22 +100,6 @@ final class MerchantQueryGoldenTests: XCTestCase {
         }
     }
 
-    /// The Online tab lists merchants with a store too, and a known location must not reorder it.
-    func testTheOnlineTabIsOrderedByNameWhereverTheUserIs() throws {
-        restricted = false
-        network = .testnet
-        let byName = try merchantIds(segment: .online, filter: nil)
-        let done = expectation(description: "merchant query")
-        var near: [String] = []
-        dao.onlineMerchants(query: nil, userPoint: CLLocationCoordinate2D(latitude: 40, longitude: -74),
-                            sortBy: .distance, paymentMethods: nil, denominationType: nil) { result in
-            near = (try? result.get())?.items.compactMap { $0.merchant?.merchantId } ?? []
-            done.fulfill()
-        }
-        wait(for: [done], timeout: 10)
-        XCTAssertEqual(near, byName)
-    }
-
     func testOnlineWithPiggyCardsAllowed() throws {
         try assertGolden(segment: .online, restricted: false)
     }
@@ -227,7 +211,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
 
         switch segment {
         case .online:
-            dao.onlineMerchants(query: nil, userPoint: nil, sortBy: nil, paymentMethods: filter,
+            dao.onlineMerchants(query: nil, sortBy: nil, paymentMethods: filter,
                                 denominationType: nil, completion: completion)
         case .nearby:
             dao.nearbyMerchants(by: nil, in: Self.nearbyBounds, userPoint: nil, paymentMethods: filter, sortBy: nil,

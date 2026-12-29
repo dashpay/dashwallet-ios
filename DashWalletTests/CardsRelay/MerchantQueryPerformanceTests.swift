@@ -27,18 +27,18 @@ final class MerchantQueryPerformanceTests: XCTestCase {
 
     func testSearchByName() throws {
         try harness.measure("search[a]") { done in
-            self.harness.dao.onlineMerchants(query: "a", userPoint: nil, sortBy: nil,
+            self.harness.dao.onlineMerchants(query: "a", sortBy: nil,
                                              paymentMethods: nil, denominationType: nil, completion: done)
         }
         try harness.measure("search[Amazon]") { done in
-            self.harness.dao.onlineMerchants(query: "Amazon", userPoint: nil, sortBy: nil,
+            self.harness.dao.onlineMerchants(query: "Amazon", sortBy: nil,
                                              paymentMethods: nil, denominationType: nil, completion: done)
         }
     }
 
     func testUnfilteredLists() throws {
         try harness.measure("online[none]") { done in
-            self.harness.dao.onlineMerchants(query: nil, userPoint: nil, sortBy: nil,
+            self.harness.dao.onlineMerchants(query: nil, sortBy: nil,
                                              paymentMethods: nil, denominationType: nil, completion: done)
         }
         try harness.measure("all[none]") { done in
@@ -55,7 +55,7 @@ final class MerchantQueryPerformanceTests: XCTestCase {
             let name = "online[" + combo.map { $0.0 }.joined(separator: "+") + "]"
             let methods = combo.map { $0.1 }
             try harness.measure(name) { done in
-                self.harness.dao.onlineMerchants(query: nil, userPoint: nil, sortBy: nil,
+                self.harness.dao.onlineMerchants(query: nil, sortBy: nil,
                                                  paymentMethods: methods, denominationType: nil, completion: done)
             }
         }

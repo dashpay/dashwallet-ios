@@ -36,7 +36,7 @@ final class MerchantQueryPerformanceCardsRelayTests: XCTestCase {
             let name = "online[" + combo.map { $0.0 }.joined(separator: "+") + "]"
             let methods = combo.map { $0.1 }
             try harness.measure(name) { done in
-                self.harness.dao.onlineMerchants(query: nil, userPoint: nil, sortBy: nil,
+                self.harness.dao.onlineMerchants(query: nil, sortBy: nil,
                                                  paymentMethods: methods, denominationType: nil, completion: done)
             }
         }

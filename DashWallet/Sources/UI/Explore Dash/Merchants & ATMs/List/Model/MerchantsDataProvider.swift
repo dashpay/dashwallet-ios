@@ -24,7 +24,7 @@ class AllMerchantsDataProvider: NearbyMerchantsDataProvider {
     /// The result set ignores bounds entirely, and userPoint only picks each merchant's
     /// representative closest location — movement below this threshold can't meaningfully
     /// change the outcome, so it isn't worth a full-catalog refetch.
-    fileprivate static let significantMoveDistance: CLLocationDistance = 500
+    private static let significantMoveDistance: CLLocationDistance = 500
 
     override func items(query: String?, in bounds: ExploreMapBounds?, userPoint: CLLocationCoordinate2D?,
                         with filters: PointOfUseListFilters?,
@@ -48,7 +48,7 @@ class AllMerchantsDataProvider: NearbyMerchantsDataProvider {
         }
     }
 
-    fileprivate static func movedSignificantly(from old: CLLocationCoordinate2D?, to new: CLLocationCoordinate2D?) -> Bool {
+    private static func movedSignificantly(from old: CLLocationCoordinate2D?, to new: CLLocationCoordinate2D?) -> Bool {
         switch (old, new) {
         case (nil, nil):
             return false
@@ -128,33 +128,30 @@ class OnlineMerchantsDataProvider: PointOfUseDataProvider {
                         with filters: PointOfUseListFilters?,
                         completion: @escaping (Swift.Result<[ExplorePointOfUse], Error>) -> Void) {
         let request = beginRequest()
-        // A merchant with stores is listed with the one closest to the user, so a move makes the rows old.
-        if lastQuery == query && !items.isEmpty && lastFilters == filters &&
-            !AllMerchantsDataProvider.movedSignificantly(from: lastUserPoint, to: userPoint) {
+        if lastQuery == query && !items.isEmpty && lastFilters == filters {
             answerFromCache(request: request, completion: completion)
             return
         }
 
-        fetch(by: query, userPoint: userPoint, with: filters, offset: 0) { [weak self] result in
+        // Online rows do not depend on where the user is, so a move never makes them old.
+        fetch(by: query, with: filters, offset: 0) { [weak self] result in
             // Online rows ignore the map, so no bounds are recorded.
-            self?.handleFirstPage(request: request, result: result, query: query, bounds: nil, userPoint: userPoint, filters: filters,
+            self?.handleFirstPage(request: request, result: result, query: query, bounds: nil, userPoint: nil, filters: filters,
                                   completion: completion)
         }
     }
 
     override func nextPage(completion: @escaping (Swift.Result<[ExplorePointOfUse], Error>) -> Void) {
         let request = beginRequest()
-        fetch(by: lastQuery, userPoint: lastUserPoint, with: lastFilters,
-              offset: nextOffset) { [weak self] result in
+        fetch(by: lastQuery, with: lastFilters, offset: nextOffset) { [weak self] result in
             self?.handle(request: request, result: result, appending: true, completion: completion)
         }
     }
 
-    private func fetch(by query: String?, userPoint: CLLocationCoordinate2D?,
-                       with filters: PointOfUseListFilters?, offset: Int,
+    private func fetch(by query: String?, with filters: PointOfUseListFilters?, offset: Int,
                        completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
         dataSource.onlineMerchants(query: query, paymentMethods: filters?.merchantPaymentTypes,
-                                   sortBy: filters?.sortBy, userPoint: userPoint, denominationType: filters?.denominationType, offset: offset) { result in
+                                   sortBy: filters?.sortBy, denominationType: filters?.denominationType, offset: offset) { result in
             completion(result)
         }
     }
