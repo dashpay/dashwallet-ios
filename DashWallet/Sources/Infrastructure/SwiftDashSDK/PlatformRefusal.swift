@@ -271,6 +271,8 @@ extension PlatformRefusal {
                 comment: "Identity update: the network refuses an added key or its limits"), payment?.delivery)
         case PlatformWalletError.shieldedBalanceHeld:
             return NotSentReason.earlierPaymentPending.localizedMessage
+        case PlatformWalletError.unfinishedAssetLocks:
+            return NotSentReason.earlierPaymentUnfinished.localizedMessage
         case PlatformWalletError.publicContactRequestAlreadyDelivered:
             // It says itself what was sent and what was not.
             return String(

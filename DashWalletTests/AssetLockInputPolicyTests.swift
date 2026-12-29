@@ -555,8 +555,7 @@ final class SpendFailureProofTests: XCTestCase {
     /// A not-sent refusal another payment may have caused proves nothing: that payment may be this one.
     func testANotSentRefusalAnotherPaymentMayCauseProvesNothing() {
         for blocked in [PlatformWalletError.shieldedTipPending("pending", payment: notSent),
-                        .shieldedBalanceHeld("held", payment: notSent),
-                        .unfinishedAssetLocks(outPoints: ["aa:0"], payment: notSent)] {
+                        .shieldedBalanceHeld("held", payment: notSent)] {
             XCTAssertTrue(blocked.mayBeBlockedByAnotherPayment)
             XCTAssertFalse(SpendFailureProof.sentNothing(blocked, afterSpendCall: true))
             XCTAssertTrue(SpendFailureProof.sentNothing(blocked, afterSpendCall: false), "before the call nothing was sent")

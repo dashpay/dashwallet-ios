@@ -20,10 +20,12 @@ enum PlatformWalletError: Error {
     case assetLockTooManyInputs
     case assetLockFeeAboveCeiling(feeDuffs: UInt64, maxFeeDuffs: UInt64, payment: PlatformPaymentClass? = nil)
     case unknown(String, payment: PlatformPaymentClass? = nil)
+    case unfinishedAssetLocks(outPoints: [String], payment: PlatformPaymentClass? = nil)
 
     var payment: PlatformPaymentClass? {
         switch self {
-        case .assetLockFeeAboveCeiling(_, _, let payment), .unknown(_, let payment): return payment
+        case .assetLockFeeAboveCeiling(_, _, let payment), .unknown(_, let payment),
+             .unfinishedAssetLocks(_, let payment): return payment
         default: return nil
         }
     }
@@ -42,6 +44,11 @@ enum PlatformRecipientPolicy {
 }
 enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent, lockHeld }
 struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
+/// The SDK's outpoint value, as text only.
+struct AssetLockBuiltOutPoint: Equatable {
+    let outPointHex: String
+    init?(outPointHex: String) { self.outPointHex = outPointHex }
+}
 
 /// The block reading `SpendFailureProof` consults (PlatformPaymentBlocking.swift, not copied: it names every SDK
 /// case); these fixtures carry no refusal another payment causes.

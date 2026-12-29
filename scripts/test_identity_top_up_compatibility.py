@@ -28,6 +28,9 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
     tests.mkdir(parents=True)
     policy = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockInputPolicy.swift"
     (source / policy.name).write_text(policy.read_text().replace("import SwiftDashSDK\n", ""))
+    # Its reading of a refusal beside an earlier unfinished lock.
+    refusal = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/UnfinishedLocks/UnfinishedLocksRefusal.swift"
+    (source / refusal.name).write_text(refusal.read_text().replace("import SwiftDashSDK\n", ""))
     # The completion event and the in-flight registry the top-up posts to are production code too.
     for name in ("IdentityTopUpDidComplete.swift", "IdentityTopUpsInFlight.swift"):
         event = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity" / name

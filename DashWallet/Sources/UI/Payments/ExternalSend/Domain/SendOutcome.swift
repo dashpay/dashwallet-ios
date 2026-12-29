@@ -264,7 +264,8 @@ enum SendOutcome {
     /// case (a Retry could fund a second lock). Not sent never left and can never execute, and Retry starts a new
     /// attempt from Send (AC-19), so it is not sent, with the words of its case, unless another payment may block it
     /// (`PlatformWalletError.mayBeBlockedByAnotherPayment`): that payment may be this same one and may still pay the recipient, so it is
-    /// in progress (ADR-0040: doubt is `inFlight`). An unclassified error (`nil`) proves nothing (`SpendFailureProof`):
+    /// in progress (ADR-0040: doubt is `inFlight`). A refusal beside an earlier unfinished asset lock is not sent in
+    /// either class: it names the earlier lock (`UnfinishedLocksRefusal`). An unclassified error (`nil`) proves nothing (`SpendFailureProof`):
     /// in progress, whatever its case.
     private static func outcome(for error: PlatformWalletError) -> SendOutcome {
         // The one proof every screen reads (`SpendFailureProof`): only Rust's not-sent class, and not a refusal another
@@ -304,6 +305,9 @@ enum SendOutcome {
         // The SDK documents it as definitively not executed, with any note reservations released and retry safe.
         case .shieldedBroadcastFailed:
             return .notSent(.failed)
+        // An earlier top-up of the same identity is unfinished: refused before anything was built.
+        case .unfinishedAssetLocks:
+            return .notSent(.earlierPaymentUnfinished)
         // In progress when unclassified: the wallet classes a nonce mismatch maybe sent.
         case .addressNonceMismatch:
             return .inFlight
@@ -337,8 +341,7 @@ enum SendOutcome {
              .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
              .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
              .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged, .keyExchangeRequestsUsedUp,
-             .contactInfoNotFullyReadable, .shieldedBalanceHeld, .publicContactRequestAlreadyDelivered,
-             .unfinishedAssetLocks:
+             .contactInfoNotFullyReadable, .shieldedBalanceHeld, .publicContactRequestAlreadyDelivered:
             return .inFlight
         }
     }
@@ -452,6 +455,9 @@ enum NotSentReason: Equatable {
     case offline
     case rejected
     case earlierPaymentPending
+    /// An earlier asset lock for the same purpose is unfinished (`UnfinishedLocksRefusal`), so the payment was
+    /// refused before anything was built. Waiting does not lift it: the earlier payment has to be finished.
+    case earlierPaymentUnfinished
     case signingKeyUnavailable
     case identityNotFound
     case belowMinimum
@@ -482,6 +488,7 @@ enum NotSentReason: Equatable {
         case .offline: return "offline"
         case .rejected: return "rejected"
         case .earlierPaymentPending: return "earlierPaymentPending"
+        case .earlierPaymentUnfinished: return "earlierPaymentUnfinished"
         case .signingKeyUnavailable: return "signingKeyUnavailable"
         case .identityNotFound: return "identityNotFound"
         case .belowMinimum: return "belowMinimum"
@@ -510,6 +517,10 @@ enum NotSentReason: Equatable {
             return String(
                 localized: "An earlier payment is still being processed. Try again in a moment.",
                 comment: "Send › Send failed sheet: message when an earlier payment blocks this one.")
+        case .earlierPaymentUnfinished:
+            return String(
+                localized: "An earlier payment for the same is unfinished, so this one was not sent. You can finish it from your transaction history.",
+                comment: "Send › Send failed sheet, identity top-up and username registration: message when an earlier top-up or registration payment from Core was paid but did not finish, so the wallet refused to pay a second time. 'finish it' = finish the earlier payment.")
         case .signingKeyUnavailable:
             return String(
                 localized: "The signing key is unavailable. Your funds were not sent.",

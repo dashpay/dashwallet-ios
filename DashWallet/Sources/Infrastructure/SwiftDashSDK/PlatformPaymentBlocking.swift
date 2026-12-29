@@ -45,7 +45,7 @@ extension PlatformWalletError {
              // The account's other notes are held by a Shielded payment that is not settled (dashpay/platform#7975).
              .shieldedBalanceHeld,
              // An earlier asset lock for the same purpose is unfinished (dashpay/platform#7984): a new one could pay
-             // twice.
+             // twice. This payment itself sent nothing (`SpendFailureProof`).
              .unfinishedAssetLocks:
             return .named
         case .walletOperation, .unknown:

@@ -25,7 +25,7 @@ final class SendOutcomeRouterTests: XCTestCase {
     private let router = SendOutcomeRouter()
 
     private let allReasons: [NotSentReason] = [
-        .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .belowMinimum,
+        .offline, .rejected, .earlierPaymentPending, .earlierPaymentUnfinished, .signingKeyUnavailable, .belowMinimum,
         .platformRecipient(.retired), .platformRecipient(.notActiveYet), .platformRecipient(.versionUnknown), .failed
     ]
 

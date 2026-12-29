@@ -338,6 +338,24 @@ private extension IdentityTopUpViewModel {
         }
     }
 
+    /// A top-up refused beside an earlier unfinished one sent nothing, whatever
+    /// class the SDK gives it, so every source stays open.
+    func testATopUpRefusedBesideAnUnfinishedOneLeavesTheSourcesOpen() async {
+        for delivery in [PlatformPaymentDelivery.notSent, .lockHeld] {
+            host.wallet = ManagedPlatformWallet()
+            host.wallet!.fundingFailure = PlatformWalletError.unfinishedAssetLocks(
+                outPoints: ["aa:0"], payment: .init(delivery: delivery))
+            let model = IdentityTopUpViewModel()
+            let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .transparent)
+            XCTAssertNil(result)
+            XCTAssertNotNil(model.errorMessage)
+            XCTAssertNotEqual(model.errorMessage, PossibleSendText.message)
+            XCTAssertTrue(model.failureSentNothing, "\(delivery)")
+            XCTAssertFalse(model.submittedUnconfirmed, "\(delivery)")
+            XCTAssertTrue(model.canTopUp, "\(delivery)")
+        }
+    }
+
     /// The input limit's advice to combine coins and try again only after a
     /// proven no-send.
     func testAnInputLimitRefusalThatMayHaveSentDoesNotAdviseTryingAgain() async {
