@@ -55,8 +55,7 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
 
     func testZeroDocumentsIsNoProfileWithNoAddressAndNoOtherField() {
         XCTAssertEqual(decode(response([])),
-                       .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: false,
-                                                               hasOtherFields: false)))
+                       .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: false)))
     }
 
     func testAValidShieldedAddressIsReadAsItsBytes() {
@@ -64,7 +63,7 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
                                 "shieldedAddress": Self.validShieldedBytes.base64EncodedString()])
         XCTAssertEqual(decode(response([document])),
                        .success(ProfileShieldedAddressDocument(shieldedAddress: Self.validShieldedBytes,
-                                                               profileExists: true, hasOtherFields: true)))
+                                                               profileExists: true)))
     }
 
     func testAShieldedAddressAsAnArrayOfNumbersIsReadToo() {
@@ -83,7 +82,6 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         for document in [short, identityKey] {
             XCTAssertEqual(decode(response([document])),
                            .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: true,
-                                                                   hasOtherFields: true,
                                                                    holdsUnreadableAddress: true)))
         }
         let absent = profile(["displayName": "Alice"])
@@ -91,8 +89,7 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         for emptyValue: Any in ["", [NSNumber]()] {
             let empty = profile(["displayName": "Alice", "shieldedAddress": emptyValue])
             XCTAssertEqual(decode(response([empty])),
-                           .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: true,
-                                                                   hasOtherFields: true)),
+                           .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: true)),
                            "an empty value is no value, not an unreadable address")
         }
     }
@@ -114,32 +111,6 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
     func testAShieldedFieldOfAnUnexpectedShapeIsAFailedReadNeverNone() {
         let document = profile(["displayName": "Alice", "shieldedAddress": 42])
         XCTAssertEqual(decode(response([document])), .failure(.malformedAnswer))
-    }
-
-    func testOnlyTheShieldedFieldSetHasNoOtherFields() {
-        let document = profile(["shieldedAddress": Self.validShieldedBytes.base64EncodedString()])
-        XCTAssertFalse(try decode(response([document])).get().hasOtherFields)
-        XCTAssertTrue(try decode(response([document])).get().profileExists)
-    }
-
-    func testAnEmptyDisplayNameAndAnAvatarCountAsOtherFields() {
-        let document = profile(["displayName": "", "avatarUrl": "https://example.org/a.png",
-                                "shieldedAddress": Self.validShieldedBytes.base64EncodedString()])
-        XCTAssertTrue(try decode(response([document])).get().hasOtherFields)
-    }
-
-    func testEachOtherProfileFieldCountsAndANullDoesNot() {
-        let fields = ["displayName", "publicMessage", "avatarUrl", "avatarHash", "avatarFingerprint",
-                      "corePaymentAddress", "platformPaymentAddress", "postQuantumPlatformPaymentAddress"]
-        // Every non-shielded property of DashPay v1–v4's profile; a new one must be added here and to the reader.
-        XCTAssertEqual(Set(ProfileShieldedAddressReader.otherFieldNames), Set(fields))
-        for field in fields {
-            let document = profile([field: "AQID"])
-            XCTAssertTrue(try decode(response([document])).get().hasOtherFields, field)
-        }
-        let nulls = profile(["displayName": NSNull(),
-                             "shieldedAddress": Self.validShieldedBytes.base64EncodedString()])
-        XCTAssertFalse(try decode(response([nulls])).get().hasOtherFields)
     }
 
     func testTheProfileQueryAsksForASecondDocumentSoMoreThanOneCanBeSeen() async throws {
@@ -270,10 +241,8 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         ProfileShieldedAddressReader(calls: calls, record: record, clock: clock ?? FakeClock())
     }
 
-    private func named(_ bytes: Data, otherFields: Bool = true) -> [String: Any] {
-        var document = profile(["shieldedAddress": bytes.base64EncodedString()])
-        if otherFields { document["displayName"] = "Alice" }
-        return response([document])
+    private func named(_ bytes: Data) -> [String: Any] {
+        response([profile(["displayName": "Alice", "shieldedAddress": bytes.base64EncodedString()])])
     }
 
     func testADefaultAddressTheWalletCannotNameIsNotReadyBeforeAnyNetworkCall() async {
@@ -318,8 +287,7 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
 
     func testNoProfileIsNotPublishedWithNoProfileAndNoOtherField() async {
         let result = await reader(FakeCalls()).read(scope: scope)
-        XCTAssertEqual(result, .reading(ShieldedAddressReading(address: .none, profileExists: false,
-                                                               hasOtherFields: false)))
+        XCTAssertEqual(result, .reading(ShieldedAddressReading(address: .none, profileExists: false)))
     }
 
     func testTheIdentitysDefaultAddressIsOwn() async {
@@ -327,12 +295,11 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         calls.defaultAddress = .success(Self.validShieldedBytes)
         calls.documents = .success(named(Self.validShieldedBytes))
         let result = await reader(calls).read(scope: scope)
-        XCTAssertEqual(result, .reading(ShieldedAddressReading(address: .own, profileExists: true,
-                                                               hasOtherFields: true)))
+        XCTAssertEqual(result, .reading(ShieldedAddressReading(address: .own, profileExists: true)))
         XCTAssertEqual(calls.calls, ["defaultAddress", "support", "query", "ownership"])
     }
 
-    func testAnotherAddressOfTheIdentitysOwnAccountIsAnotherAddressSoReplaceIsOffered() async {
+    func testAnotherAddressOfTheIdentitysOwnAccountReadsAsAnotherAddress() async {
         // A fresh (diversified) address of the same account, possibly handed to a contact (AC-02, OD-22).
         let calls = FakeCalls()
         calls.defaultAddress = .success(Data(repeating: 1, count: 43))
@@ -340,17 +307,17 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         calls.ownership = .success(true)
         let result = await reader(calls).read(scope: scope)
         XCTAssertEqual(result, .reading(ShieldedAddressReading(address: .other(Self.validShieldedBytes),
-                                                               profileExists: true, hasOtherFields: true,
+                                                               profileExists: true,
                                                                isOwnAccountAddress: true)))
     }
 
     func testAnAddressTheWalletDoesNotOwnIsAnotherAddressWithItsBytes() async {
         let calls = FakeCalls()
-        calls.documents = .success(named(Self.validShieldedBytes, otherFields: false))
+        calls.documents = .success(named(Self.validShieldedBytes))
         calls.ownership = .success(false)
         let result = await reader(calls).read(scope: scope)
         XCTAssertEqual(result, .reading(ShieldedAddressReading(address: .other(Self.validShieldedBytes),
-                                                               profileExists: true, hasOtherFields: false)))
+                                                               profileExists: true)))
     }
 
     func testAnOwnershipCheckWithoutAnAnswerIsNotKnownNeverAnotherAddress() async {
@@ -368,8 +335,7 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         let calls = FakeCalls()
         calls.documents = .success(named(Data(repeating: 7, count: 42)))
         let result = await reader(calls).read(scope: scope)
-        XCTAssertEqual(result, .reading(ShieldedAddressReading(address: .none, profileExists: true,
-                                                               hasOtherFields: true, holdsUnreadableAddress: true)))
+        XCTAssertEqual(result, .reading(ShieldedAddressReading(address: .none, profileExists: true, holdsUnreadableAddress: true)))
         XCTAssertFalse(calls.calls.contains("ownership"))
     }
 

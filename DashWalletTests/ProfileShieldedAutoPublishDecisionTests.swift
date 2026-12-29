@@ -23,8 +23,7 @@ final class ProfileShieldedAutoPublishDecisionTests: XCTestCase {
     /// Every input set so that the table reaches `publish`.
     private func publishable() -> Decision.Inputs {
         Decision.Inputs(scope: scope(), isMarked: false, hasRegisteredUsername: true, isReady: true,
-                        isProfileOpen: false, isAnotherWriteInFlight: false, hasUnconfirmedMark: false,
-                        isReading: false, isRetryNotDue: false, isAttemptUsed: false, isReadBackPending: false)
+                        isAnotherWriteInFlight: false, isReading: false, isRetryNotDue: false, isAttemptUsed: false, isReadBackPending: false)
     }
 
     private func decide(_ change: (inout Decision.Inputs) -> Void) -> Decision.Result {
@@ -67,16 +66,8 @@ final class ProfileShieldedAutoPublishDecisionTests: XCTestCase {
         XCTAssertEqual(decide { $0.isReady = false }, .wait(.notReady))
     }
 
-    func testOpenProfileWaits() {
-        XCTAssertEqual(decide { $0.isProfileOpen = true }, .wait(.profileOpen))
-    }
-
     func testAnotherWriteWaits() {
         XCTAssertEqual(decide { $0.isAnotherWriteInFlight = true }, .wait(.anotherWrite))
-    }
-
-    func testUnconfirmedMarkWaits() {
-        XCTAssertEqual(decide { $0.hasUnconfirmedMark = true }, .wait(.unconfirmedMark))
     }
 
     func testReadInFlightWaits() {
@@ -113,18 +104,16 @@ final class ProfileShieldedAutoPublishDecisionTests: XCTestCase {
 
     func testMarkComesBeforeEveryWait() {
         XCTAssertEqual(decide {
-            $0.isMarked = true; $0.hasRegisteredUsername = false; $0.isReady = false; $0.isProfileOpen = true
-            $0.isAnotherWriteInFlight = true; $0.hasUnconfirmedMark = true; $0.isReading = true
+            $0.isMarked = true; $0.hasRegisteredUsername = false; $0.isReady = false
+            $0.isAnotherWriteInFlight = true; $0.isReading = true
             $0.isRetryNotDue = true; $0.isAttemptUsed = true; $0.isReadBackPending = true
         }, .skip(.marked))
     }
 
     func testWaitsKeepTheTableOrder() {
         XCTAssertEqual(decide { $0.hasRegisteredUsername = false; $0.isReady = false }, .wait(.noUsername))
-        XCTAssertEqual(decide { $0.isReady = false; $0.isProfileOpen = true }, .wait(.notReady))
-        XCTAssertEqual(decide { $0.isProfileOpen = true; $0.isAnotherWriteInFlight = true }, .wait(.profileOpen))
-        XCTAssertEqual(decide { $0.isAnotherWriteInFlight = true; $0.hasUnconfirmedMark = true }, .wait(.anotherWrite))
-        XCTAssertEqual(decide { $0.hasUnconfirmedMark = true; $0.isReading = true }, .wait(.unconfirmedMark))
+        XCTAssertEqual(decide { $0.isReady = false; $0.isAnotherWriteInFlight = true }, .wait(.notReady))
+        XCTAssertEqual(decide { $0.isAnotherWriteInFlight = true; $0.isReading = true }, .wait(.anotherWrite))
         XCTAssertEqual(decide { $0.isReading = true; $0.isRetryNotDue = true }, .wait(.reading))
     }
 
@@ -132,8 +121,8 @@ final class ProfileShieldedAutoPublishDecisionTests: XCTestCase {
         XCTAssertEqual(decide {
             $0.isRetryNotDue = true; $0.isAttemptUsed = true; $0.isReadBackPending = true
         }, .wait(.retryNotDue))
-        XCTAssertEqual(decide { $0.isProfileOpen = true; $0.isAttemptUsed = true; $0.isReadBackPending = true },
-                       .wait(.profileOpen))
+        XCTAssertEqual(decide { $0.isAnotherWriteInFlight = true; $0.isAttemptUsed = true; $0.isReadBackPending = true },
+                       .wait(.anotherWrite))
     }
 
     func testUsedAttemptWithANotReadyIdentityWaitsRatherThanSkips() {
@@ -157,13 +146,11 @@ final class ProfileShieldedAutoPublishDecisionTests: XCTestCase {
         XCTAssertFalse(ProfileShieldedAutoPublishDecision.runsOn(unknown))
     }
 
-    func testTheAdmissionStopsOnTheDevicesMarkTheHoldersMarkAndAWriteOfTheScope() {
+    func testTheAdmissionStopsOnTheDevicesMarkAndAWriteOfTheScope() {
         typealias Admission = ProfileShieldedAutomaticAdmission
         XCTAssertNil(Admission.stop(isMarked: false, storeState: .idle))
-        XCTAssertEqual(Admission.stop(isMarked: false, storeState: .writing(.automatic)), .writing)
-        XCTAssertEqual(Admission.stop(isMarked: false, storeState: .writing(.holder(.publish))), .writing)
-        XCTAssertEqual(Admission.stop(isMarked: false, storeState: .unconfirmed(target: .own)), .unconfirmedMark)
-        for state: ProfileShieldedAddressScopeState in [.idle, .writing(.automatic), .unconfirmed(target: .own)] {
+        XCTAssertEqual(Admission.stop(isMarked: false, storeState: .writing), .writing)
+        for state: ProfileShieldedAddressScopeState in [.idle, .writing] {
             XCTAssertEqual(Admission.stop(isMarked: true, storeState: state), .marked, "\(state)")
         }
     }

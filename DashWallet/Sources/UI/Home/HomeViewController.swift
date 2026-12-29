@@ -175,7 +175,13 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
     }
 
     @objc func profileAction() {
-        let sheet = SDKIdentityProfileSheet { [weak self] in
+        presentProfile(opensTopUp: false)
+    }
+
+    /// My Profile; with `opensTopUp` (the credits banner's Top Up), its Top Up is asked for once My Profile is on
+    /// screen and opens as soon as the identity is loaded.
+    private func presentProfile(opensTopUp: Bool) {
+        let profile = Self.profileSheet(opensTopUp: opensTopUp) { [weak self] in
             // SDKIdentityProfileSheet dismisses before invoking this callback.
             guard let self else { return }
             let controller = RootEditProfileViewController()
@@ -184,8 +190,17 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
             navigation.modalPresentationStyle = .fullScreen
             self.present(navigation, animated: true, completion: nil)
         }
-        let hosting = UIHostingController(rootView: sheet)
-        present(hosting, animated: true, completion: nil)
+        present(UIHostingController(rootView: profile.sheet), animated: true, completion: profile.onPresented)
+    }
+
+    /// My Profile, and what to run once its presentation has ended: with `opensTopUp`, one Top Up request to it. A
+    /// sheet asked for while My Profile is still being presented would be dropped.
+    static func profileSheet(opensTopUp: Bool, onEditTapped: @escaping () -> Void)
+        -> (sheet: SDKIdentityProfileSheet, onPresented: () -> Void) {
+        let topUpRequests = PassthroughSubject<Void, Never>()
+        var sheet = SDKIdentityProfileSheet(onEditTapped: onEditTapped)
+        sheet.topUpRequests = topUpRequests.eraseToAnyPublisher()
+        return (sheet, { if opensTopUp { topUpRequests.send() } })
     }
     #endif
 
@@ -569,6 +584,11 @@ extension HomeViewController: HomeViewDelegate {
 
     func homeViewEditProfile() {
         profileAction()
+    }
+
+    func homeViewTopUpIdentityCredits() {
+        DWLogger.log("PROFILE-SHIELDED topUp requested from=home")
+        presentProfile(opensTopUp: true)
     }
 
     func homeViewShowNotifications() {

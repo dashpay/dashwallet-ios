@@ -24,7 +24,7 @@ final class EditProfileSaveGateTests: XCTestCase {
     }
 
     private func reading(_ address: ShieldedAddressReading.Address) -> ShieldedAddressReading {
-        ShieldedAddressReading(address: address, profileExists: true, hasOtherFields: true)
+        ShieldedAddressReading(address: address, profileExists: true)
     }
 
     private func coordinator(authorizer: FakeAuthorizer? = nil) -> DWProfileUpdateCoordinator {
@@ -88,7 +88,7 @@ final class EditProfileSaveGateTests: XCTestCase {
         }
     }
 
-    func testAShieldedChangeWhileTheSaveRunsIsRefusedBeforeItsPIN() async {
+    func testAnAutomaticWriteWhileTheSaveRunsIsNotSent() async {
         let writer = FakeWriter()
         writer.holdWrites = true
         let walletId = walletId, identity = identity
@@ -98,18 +98,16 @@ final class EditProfileSaveGateTests: XCTestCase {
                                                   isMain: true),
             ])
         })
-        let storeAuthorizer = FakeAuthorizer()
-        let store = ProfileShieldedAddressStore(reader: ProfileShieldedAddressStoreTests.FakeReader(),
-                                                authorizer: storeAuthorizer, writer: sut)
+        let reader = ProfileShieldedAddressStoreTests.FakeReader()
+        reader.fallback = .reading(reading(.none))
+        let store = ProfileShieldedAddressStore(reader: reader, writer: sut)
         store.setScope(scope)
         let save = Task { try await sut.updateProfile(displayName: "Alice", publicMessage: nil, avatarUrl: nil,
                                                       avatarBytes: nil) }
         await Task.yield()
-        let execution = await store.execute(ProfileShieldedAddressIntent(action: .publish, scope: scope,
-                                                                         decided: reading(.none)))
-        XCTAssertEqual(execution.outcome, .notSent(.anotherWriteInFlight))
-        XCTAssertNil(execution.read)
-        XCTAssertEqual(storeAuthorizer.prompts, 0)
+        let outcome = await store.executeAutomatic(scope: scope, admit: { nil })
+        XCTAssertEqual(outcome, .notSent(.anotherWriteInFlight))
+        XCTAssertEqual(store.state, .idle)
         while writer.heldCount == 0 { await Task.yield() }
         writer.release()
         _ = try? await save.value
@@ -201,33 +199,26 @@ final class EditProfileSaveGateTests: XCTestCase {
 
     // MARK: - What counts as being written
 
-    func testTheStoresChangeCountsUntilItsReadBackEnded() async {
+    func testTheAutomaticWriteCountsUntilItsReadBackEnded() async {
         let reader = HeldReader()
-        let store = ProfileShieldedAddressStore(reader: reader, authorizer: FakeAuthorizer(), writer: RecordingWriter())
-        let coordinator = coordinator()
-        let isWriting = EditProfileSaveGate.writingSource(coordinator: coordinator, store: store,
-                                                          isPublishing: { false })
+        let store = ProfileShieldedAddressStore(reader: reader, writer: RecordingWriter())
+        let writing = EditProfileSaveGate.writingSource(coordinator: coordinator(), store: store,
+                                                        isPublishing: { false })
         store.setScope(scope)
-        XCTAssertEqual(isWriting(), .none)
-
-        let running = Task {
-            await store.execute(ProfileShieldedAddressIntent(action: .publish, scope: self.scope,
-                                                             decided: self.reading(.none)))
-        }
+        let running = Task { await store.executeAutomatic(scope: self.scope, admit: { nil }) }
         await settle()
         reader.answer(.reading(reading(.none)))
         await settle()
         XCTAssertEqual(reader.pending, 1, "the read back did not start")
-        XCTAssertEqual(isWriting(), .holder, "Save passed while the section still says «Writing…»")
-
+        XCTAssertEqual(writing(), .automatic, "Save passed while the automatic write was still being read back")
         reader.answer(.reading(reading(.own)))
         _ = await running.value
-        XCTAssertEqual(isWriting(), .none)
+        XCTAssertEqual(writing(), .none)
     }
 
     func testTheCoordinatorsSlotCounts() throws {
         let coordinator = coordinator()
-        let store = ProfileShieldedAddressStore(reader: HeldReader(), authorizer: FakeAuthorizer(),
+        let store = ProfileShieldedAddressStore(reader: HeldReader(),
                                                 writer: RecordingWriter())
         let isWriting = EditProfileSaveGate.writingSource(coordinator: coordinator, store: store,
                                                           isPublishing: { false })
@@ -366,7 +357,7 @@ final class EditProfileSaveGateTests: XCTestCase {
     }
 
     func testAPendingSaveRefusesASecondSave() {
-        let store = ProfileShieldedAddressStore(reader: HeldReader(), authorizer: FakeAuthorizer(),
+        let store = ProfileShieldedAddressStore(reader: HeldReader(),
                                                 writer: RecordingWriter())
         let coordinator = coordinator()
         let writing = EditProfileSaveGate.writingSource(coordinator: coordinator, store: store,
@@ -389,7 +380,7 @@ final class EditProfileSaveGateTests: XCTestCase {
 
     func testTheStoresAutomaticWriteAndTheAutoPublishersAttemptCountAsAutomatic() async {
         let reader = HeldReader()
-        let store = ProfileShieldedAddressStore(reader: reader, authorizer: FakeAuthorizer(), writer: RecordingWriter())
+        let store = ProfileShieldedAddressStore(reader: reader, writer: RecordingWriter())
         let coordinator = coordinator()
         var publishing = true
         let writing = EditProfileSaveGate.writingSource(coordinator: coordinator, store: store,
@@ -398,7 +389,7 @@ final class EditProfileSaveGateTests: XCTestCase {
         XCTAssertEqual(writing(), .automatic, "the attempt's fresh read runs before the store holds the write")
         publishing = false
         XCTAssertEqual(writing(), .none)
-        XCTAssertTrue(store.beginWriting(scope: scope, kind: .automatic))
+        XCTAssertTrue(store.beginWriting(scope: scope))
         XCTAssertEqual(writing(), .automatic)
     }
 }

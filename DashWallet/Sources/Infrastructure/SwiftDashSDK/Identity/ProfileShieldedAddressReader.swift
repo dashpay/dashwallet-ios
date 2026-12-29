@@ -12,11 +12,10 @@ import Foundation
 import SwiftDashSDK
 
 /// The facts one profile document gives: the shielded address it names (only bytes the SDK reads as a
-/// shielded address), whether there is a profile, and whether it holds any other field.
+/// shielded address) and whether there is a profile.
 struct ProfileShieldedAddressDocument: Equatable {
     let shieldedAddress: Data?
     let profileExists: Bool
-    let hasOtherFields: Bool
     /// The shielded-address field holds bytes that are not an address of the network.
     var holdsUnreadableAddress = false
 }
@@ -80,7 +79,7 @@ final class ProfileShieldedAddressReader {
         self.clock = clock ?? SystemProfileShieldedAddressClock()
     }
 
-    /// The default address of the scope's Identity Shielded, the one Publish and Replace write; nil when the
+    /// The default address of the scope's Identity Shielded, the one the automatic publish writes; nil when the
     /// wallet cannot name it now.
     func defaultAddress(scope: IdentityShieldedScope) -> Data? {
         try? calls.defaultAddress(scope: scope)
@@ -91,6 +90,15 @@ final class ProfileShieldedAddressReader {
     }
 
     func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult {
+        await readStamped(scope: scope).result
+    }
+
+    /// `read(scope:)` with the publish record's ticket of the scope the result is current for: the scope's ticket
+    /// after this read's own recording when nothing moved it since the read started, otherwise, or when the read
+    /// records nothing, the ticket at its start. A current ticket that differs means the scope's record changed
+    /// since the result.
+    func readStamped(scope: IdentityShieldedScope) async
+        -> (result: ProfileShieldedAddressReadResult, ticket: ProfileShieldedAddressPublishRecord.Ticket?) {
         let started = clock.now
         // Taken before the read's first await: a wipe while it runs leaves its reading unrecorded.
         let ticket = record.ticket(scope)
@@ -101,11 +109,10 @@ final class ProfileShieldedAddressReader {
         switch outcome {
         case .answered(let result):
             DWLogger.log("PROFILE-SHIELDED read answered kind=\(Self.kind(result)) elapsed=\(elapsed)s")
-            recordReading(result, scope: scope, since: ticket)
-            return result
+            return (result, recordReading(result, scope: scope, since: ticket))
         case .failed(let kind):
             DWLogger.log("PROFILE-SHIELDED read failed kind=\(kind) elapsed=\(elapsed)s")
-            return .notKnown
+            return (.notKnown, ticket)
         }
     }
 
@@ -114,31 +121,27 @@ final class ProfileShieldedAddressReader {
     /// Every reading that ends the automatic publish (the own address, another, or a value that is not an address of
     /// the network) records the mark and ends the credits message. The own address → published; another, or a value
     /// that is not an address of the network → not published; none → not published. A result that proves nothing
-    /// records nothing, and nothing is recorded once the wallet was wiped since `ticket`.
+    /// records nothing, and nothing is recorded once the wallet was wiped since `ticket`. Returns the ticket the
+    /// result is current for (`readStamped`).
     private func recordReading(_ result: ProfileShieldedAddressReadResult, scope: IdentityShieldedScope,
-                               since ticket: ProfileShieldedAddressPublishRecord.Ticket) {
+                               since ticket: ProfileShieldedAddressPublishRecord.Ticket)
+        -> ProfileShieldedAddressPublishRecord.Ticket {
         switch result {
         case .reading(let reading):
-            switch reading.address {
-            case .own:
-                record.recordMark(scope, since: ticket)
-                record.setLastKnownState(.published, scope: scope, since: ticket)
-                // Published: the credits message no longer applies.
-                record.clearCreditsMessage(scope, since: ticket)
-            case .other:
-                record.recordMark(scope, since: ticket)
-                record.setLastKnownState(.notPublished, scope: scope, since: ticket)
-                // Another address is never replaced automatically: the credits message no longer applies.
-                record.clearCreditsMessage(scope, since: ticket)
-            case .none:
-                if reading.holdsUnreadableAddress {
-                    record.recordMark(scope, since: ticket)
-                    record.clearCreditsMessage(scope, since: ticket)
-                }
-                record.setLastKnownState(.notPublished, scope: scope, since: ticket)
-            }
+            let recorded = Self.recorded(reading)
+            // A mark ends the credits message: published, or another address that is never replaced automatically.
+            return record.recordReading(recorded.state, marks: recorded.marks, scope: scope, since: ticket)
         case .unsupported, .notReady, .notKnown:
-            break
+            return ticket
+        }
+    }
+
+    /// What a reading records: its last known state, and whether it ends the automatic publish (the mark).
+    private static func recorded(_ reading: ShieldedAddressReading) -> (state: ProfileShieldedAddressPublishState, marks: Bool) {
+        switch reading.address {
+        case .own: (.published, true)
+        case .other: (.notPublished, true)
+        case .none: (.notPublished, reading.holdsUnreadableAddress)
         }
     }
 
@@ -211,7 +214,6 @@ final class ProfileShieldedAddressReader {
         }
         guard let named = document.shieldedAddress else {
             return .answered(.reading(ShieldedAddressReading(address: .none, profileExists: document.profileExists,
-                                                             hasOtherFields: document.hasOtherFields,
                                                              holdsUnreadableAddress: document.holdsUnreadableAddress)))
         }
         let isOwn: Bool?
@@ -223,14 +225,13 @@ final class ProfileShieldedAddressReader {
         let address: ShieldedAddressReading.Address
         switch isOwn {
         // Only the account's default address is the identity's published one (AC-02); another address of its own
-        // account — a fresh one, possibly handed to a contact — reads as another address, so Replace is offered.
+        // account — a fresh one, possibly handed to a contact — reads as another address, never replaced automatically.
         case .some(true): address = named == defaultAddress ? .own : .other(named)
         case .some(false): address = .other(named)
         case .none: return .failed("ownership unknown")
         }
         let ownAccount = isOwn == true && named != defaultAddress
         return .answered(.reading(ShieldedAddressReading(address: address, profileExists: document.profileExists,
-                                                         hasOtherFields: document.hasOtherFields,
                                                          isOwnAccountAddress: ownAccount)))
     }
 
@@ -258,18 +259,12 @@ final class ProfileShieldedAddressReader {
         }
     }
 
-    /// The profile's fields other than the shielded address, as every DashPay contract version names them (v4
-    /// adds `postQuantumPlatformPaymentAddress`, a property of its own in the document).
-    nonisolated static let otherFieldNames = [
-        "displayName", "publicMessage", "avatarUrl", "avatarHash", "avatarFingerprint", "corePaymentAddress",
-        "platformPaymentAddress", "postQuantumPlatformPaymentAddress",
-    ]
     nonisolated static let shieldedFieldName = "shieldedAddress"
 
     /// Decodes a `documentList` answer for the `profile` type queried by `$ownerId`. No documents array, more
     /// than one profile, or a shielded field that is neither base64 text nor an array of bytes is a failed
     /// read. Bytes the SDK does not read as a shielded address of `network` are no address, as the SDK's own
-    /// profile reading treats them. Any other field that is set, even to an empty text, counts.
+    /// profile reading treats them.
     nonisolated static func decode(
         response: [String: Any], network: Network
     ) -> Result<ProfileShieldedAddressDocument, ProfileShieldedAddressReadFailure> {
@@ -277,12 +272,7 @@ final class ProfileShieldedAddressReader {
             return .failure(.malformedAnswer)
         }
         guard let document = documents.first else {
-            return .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: false,
-                                                           hasOtherFields: false))
-        }
-        let hasOtherFields = otherFieldNames.contains { name in
-            guard let value = document[name] else { return false }
-            return !(value is NSNull)
+            return .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: false))
         }
         let bytes: Data?
         switch document[shieldedFieldName] {
@@ -304,7 +294,6 @@ final class ProfileShieldedAddressReader {
             DashPayProfile.paymentAddressString(kind: .shielded, bytes: $0, network: network) == nil ? nil : $0
         }
         return .success(ProfileShieldedAddressDocument(shieldedAddress: address, profileExists: true,
-                                                       hasOtherFields: hasOtherFields,
                                                        holdsUnreadableAddress: value != nil && address == nil))
     }
 

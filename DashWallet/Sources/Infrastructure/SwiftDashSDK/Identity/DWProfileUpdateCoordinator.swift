@@ -155,7 +155,7 @@ final class DWProfileUpdateCoordinator: ObservableObject, DWShieldedAddressProfi
     private let host: @MainActor () -> ProfileWriteHost
 
     /// The one profile write slot. A side holds it from the start of its write — an Edit Profile save from
-    /// `updateProfile`'s first line, the section's confirmed change from before its PIN — until the write ended
+    /// `updateProfile`'s first line, the automatic publish from just before its write — until the write ended
     /// on every path; the other side is refused before it asks anything or signs anything (OD-34).
     @Published private(set) var reservation: ProfileWriteReservation? {
         didSet {
@@ -477,7 +477,7 @@ final class DWProfileUpdateCoordinator: ObservableObject, DWShieldedAddressProfi
     }
 
     /// Sets or removes the profile's shielded address; every other field keeps its value (`.keep`). Does not
-    /// authorize: the caller has, holding `reservation`. The verb comes from `profileExists`, which the caller
+    /// authorize: its one caller, the automatic publish, signs without a PIN, holding `reservation`. The verb comes from `profileExists`, which the caller
     /// read right before, and never flips: a profile that turns out to exist was not seen, so it is not
     /// updated. Throws the SDK's own error, or a coordinator error before anything is signed.
     @discardableResult

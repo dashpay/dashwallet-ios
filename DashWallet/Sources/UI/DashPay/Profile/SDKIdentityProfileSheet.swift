@@ -69,6 +69,11 @@ struct SDKIdentityProfileSheet: View {
     var snapshotProvider: () -> DWCurrentUserIdentityInfo.Snapshot = {
         DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
     }
+    /// Asks for Top Up: Home's credits banner routes its Top Up here, sent once My Profile is on screen.
+    var topUpRequests: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
+    /// A Top Up asked for while the identity was loading, opened once it is loaded. It lives only while that load
+    /// runs: a load that ends with no identity or times out, or a wallet or network switch, drops it.
+    @State private var topUpRequested = false
 
     var body: some View {
         DashUIKit.BottomSheet(
@@ -80,7 +85,7 @@ struct SDKIdentityProfileSheet: View {
                     header
                     ProtocolCompatibilityBanner(controller: SwiftDashSDKHost.shared.protocolCompatibility)
                     #if DASHPAY
-                    ProfileShieldedAddressCreditsBanner(model: .live())
+                    ProfileShieldedAddressCreditsBanner(model: .live(), onTopUp: openTopUp)
                     #endif
                     Divider()
                     infoSection
@@ -112,7 +117,7 @@ struct SDKIdentityProfileSheet: View {
                     if hasIdentity && showsShieldedAddress {
                         Divider()
                         ProfileShieldedAddressSection(state: shieldedAddress.display,
-                                                      onAction: shieldedAddress.handle)
+                                                      onCheckAgain: shieldedAddress.checkAgain)
                     }
                     // Edit Profile gated on hasIdentity: the editor's
                     // Save path resolves the identity via the SDK
@@ -152,6 +157,7 @@ struct SDKIdentityProfileSheet: View {
                                             topUp: showingTopUp) else { return }
                 shieldedAddress.onDisappear()
             }
+            .onReceive(topUpRequests) { openTopUp() }
             .onReceive(PlatformAddressSyncCoordinator.shared.identityShielded.$state) { state in
                 identityShieldedState = state
                 updateShieldedAddressVisibility()
@@ -166,6 +172,11 @@ struct SDKIdentityProfileSheet: View {
                     reloadIdentitySnapshot()
                 }
                 identityLoadTimedOut = identityIsLoading
+                if identityLoadTimedOut, topUpRequested {
+                    // A Top Up request waits only while this load runs: it does not open later unasked.
+                    DWLogger.log("PROFILE-SHIELDED topUp dropped reason=identityLoadTimedOut")
+                    topUpRequested = false
+                }
             }
             .task(id: BalanceRefreshRequest(context: balanceRefreshContext, attempt: balanceRefreshAttempt)) {
                 guard balanceRefreshContext != nil else { return }
@@ -220,6 +231,8 @@ struct SDKIdentityProfileSheet: View {
     }
 
     private func restartIdentityLoading() {
+        // A Top Up asked for the identity before the switch is not opened for the one after it.
+        topUpRequested = false
         identityLoadTimedOut = false
         identityLoadAttempt += 1
         DWCurrentUserIdentityInfo.shared.retryNameRefresh()
@@ -248,6 +261,29 @@ struct SDKIdentityProfileSheet: View {
         pendingContestedName = snapshot.pendingContestedName
         pendingVotingEndTime = snapshot.pendingVotingEndTime
         avatarURL = snapshot.avatarURL
+        // Top Up needs the identity's id: a request waits until it is loaded.
+        if topUpRequested, identityIdData != nil {
+            topUpRequested = false
+            openTopUp()
+        } else if topUpRequested, !identityIsLoading {
+            // Loading ended with no identity: the request ends with it, so no Top Up opens later unasked.
+            DWLogger.log("PROFILE-SHIELDED topUp dropped reason=noIdentity")
+            topUpRequested = false
+        }
+    }
+
+    /// The existing Top Up of the identity's credits, also from the credits banner. While the identity loads the
+    /// request waits and Top Up opens once it is loaded.
+    private func openTopUp() {
+        guard identityIdData != nil else {
+            // Top Up needs the identity's id: while it loads the request waits; with none loaded there is nothing to top up.
+            let waits = identityIsLoading && !identityLoadTimedOut
+            DWLogger.log("PROFILE-SHIELDED topUp \(waits ? "waits reason=identityLoading" : "skipped reason=noIdentity")")
+            topUpRequested = waits
+            return
+        }
+        DWLogger.log("PROFILE-SHIELDED topUp opened")
+        showingTopUp = true
     }
 
     /// Whether one of My Profile's own covers or sheets is shown over it (My Profile stays open beneath).

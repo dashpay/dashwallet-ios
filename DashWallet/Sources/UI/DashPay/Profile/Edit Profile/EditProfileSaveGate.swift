@@ -7,8 +7,7 @@
 //  before the credit gate, so the holder is told and the editor keeps its
 //  input. An automatic publish of the shielded address is waited for, up
 //  to 30 seconds. The save itself takes the profile coordinator's one write
-//  slot when it starts; a shielded-address change cannot start meanwhile,
-//  because My Profile is dismissed before the editor opens.
+//  slot when it starts; the automatic publish waits while it is pending.
 //
 
 import UIKit
@@ -35,7 +34,7 @@ enum EditProfileSaveGate {
     /// Which profile write a Save meets.
     enum Writing: Equatable {
         case none
-        /// The holder's own change, or another save: the Save is refused at once.
+        /// Another save or profile write of the coordinator: the Save is refused at once.
         case holder
         /// The app's automatic publish: the Save waits for it.
         case automatic
@@ -138,16 +137,15 @@ enum EditProfileSaveGate {
     }
 
     /// Which write a Save meets: the store's automatic write or the auto-publisher's attempt (whose fresh read
-    /// runs before the store holds the write) is automatic; the store's change for the holder until its read back
-    /// ended, another coordinator write or another save still pending is the holder's.
+    /// runs before the store holds the write) is automatic; another coordinator write or another save still
+    /// pending is the holder's.
     @MainActor
     static func writingSource(coordinator: DWProfileUpdateCoordinator, store: ProfileShieldedAddressStore,
                               isPublishing: @escaping @MainActor () -> Bool) -> @MainActor () -> Writing {
         { [weak coordinator, weak store] in
             switch store?.state {
-            case .some(.writing(_, .automatic)): return .automatic
-            case .some(.writing(_, .holder)): return .holder
-            case .some(.idle), .some(.unconfirmed), .none: break
+            case .some(.writing): return .automatic
+            case .some(.idle), .none: break
             }
             if isPublishing() { return .automatic }
             return coordinator?.isWriting == true || coordinator?.savePending == true ? .holder : .none

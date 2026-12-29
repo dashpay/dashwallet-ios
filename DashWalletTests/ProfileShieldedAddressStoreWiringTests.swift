@@ -6,7 +6,6 @@ import XCTest
 @MainActor
 final class ProfileShieldedAddressStoreWiringTests: XCTestCase {
     typealias FakeReader = ProfileShieldedAddressStoreTests.FakeReader
-    typealias FakeAuthorizer = ProfileShieldedAddressStoreTests.FakeAuthorizer
     typealias RecordingWriter = ProfileShieldedAddressStoreTests.RecordingWriter
 
     @MainActor
@@ -23,8 +22,7 @@ final class ProfileShieldedAddressStoreWiringTests: XCTestCase {
     private let managerB = Manager()
     private let walletId = Data(repeating: 7, count: 32)
     private let writer = RecordingWriter()
-    private lazy var store = ProfileShieldedAddressStore(reader: FakeReader(), authorizer: FakeAuthorizer(),
-                                                         writer: writer)
+    private lazy var store = ProfileShieldedAddressStore(reader: FakeReader(), writer: writer)
     private lazy var coordinator = PlatformAddressSyncCoordinator(
         identityShieldedStore: IdentityShieldedAccountStore(sdk: NoSDK()), identityShieldedScopeInputs: { _ in nil },
         localIdentityCandidates: { _ in nil }, profileShieldedAddressStore: store)
@@ -51,62 +49,62 @@ final class ProfileShieldedAddressStoreWiringTests: XCTestCase {
         XCTAssertEqual(store.scope, scope)
     }
 
-    func testSetAsMainIdentityDropsTheOldIdentitysMarkWithoutAWrite() throws {
+    func testSetAsMainIdentityDropsTheOldIdentitysWriteInFlight() throws {
         setScope(identity: 1)
         let first = try XCTUnwrap(store.scope)
-        store.setUnconfirmed(scope: first, target: .own)
+        XCTAssertTrue(store.beginWriting(scope: first))
         setScope(identity: 2)
         XCTAssertEqual(store.scope?.identityId, Data(repeating: 2, count: 32))
         XCTAssertEqual(store.state, .idle)
         XCTAssertTrue(writer.writes.isEmpty)
     }
 
-    func testANetworkSwitchDropsTheMark() throws {
+    func testANetworkSwitchDropsTheWrite() throws {
         setScope(network: "1")
-        store.setUnconfirmed(scope: try XCTUnwrap(store.scope), target: .own)
+        XCTAssertTrue(store.beginWriting(scope: try XCTUnwrap(store.scope)))
         setScope(network: "0")
         XCTAssertEqual(store.state, .idle)
     }
 
-    func testARuntimeResetOffersNoScopeAndKeepsTheMark() throws {
+    func testARuntimeResetOffersNoScopeAndKeepsTheWrite() throws {
         setScope()
         let a = try XCTUnwrap(store.scope)
-        store.setUnconfirmed(scope: a, target: .own)
+        XCTAssertTrue(store.beginWriting(scope: a))
         coordinator.resetIdentityShieldedScopeForWipe()
         XCTAssertNil(store.scope)
-        XCTAssertEqual(store.state(for: a), .unconfirmed(target: .own))
-        // The same wallet, network and identity coming back shows the mark again.
+        XCTAssertEqual(store.state(for: a), .writing)
+        // The same wallet, network and identity coming back shows the write in flight again.
         setScope()
-        XCTAssertEqual(store.state(for: try XCTUnwrap(store.scope)), .unconfirmed(target: .own))
+        XCTAssertEqual(store.state(for: try XCTUnwrap(store.scope)), .writing)
         XCTAssertTrue(writer.writes.isEmpty)
     }
 
-    func testLosingTheScopeInputsOffersNoScopeAndKeepsTheMark() throws {
+    func testLosingTheScopeInputsOffersNoScopeAndKeepsTheWrite() throws {
         setScope()
         let a = try XCTUnwrap(store.scope)
-        store.setUnconfirmed(scope: a, target: .own)
+        XCTAssertTrue(store.beginWriting(scope: a))
         coordinator.refreshIdentityShieldedScope(trigger: "test")
         XCTAssertNil(coordinator.identityShielded.scope)
         XCTAssertNil(store.scope)
-        XCTAssertEqual(store.state(for: a), .unconfirmed(target: .own))
+        XCTAssertEqual(store.state(for: a), .writing)
         XCTAssertTrue(writer.writes.isEmpty)
     }
 
     func testANetworkSwitchEndsTheSessionEvenIfTheSameScopeComesBack() throws {
         setScope()
-        store.setUnconfirmed(scope: try XCTUnwrap(store.scope), target: .own)
+        XCTAssertTrue(store.beginWriting(scope: try XCTUnwrap(store.scope)))
         coordinator.prepareForNetworkSwitch()
         setScope()
         XCTAssertEqual(store.state, .idle)
         XCTAssertTrue(writer.writes.isEmpty)
     }
 
-    func testAReplacedManagerKeepsTheMark() throws {
+    func testAReplacedManagerKeepsTheWrite() throws {
         setScope(manager: managerA)
         let first = try XCTUnwrap(store.scope)
-        store.setUnconfirmed(scope: first, target: .own)
+        XCTAssertTrue(store.beginWriting(scope: first))
         setScope(manager: managerB)
         XCTAssertEqual(store.scope?.managerInstance, ObjectIdentifier(managerB))
-        XCTAssertEqual(store.state(for: try XCTUnwrap(store.scope)), .unconfirmed(target: .own))
+        XCTAssertEqual(store.state(for: try XCTUnwrap(store.scope)), .writing)
     }
 }

@@ -46219,9 +46219,6 @@
     "A private payment to a contact must be more than its transfer fee, which is at least %@ DASH." : {
       "comment" : "Send › Enter amount of a private payment to a contact: error, the amount is not more than the smallest transfer fee. %@ = that fee, a number of Dash."
     },
-    "A profile can't be left empty. Add a display name in Edit Profile first." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: reason Remove cannot be used, also the message after it was refused: the address is the profile's only field. Edit Profile is the name of a screen."
-    },
     "A profile change is being written. Save again when it has finished." : {
       "comment" : "DashPay › Edit profile: message when Save is refused because another change to the profile is still being written to Dash Platform."
     },
@@ -71167,9 +71164,6 @@
     "Another payment is still being sent." : {
       "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because another private payment of the wallet is still being sent."
     },
-    "Another profile change is being written. Nothing was sent." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: message after a change was stopped because another change to the profile was still being written."
-    },
     "Another transfer is in progress. Nothing was sent." : {
       "comment" : "Identity Shielded transfer: refused while another transfer or confirm runs"
     },
@@ -72490,9 +72484,6 @@
           }
         }
       }
-    },
-    "Anyone can see this address on your profile, but not the payments to it." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: note before publishing or replacing the address: the address is public on the profile, the payments to it stay private."
     },
     "Anyone that has your recovery phrase can access your funds." : {
       "comment" : "Recovery phrase backup: security warning body — anyone with the phrase can spend the funds",
@@ -105984,7 +105975,7 @@
       }
     },
     "Cancel" : {
-      "comment" : "Button, a verb: cancel the action and close the alert, sheet or screen.\nDashPay › My profile › Shielded address on profile: button, a verb: close the confirmation without changing the profile.\nPayments › Internal transfer › Shielded ↔ Identity Shielded review sheet: button, a verb: close the sheet without sending the transfer.\nSend › Confirm sheet: button, a verb: cancel and close the sheet without sending.",
+      "comment" : "Button, a verb: cancel the action and close the alert, sheet or screen.\nPayments › Internal transfer › Shielded ↔ Identity Shielded review sheet: button, a verb: close the sheet without sending the transfer.\nSend › Confirm sheet: button, a verb: cancel and close the sheet without sending.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -136844,12 +136835,6 @@
           }
         }
       }
-    },
-    "Contacts who read your profile from now on will pay this identity's Identity Shielded." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Replace: from now on, contacts pay this identity's Identity Shielded balance (a product name)."
-    },
-    "Contacts will no longer see a shielded address on this profile." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove: once removed, the profile shows no shielded address to contacts."
     },
     "Continue" : {
       "comment" : "Button, a verb: go on to the next step.\nSend › Address step: button, a verb: go on to the amount step with the entered address.\nSend › Enter amount: button, a verb: go on to Confirm with the entered amount.",
@@ -168342,9 +168327,6 @@
         }
       }
     },
-    "Dash Platform refused the change. Your profile was not changed." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: message when Dash Platform rejected the change and the profile stayed as it was."
-    },
     "Dash Platform will pay it out on the Dash chain shortly — it usually arrives within a few minutes." : {
       "comment" : "Masternodes › Withdraw: text of the result screen after the withdrawal was sent; tells when the Dash arrives.",
       "localizations" : {
@@ -194478,9 +194460,6 @@
           }
         }
       }
-    },
-    "Each change uses a small amount of your identity's credits." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: note before publishing or replacing the address: each publish, replace or remove pays a small fee from the identity's credits (its Dash Platform balance)."
     },
     "Earlier" : {
       "comment" : "DashPay › Notifications: header of the section with older notifications already seen. Adverb.",
@@ -352142,9 +352121,6 @@
         }
       }
     },
-    "Not confirmed yet" : {
-      "comment" : "DashPay › My profile › Shielded address on profile: status after a change was sent but Dash Platform has not confirmed whether it was applied."
-    },
     "Not converted · %@" : {
       "comment" : "Home › transaction list: row title of a failed, expired or refunded Dash DEX swap. Converted = exchanged. %@ = the coin pair (e.g. USDT/DASH).",
       "localizations" : {
@@ -356883,7 +356859,10 @@
       }
     },
     "Not published" : {
-      "comment" : "DashPay › My profile › Shielded address on profile: status, an adjective: the profile shows no shielded address."
+      "comment" : "DashPay › My profile › Shielded address on profile: status, an adjective: the profile shows no shielded address, and the app will not add one by itself (it saw an address on this profile before, or it does not publish on this network)."
+    },
+    "Not published yet" : {
+      "comment" : "DashPay › My profile › Shielded address on profile: status: the profile shows no shielded address yet; the app adds it by itself, so «yet» says it will come."
     },
     "Not reported" : {
       "comment" : "Evonode status: the node omitted this field",
@@ -380406,9 +380385,6 @@
         }
       }
     },
-    "Payments already sent to the previous address still go to that address." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Replace: payments already sent to the replaced address are not redirected."
-    },
     "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests themselves are currently NOT private: anyone can see that two identities are connected. Private contact requests are a feature coming soon. Your username and profile are also public on Dash Platform." : {
       "comment" : "DashPay › About DashPay: answer to 'How private is DashPay?'. NOT is stressed. Shielded DashPay is a feature name.",
       "localizations" : {
@@ -381198,12 +381174,6 @@
           }
         }
       }
-    },
-    "Payments sent to it can still arrive." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove on this identity's own address: anyone who already has the address can still pay it, and those payments still reach Identity Shielded."
-    },
-    "Payments sent to that address still go to it." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove on an address that is not this identity's: payments sent to that address keep going to it."
     },
     "Payments to this address don't reach this identity's Identity Shielded." : {
       "comment" : "DashPay › My profile › Shielded address on profile: explanation under «Another address is published»: the address shown does not pay this identity's Identity Shielded balance (a product name)."
@@ -411042,9 +411012,6 @@
         }
       }
     },
-    "Publish" : {
-      "comment" : "DashPay › My profile › Shielded address on profile: button, a verb: put this identity's shielded address on the profile."
-    },
     "Published" : {
       "comment" : "DashPay › My profile › Shielded address on profile: status, an adjective: the profile shows this identity's shielded address."
     },
@@ -433673,7 +433640,7 @@
       }
     },
     "Remove" : {
-      "comment" : "DashConnect › Connections: button, a verb, that takes a refused connection off the list; nothing changes on the network.\nDashPay › My profile › Shielded address on profile: button, a verb: take the shielded address off the profile; the same button confirms it.\nSecurity › Wallets: menu item, a verb, that removes a wallet from this device.\nVoting › voting keys: button, a verb, in the question that removes an imported masternode voting key from this wallet.",
+      "comment" : "DashConnect › Connections: button, a verb, that takes a refused connection off the list; nothing changes on the network.\nSecurity › Wallets: menu item, a verb, that removes a wallet from this device.\nVoting › voting keys: button, a verb, in the question that removes an imported masternode voting key from this wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -436302,9 +436269,6 @@
         }
       }
     },
-    "Removing it later doesn't take it back from anyone who has already seen it." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: note before publishing or replacing the address: removing the address later does not hide it from people who already read it."
-    },
     "Removing the listing is a network transaction with a small fee, paid from your identity balance. You keep the name." : {
       "comment" : "Username marketplace: delist confirmation body",
       "localizations" : {
@@ -438145,9 +438109,6 @@
           }
         }
       }
-    },
-    "Replace" : {
-      "comment" : "DashPay › My profile › Shielded address on profile: button, a verb: show this identity's main shielded address on the profile instead of the one there; the same button confirms it."
     },
     "Report an Issue" : {
       "comment" : "Translate it as short as possible! (24 symbols max)",
@@ -527441,9 +527402,6 @@
         }
       }
     },
-    "The change may have been applied. Check again before repeating it." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: explanation under «Not confirmed yet»: the change may already be on the profile. Check again is the name of a button."
-    },
     "The chosen balance can't pay for this request. Check your balances and try again." : {
       "comment" : "Usernames: confirm the funding source",
       "localizations" : {
@@ -542081,12 +542039,6 @@
         }
       }
     },
-    "The money on Identity Shielded is not involved." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove on an address that is not this identity's: the Identity Shielded balance (a product name) is not affected."
-    },
-    "The money on Identity Shielded stays." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove on this identity's own address: the Identity Shielded balance (a product name) is not affected."
-    },
     "The most private place to hold your Dash" : {
       "comment" : "Home › Balance info sheet › Shielded balance: an item in the Pros list (an advantage).",
       "localizations" : {
@@ -549489,9 +549441,6 @@
           }
         }
       }
-    },
-    "The profile could not be checked. Nothing was sent." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: message after a change was stopped because the profile could not be read before sending it."
     },
     "The purchase limits for this merchant have changed. Please contact CTX Support for more information." : {
       "comment" : "DashSpend: error message when the store's amount limits changed. CTX is the name of a gift card provider.",
@@ -561268,9 +561217,6 @@
         }
       }
     },
-    "The wallet could not send the change. Nothing was sent." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: message when the wallet could not send the change to Dash Platform."
-    },
     "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
       "comment" : "DashPay › Username registration: error when it is unknown whether the registration was sent; the user must wait, not send it again.",
       "localizations" : {
@@ -564800,7 +564746,7 @@
       "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the wallet, network or identity changed after the payment was reviewed."
     },
     "The wallet, the identity or the profile changed meanwhile. Nothing was sent." : {
-      "comment" : "DashPay › Edit profile: error when the wallet, the identity or the profile changed after Save was confirmed, so the profile was not saved.\nDashPay › My profile › Shielded address on profile: message after a change was stopped because the wallet, the identity or the profile changed before it was sent."
+      "comment" : "DashPay › Edit profile: error when the wallet, the identity or the profile changed after Save was confirmed, so the profile was not saved."
     },
     "The wallet's creation height — the floor for filter scans and \"From wallet creation\" rescans. Set it at or below the wallet's first funding; imports default to 200000 on mainnet and 0 on testnet. Saving a height at or below the current one clears this network's chain data at the next launch and rescans from it." : {
       "comment" : "Sync Info › Core Sync Status › Edit birth height dialog: explanation. Keep From wallet creation as the name of the menu option. Floor = lower limit.",
@@ -569814,8 +569760,8 @@
         }
       }
     },
-    "This address also pays Identity Shielded, but it is not its main address. Replace publishes the main one." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: explanation under «Another address is published» when the address is one of this identity's shielded addresses but not its main one. Replace is the name of a button."
+    "This address also pays Identity Shielded, but it is not its main address." : {
+      "comment" : "DashPay › My profile › Shielded address on profile: explanation under «Another address is published» when the address is one of this identity's shielded addresses (Identity Shielded is a product name) but not its main one."
     },
     "This address can't be paid from your %@ balance" : {
       "comment" : "Send screen: error under the address when it cannot be paid from this send's balance. %@ = balance name (Core, Platform or Shielded).",
@@ -606454,6 +606400,9 @@
           }
         }
       }
+    },
+    "Top up credits" : {
+      "comment" : "Home and DashPay › My Profile › shielded address credits banner: button, a verb phrase: opens the top-up of the identity's credits (its Dash Platform balance); the app then tries to add the shielded address again."
     },
     "Top up identity" : {
       "comment" : "DashConnect › approval sheet: button, a verb, that adds funds to the identity's Platform balance when it is too low.",
@@ -685284,9 +685233,6 @@
         }
       }
     },
-    "Writing the change to the profile…" : {
-      "comment" : "DashPay › My profile › Shielded address on profile: status while publishing, replacing or removing the address is being written to Dash Platform."
-    },
     "Wrong code. %lld attempts left." : {
       "comment" : "Error on the DashSpend sign-in code step when the code is wrong, %lld is the number of attempts left",
       "localizations" : {
@@ -702261,9 +702207,6 @@
         }
       }
     },
-    "You won't see who paid you." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: note before publishing or replacing the address: a payment to the shielded address does not show who sent it."
-    },
     "You're all set. Other users can now send you contact requests — and you can send yours." : {
       "comment" : "DashPay: body of the enable success sheet",
       "localizations" : {
@@ -714001,11 +713944,8 @@
         }
       }
     },
-    "Your identity's credits don't cover adding your shielded address to your profile. Add credits with Top Up in My Profile, then tap Publish there." : {
-      "comment" : "Home and DashPay › My Profile › banner text under 'Shielded address not added'. Credits pay Dash Platform fees; Top Up and Publish are button names."
-    },
-    "Your identity's credits don't cover this change. Add credits with Top Up on this screen." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: message when a change was refused because the identity's credits (its Dash Platform balance) do not pay its fee. Top Up is the name of a button on this screen."
+    "Your identity's credits don't cover adding your shielded address to your profile. Top up your credits, and the app will try again." : {
+      "comment" : "Home and DashPay › My Profile › banner text under 'Shielded address not added'. Credits pay Dash Platform fees (the identity's Dash Platform balance). After a top-up the app tries to add the address again by itself."
     },
     "Your invitation from %@ has been already claimed" : {
       "comment" : "DashPay › Invitation link: text of the dialog when the invitation was already used. %@ = the inviter's name, or DashPay when unknown.",
@@ -718902,9 +718842,6 @@
           }
         }
       }
-    },
-    "Your profile has nothing else on it yet, so you can remove the address later only after you add a display name." : {
-      "comment" : "DashPay › My profile › Shielded address on profile: note under «Not published» when the profile has no display name or other field: a profile cannot be left empty, so removing the address later needs a display name first."
     },
     "Your recently shielded Dash can be used for this username at %@" : {
       "comment" : "DashPay › Create username: requirement; recently shielded (private) Dash is not usable yet. %@ = a time today (e.g. 14:30).",

@@ -3,14 +3,14 @@
 //  DashWalletTests
 //
 //  The sync coordinator owns one auto-publisher over its profile store, the
-//  given record and reader, hands it to the profile coordinator for the first
-//  save, and ticks it from every live source: the scope, Identity Shielded's
-//  state, the store's state, My Profile closed, the app's return to the
-//  foreground, the registration status and the end of a pending save. A first
-//  save runs inside its pending save, so what it leaves is decided when that
-//  pending save ends.
+//  given record and reader, and ticks it from every live source: the scope,
+//  Identity Shielded's state, the store's state, the app's return to the
+//  foreground, the registration status and the end of a pending save; a
+//  completed top-up reaches it too. A first save runs inside its pending save,
+//  so what it leaves is decided when that pending save ends.
 //
 
+import Combine
 @testable import dashpay
 import SwiftDashSDK
 import UIKit
@@ -41,7 +41,7 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
     private let suite = "ProfileShieldedAutoPublishWiringTests.\(UUID().uuidString)"
     private lazy var defaults = UserDefaults(suiteName: suite) ?? UserDefaults()
     private lazy var record = ProfileShieldedAddressPublishRecord(defaults: defaults)
-    private lazy var store = ProfileShieldedAddressStore(reader: reader, authorizer: FakeAuthorizer(), writer: writer)
+    private lazy var store = ProfileShieldedAddressStore(reader: reader, writer: writer)
     private let profileWriter = FakeWriter()
     private lazy var profileCoordinator = DWProfileUpdateCoordinator(
         writer: profileWriter, didWrite: {}, authorizer: FakeAuthorizer(),
@@ -64,11 +64,18 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         autoPublish: .init(
             reader: reader, record: record, profileCoordinator: profileCoordinator,
             hasRegisteredUsername: { [unowned self] _ in self.hasUsername },
+            readIdentityCredits: { [unowned self] _ in
+                self.creditsReads += 1
+                return self.credits
+            },
             log: { [unowned self] in self.lines.append($0) }))
+    private var creditsReads = 0
+    /// The identity's credits as a read from Platform answers them.
+    private var credits: UInt64? = 1_000
 
     override func setUp() {
         super.setUp()
-        reader.fallback = .reading(ShieldedAddressReading(address: .none, profileExists: true, hasOtherFields: true))
+        reader.fallback = .reading(ShieldedAddressReading(address: .none, profileExists: true))
     }
 
     override func tearDown() {
@@ -181,27 +188,100 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         XCTAssertEqual(writer.writes.count, 1)
     }
 
-    func testClosingMyProfileTicks() async {
-        store.sectionOpened()
+    func testAnOpenMyProfileDoesNotHoldTheWrite() async {
+        let section = ProfileShieldedAddressSectionViewModel(store: store, reader: reader,
+                                                             readiness: Empty().eraseToAnyPublisher())
+        section.onAppear()
         setScope()
         await settle()
-        XCTAssertTrue(writer.writes.isEmpty)
-        store.sectionClosed()
-        await settle()
-        XCTAssertEqual(writer.writes.count, 1)
+        XCTAssertEqual(writer.writes.count, 1, "My Profile open held the automatic write")
+        section.onDisappear()
     }
 
-    func testTheEndOfTheStoresMarkTicks() async throws {
-        hasUsername = false
-        setScope()
-        let scope = try XCTUnwrap(store.scope)
-        store.setUnconfirmed(scope: scope, target: .own)
-        hasUsername = true
-        await settle()
-        XCTAssertTrue(writer.writes.isEmpty)
-        store.endMark(scope: scope, read: reader.fallback, onCheckAgain: true)
+    func testARiseOfTheCreditsTheAppSeesAfterACreditsRefusalWritesOnceMore() async throws {
+        credits = 100
+        setScope(network: IdentityShieldedScope.networkKey(.testnet))
+        writer.error = PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: PlatformConsensusCode.identityInsufficientBalance, kind: .state), "reworded")
         await settle()
         XCTAssertEqual(writer.writes.count, 1)
+        let scope = try XCTUnwrap(store.scope)
+        XCTAssertTrue(record.hasCreditsMessage(scope))
+        writer.error = nil
+        reader.results = [reader.fallback, .reading(ShieldedAddressReading(address: .own, profileExists: true))]
+        let topUp = IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
+                                             balanceAfter: 1_000, suppliedCredits: 1_000)
+        // Another screen's credits read posts the registration status: it only ticks.
+        credits = 150
+        center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1, "a rise the publisher did not read itself led to a retry")
+        // A completed top-up makes the publisher read the credits itself.
+        topUp.post(to: center)
+        await settle()
+        XCTAssertEqual(writer.writes.count, 2, "the rise of the credits did not lead to a retry")
+        credits = 400
+        topUp.post(to: center)
+        await settle()
+        XCTAssertEqual(writer.writes.count, 2, "a rise after a written retry wrote again")
+    }
+
+    func testACompletedTopUpOrTheForegroundReadsTheCreditsWhileARefusalWaits() async throws {
+        credits = 100
+        setScope(network: IdentityShieldedScope.networkKey(.testnet))
+        writer.error = PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: PlatformConsensusCode.identityInsufficientBalance, kind: .state), "reworded")
+        await settle()
+        let readsAfterRefusal = creditsReads
+        XCTAssertEqual(readsAfterRefusal, 2, "the credits were not read before the write and after the refusal")
+        let scope = try XCTUnwrap(store.scope)
+        IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
+                                 balanceAfter: 1_000, suppliedCredits: 1_000).post(to: center)
+        await settle()
+        XCTAssertEqual(creditsReads, readsAfterRefusal + 1, "a completed top-up did not read the credits")
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle()
+        XCTAssertEqual(creditsReads, readsAfterRefusal + 2, "the foreground did not read the credits")
+    }
+
+    func testTheCreditsReadRunsOnlyForTheHostsWalletAndNetworkReadsTheScopesIdentityAndAnswersWhatItRead() async {
+        let scope = IdentityShieldedScope(walletId: walletId, network: IdentityShieldedScope.networkKey(.testnet),
+                                          identityId: Data(repeating: 1, count: 32), identityIndex: 0,
+                                          managerInstance: ObjectIdentifier(manager))
+        typealias Dependencies = PlatformAddressSyncCoordinator.AutoPublishDependencies
+        struct Failed: Error {}
+        var readIdentities: [Data] = []
+        var logged: [String] = []
+        let answer: @MainActor (Data, Network) async -> Result<UInt64, Error> = { identity, _ in
+            readIdentities.append(identity)
+            return .success(700)
+        }
+        let ownWallet = walletId
+        func read(ready: Bool, wallet: Data?, network: Network?,
+                  _ reading: @escaping @MainActor (Data, Network) async -> Result<UInt64, Error>) async -> UInt64? {
+            await Dependencies.readIdentityCredits(scope: scope, isContextReady: ready, hostWalletId: wallet,
+                                                   hostNetwork: network, read: reading, log: { logged.append($0) })
+        }
+        let answered = await read(ready: true, wallet: ownWallet, network: .testnet, answer)
+        XCTAssertEqual(answered, 700)
+        XCTAssertEqual(readIdentities, [scope.identityId], "the read was not of the scope's identity")
+        let notReady = await read(ready: false, wallet: ownWallet, network: .testnet, answer)
+        let otherWallet = await read(ready: true, wallet: Data(repeating: 9, count: 32), network: .testnet, answer)
+        let noWallet = await read(ready: true, wallet: nil, network: .testnet, answer)
+        let otherNetwork = await read(ready: true, wallet: ownWallet, network: .mainnet, answer)
+        let noNetwork = await read(ready: true, wallet: ownWallet, network: nil, answer)
+        XCTAssertNil(notReady, "a read ran before the host's network context was ready")
+        XCTAssertNil(otherWallet, "another wallet's read answered for the scope")
+        XCTAssertNil(noWallet, "a read ran with no host wallet")
+        XCTAssertNil(otherNetwork, "another network's read answered for the scope")
+        XCTAssertNil(noNetwork)
+        XCTAssertEqual(readIdentities.count, 1, "a read ran outside the scope's wallet and network")
+        XCTAssertEqual(logged, ["creditsRead skipped reason=contextNotReady", "creditsRead skipped reason=otherWallet",
+                                "creditsRead skipped reason=otherWallet", "creditsRead skipped reason=otherNetwork",
+                                "creditsRead skipped reason=otherNetwork"])
+        let failed = await read(ready: true, wallet: ownWallet, network: .testnet) { _, _ in .failure(Failed()) }
+        XCTAssertNil(failed, "a failed read answered credits")
+        XCTAssertEqual(logged.last, "creditsRead failed error=Failed")
     }
 
     func testTheEndOfAPendingSaveTicks() async {

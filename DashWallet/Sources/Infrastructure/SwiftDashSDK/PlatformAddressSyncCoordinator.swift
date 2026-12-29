@@ -238,12 +238,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// `resetIdentityShieldedScopeForWipe`) and `identityShieldedSyncPassFinished`.
     let identityShielded: IdentityShieldedAccountStore
     #if DASHPAY
-    /// The shielded-address change of the active identity's profile and its «sent, not confirmed» mark, for this
-    /// session. Its scope is set on the line that sets `identityShielded`'s. Profiles are a DashPay feature.
+    /// The automatic write of the active identity's profile shielded address, for this session. Its scope is set on the line that sets `identityShielded`'s. Profiles are a DashPay feature.
     let profileShieldedAddress: ProfileShieldedAddressStore
     /// Publishes the active identity's shielded address on its profile by itself; ticked from the scope,
-    /// Identity Shielded's and the store's state, My Profile closed, the foreground, the registration status and
-    /// the end of a pending Edit Profile save.
+    /// Identity Shielded's and the store's state, the foreground, the registration status and the end of a
+    /// pending Edit Profile save, a credits change of the identity included.
     let profileShieldedAddressAutoPublisher: ProfileShieldedAddressAutoPublisher
     private var autoPublishObservers = Set<AnyCancellable>()
     #endif
@@ -321,20 +320,24 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     struct AutoPublishDependencies {
         let reader: ProfileShieldedAddressStateReading
         let record: ProfileShieldedAddressPublishRecord
-        /// The profile coordinator: its writes and pending saves are another write, and its first save asks the
-        /// auto-publisher whether it carries the address.
+        /// The profile coordinator: its writes and pending saves are another write; a save never carries the address.
         let profileCoordinator: DWProfileUpdateCoordinator
         let hasRegisteredUsername: @MainActor (IdentityShieldedScope) -> Bool
+        /// A read of the identity's credits from Platform that answers the credits it read, nil when it failed or did
+        /// not run.
+        let readIdentityCredits: @MainActor (IdentityShieldedScope) async -> UInt64?
         let log: (String) -> Void
 
         init(reader: ProfileShieldedAddressStateReading, record: ProfileShieldedAddressPublishRecord,
              profileCoordinator: DWProfileUpdateCoordinator,
              hasRegisteredUsername: @escaping @MainActor (IdentityShieldedScope) -> Bool,
+             readIdentityCredits: @escaping @MainActor (IdentityShieldedScope) async -> UInt64? = { _ in nil },
              log: @escaping (String) -> Void = { DWLogger.log($0) }) {
             self.reader = reader
             self.record = record
             self.profileCoordinator = profileCoordinator
             self.hasRegisteredUsername = hasRegisteredUsername
+            self.readIdentityCredits = readIdentityCredits
             self.log = log
         }
 
@@ -350,7 +353,52 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     let info = DWCurrentUserIdentityInfo.shared
                     return hasRegisteredUsername(scope: scope, snapshotIdentityId: info.identityId,
                                                  usernames: info.usernames)
+                },
+                readIdentityCredits: { scope in
+                    let host = SwiftDashSDKHost.shared
+                    let info = DWCurrentUserIdentityInfo.shared
+                    let wallet = host.wallet
+                    return await readIdentityCredits(
+                        scope: scope, isContextReady: info.isCurrentNetworkContextReady, hostWalletId: wallet?.walletId,
+                        hostNetwork: host.runningNetwork,
+                        read: { identityId, network in
+                            guard let wallet else { return .failure(CancellationError()) }
+                            return await info.refreshBalanceFromNetwork(identityId: identityId, wallet: wallet,
+                                                                        network: network)
+                        },
+                        log: { DWLogger.log("AUTO-PUBLISH " + $0) })
                 })
+        }
+
+        /// A read of the scope's identity credits from Platform runs only while the host's network context is ready and
+        /// it runs the scope's wallet and network, and reads the scope's identity: the credits it answered, nil when it
+        /// did not run or failed. Why it did not run, or the type of the error it failed with, is logged.
+        @MainActor
+        static func readIdentityCredits(scope: IdentityShieldedScope, isContextReady: Bool, hostWalletId: Data?,
+                                        hostNetwork: Network?,
+                                        read: @MainActor (_ identityId: Data, Network) async -> Result<UInt64, Error>,
+                                        log: (String) -> Void) async -> UInt64? {
+            let skipped: String? = if !isContextReady {
+                "contextNotReady"
+            } else if hostWalletId != scope.walletId {
+                "otherWallet"
+            } else if let hostNetwork, IdentityShieldedScope.networkKey(hostNetwork) == scope.network {
+                nil
+            } else {
+                "otherNetwork"
+            }
+            if let skipped {
+                log("creditsRead skipped reason=\(skipped)")
+                return nil
+            }
+            guard let hostNetwork else { return nil }
+            switch await read(scope.identityId, hostNetwork) {
+            case .success(let credits):
+                return credits
+            case .failure(let error):
+                log("creditsRead failed error=\(type(of: error))")
+                return nil
+            }
         }
 
         /// The identity snapshot's usernames count only when the snapshot is of the scope's identity: after a switch
@@ -416,7 +464,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 hasRegisteredUsername: autoPublish.hasRegisteredUsername,
                 isOtherWriteInFlight: { [weak profileCoordinator] in
                     profileCoordinator?.isWriting == true || profileCoordinator?.savePending == true
-                }),
+                },
+                readIdentityCredits: autoPublish.readIdentityCredits),
             log: autoPublish.log)
         #endif
         self.shieldedResolver = shieldedResolver
@@ -496,12 +545,19 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let store = profileShieldedAddress
         store.$scope.sink { _ in tick() }.store(in: &autoPublishObservers)
         store.$state.sink { _ in tick() }.store(in: &autoPublishObservers)
-        store.$isProfileOpen.filter { !$0 }.sink { _ in tick() }.store(in: &autoPublishObservers)
         identityShieldedStore.$state.sink { _ in tick() }.store(in: &autoPublishObservers)
         profileCoordinator.$savePending.filter { !$0 }.sink { _ in tick() }.store(in: &autoPublishObservers)
         profileCoordinator.$reservation.filter { $0 == nil }.sink { _ in tick() }.store(in: &autoPublishObservers)
         for name in [UIApplication.didBecomeActiveNotification, .DWDashPayRegistrationStatusUpdated] {
             notificationCenter.publisher(for: name).sink { _ in tick() }.store(in: &autoPublishObservers)
+        }
+        // A completed top-up or the return to the foreground may have raised the credits a refused write waits for.
+        for name in [IdentityTopUpDidComplete.name, UIApplication.didBecomeActiveNotification] {
+            notificationCenter.publisher(for: name)
+                .sink { [weak publisher = profileShieldedAddressAutoPublisher] _ in
+                    Task { @MainActor in publisher?.readCreditsIfARefusalWaits() }
+                }
+                .store(in: &autoPublishObservers)
         }
     }
 
@@ -515,10 +571,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             record: ProfileShieldedAddressPublishRecord(defaults: .standard))
     }
 
-    /// The store over the host's SDK, the PIN or biometric gate and the profile coordinator.
+    /// The store over the host's SDK and the profile coordinator.
     private static func liveProfileShieldedAddressStore() -> ProfileShieldedAddressStore {
-        ProfileShieldedAddressStore(reader: liveProfileShieldedAddressReader(), authorizer: DWIdentityAuthorizer(),
-                                    writer: DWProfileUpdateCoordinator.shared)
+        ProfileShieldedAddressStore(reader: liveProfileShieldedAddressReader(), writer: DWProfileUpdateCoordinator.shared)
     }
     #endif
 

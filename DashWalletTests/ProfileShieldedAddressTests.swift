@@ -31,30 +31,23 @@ final class ProfileShieldedAddressTests: XCTestCase {
 
     func testAnotherAddressIsEqualOnlyForTheSameBytes() {
         let first = ShieldedAddressReading(address: .other(Data(repeating: 1, count: 43)),
-                                           profileExists: true, hasOtherFields: true)
+                                           profileExists: true)
         let same = ShieldedAddressReading(address: .other(Data(repeating: 1, count: 43)),
-                                          profileExists: true, hasOtherFields: true)
+                                          profileExists: true)
         var bytes = Data(repeating: 1, count: 43)
         bytes[42] = 2
-        let otherBytes = ShieldedAddressReading(address: .other(bytes), profileExists: true, hasOtherFields: true)
+        let otherBytes = ShieldedAddressReading(address: .other(bytes), profileExists: true)
         XCTAssertEqual(first, same)
         XCTAssertNotEqual(first, otherBytes)
         XCTAssertNotEqual(first.address, .own)
         XCTAssertNotEqual(first.address, ShieldedAddressReading.Address.none)
     }
 
-    func testTheShieldedAddressStateIgnoresTheOtherFieldsButTheReadingDoesNot() {
-        let withName = ShieldedAddressReading(address: .own, profileExists: true, hasOtherFields: true)
-        let alone = ShieldedAddressReading(address: .own, profileExists: true, hasOtherFields: false)
-        XCTAssertNotEqual(withName, alone)
-        XCTAssertEqual(withName.address, alone.address)
-    }
-
     // MARK: - Unknown is its own case
 
     func testAnUnknownReadIsNeitherAReadingNorUnsupportedNorNotReady() {
         let results: [ProfileShieldedAddressReadResult] = [
-            .reading(ShieldedAddressReading(address: .none, profileExists: false, hasOtherFields: false)),
+            .reading(ShieldedAddressReading(address: .none, profileExists: false)),
             .unsupported,
             .notReady,
             .notKnown,
@@ -66,17 +59,4 @@ final class ProfileShieldedAddressTests: XCTestCase {
         XCTAssertEqual(results[0].reading?.address, ShieldedAddressReading.Address.none)
     }
 
-    // MARK: - Intent
-
-    func testAnIntentCarriesTheDecidedScopeAndState() {
-        let scope = IdentityShieldedScope(walletId: Data(repeating: 7, count: 32), network: "1",
-                                          identityId: Data(repeating: 9, count: 32), identityIndex: 1,
-                                          managerInstance: ObjectIdentifier(NSObject.self))
-        let decided = ShieldedAddressReading(address: .other(Data([1, 2, 3])), profileExists: true,
-                                             hasOtherFields: true)
-        let intent = ProfileShieldedAddressIntent(action: .replace, scope: scope, decided: decided)
-        XCTAssertEqual(intent.action, .replace)
-        XCTAssertEqual(intent.scope, scope)
-        XCTAssertEqual(intent.decided, decided)
-    }
 }
