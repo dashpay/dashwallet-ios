@@ -570849,6 +570849,9 @@
         }
       }
     },
+    "This amount is above your remaining purchase limit with CTX. Please choose a smaller amount or contact CTX Support." : {
+      "comment" : "DashSpend: error message when the gift card amount is above what the buyer may still spend with the provider. CTX is the name of a gift card provider."
+    },
     "This amount is below the minimum for this swap. Please enter a larger amount." : {
       "comment" : "Dash DEX: error message when the amount is below the minimum of the swap.",
       "localizations" : {

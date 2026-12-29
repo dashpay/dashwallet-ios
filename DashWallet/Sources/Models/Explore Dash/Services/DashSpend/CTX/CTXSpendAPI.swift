@@ -24,11 +24,19 @@ final class CTXSpendAPI: HTTPClient<CTXSpendEndpoint> {
     var refreshSession: () async throws -> Void = { try await CTXSpendTokenService.shared.refreshAccessToken() }
     
     override func request(_ target: CTXSpendEndpoint) async throws {
-        try await sendRefreshingSession(target) { try await super.request(target) }
+        try await sendRefreshingSession(target) { try await self.send(target) }
     }
     
     override func request<R>(_ target: CTXSpendEndpoint) async throws -> R where R: Decodable {
-        try await sendRefreshingSession(target) { try await super.request(target) }
+        try await sendRefreshingSession(target) { try await self.send(target) }
+    }
+
+    private func send(_ target: CTXSpendEndpoint) async throws {
+        try await super.request(target)
+    }
+
+    private func send<R>(_ target: CTXSpendEndpoint) async throws -> R where R: Decodable {
+        try await super.request(target)
     }
 
     /// Sends `target`; on a 401 refreshes the session once and sends it again. Both sends go
@@ -60,9 +68,9 @@ final class CTXSpendAPI: HTTPClient<CTXSpendEndpoint> {
     // MARK: - Error responses
 
     /// The error for a CTX refusal. CTX answers `{"error": "<key>", "message": "<text>"}`; a key
-    /// we know gives its own error, any other refusal falls back to its HTTP status. `nil` leaves
-    /// the response to the caller (403 and 404 are mapped by the repository, a 401 on a signed-in
-    /// request refreshes the session first).
+    /// we know gives its own error whatever the status, any other refusal falls back to its HTTP
+    /// status. `nil` leaves the response to the caller: an unknown key on 403 or 404 is mapped by
+    /// the repository, and a 401 on a signed-in request refreshes the session first.
     static func dashSpendError(statusCode: Int, body: Data, isCodeCheck: Bool) -> DashSpendError? {
         let key = (try? JSONDecoder().decode(CTXErrorBody.self, from: body))?.error
         if let key {
@@ -88,12 +96,16 @@ final class CTXSpendAPI: HTTPClient<CTXSpendEndpoint> {
         }
     }
 
-    /// The key as it may be written to the exported log: a short identifier as it is, anything
-    /// else only as its length, so text from the server never reaches the log.
+    /// The key as it may be written to the exported log (ADR-0082): a key the wallet maps as it
+    /// is, an unknown one only when it is 1–30 ASCII letters or `_`, anything else only as its
+    /// length, so text from the server never reaches the log.
     static func loggableKey(_ key: String) -> String {
-        let isIdentifier = (1...40).contains(key.count)
-            && key.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_") }
-        return isIdentifier ? key : "<text, \(key.count) chars>"
+        if dashSpendError(forKey: key) != nil {
+            return key
+        }
+        let isPlainToken = (1...30).contains(key.count)
+            && key.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.letters.contains($0) || $0 == "_") }
+        return isPlainToken ? key : "<text, \(key.count) chars>"
     }
 
     private static func dashSpendError(forKey key: String) -> DashSpendError? {
@@ -101,7 +113,7 @@ final class CTXSpendAPI: HTTPClient<CTXSpendEndpoint> {
         case "ErrMerchantDisabled", "ErrNoAvailableStock", "ErrNoDiscountsAvailable":
             return .merchantUnavailable
         case "ErrPurchaseLimitExceeded":
-            return .purchaseLimitExceeded
+            return .purchaseAllowanceExceeded
         case "ErrDiscountsExpired", "ErrProviderDiscountNotFound":
             return .discountChanged
         case "ErrInvalidCode", "Err2FAInvalidCode":

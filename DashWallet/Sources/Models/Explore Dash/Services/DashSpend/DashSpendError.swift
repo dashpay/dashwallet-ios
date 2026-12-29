@@ -28,6 +28,8 @@ enum DashSpendError: Error, LocalizedError {
     case merchantUnavailable
     case transactionRejected
     case purchaseLimitExceeded
+    /// The amount is above what the buyer may still spend with the provider.
+    case purchaseAllowanceExceeded
     /// The provider no longer offers the discount the price was built from.
     case discountChanged
     /// The provider refused because of too many requests or code attempts.
@@ -92,6 +94,9 @@ enum DashSpendError: Error, LocalizedError {
         case .purchaseLimitExceeded:
             return String(localized: "The purchase limits for this merchant have changed. Please contact CTX Support for more information.",
                 comment: "DashSpend: error message when the store's amount limits changed. CTX is the name of a gift card provider.")
+        case .purchaseAllowanceExceeded:
+            return String(localized: "This amount is above your remaining purchase limit with CTX. Please choose a smaller amount or contact CTX Support.",
+                comment: "DashSpend: error message when the gift card amount is above what the buyer may still spend with the provider. CTX is the name of a gift card provider.")
         case .discountChanged:
             return String(localized: "The discount for this merchant has changed. Please try again.",
                 comment: "DashSpend: error message when the gift card provider no longer offers the discount the price was based on.")

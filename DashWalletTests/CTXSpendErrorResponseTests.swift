@@ -38,7 +38,11 @@ final class CTXSpendErrorResponseTests: XCTestCase {
     }
 
     func testTheBuyersPurchaseAllowanceIsALimit() {
-        assertError(error(400, "ErrPurchaseLimitExceeded"), is: .purchaseLimitExceeded)
+        let refusal = error(400, "ErrPurchaseLimitExceeded")
+        assertError(refusal, is: .purchaseAllowanceExceeded)
+        XCTAssertNotEqual(refusal?.errorDescription, DashSpendError.purchaseLimitExceeded.errorDescription,
+                          "the buyer's own allowance is not a change of the merchant's limits")
+        XCTAssertTrue(refusal?.errorDescription?.contains("your remaining purchase limit") == true)
     }
 
     func testAChangedDiscountAsksToTryAgain() {
@@ -95,7 +99,9 @@ final class CTXSpendErrorResponseTests: XCTestCase {
         XCTAssertEqual(CTXSpendAPI.loggableKey("ErrMerchantDisabled"), "ErrMerchantDisabled")
         XCTAssertEqual(CTXSpendAPI.loggableKey("Err2FATooManyAttempts"), "Err2FATooManyAttempts")
         XCTAssertEqual(CTXSpendAPI.loggableKey("no card for user@example.com"), "<text, 28 chars>")
-        XCTAssertEqual(CTXSpendAPI.loggableKey(String(repeating: "A", count: 41)), "<text, 41 chars>")
+        XCTAssertEqual(CTXSpendAPI.loggableKey("ErrSomethingNew"), "ErrSomethingNew")
+        XCTAssertEqual(CTXSpendAPI.loggableKey("Xa1b2c3d4e5"), "<text, 11 chars>", "an unknown value with digits")
+        XCTAssertEqual(CTXSpendAPI.loggableKey(String(repeating: "A", count: 31)), "<text, 31 chars>")
         XCTAssertEqual(CTXSpendAPI.loggableKey(""), "<text, 0 chars>")
     }
 
