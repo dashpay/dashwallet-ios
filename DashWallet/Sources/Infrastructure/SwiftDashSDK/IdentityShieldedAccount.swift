@@ -21,6 +21,14 @@ import Combine
 import Foundation
 import SwiftDashSDK
 
+/// The private balance of the user's identity, as screens name it.
+enum IdentityShieldedBalance {
+    static var name: String {
+        String(localized: "Identity Shielded",
+            comment: "More › card title, and the source label of a Home history row: the private balance of the user's identity, separate from the wallet's Shielded balance. A balance name, noun.")
+    }
+}
+
 /// The identity whose own shielded account is read, and the SDK manager that
 /// answers for it. An answer for another scope is dropped.
 struct IdentityShieldedScope: Equatable {

@@ -46,12 +46,22 @@ final class RecordingPool: ShieldedPoolSpending {
     var pricingError: Error?
     private(set) var priced: [Priced] = []
     private(set) var ran: [Ran] = []
+    /// The account of every call, in order.
+    private(set) var accounts: [UInt32] = []
+    /// What a spend of everything can take, nil when the test asks for no such spend.
+    var sweepCredits: UInt64?
 
     init(fee: UInt64) { self.fee = fee }
 
     private func plan(_ kind: ShieldedSpendKind, _ amount: ShieldedSpendAmount, _ coreFeePerByte: UInt32) throws -> ShieldedSpendPlan {
         if let pricingError { throw pricingError }
-        guard case .exact(let credits) = amount else { throw CocoaError(.featureUnsupported) }
+        let credits: UInt64
+        switch amount {
+        case .exact(let exact): credits = exact
+        case .sweepAll:
+            guard let sweepCredits else { throw CocoaError(.featureUnsupported) }
+            credits = sweepCredits
+        }
         return ShieldedSpendPlan(
             kind: kind, coreFeePerByte: coreFeePerByte, amount: credits, recipientAmount: credits, fee: fee,
             totalInput: credits + fee, totalDebited: credits + fee, noteCount: 1,
@@ -62,6 +72,7 @@ final class RecordingPool: ShieldedPoolSpending {
         walletId: Data, account: UInt32, kind: ShieldedSpendKind,
         amount: ShieldedSpendAmount, coreFeePerByte: UInt32?
     ) async throws -> ShieldedSpendPlan {
+        accounts.append(account)
         priced.append(Priced(kind: kind, amount: amount, coreAddress: nil, coreFeePerByte: coreFeePerByte))
         return try plan(kind, amount, coreFeePerByte ?? 0)
     }
@@ -70,6 +81,7 @@ final class RecordingPool: ShieldedPoolSpending {
         walletId: Data, account: UInt32, toCoreAddress: String,
         amount: ShieldedSpendAmount, coreFeePerByte: UInt32
     ) async throws -> ShieldedSpendPlan {
+        accounts.append(account)
         priced.append(Priced(kind: .withdrawal, amount: amount, coreAddress: toCoreAddress, coreFeePerByte: coreFeePerByte))
         return try plan(.withdrawal, amount, coreFeePerByte)
     }
@@ -78,6 +90,7 @@ final class RecordingPool: ShieldedPoolSpending {
         walletId: Data, resolver: MnemonicResolver, account: UInt32, recipientRaw43: Data,
         amount: UInt64, memo: String?, plan: ShieldedSpendPlan
     ) async throws {
+        accounts.append(account)
         ran.append(.transfer(raw43: recipientRaw43, amount: amount, plan: plan))
     }
 
@@ -85,6 +98,7 @@ final class RecordingPool: ShieldedPoolSpending {
         walletId: Data, resolver: MnemonicResolver, account: UInt32, toPlatformAddress: String,
         amount: UInt64, plan: ShieldedSpendPlan
     ) async throws {
+        accounts.append(account)
         ran.append(.unshield(address: toPlatformAddress, amount: amount, plan: plan))
     }
 
@@ -92,6 +106,7 @@ final class RecordingPool: ShieldedPoolSpending {
         walletId: Data, resolver: MnemonicResolver, account: UInt32, toCoreAddress: String,
         amount: UInt64, coreFeePerByte: UInt32, plan: ShieldedSpendPlan
     ) async throws {
+        accounts.append(account)
         ran.append(.withdraw(address: toCoreAddress, amount: amount, coreFeePerByte: coreFeePerByte, plan: plan))
     }
 
@@ -99,6 +114,7 @@ final class RecordingPool: ShieldedPoolSpending {
         walletId: Data, resolver: MnemonicResolver, account: UInt32, identityId: Data,
         amount: UInt64, plan: ShieldedSpendPlan
     ) async throws {
+        accounts.append(account)
         ran.append(.topUp(identityId: identityId, amount: amount, plan: plan))
     }
 }
@@ -169,6 +185,28 @@ final class ShieldedPoolSpendTests: XCTestCase {
                 coreFeePerByte: WithdrawalCoreFee.ratePerByte, plan: plans[2]),
             .topUp(identityId: identityId, amount: credits, plan: plans[3]),
         ])
+    }
+
+    func testASpendIsPricedAndRunFromItsAccount() async throws {
+        let account: UInt32 = 0x4000_0000
+        let spends: [(ShieldedSpendQuote.Purpose, ShieldedPoolSpend.Recipient)] = [
+            (.transfer, .shielded(raw43: Data(repeating: 3, count: 43))),
+            (.unshield, .platform(address: "tdash1qexample")),
+            (.withdrawal(coreAddress: coreAddress), .core(address: coreAddress)),
+            (.identityTopUp, .identity(id: Data(repeating: 9, count: 32))),
+        ]
+        for (purpose, recipient) in spends {
+            let pool = RecordingPool(fee: 2_000)
+            let quote = try await ShieldedSpendQuote.make(
+                on: pool, walletId: walletId, account: account, purpose: purpose, recipientCredits: credits)
+            try await ShieldedPoolSpend.run(on: pool, quote: quote, recipient: recipient)
+            XCTAssertEqual(pool.accounts, [account, account], "\(purpose)")
+
+            let shielded = RecordingPool(fee: 2_000)
+            _ = try await ShieldedSpendQuote.make(
+                on: shielded, walletId: walletId, purpose: purpose, recipientCredits: credits)
+            XCTAssertEqual(shielded.accounts, [0], "the Shielded balance unless an account is named")
+        }
     }
 
     // MARK: Pricing again before the spend

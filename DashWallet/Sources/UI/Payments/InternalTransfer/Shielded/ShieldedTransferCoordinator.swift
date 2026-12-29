@@ -811,21 +811,25 @@ final class ShieldedTransferCoordinator: ObservableObject {
             feeForActions: feeForActions(feeKind: .identityTopUpFromPool))
     }
 
-    /// Whether an earlier outgoing spend of the active wallet's account 0 is still pending or the balance is
-    /// reconciling (`.waiting` with the published Shielded balance): the persisted notes may then include inputs Rust
-    /// has reserved in memory. `.unknown` when the records cannot be read (no wallet or store open, a failed fetch).
-    static func spendWaitingForConfirmation() -> ShieldedSpendWaiting {
+    /// Whether an earlier outgoing spend of the active wallet's `account` is still pending or, for account 0, the
+    /// balance is reconciling (`.waiting` with that account's published balance): the persisted notes may then include
+    /// inputs Rust has reserved in memory. `.unknown` when the records cannot be read (no wallet or store open, a
+    /// failed fetch).
+    static func spendWaitingForConfirmation(account: UInt32 = 0) -> ShieldedSpendWaiting {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer
         else { return .unknown }
         let walletId = wallet.walletId
         let pendingDescriptor = FetchDescriptor<PersistentShieldedActivity>(
             predicate: #Predicate {
-                $0.walletId == walletId && $0.accountIndex == 0 && $0.status == 0
+                $0.walletId == walletId && $0.accountIndex == account && $0.status == 0
             })
         guard let pending = try? modelContainer.mainContext.fetch(pendingDescriptor) else { return .unknown }
         let hasPendingSpend = pending.contains { !$0.spentNullifiers.isEmpty }
         let balanceCoordinator = PlatformAddressSyncCoordinator.shared
+        guard account == 0 else {
+            return hasPendingSpend ? .waiting(balanceCoordinator.identityShielded.state.credits ?? 0) : .clear
+        }
         guard hasPendingSpend || balanceCoordinator.isShieldedBalanceReconciling else { return .clear }
         return .waiting(balanceCoordinator.shieldedBalance)
     }

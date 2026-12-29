@@ -2414,7 +2414,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// - Rows are deduped by `entryId`: an intra-wallet transfer writes
     ///   a Sent row on the sending account and a Received row on the
     ///   receiving account for the same operation; the outgoing
-    ///   (initiating) side wins.
+    ///   (initiating) side wins. A move of the identity's private balance to
+    ///   Shielded is one `moveToShielded` item (`ShieldedOwnMovePairing`).
     static func fetchShieldedActivity(
         coreTransactions: [Transaction] = []
     ) -> [ShieldedActivityItem] {
@@ -2444,6 +2445,9 @@ class SwiftDashSDKWalletSource: TransactionSource {
             predicate: #Predicate { $0.walletId == walletId })
         guard let rows = try? context.fetch(descriptor) else { return [] }
 
+        let ownMoves = ShieldedOwnMovePairing.pair(
+            rows.map { ShieldedOwnMovePairing.Row($0) }, ownAddress: ownShieldedRaw43)
+
         var byEntry: [Data: PersistentShieldedActivity] = [:]
         // Entry ids that also produced a Received projection: an
         // intra-wallet transfer writes Sent + Received rows for the same
@@ -2453,6 +2457,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
         for row in rows where row.kindTag != ShieldedActivityItem.Kind.shieldFromAssetLock.rawValue {
             if row.kindTag == ShieldedActivityItem.Kind.received.rawValue {
                 receivedEntryIds.insert(row.entryId)
+                // Shown by the move's own row, which can have another entry id.
+                if ownMoves.arrivals.contains(.init(entryId: row.entryId, accountIndex: row.accountIndex)) { continue }
             }
             if let existing = byEntry[row.entryId] {
                 if shouldPreferShieldedProjection(row, over: existing) {
@@ -2606,6 +2612,12 @@ class SwiftDashSDKWalletSource: TransactionSource {
 
                 items.append(ShieldedActivityItem(
                     row: row,
+                    amountCreditsOverride: reconstructedAmountCredits))
+            case ShieldedActivityItem.Kind.sent.rawValue
+                where ownMoves.moves.contains(.init(entryId: row.entryId, accountIndex: row.accountIndex)):
+                items.append(ShieldedActivityItem(
+                    row: row,
+                    kindOverride: .moveToShielded,
                     amountCreditsOverride: reconstructedAmountCredits))
             case ShieldedActivityItem.Kind.sent.rawValue:
                 // A shielded → shielded send's counterparty is the recipient's
@@ -2816,7 +2828,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
 
     /// The commitments of the row's notes, each once: the scan lists a note
     /// the wallet sent to itself both as received and as sent.
-    private static func noteCmxs(of row: PersistentShieldedActivity) -> Set<Data> {
+    static func noteCmxs(of row: PersistentShieldedActivity) -> Set<Data> {
         let bytes = row.noteCmxs
         return Set(stride(from: 0, to: bytes.count - bytes.count % 32, by: 32).map {
             Data(bytes.dropFirst($0).prefix(32))

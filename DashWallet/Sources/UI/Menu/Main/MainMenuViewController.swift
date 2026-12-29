@@ -240,7 +240,7 @@ struct MainMenuScreen: View {
                 }
 
                 if let card = viewModel.identityShieldedCard {
-                    IdentityShieldedCard(model: card)
+                    IdentityShieldedCard(model: card, onMove: { viewModel.openIdentityShieldedMove() })
                         // The Profile row above, when there is one, has the space between the two.
                         .padding(.top, viewModel.profileUsername == nil ? 20 : 0)
                         .padding(.bottom, 20)
@@ -408,6 +408,7 @@ struct MainMenuScreen: View {
             // publishes its own measured height.
             dialog
         }
+        .sheet(item: $viewModel.identityShieldedMove) { IdentityShieldedMoveSheet(viewModel: $0) }
         #endif
     }
     

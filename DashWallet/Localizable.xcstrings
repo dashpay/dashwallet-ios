@@ -77797,6 +77797,9 @@
         }
       }
     },
+    "Arrives in Shielded" : {
+      "comment" : "Move to Shielded sheet › row label: the amount the Shielded balance receives, after the fee. Verb, third person."
+    },
     "As a masternode owner you can vote to approve requested usernames before users will be able to create it." : {
       "comment" : "Username voting: text under the screen title. It = the requested username.",
       "localizations" : {
@@ -118418,7 +118421,7 @@
       }
     },
     "Close" : {
-      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › Buy gift card screen: button that closes the dialog, a verb.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nSend › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network.\nSend › Enter amount › fee error dialog: button, a verb: closes the dialog.\nSend › Finish transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nSend › Send failed sheet: button, a verb: closes the sheet.\nSend › Sent details screen: button, a verb: closes the screen.\nToast message at the bottom of a screen: VoiceOver label of the X button that closes the message.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.\nUnfinished earlier payment warning: button, a verb: closes the sheet and leaves everything as it is.",
+      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › Buy gift card screen: button that closes the dialog, a verb.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nMove to Shielded sheet: button, a verb: closes the sheet.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nSend › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network.\nSend › Enter amount › fee error dialog: button, a verb: closes the dialog.\nSend › Finish transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nSend › Send failed sheet: button, a verb: closes the sheet.\nSend › Sent details screen: button, a verb: closes the screen.\nToast message at the bottom of a screen: VoiceOver label of the X button that closes the message.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.\nUnfinished earlier payment warning: button, a verb: closes the sheet and leaves everything as it is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -315908,6 +315911,9 @@
         }
       }
     },
+    "Move" : {
+      "comment" : "Move to Shielded sheet › button that starts the move after the amounts were shown; the PIN follows. Verb."
+    },
     "Move %@ from shielded balance" : {
       "comment" : "Masternodes › Unban sheet: button that moves Dash from the shielded (private) balance. %@ = the amount with its currency.",
       "localizations" : {
@@ -317223,6 +317229,9 @@
         }
       }
     },
+    "Move to Shielded" : {
+      "comment" : "More › Identity Shielded card button, and the title of the sheet it opens: moves this balance to the wallet's own Shielded balance. Verb."
+    },
     "Move to your regular spendable balance." : {
       "comment" : "Home › Move your mixed coins sheet: description of the 'Dash Wallet balance' option.",
       "localizations" : {
@@ -318537,6 +318546,9 @@
           }
         }
       }
+    },
+    "Moved to Shielded" : {
+      "comment" : "Home › history row title: the user's own move from the Identity Shielded balance to the Shielded balance. Past participle, not a command."
     },
     "Moving funds" : {
       "comment" : "Home › Move your mixed coins sheet: progress step label while the coins are moved.",
@@ -323802,7 +323814,7 @@
       }
     },
     "Network fee" : {
-      "comment" : "DashPay › Identity profile › Top up: label of the row with the fee paid to the network for the top-up.\nDashPay: fee line of the Enable DashPay confirmation\nHome › Shielded activity › details: row label: the fee paid to the network for this operation.\nPayments › Internal transfer › Confirm sheet: label of the fee row. Fee = the charge for sending a transaction.\nRaw transaction: row label of the fee paid to the Dash network for this transaction.\nSend › Confirm payment: row title: the fee paid to the network for this payment.\nSend › Confirm sheet: label of the row with the fee paid to the network for this payment.\nSend › Confirm sheet: row label of the fee paid to the Dash network for this transaction.\nSend › Sent details screen: label of the row with the fee paid to the network for this payment.\nTools › Evonode withdrawal › Confirm withdrawal: row label: the estimated fee paid to the network.\nTools › Unban masternode sheet: label of the row with the network fee of the unban transaction. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title when the wallet has no Dash to pay the network fee. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title while funds for the network fee are arriving. Fee = the charge for sending a transaction.\nTools › Unban masternode: section title while the network fee moves from the Shielded balance. Fee = the charge for a transaction.\nTransaction details: row title of the fee paid to the Dash network for this transaction.",
+      "comment" : "DashPay › Identity profile › Top up: label of the row with the fee paid to the network for the top-up.\nDashPay: fee line of the Enable DashPay confirmation\nHome › Shielded activity › details: row label: the fee paid to the network for this operation.\nMove to Shielded sheet › row label: the fee the network takes for the move. Noun.\nPayments › Internal transfer › Confirm sheet: label of the fee row. Fee = the charge for sending a transaction.\nRaw transaction: row label of the fee paid to the Dash network for this transaction.\nSend › Confirm payment: row title: the fee paid to the network for this payment.\nSend › Confirm sheet: label of the row with the fee paid to the network for this payment.\nSend › Confirm sheet: row label of the fee paid to the Dash network for this transaction.\nSend › Sent details screen: label of the row with the fee paid to the network for this payment.\nTools › Evonode withdrawal › Confirm withdrawal: row label: the estimated fee paid to the network.\nTools › Unban masternode sheet: label of the row with the network fee of the unban transaction. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title when the wallet has no Dash to pay the network fee. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title while funds for the network fee are arriving. Fee = the charge for sending a transaction.\nTools › Unban masternode: section title while the network fee moves from the Shielded balance. Fee = the charge for a transaction.\nTransaction details: row title of the fee paid to the Dash network for this transaction.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -501216,6 +501228,9 @@
         }
       }
     },
+    "Stays here" : {
+      "comment" : "Move to Shielded sheet › row label: the part of the Identity Shielded balance this move cannot take along. Verb, third person."
+    },
     "Step %ld" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -523965,6 +523980,9 @@
           }
         }
       }
+    },
+    "The amounts changed. Check them again." : {
+      "comment" : "Move to Shielded sheet: shown when the balance changed between the review and the PIN; nothing was sent."
     },
     "The app asks for a key on a contract group it does not own." : {
       "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract group: a set of Dash Platform data contracts.",
@@ -573710,6 +573728,9 @@
           }
         }
       }
+    },
+    "This balance is smaller than the fee to move it (%@). It can be moved once more has arrived." : {
+      "comment" : "More › Identity Shielded card: why there is no Move button. %@ = the network fee with its currency sign, e.g. 0.0002 DASH."
     },
     "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
       "comment" : "SDK identity profile sheet — explains the identity credit balance",
