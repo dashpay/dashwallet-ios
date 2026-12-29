@@ -31,8 +31,12 @@ enum CardsRelayConstants {
 
     /// CardsRelay's help page of one order.
     static func orderHelpUrl(orderId: String) -> URL? {
+        guard !orderId.isEmpty else { return nil }
         var parts = URLComponents(string: "https://cardsrelay.com/order-help")
         parts?.queryItems = [URLQueryItem(name: "orderId", value: orderId)]
+        // A server reads a bare «+» as a space.
+        let query = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        parts?.percentEncodedQuery = query
         return parts?.url
     }
 

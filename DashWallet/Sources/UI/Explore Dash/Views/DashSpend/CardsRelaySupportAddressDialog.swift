@@ -27,11 +27,11 @@ struct CardsRelaySupportAddressDialog: View {
         LegacyModalDialog(
             style: .warning,
             icon: .system("exclamationmark.triangle.fill"),
-            heading: String(localized: "Contact Support", comment: "DashSpend › Buy gift card screen: title of the dialog that shows the support email address when no email app can open."),
+            heading: String(localized: "Contact Support", comment: "DashSpend › Buy gift card screen: title of the dialog that shows the support email addresses when no email app can open."),
             textBlock1: String(
                 localized: "Your device can't open an email draft. Write to \(CardsRelaySupportDraft.supportAddresses).",
                 comment: "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the two support email addresses, separated by a comma."),
-            positiveButtonText: String(localized: "Copy address", comment: "DashSpend: copies the support email"),
+            positiveButtonText: String(localized: "Copy addresses", comment: "DashSpend › Buy gift card screen: button that copies the two support email addresses."),
             positiveButtonAction: onCopy,
             negativeButtonText: String(localized: "Close", comment: "DashSpend › Buy gift card screen: button that closes the dialog, a verb."),
             negativeButtonAction: onClose

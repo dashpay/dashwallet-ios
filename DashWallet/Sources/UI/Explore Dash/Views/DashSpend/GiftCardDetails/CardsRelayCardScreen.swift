@@ -167,8 +167,6 @@ final class CardsRelayCardScreen: ObservableObject {
     private var isShown = false
     private var isAppActive = true
     private var purchase: CardsRelayOrderWatch.Purchase?
-    /// The id of the order saved at the purchase, known before CardsRelay was ever asked about it.
-    private var savedOrderId: String?
     private var watch: CardsRelayOrderWatch?
     private var isResolved = false
     private var resolving: Task<Void, Never>?
@@ -285,7 +283,6 @@ final class CardsRelayCardScreen: ObservableObject {
         } catch {
             return false
         }
-        savedOrderId = saved?.id
         var paidAt = saved?.paidAt
         if paidAt == nil { paidAt = await transactionDate(payment) }
         if let walletId = saved?.walletId ?? read?.walletId ?? openedUnder.walletId {
@@ -340,15 +337,18 @@ final class CardsRelayCardScreen: ObservableObject {
     }
 
     private func reload() async {
+        // Saved at the purchase, so it is known before CardsRelay was asked, and whatever the read says.
+        let savedOrderId = (try? await store.order(payment: payment))?.id
         do {
-            show(try await store.read(payment: payment))
+            show(try await store.read(payment: payment), savedOrderId: savedOrderId)
         } catch {
+            state.orderId = savedOrderId ?? state.orderId
             // A read that fails keeps what the screen shows; with nothing shown yet, nothing is said of the order.
             if state.order == nil, state.cards.isEmpty { state.isUnreadable = true }
         }
     }
 
-    private func show(_ read: CardsRelayOrderRead?) {
+    private func show(_ read: CardsRelayOrderRead?, savedOrderId: String?) {
         var next = CardsRelayCardState(notice: condition, cards: read?.cards ?? [])
         next.orderId = read?.orderId ?? savedOrderId
         if next.cards.isEmpty {

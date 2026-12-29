@@ -657,6 +657,8 @@ extension POIDetailsViewController {
 
 extension ExplorePointOfUse {
     var showMap: Bool {
+        // A merchant whose stores nobody lists has no coordinates: there is nothing to put on a map.
+        guard latitude != nil, longitude != nil else { return false }
         guard case .merchant(let m) = category, m.type == .online else { return true }
 
         return false

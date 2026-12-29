@@ -136275,7 +136275,7 @@
       }
     },
     "Contact Support" : {
-      "comment" : "DashSpend › Buy gift card screen: button, a verb phrase: write a message to the support team.\nDashSpend › Buy gift card screen: title of the dialog that shows the support email address when no email app can open.\nDashSpend › Gift card details: row title, a verb phrase: write to the support team about this purchase.\nWallet preparation › Help: button, a verb phrase: write a message to the support team.",
+      "comment" : "DashSpend › Buy gift card screen: button, a verb phrase: write a message to the support team.\nDashSpend › Buy gift card screen: title of the dialog that shows the support email addresses when no email app can open.\nDashSpend › Gift card details: row title, a verb phrase: write to the support team about this purchase.\nWallet preparation › Help: button, a verb phrase: write a message to the support team.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -140798,8 +140798,8 @@
     "Copy %@" : {
       "comment" : "DashSpend › Gift card details: VoiceOver label of the copy button next to a row, a verb. %@ = the row's title, such as Card number."
     },
-    "Copy address" : {
-      "comment" : "DashSpend: copies the support email"
+    "Copy addresses" : {
+      "comment" : "DashSpend › Buy gift card screen: button that copies the two support email addresses."
     },
     "Copy challenge code" : {
       "comment" : "DashSpend › Redeem gift card web page: VoiceOver label of the copy button. Challenge code = a code the gift card page asks for."

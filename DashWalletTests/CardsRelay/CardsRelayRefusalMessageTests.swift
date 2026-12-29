@@ -46,6 +46,9 @@ final class CardsRelayRefusalMessageTests: XCTestCase {
         assertMessage(.unpaidOrdersPaused(retryAfter: 86_399),
                       "New CardsRelay orders are paused because earlier ones were not paid. Try again in 23:59:59 or contact support.",
                       support: true)
+        assertMessage(.unpaidOrdersPaused(retryAfter: 7_730_941_132_800),
+                      "New CardsRelay orders are paused because earlier ones were not paid. Please contact support.",
+                      support: true)
         assertMessage(.unpaidOrdersPaused(retryAfter: 0),
                       "New CardsRelay orders are paused because earlier ones were not paid. Please contact support.",
                       support: true)

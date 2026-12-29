@@ -24,7 +24,7 @@ class AllMerchantsDataProvider: NearbyMerchantsDataProvider {
     /// The result set ignores bounds entirely, and userPoint only picks each merchant's
     /// representative closest location — movement below this threshold can't meaningfully
     /// change the outcome, so it isn't worth a full-catalog refetch.
-    private static let significantMoveDistance: CLLocationDistance = 500
+    fileprivate static let significantMoveDistance: CLLocationDistance = 500
 
     override func items(query: String?, in bounds: ExploreMapBounds?, userPoint: CLLocationCoordinate2D?,
                         with filters: PointOfUseListFilters?,
@@ -48,7 +48,7 @@ class AllMerchantsDataProvider: NearbyMerchantsDataProvider {
         }
     }
 
-    private static func movedSignificantly(from old: CLLocationCoordinate2D?, to new: CLLocationCoordinate2D?) -> Bool {
+    fileprivate static func movedSignificantly(from old: CLLocationCoordinate2D?, to new: CLLocationCoordinate2D?) -> Bool {
         switch (old, new) {
         case (nil, nil):
             return false
@@ -128,7 +128,9 @@ class OnlineMerchantsDataProvider: PointOfUseDataProvider {
                         with filters: PointOfUseListFilters?,
                         completion: @escaping (Swift.Result<[ExplorePointOfUse], Error>) -> Void) {
         let request = beginRequest()
-        if lastQuery == query && !items.isEmpty && lastFilters == filters {
+        // A merchant with stores is listed with the one closest to the user, so a move makes the rows old.
+        if lastQuery == query && !items.isEmpty && lastFilters == filters &&
+            !AllMerchantsDataProvider.movedSignificantly(from: lastUserPoint, to: userPoint) {
             answerFromCache(request: request, completion: completion)
             return
         }

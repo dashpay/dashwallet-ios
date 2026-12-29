@@ -340,6 +340,33 @@ final class PointOfUseListViewModelTests: XCTestCase {
                        PointOfUseListFilters.Radius.five.meters)
     }
 
+    /// Online lists merchants with stores from anywhere, so their details are not limited to the radius either.
+    func testMerchantDetailsOnOnlineAreNotLimitedToTheRadius() {
+        let viewModel = makeViewModel(kind: .merchants,
+                                      segments: [segment(tag: MerchantsListSegment.online.rawValue, showMap: false)],
+                                      initialFilters: .defaults(sortBy: .name))
+
+        XCTAssertEqual(viewModel.detailsRequest(for: merchant(1, type: .onlineAndPhysical))?.searchRadius,
+                       .greatestFiniteMagnitude)
+    }
+
+    /// The Online list has no map, and its merchants with stores are placed by the user's location.
+    func testAFixAsksTheOnlineListAgain() {
+        let provider = StubDataProvider(items: [])
+        let online = segment(tag: MerchantsListSegment.online.rawValue, showMap: false, provider: provider)
+        let viewModel = makeViewModel(kind: .merchants, segments: [online])
+        let requests = provider.requestedFilters.count
+
+        viewModel.locationDidChange(to: CLLocation(latitude: 40.758, longitude: -73.985), bounds: bounds)
+
+        XCTAssertEqual(provider.requestedFilters.count, requests + 1)
+    }
+
+    func testAMerchantWithoutCoordinatesHasNoMap() {
+        XCTAssertFalse(merchant(1, type: .onlineAndPhysical).showMap)
+        XCTAssertFalse(merchant(2, type: .physical).showMap)
+    }
+
     func testOnlineMerchantDetailsHideShowAll() {
         let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: MerchantsListSegment.online.rawValue)])
 

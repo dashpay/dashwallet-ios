@@ -117,6 +117,20 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         XCTAssertEqual(opened, [])
     }
 
+    func testOrderHelpStaysWhenTheStoredReadCannotBeRead() async throws {
+        try await saveOrder()
+        try db.run("DROP TABLE cardsrelay_order_reads")
+        let screen = makeScreen()
+        try await settle()
+        XCTAssertNotNil(screen.state.orderHelpUrl)
+    }
+
+    func testAnEmptyOrderIdHasNoHelpPageAndAPlusStaysAPlus() {
+        XCTAssertNil(CardsRelayConstants.orderHelpUrl(orderId: ""))
+        XCTAssertEqual(CardsRelayConstants.orderHelpUrl(orderId: "a+b")?.absoluteString,
+                       "https://cardsrelay.com/order-help?orderId=a%2Bb")
+    }
+
     func testAnOrderIdCannotChangeTheHelpAddress() {
         XCTAssertEqual(CardsRelayConstants.orderHelpUrl(orderId: "a&b=c#d")?.absoluteString,
                        "https://cardsrelay.com/order-help?orderId=a%26b%3Dc%23d")

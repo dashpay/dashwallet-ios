@@ -76,7 +76,8 @@ struct CardsRelayRefusalMessage: Equatable {
     }
 
     private static func pausedText(retryAfter: Int?) -> String {
-        guard let retryAfter, retryAfter > 0 else {
+        // CardsRelay's block lasts 24 hours: a longer wait is no wait to show.
+        guard let retryAfter, (1 ... 86_400).contains(retryAfter) else {
             return String(
                 localized:
                 "New CardsRelay orders are paused because earlier ones were not paid. Please contact support.",

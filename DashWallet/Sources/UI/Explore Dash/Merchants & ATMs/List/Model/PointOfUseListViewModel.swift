@@ -340,7 +340,10 @@ final class PointOfUseListViewModel: ObservableObject {
     func locationDidChange(to newLocation: CLLocation, bounds: ExploreMapBounds) {
         let leavesPannedCenter = model.searchCenterCoordinate != nil
         model.searchCenterCoordinate = nil
-        guard model.showMap else { return }
+        guard model.showMap else {
+            refreshOnlineList()
+            return
+        }
 
         model.currentMapBounds = bounds
         let movedSignificantly = lastLocationDrivenFetch
@@ -354,11 +357,21 @@ final class PointOfUseListViewModel: ObservableObject {
     /// Location was turned on or off. Without a fix yet, the next
     /// `locationDidChange` fetches instead.
     func locationAvailabilityDidChange() {
-        guard model.showMap else { return }
+        guard model.showMap else {
+            refreshOnlineList()
+            return
+        }
 
         if !location.isAuthorized || location.currentLocation != nil {
             model.fetch(query: nil)
         }
+    }
+
+    /// The Online list has no map, but its merchants with stores are placed by the user's location. Its provider
+    /// answers from its cache unless the user moved far.
+    private func refreshOnlineList() {
+        guard case .merchants = configuration.kind, model.currentSegment == MerchantsListSegment.online else { return }
+        model.refreshItems()
     }
 
     /// Leaving the screen, not pushing details over it: the next visit starts
@@ -443,11 +456,11 @@ final class PointOfUseListViewModel: ObservableObject {
         case .merchants:
             guard let merchant = pointOfUse.merchant else { return nil }
 
-            // All lists merchants from anywhere, so their other locations are
-            // not limited to the radius.
-            let searchRadius = model.currentSegment == MerchantsListSegment.all
-                ? Double.greatestFiniteMagnitude
-                : model.filters?.currentRadius
+            // Only Nearby lists within a radius. Online and All list merchants
+            // from anywhere, so their locations are not limited to it.
+            let searchRadius = model.currentSegment == MerchantsListSegment.nearby
+                ? model.filters?.currentRadius
+                : Double.greatestFiniteMagnitude
             return PointOfUseDetailsRequest(
                 pointOfUse: pointOfUse,
                 isShowAllHidden: merchant.type == .online,

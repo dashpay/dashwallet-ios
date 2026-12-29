@@ -446,9 +446,10 @@ struct POIDetailsView: View {
             return true
         }
         
-        // Show location for physical or online+physical merchants
+        // Show location for physical or online+physical merchants, when anything is known of it
         if case .merchant(let m) = merchant.category {
-            return m.type != .online
+            let address = [merchant.address1, merchant.address2, merchant.address3, merchant.city, merchant.territory]
+            return m.type != .online && (merchant.showMap || address.contains { $0?.isEmpty == false })
         }
         
         return false
