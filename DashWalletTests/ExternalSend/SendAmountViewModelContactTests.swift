@@ -470,6 +470,24 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertTrue(announced.isEmpty)
     }
 
+    /// Known at open, but not read when Identity Shielded's read lands (the runtime restarting): the wait ends, and the
+    /// identity turning known again moves nothing.
+    func testAnIdentityNotReadWhenTheBalanceLandsEndsTheWait() async throws {
+        let vm = try await shieldedForAnUnreadBalance()
+        identity.isKnown = false
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await waitUntil { logged.contains { $0.contains("the Current identity was not read when Identity Shielded was") } }
+        identity.isKnown = true
+        balances.identityShielded = nil
+        states.deliverEvents()
+        balances.identityShielded = 300_000
+        states.deliverEvents()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertTrue(announced.isEmpty)
+    }
+
     /// Nothing is asked on a timer: a waiting Send reads the fee and Identity Shielded again only on an event. Waits
     /// past the two-second recheck this replaced.
     func testAWaitingSendDoesNotPoll() async throws {

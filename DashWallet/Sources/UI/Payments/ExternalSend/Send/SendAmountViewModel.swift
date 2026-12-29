@@ -1042,10 +1042,15 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// Reads the Current identity and checks it is the one Send opened for (its id and wallet). Another identity ends
-    /// the wait; one not known now keeps it.
+    /// the wait, and so does one not known now (the runtime stopped or switching), as a Send opened without its
+    /// identity stays on Shielded (option b): no event would ask again once it is known.
     private func isContactSourceIdentityInScope() async -> Bool {
         let identity = SendPairFacts(read: await currentIdentity.currentIdentityRead())
-        guard awaitsContactSourceRead, identity.isIdentityKnown else { return false }
+        guard awaitsContactSourceRead else { return false }
+        guard identity.isIdentityKnown else {
+            endContactSourceWait("stays on shielded, the Current identity was not read when Identity Shielded was")
+            return false
+        }
         guard identity.ownIdentityID == pairFacts.ownIdentityID,
               identity.ownIdentityWalletId == pairFacts.ownIdentityWalletId else {
             endContactSourceWait("stays on shielded, the Current identity changed since Send opened")
