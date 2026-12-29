@@ -114,6 +114,10 @@ where they disagree, ADR-0001 wins.
 | [0114](0114-save-cardsrelay-orders-in-their-own-table.md) | Save CardsRelay orders in their own table | storage | Proposed | |
 | [0115](0115-write-the-payments-txid-to-the-order-before-broadcasting.md) | Write the payment's txid to the order before broadcasting | payments | Proposed | |
 | [0116](0116-report-a-definite-refusal-after-still-processing-as-itself.md) | Report a definite refusal after a still-processing answer as itself | payments | Proposed | |
+| [0117](0117-keep-what-cardsrelay-answered-in-its-own-table-keyed-by-the-payment-txid.md) | Keep what CardsRelay answered in its own table keyed by the payment's txid | payments | Proposed | |
+| [0118](0118-check-the-order-in-its-own-object-that-writes-to-the-store-the-screen-reads.md) | Check the order in its own object that writes to the store the screen reads | payments | Proposed | |
+| [0119](0119-derive-the-refund-label-from-the-stored-read-through-its-own-provider.md) | Derive the refund label from the stored read through its own history provider | payments | Proposed | |
+| [0120](0120-encode-itf-code-39-ean-13-and-upc-a-in-the-app.md) | Encode ITF, Code 39, EAN-13 and UPC-A in the app | payments | Proposed | |
 | [0124](0124-read-key-exchange-contact-requests-before-every-classical-one.md) | Read the contact requests that came through key exchanges before every classical one | platform | Superseded | [0126](0126-send-contact-requests-by-the-sdks-route-and-pay-private-ones-from-shielded.md) |
 | [0125](0125-hold-a-send-from-platform-addresses-to-the-fee-shown-on-confirm.md) | Hold a send from Platform addresses to the fee shown on Confirm | payments | Proposed | |
 | [0126](0126-send-contact-requests-by-the-sdks-route-and-pay-private-ones-from-shielded.md) | Send contact requests by the SDK's route and pay for private ones from Shielded, only after the user agrees | platform | Proposed | |

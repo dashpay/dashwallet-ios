@@ -223,6 +223,14 @@ static NSString *const PER_WALLET_NOTIFICATION_CATCH_UP_PREFIX = @"DW_WALLET_NOT
                  legacyKey:LEGACY_WALLET_NEEDS_BACKUP_KEY];
 }
 
+- (void)setWalletNeedsBackup:(BOOL)walletNeedsBackup forWalletIdHex:(NSString *)walletIdHex {
+    if (walletIdHex.length == 0) {
+        return;
+    }
+    NSString *key = [PER_WALLET_NEEDS_BACKUP_PREFIX stringByAppendingString:walletIdHex];
+    [self.userDefaults setBool:walletNeedsBackup forKey:key];
+}
+
 - (BOOL)userHasBalance {
     return [self perWalletBoolForPrefix:PER_WALLET_HAS_BALANCE_PREFIX
                               legacyKey:LEGACY_USER_HAS_BALANCE_KEY];

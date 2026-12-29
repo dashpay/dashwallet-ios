@@ -724,6 +724,55 @@ final class CardsRelayAPIOrderReadTests: XCTestCase {
         XCTAssertEqual(untouched, CardsRelayStoredSession(pair: firstPair, renewalStarted: false))
     }
 
+    func testAReadForAnotherWalletOrNetworkThanExpectedSendsNothing() async throws {
+        try await signIn()
+        try await signIn(otherWallet)
+        let api = makeAPI(context: SwitchableCallContext(
+            CardsRelayCallContext(walletId: otherWallet, network: .testnet)))
+
+        for expected in [key(wallet), key(otherWallet, .mainnet)] {
+            await assertThrows(.noSession) { _ = try await api.order(id: orderId, expecting: expected) }
+            await assertThrows(.noSession) {
+                _ = try await api.order(paidByTransaction: txid, expecting: expected)
+            }
+        }
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
+    }
+
+    func testAReadForAnotherWalletAfterItsRenewalIsNotRepeated() async throws {
+        try await signIn()
+        try await signIn(otherWallet)
+        let source = SwitchableCallContext(CardsRelayCallContext(walletId: wallet, network: .testnet))
+        CardsRelayStubURLProtocol.stub(path: orderPath, answers: [
+            .response(status: 401, body: Data(Fixtures.errorAuthInvalid.utf8)),
+            .response(status: 200, body: Data(Fixtures.paidOrderWithoutCards.utf8))
+        ])
+        CardsRelayStubURLProtocol.stub(path: "/refresh-token", status: 200, body: renewedBody)
+        CardsRelayStubURLProtocol.onRequest(path: orderPath) { _ in
+            source.switchTo(CardsRelayCallContext(walletId: self.otherWallet, network: .testnet))
+        }
+        let api = makeAPI(context: source)
+
+        await assertThrows(.noSession) { _ = try await api.order(id: orderId, expecting: key(wallet)) }
+
+        XCTAssertEqual(count(orderPath), 1, "the repeat after the renewal was not sent")
+    }
+
+    func testAStoppedReadSendsNothing() async throws {
+        try await signIn()
+        CardsRelayStubURLProtocol.stub(path: orderPath, status: 200, body: Fixtures.paidOrderWithoutCards)
+        let api = makeAPI()
+        let call = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await api.order(id: orderId, expecting: key(wallet))
+        }
+
+        let result = await call.result
+
+        XCTAssertThrowsError(try result.get())
+        XCTAssertEqual(count(orderPath), 0)
+    }
+
     func testNetworkSwitchMidCallKeepsTheServerCoordinatorAndStoreKeyOfTheStart() async throws {
         try await signIn()
         let source = SwitchableCallContext(CardsRelayCallContext(walletId: wallet, network: .testnet))

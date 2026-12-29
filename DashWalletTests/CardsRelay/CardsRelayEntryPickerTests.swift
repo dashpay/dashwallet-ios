@@ -40,6 +40,14 @@ final class CardsRelayEntryPickerTests: XCTestCase {
         }
     }
 
+    func testMajorRangeIsARangeAndBeatsFixed() {
+        let fixed = entry("fixed", .fixed, .enabled, savings: 100)
+        let major = Info(providerId: "CardsRelay", savingsPercentage: 900, denominationsType: "min-max-major",
+                         sourceId: "major", isEnabled: true)
+
+        XCTAssertEqual(CardsRelayEntryPicker.pick(from: [fixed, major])?.kept.sourceId, "major")
+    }
+
     /// Entries are told apart by `sourceId`.
     private func entry(_ id: String, _ card: Card, _ mark: Mark, savings: Int = 500) -> Info {
         Info(providerId: "CardsRelay", savingsPercentage: savings, denominationsType: card.denominationsType,

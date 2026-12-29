@@ -44,6 +44,23 @@ final class CardsRelayOrderDecodingTests: XCTestCase {
         return cards
     }
 
+    // MARK: - The refund id on its own
+
+    func testARefundIdWithoutTheRestOfTheRefundIsKept() throws {
+        let order = try decode(CardsRelayGuideFixtures.rejectedRefundedWithThreeRefundFields)
+        XCTAssertNil(order.refund)
+        XCTAssertEqual(order.givenRefundTxId, "3f2a00000000000000000000000000000000000000000000000000000000c9d1")
+    }
+
+    func testARefundFieldOfTheWrongTypeIsMissingAndTheOrderStillReads() throws {
+        let json = CardsRelayGuideFixtures.rejectedRefundedWithThreeRefundFields
+            .replacingOccurrences(of: "\"cryptoAmount\": \"0.4999\"", with: "\"cryptoAmount\": 0.4999")
+        let order = try decode(json)
+        XCTAssertNil(order.refund)
+        XCTAssertEqual(order.givenRefundTxId, "3f2a00000000000000000000000000000000000000000000000000000000c9d1")
+        XCTAssertEqual(order.status, .rejected)
+    }
+
     // MARK: - Guide §4 create response
 
     func testCreateResponseExample() throws {
