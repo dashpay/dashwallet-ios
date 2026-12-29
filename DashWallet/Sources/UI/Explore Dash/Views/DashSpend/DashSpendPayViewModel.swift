@@ -878,6 +878,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         guard Self.sellsInCardCurrency(provider) else { return }
         let ownsError = error == nil || error is GiftCardPurchaseBlock
             || (error as? SendAmountError)?.isFundsVerdict == true
+        // Not while a purchase runs: a block raised by one tick would let the next judge the funds again, and
+        // flag the amount just paid. Not once the screen is gone: nobody reads the form.
         guard ownsError, !Self.isResyncingWallet, !isScreenGone, !isProcessingPayment else { return }
         if error == nil {
             error = purchaseBlock
