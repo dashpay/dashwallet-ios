@@ -107,7 +107,7 @@ final class OnboardingDemoViewController: UIViewController {
         case 0:
             onInteractionChange?(false)
             navigation.popToRootViewController(animated: true)
-            dismissModalController { [weak self] in self?.onInteractionChange?(true) }
+            dismissModalController { [weak self] in self?.releaseInteraction() }
             rootController.closePaymentsScreen()
 
         case 1:
@@ -122,14 +122,26 @@ final class OnboardingDemoViewController: UIViewController {
 
         default:
             onInteractionChange?(false)
-            dismissModalController { [weak self] in self?.onInteractionChange?(true) }
             if navigation.viewControllers.count == 1 {
                 navigation.pushViewController(AdvancedSecurityHostingController.demo(), animated: true)
             }
+            dismissModalController { [weak self] in self?.releaseInteraction() }
         }
     }
 
     // MARK: Private
+
+    /// Hands the carousel back once the navigation transition a page started
+    /// is over: a push or pop begun during another one is lost.
+    private func releaseInteraction() {
+        guard let coordinator = demoNavigationController.transitionCoordinator else {
+            onInteractionChange?(true)
+            return
+        }
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            self?.onInteractionChange?(true)
+        }
+    }
 
     private func dismissModalController(completion: @escaping () -> Void) {
         // Take the overlay up now: whatever is presented during the fade is
@@ -201,7 +213,7 @@ extension OnboardingDemoViewController: DWDemoDelegate {
         UIView.animate(withDuration: Self.animationDuration) {
             containerView.transform = .identity
         } completion: { [weak self] _ in
-            self?.onInteractionChange?(true)
+            self?.releaseInteraction()
         }
     }
 }

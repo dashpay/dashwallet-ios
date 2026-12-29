@@ -182,7 +182,7 @@ private struct OnboardingPageView: View {
                     .frame(maxHeight: proxy.size.height * 0.5, alignment: .bottom)
                 } else {
                     // The title on top, the detail centered in the rest of
-                    // the block, as the old page cell laid them out.
+                    // the block.
                     VStack(spacing: 0) {
                         Text(page.title)
                             .scaledSystemFont(size: 34, relativeTo: .largeTitle)
