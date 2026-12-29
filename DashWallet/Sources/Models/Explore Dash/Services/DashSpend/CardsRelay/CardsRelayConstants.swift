@@ -42,7 +42,9 @@ enum CardsRelayConstants {
         switch network {
         case .testnet:
             return URL(string: "https://api-staging1.cardsrelay.com")
-        case .mainnet, .devnet:
+        case .mainnet:
+            return URL(string: "https://api.cardsrelay.com")
+        case .devnet:
             return nil
         }
     }

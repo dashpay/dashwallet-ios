@@ -313,7 +313,7 @@ class MerchantDAO: PointOfUseDAO {
         }
 
         // Hide a gift card merchant that nothing can be bought from here: its rows name known providers, and none
-        // of them is an active entry of an offered one (CardsRelay on mainnet, PiggyCards in a restricted region or
+        // of them is an active entry of an offered one (CardsRelay on devnet, PiggyCards in a restricted region or
         // in a build without it, a disabled entry). A merchant with no provider row, or with a row of unknown text,
         // stays. The ids are app constants, quoted as literals.
         let offeredList = Self.sqlList(offered.offeredExploreIds)
