@@ -63,6 +63,15 @@ final class CardsRelayPayableOrderTests: XCTestCase {
         XCTAssertEqual(payable.expiresAt, ISO8601DateFormatter().date(from: "2026-11-18T15:30:00Z"))
     }
 
+    func testAMainnetOrderIsPaidToItsMainnetAddressWithAMainnetRefundAddress() throws {
+        let address = "Xags3HEXJ4G4Uuf8va2eSxLCw2KCyEhiJ7"
+        let refund = "XoJA8qE3N2Y3jMLEtZ3vcN42qseZ8LvFf5"
+        let answer = try order(uri: "dash:\(address)?amount=1.2345", refund: refund)
+        let payable = try CardsRelayPayableOrder.check(answer, sentRefundAddress: refund, network: .mainnet).get()
+        XCTAssertEqual(payable.paymentAddress, address)
+        XCTAssertEqual(payable.amount, 123_450_000)
+    }
+
     func testALinkWithNoAmountIsPaidByTheOrdersAmount() throws {
         let payable = try check(order(uri: "dash:\(paymentAddress)")).get()
         XCTAssertEqual(payable.amount, 123_450_000)

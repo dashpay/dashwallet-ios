@@ -45,7 +45,7 @@ window in which a wallet's existing session is replaced.
 The additions:
 
 - `checkSession() async throws -> CardsRelaySessionState` (`.none` or `.active`): pins the call context
-  like every call; on a network other than testnet throws `.notAvailableOnNetwork`; loads the session
+  like every call; on a network with no CardsRelay server (devnet) throws `.notAvailableOnNetwork`; loads the session
   through the coordinator (a renewal-started mark found on load ends it and throws `.renewalAbandoned`, as
   today); renews through the coordinator's existing renewal when the access credential has expired by its
   own expiry claim, read locally and not verified; renews on every check when the credential carries no

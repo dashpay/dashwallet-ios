@@ -101,9 +101,16 @@ final class CardsRelayEndpointTests: XCTestCase {
         XCTAssertEqual(CardsRelayConstants.baseURL(for: .testnet), base)
     }
 
-    func testMainnetAndDevnetHaveNoServer() {
-        XCTAssertNil(CardsRelayConstants.baseURL(for: .mainnet))
+    func testMainnetHasTheProductionServer() {
+        XCTAssertEqual(CardsRelayConstants.baseURL(for: .mainnet), URL(string: "https://api.cardsrelay.com"))
+    }
+
+    func testDevnetHasNoServer() {
         XCTAssertNil(CardsRelayConstants.baseURL(for: .devnet))
+    }
+
+    func testLocalNetworkHasNoServer() {
+        XCTAssertNil(CardsRelayConstants.baseURL(for: .local))
     }
 
     func testClientIdIsDashWalletIos() {
