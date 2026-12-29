@@ -488,6 +488,27 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertTrue(announced.isEmpty)
     }
 
+    /// Identity Shielded turns readable while the load still reads Shielded: the event finds no settled source, and the
+    /// load's end decides on it.
+    func testAReadThatLandsDuringTheLoadIsDecidedAtItsEnd() async throws {
+        balances.identityShielded = nil
+        // Load reads Shielded for the pair facts, then as the starting source: the second read is held.
+        balances.holdShieldedRead = 2
+        let vm = try makeVM()
+        let loading = Task { await vm.load() }
+        await waitUntil { balances.isHeld }
+        XCTAssertTrue(balances.isHeld)
+        balances.identityShielded = 200_000
+        states.deliverEvents()
+        await settle()
+        XCTAssertEqual(vm.source, .shielded, "not settled yet")
+        balances.release()
+        await loading.value
+        await waitUntil { vm.source == .identityShielded }
+        XCTAssertEqual(vm.source, .identityShielded)
+        XCTAssertEqual(announced, [Self.switchAnnouncement])
+    }
+
     /// Nothing is asked on a timer: a waiting Send reads the fee and Identity Shielded again only on an event. Waits
     /// past the two-second recheck this replaced.
     func testAWaitingSendDoesNotPoll() async throws {
