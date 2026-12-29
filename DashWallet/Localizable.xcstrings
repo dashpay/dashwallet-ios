@@ -120436,7 +120436,7 @@
       }
     },
     "Coinbase Fee" : {
-      "comment" : "Coinbase › Buy Dash and Convert Crypto order preview: row title, the fee Coinbase charges for the order.",
+      "comment" : "Coinbase › Buy Dash order preview: row title, the fee Coinbase charges for the order.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -138955,6 +138955,7 @@
     },
     "Convert Crypto" : {
       "comment" : "Coinbase › Convert Crypto: screen title, converting another coin held on Coinbase to Dash for this wallet.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -230564,6 +230565,7 @@
     },
     "from your Coinbase account" : {
       "comment" : "Coinbase › Convert Crypto › Order preview: description under 'You send', where the coins come from.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -235088,6 +235090,7 @@
     },
     "Get Quote" : {
       "comment" : "Coinbase › Convert Crypto: button, a verb phrase: ask Coinbase for the price of the conversion. Quote = a price offer.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -464264,6 +464267,7 @@
     },
     "Select a coin" : {
       "comment" : "Coinbase › Convert Crypto: title of the list of coins in the Coinbase account to choose from.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -467160,6 +467164,7 @@
     },
     "Select the coin" : {
       "comment" : "Coinbase › Convert Crypto: shown in the converter instead of a coin name until a coin is chosen.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -602408,6 +602413,7 @@
     },
     "to Dash Wallet on this device" : {
       "comment" : "Coinbase › Convert Crypto › Order preview: description under 'You receive', where the Dash goes.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -607148,7 +607154,7 @@
       }
     },
     "Total" : {
-      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.\nCoinbase › Convert crypto › Order preview: row title, the total amount, fees included.\nDash DEX › Order preview: label of the row with the total amount. Noun.\nPayments › Internal transfer › Confirm sheet: label of the row with the amount plus fee. Noun, the total sum.\nSend › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.\nSend › Confirm sheet: row label of the total, the amount plus the network fee.\nSend › Confirm sheet: row label of the total, the amount plus the network fee. Noun.\nSettings › Security › Wallets › accounts: label above an account's total balance, confirmed plus unconfirmed.\nUphold › Transfer › Confirm: row title, the total amount, fees included.",
+      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.\nDash DEX › Order preview: label of the row with the total amount. Noun.\nPayments › Internal transfer › Confirm sheet: label of the row with the amount plus fee. Noun, the total sum.\nSend › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.\nSend › Confirm sheet: row label of the total, the amount plus the network fee.\nSend › Confirm sheet: row label of the total, the amount plus the network fee. Noun.\nSettings › Security › Wallets › accounts: label above an account's total balance, confirmed plus unconfirmed.\nUphold › Transfer › Confirm: row title, the total amount, fees included.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -697962,6 +697968,7 @@
     },
     "You receive" : {
       "comment" : "Coinbase › Convert Crypto › Order preview: row title for the amount the user gets.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -698225,6 +698232,7 @@
     },
     "You send" : {
       "comment" : "Coinbase › Convert Crypto › Order preview: row title for the amount the user gives.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
