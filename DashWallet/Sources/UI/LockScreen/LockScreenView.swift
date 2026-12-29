@@ -30,6 +30,9 @@ struct LockScreenView: View {
     let onQuickReceive: () -> Void
     let onScanToSend: () -> Void
 
+    /// The screen's own width: a window on iPad can be narrower than the device.
+    @State private var width: CGFloat = 0
+
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { proxy in
@@ -47,7 +50,9 @@ struct LockScreenView: View {
                 onDelete: viewModel.deleteBackward
             )
             .padding(.top, 16)
-            .padding(.horizontal, horizontalMargin)
+            // 10pt inside the margins gives the keys the number keyboard's
+            // width on a narrow screen.
+            .padding(.horizontal, horizontalMargin + 10)
             .padding(.bottom, keypadBottomSpace)
             .background(Color("SecondaryBackgroundColor").ignoresSafeArea())
         }
@@ -55,6 +60,7 @@ struct LockScreenView: View {
         // and the hidden field's one-point input view moves nothing.
         .ignoresSafeArea(.container, edges: .bottom)
         .ignoresSafeArea(.keyboard)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background {
             Image("image_bg")
                 .resizable()
@@ -74,7 +80,7 @@ struct LockScreenView: View {
 
     /// Wider on large iPhones and iPad, as the system's layout margins are.
     private var horizontalMargin: CGFloat {
-        UIScreen.main.bounds.width >= 414 ? 20 : 16
+        width >= 414 ? 20 : 16
     }
 
     private var keypadBottomSpace: CGFloat {
@@ -289,7 +295,7 @@ private struct LockScreenPinInput: View {
     }
 
     private var boxes: some View {
-        PinBoxes(length: viewModel.pinLength, filled: viewModel.pin.count, emptyColor: .white)
+        PinBoxes(length: viewModel.pinLength, filled: viewModel.filledBoxes, emptyColor: .white)
             .modifier(ShakeEffect(shakes: CGFloat(viewModel.rejections)))
             .animation(.linear(duration: 0.4), value: viewModel.rejections)
     }

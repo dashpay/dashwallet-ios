@@ -61,6 +61,11 @@ final class LockScreenViewModel: ObservableObject {
 
     let pinLength = LockoutPolicy.pinLength
 
+    /// Unlocked, and only fading out: no more digits are taken.
+    @Published private(set) var isUnlocked = false
+    /// The boxes stay full while the screen fades out.
+    var filledBoxes: Int { isUnlocked ? pinLength : pin.count }
+
     /// Called once the wallet is unlocked, by PIN or biometrics.
     var onUnlock: (() -> Void)?
 
@@ -180,7 +185,7 @@ final class LockScreenViewModel: ObservableObject {
     // MARK: PIN entry
 
     func enter(digit: Int) {
-        guard isKeypadEnabled, !isRejecting, pin.count < pinLength else { return }
+        guard isKeypadEnabled, !isRejecting, !isUnlocked, pin.count < pinLength else { return }
         pin.append(String(digit))
         if pin.count == pinLength {
             verify()
@@ -200,9 +205,7 @@ final class LockScreenViewModel: ObservableObject {
 
         switch service.verifyPin(pin) {
         case .authenticated:
-            onUnlock?()
-            // The hidden keyboard field may outlive the screen: keep no digits.
-            pin = ""
+            unlock()
             return
         case .storeError:
             // Not a wrong PIN: no attempt was counted, so no shake. Say that
@@ -230,6 +233,13 @@ final class LockScreenViewModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: reset)
     }
 
+    private func unlock() {
+        isUnlocked = true
+        // The hidden keyboard field may outlive the screen: keep no digits.
+        pin = ""
+        onUnlock?()
+    }
+
     /// The app went to the background: read the PIN record afresh when it
     /// comes back. The digits typed so far stay.
     func forgetUnreadablePin() {
@@ -243,6 +253,7 @@ final class LockScreenViewModel: ObservableObject {
         rejectionReset = nil
         isRejecting = false
         forgetUnreadablePin()
+        isUnlocked = false
         pin = ""
     }
 
@@ -272,7 +283,7 @@ final class LockScreenViewModel: ObservableObject {
         service.authenticateUsingBiometricsOnly { [weak self] authenticated in
             guard let self else { return }
             if authenticated {
-                self.onUnlock?()
+                self.unlock()
             } else {
                 self.refresh()
             }

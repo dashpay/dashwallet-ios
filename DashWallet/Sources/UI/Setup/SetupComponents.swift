@@ -222,10 +222,16 @@ struct PinKeypad: View {
                 didRepeatDelete = false
             }
         }
+        // A finger that left Delete types what it lifts on, Delete included.
+        .onChange(of: touch?.leftStartKey) { _, left in
+            if left == true { didRepeatDelete = false }
+        }
         .task(id: holdsDelete) {
             guard holdsDelete else { return }
             var pause = Duration.milliseconds(500)
             while (try? await Task.sleep(for: pause)) != nil {
+                // Clicks once more as the repeat starts.
+                if !didRepeatDelete { onTouchDown() }
                 didRepeatDelete = true
                 onDelete()
                 pause = .milliseconds(100)
@@ -257,6 +263,7 @@ struct PinKeypad: View {
                 case .delete:
                     if !didRepeatDelete { onDelete() }
                 }
+                didRepeatDelete = false
             }
     }
 
@@ -277,16 +284,18 @@ struct PinKeypad: View {
                 .frame(maxWidth: 115, maxHeight: 50)
                 .frame(height: 50)
         }
-        .buttonStyle(PinKeypadKeyStyle(isTouched: followsFinger && isEnabled && touch?.startKey != nil && touch?.key == key))
+        .buttonStyle(PinKeypadKeyStyle(followsFinger: followsFinger,
+                                         isTouched: isEnabled && touch?.startKey != nil && touch?.key == key))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { keyFrames[key] = $0 }
     }
 }
 
 private struct PinKeypadKeyStyle: ButtonStyle {
+    var followsFinger = false
     var isTouched = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let isPressed = configuration.isPressed || isTouched
+        let isPressed = followsFinger ? isTouched : configuration.isPressed
         return configuration.label
             .foregroundColor(isPressed
                 ? Color("NumberKeyboardHighlightedTextColor")

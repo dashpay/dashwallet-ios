@@ -237,5 +237,10 @@ final class LockScreenViewModelTests: XCTestCase {
         type([1, 2, 3, 4])
         XCTAssertEqual(auth.verifiedPins, ["1234"])
         XCTAssertEqual(model.pin, "")
+        XCTAssertEqual(model.filledBoxes, model.pinLength)
+
+        // Digits still arriving while the screen fades out are not a new entry.
+        type([1, 2, 3, 4])
+        XCTAssertEqual(auth.verifiedPins, ["1234"])
     }
 }
