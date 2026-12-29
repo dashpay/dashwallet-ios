@@ -79378,6 +79378,15 @@
         }
       }
     },
+    "At a private address you gave a contact" : {
+      "comment" : "Home › history row and payment details: which of the user's private addresses received the payment; the address was given to a contact the wallet cannot name yet."
+    },
+    "At the private address you gave %@" : {
+      "comment" : "Home › history row and payment details: which of the user's private addresses received the payment. It names who was given the address, not who paid. %@ = the contact's name as the contact list shows it."
+    },
+    "At your identity's private address" : {
+      "comment" : "Home › history row and payment details: which of the user's private addresses received the payment: the identity's general one, given to no particular contact."
+    },
     "ATM" : {
       "comment" : "Translate it as short as possible! (24 symbols max)",
       "localizations" : {
@@ -176842,6 +176851,9 @@
           }
         }
       }
+    },
+    "Date not known" : {
+      "comment" : "DashPay › Contact profile › Activity: in place of the date of a private payment found after the wallet was restored."
     },
     "Date unknown" : {
       "comment" : "History group header for restored shielded operations whose original date is not recoverable",
@@ -407212,6 +407224,9 @@
         }
       }
     },
+    "Private payments are still being read." : {
+      "comment" : "DashPay › Contact profile › Activity: in place of 'No payments with this contact yet' while the wallet has not finished reading private payments."
+    },
     "Private payments from your contacts arrive here." : {
       "comment" : "More › Identity Shielded card: one line saying what this balance is for. Private = through the Shielded pool."
     },
@@ -421213,6 +421228,9 @@
         }
       }
     },
+    "Received %@ privately" : {
+      "comment" : "System notification: a private payment arrived for the user's identity. %@ = the amount with its currency sign, e.g. 0.5 DASH. Never names a sender."
+    },
     "Received at" : {
       "comment" : "Transaction details: row title before the wallet's address where the Dash arrived or will arrive.",
       "localizations" : {
@@ -422001,6 +422019,9 @@
           }
         }
       }
+    },
+    "Received privately" : {
+      "comment" : "DashPay › Contact profile › Activity row title: a payment that came to the private address this contact was given. Past participle."
     },
     "Recent" : {
       "comment" : "Sync Info › Platform Sync Status › Queries Since Launch: counter of recent queries, a technical kind of sync query. An adjective.",
@@ -638316,6 +638337,9 @@
           }
         }
       }
+    },
+    "Usable only together with other payments" : {
+      "comment" : "Contact profile and history row note: this payment is smaller than the fee to move it alone."
     },
     "Use at most %lld digits after the decimal point" : {
       "comment" : "DashConnect › Funding limit keypad: error for a typed amount with too many decimals. %lld = the largest number of decimal places allowed.",

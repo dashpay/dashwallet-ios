@@ -12,26 +12,23 @@ final class ReceivedPrivatePaymentsTests: XCTestCase {
 
     func testNothingIsKnownBeforeTheListIsRead() async {
         XCTAssertNil(store.received)
-        XCTAssertNil(store.origin(forNoteCommitment: Data([1])))
-        XCTAssertTrue(store.payments(ofContact: alice).isEmpty)
         store.refresh()
         await leaveTimeForWork()
         XCTAssertEqual(sdk.listReads, 0, "without an identity there is nothing to read")
     }
 
-    func testFindsTheOriginOfANoteAndThePaymentsOfAContact() async {
+    func testFindsThePaymentsOfNotesAndOfAContact() async {
         let fromAlice = [payment(1, paidTo: .ofContact(alice)), payment(4, paidTo: .ofContact(alice))]
         sdk.lists = [.success(.stub(payments: [
             fromAlice[0], payment(2, paidTo: .ofUnknownContact), payment(3, paidTo: .other), fromAlice[1],
         ]))]
         store.setScope(.stub())
         await waitForState { self.store.received != nil }
-        XCTAssertEqual(store.origin(forNoteCommitment: Data([1])), .ofContact(alice))
-        XCTAssertEqual(store.origin(forNoteCommitment: Data([2])), .ofUnknownContact)
-        XCTAssertEqual(store.origin(forNoteCommitment: Data([3])), .other)
-        XCTAssertNil(store.origin(forNoteCommitment: Data([9])))
-        XCTAssertEqual(store.payments(ofContact: alice), fromAlice)
-        XCTAssertTrue(store.payments(ofContact: Data(repeating: 8, count: 32)).isEmpty)
+        let received = store.received
+        XCTAssertEqual(received?.payments(withNotes: [Data([3]), Data([2]), Data([9])]).map(\.paidTo), [.ofUnknownContact, .other])
+        XCTAssertEqual(received?.payments(withNotes: [Data([9])]), [])
+        XCTAssertEqual(received?.payments(ofContact: alice), fromAlice)
+        XCTAssertEqual(received?.payments(ofContact: Data(repeating: 8, count: 32)), [])
     }
 
     func testABusyReadKeepsTheListAndAFailedOneForgetsIt() async {
