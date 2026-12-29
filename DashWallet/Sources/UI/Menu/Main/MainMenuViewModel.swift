@@ -61,6 +61,9 @@ class MainMenuViewModel: ObservableObject {
     /// `DWCurrentUserIdentityInfo` itself, so a pending request never shows a
     /// profile that does not exist yet.
     @Published private(set) var profileUsername: String?
+    /// The private balance of the wallet's identity; nil without an identity.
+    @Published private(set) var identityShieldedCard: IdentityShieldedCardModel?
+    private let identityShielded: IdentityShieldedAccountStore
     #endif
 
     weak var delegate: MainMenuViewModelDelegate?
@@ -88,7 +91,10 @@ class MainMenuViewModel: ObservableObject {
     #if DASHPAY
     init(dashPayModel: DWDashPayProtocol? = nil,
          dashPayReady: DWDashPayReadyProtocol? = nil,
-         userProfileModel: CurrentUserProfileModel? = nil) {
+         userProfileModel: CurrentUserProfileModel? = nil,
+         identityShielded store: IdentityShieldedAccountStore? = nil) {
+        let identityShielded = store ?? PlatformAddressSyncCoordinator.shared.identityShielded
+        self.identityShielded = identityShielded
         self.dashPayModel = dashPayModel
         self.dashPayReady = dashPayReady
         self.userProfileModel = userProfileModel
@@ -102,6 +108,12 @@ class MainMenuViewModel: ObservableObject {
         userProfileModel?.$isSyncing
             .receive(on: DispatchQueue.main)
             .assign(to: &$isSyncing)
+
+        Publishers.CombineLatest3(identityShielded.$scope, identityShielded.$state, identityShielded.$heldCredits)
+            .sink { [weak self] scope, state, held in
+                self?.showIdentityShielded(hasIdentity: scope != nil, state: state, heldCredits: held)
+            }
+            .store(in: &cancellableBag)
 
         refreshProfileUsername()
         // The same notifications the banner policy listens to: registration
@@ -131,6 +143,19 @@ class MainMenuViewModel: ObservableObject {
         let identity = MainActor.assumeIsolated { DWCurrentUserIdentityInfo.shared.refreshedSnapshot() }
         let username = identity.usernames.first
         profileUsername = (username?.isEmpty == false) ? username : nil
+    }
+
+    /// Whether balances are hidden may have changed on another screen.
+    func refreshIdentityShieldedCard() {
+        showIdentityShielded(
+            hasIdentity: identityShielded.scope != nil, state: identityShielded.state,
+            heldCredits: identityShielded.heldCredits)
+    }
+
+    private func showIdentityShielded(hasIdentity: Bool, state: IdentityShieldedState, heldCredits: UInt64) {
+        identityShieldedCard = IdentityShieldedCardModel(
+            hasIdentity: hasIdentity, state: state, heldCredits: heldCredits,
+            isBalanceHidden: DWGlobalOptions.sharedInstance().balanceHidden)
     }
 
     func refreshJoinDashPayBanner() {

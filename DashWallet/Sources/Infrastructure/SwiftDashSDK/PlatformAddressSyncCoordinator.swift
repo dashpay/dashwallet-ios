@@ -254,6 +254,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var shieldedRecoveryObservers = Set<AnyCancellable>()
     private var shieldedSyncStateCancellable: AnyCancellable?
     private let networkStatus: NetworkStatusProviding = NetworkStatusService.shared
+    private lazy var identityShieldedReader = LiveIdentityShieldedReader(
+        manager: { [weak self] in self?.walletManager ?? self?.shieldedPreparedManager },
+        resolver: shieldedResolver)
+    /// The private balance of the active identity, apart from the Shielded balance.
+    private(set) lazy var identityShielded = IdentityShieldedAccountStore(sdk: identityShieldedReader)
+    /// The private payments the active identity received.
+    private(set) lazy var receivedPrivatePayments = ReceivedPrivatePayments(sdk: identityShieldedReader)
     private lazy var shieldedRecovery: ShieldedRecoveryController = ShieldedRecoveryController(
         prepare: { [weak self] in
             guard let self else { throw CancellationError() }
@@ -311,6 +318,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 self?.shieldedInitializationError = startError ?? restoreError
             }
             .store(in: &balanceObservers)
+        observeIdentityShielded()
     }
 
     /// Publish the selected wallet's persisted Platform amount before the
@@ -381,6 +389,68 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 }
             }
         }
+        resolveIdentityShieldedOwner()
+    }
+
+    // MARK: - Identity Shielded
+
+    private func observeIdentityShielded() {
+        // Before the proof the list has the payments of known contacts only.
+        identityShielded.$isProved
+            .filter { $0 }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.receivedPrivatePayments.refresh() }
+            .store(in: &balanceObservers)
+        // The preparation reads the mnemonic, which a launch behind the locked screen cannot.
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, !self.identityShielded.isProved else { return }
+                self.identityShielded.refresh()
+            }
+            .store(in: &balanceObservers)
+#if DASHPAY
+        // A registration that finished, an identity a restore found, another main identity.
+        NotificationCenter.default.publisher(for: .DWDashPayRegistrationStatusUpdated)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.resolveIdentityShieldedOwner() }
+            .store(in: &balanceObservers)
+#endif
+    }
+
+    /// Hands the active identity to the stores of its private balance and payments. While the wallet's shielded
+    /// accounts are not bound (a start, a stop, a switch of wallet or network) it is undecided, and both are empty.
+    private func resolveIdentityShieldedOwner() {
+        let owner = identityShieldedOwner()
+        identityShielded.setOwner(owner)
+        receivedPrivatePayments.setScope(identityShielded.scope)
+    }
+
+    private func identityShieldedOwner() -> IdentityShieldedOwner {
+        guard shieldedBalances.isBound, let manager = walletManager ?? shieldedPreparedManager,
+              SwiftDashSDKHost.shared.manager === manager,
+              let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
+              let network = SwiftDashSDKHost.shared.runningNetwork,
+              isSelectedWalletScope(walletId: walletId, network: network) else { return .undecided }
+#if DASHPAY
+        switch DWCurrentUserIdentityInfo.shared.knownCurrentIdentity() {
+        case .unknown:
+            return .undecided
+        case .none:
+            return .noIdentity
+        case .identity(let identityId):
+            return .identity(IdentityShieldedScope(
+                walletId: walletId, identityId: identityId, network: String(network.rawValue),
+                manager: ObjectIdentifier(manager)))
+        }
+#else
+        return .noIdentity
+#endif
+    }
+
+    private func refreshIdentityShielded() {
+        identityShielded.refresh()
+        receivedPrivatePayments.refresh()
     }
 
     func invalidateBalancesIfSelectionChanged() {
@@ -394,6 +464,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
         }
         shieldedBalances.invalidateUnless(scope: selectedScope)
+        resolveIdentityShieldedOwner()
         invalidatePlatformSnapshotUnless(scope: selectedScope.map {
             .init(walletId: $0.walletId, network: $0.network)
         })
@@ -1583,6 +1654,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         stopShieldedRecoveryMonitoring()
         detachSyncSubscriptions()
         clearDisplay()
+        resolveIdentityShieldedOwner()
     }
 
     /// Clear the UI counters/display without tearing down the sync loop.
@@ -1961,6 +2033,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
         shieldedPreparedManager = nil
         shieldedBalances.detach()
+        resolveIdentityShieldedOwner()
         walletManager = nil
         wallet = nil
         postQuantumDerivation?.cancel()
@@ -2104,6 +2177,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 }
                 self.lastFullShieldedSyncAt = Date()
                 self.handleShieldedBalanceResult(result, manager: manager)
+                self.refreshIdentityShielded()
                 Task { @MainActor in
                     await ShieldedTxLookup.shared.refresh(reason: "shielded-sync-completed")
                 }
@@ -2118,9 +2192,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                       self.walletManager === manager,
                       let network = self.runningNetwork,
                       self.isSelectedWalletScope(walletId: walletId, network: network),
-                      // The next pass with funds, or the end of the retries, ends it.
-                      !self.isShieldedBalanceReconciling,
-                      let reading = Self.shieldedReading(updates[walletId]) else { return }
+                      let update = updates[walletId] else { return }
+                self.identityShielded.accept(update)
+                self.refreshIdentityShielded()
+                // The next pass with funds, or the end of the retries, ends it.
+                guard !self.isShieldedBalanceReconciling,
+                      let reading = Self.shieldedReading(update) else { return }
                 self.shieldedBalances.acceptPushed(reading)
             }
 

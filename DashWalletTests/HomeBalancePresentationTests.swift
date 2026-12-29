@@ -141,4 +141,20 @@ final class HomeBalancePresentationTests: XCTestCase {
         XCTAssertEqual(held.totalDuffs, 40)
         XCTAssertTrue(held.shieldedHeldText?.contains(UInt64(50_000_000).formattedDashAmountWithoutCurrencySymbol) == true)
     }
+
+    func testTheIdentitysPrivateBalanceIsInTheTotalAndInNoRow() {
+        func balance(_ state: IdentityShieldedState) -> HomeBalancePresentation {
+            HomeBalancePresentation(transparentDuffs: 10, platformState: .available(20_000), shieldedCredits: 30_000, showsPlatformBalance: true, identityShielded: .init(state))
+        }
+        let known = balance(.available(credits: 40_999))
+        XCTAssertEqual(known.totalDuffs, 100)
+        XCTAssertEqual(known.shieldedDuffs, 30)
+        XCTAssertFalse(known.isPartial)
+        XCTAssertEqual(balance(.noIdentity).totalDuffs, 60)
+        XCTAssertFalse(balance(.noIdentity).isPartial)
+        for unknown in [IdentityShieldedState.unresolved, .syncing, .unknown] {
+            XCTAssertEqual(balance(unknown).totalDuffs, 60)
+            XCTAssertTrue(balance(unknown).isPartial, "a balance that is not known is not zero")
+        }
+    }
 }

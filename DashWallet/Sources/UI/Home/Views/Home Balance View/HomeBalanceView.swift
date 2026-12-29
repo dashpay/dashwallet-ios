@@ -29,7 +29,8 @@ enum HomeBalanceViewState: Int {
 
 /// Home header: the hero waits for the transparent balance, then sums the known
 /// balances. Each balance has a row with its fiat value; missing amounts stay
-/// unavailable and label an otherwise known total partial.
+/// unavailable and label an otherwise known total partial. The identity's private
+/// balance is in the total without a row: More shows it.
 /// Advanced mode controls whether Platform credits are included.
 ///
 /// The rows are a readout, not a control surface. They used to carry an
@@ -40,6 +41,7 @@ struct HomeBalanceView: View {
     @ObservedObject var viewModel: BalanceModel
     @ObservedObject private var platformSync = PlatformAddressSyncCoordinator.shared
     @ObservedObject private var shieldedSync = ShieldedSyncMonitor.shared
+    @ObservedObject private var identityShielded = PlatformAddressSyncCoordinator.shared.identityShielded
     @State private var opacity: Double = 0.3
     var onLongPress: () -> Void
     /// Tap on a row: opens the what-is-this-balance info sheet.
@@ -66,7 +68,8 @@ struct HomeBalanceView: View {
             platformState: platformSync.platformBalanceState,
             shieldedCredits: platformSync.shieldedBalanceState.credits,
             shieldedHeldCredits: platformSync.shieldedHeldCredits,
-            showsPlatformBalance: showsPlatformBalance)
+            showsPlatformBalance: showsPlatformBalance,
+            identityShielded: .init(identityShielded.state))
     }
 
     var body: some View {
