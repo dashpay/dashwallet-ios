@@ -783,14 +783,23 @@ final class IdentityTopUpViewModel: ObservableObject {
         logFailure(error, source: source)
     }
 
-    /// Records a top-up from Shielded the network refused while the SDK keeps
-    /// its notes held (`PlatformRefusal.codeBehindUnconfirmedSpend`); false
-    /// for any other error. Internal so a test can hand it one.
+    /// Records a top-up the network refused that can still go through: one
+    /// from Shielded whose notes the SDK keeps held
+    /// (`PlatformRefusal.codeBehindUnconfirmedSpend`), or one from Platform the
+    /// SDK keeps sending (`PlatformRefusal.codeBehindRefusedTopUp`). False for
+    /// any other error. Internal so a test can hand it one.
     func notedHeldRefusal(_ error: Error, source: FundingSource) -> Bool {
-        guard let code = PlatformRefusal.codeBehindUnconfirmedSpend(error) else { return false }
+        let message: String
+        if let code = PlatformRefusal.codeBehindUnconfirmedSpend(error) {
+            message = PlatformRefusal.heldSpendMessage(code: code)
+        } else if let code = PlatformRefusal.codeBehindRefusedTopUp(error) {
+            message = PlatformRefusal.refusedTopUpMessage(code: code)
+        } else {
+            return false
+        }
         noteFailure(error, source: source, sentNothing: false)
-        possibleSendNote = PlatformRefusal.heldSpendMessage(code: code)
-        errorMessage = possibleSendNote
+        possibleSendNote = message
+        errorMessage = message
         return true
     }
 

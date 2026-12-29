@@ -214,6 +214,20 @@ enum PlatformRefusal: Equatable {
         return error.consensusError?.code
     }
 
+    /// The code of the refusal behind an identity top-up from Platform
+    /// addresses that a node refused on arrival; `nil` for any other error,
+    /// and for a top-up refused before it was sent.
+    ///
+    /// Ask only about a top-up's own failure: other writes carry the same case
+    /// and class. The wallet keeps sending the refused top-up, so it can still
+    /// go through, and nothing may take it as "not sent" or refused for good.
+    static func codeBehindRefusedTopUp(_ error: Error) -> UInt32? {
+        guard case PlatformWalletError.consensusRejection(let consensus, _, let payment?) = error,
+              payment.delivery == .maybeSent, payment.isPlatformRefusal
+        else { return nil }
+        return consensus.code
+    }
+
     /// Whether `error` is one of the SDK's typed "unconfirmed" results: the
     /// transition was sent and nothing settled whether Platform took it.
     static func isUnconfirmedOutcome(_ error: Error) -> Bool {
@@ -417,13 +431,31 @@ extension PlatformRefusal {
     static func heldSpendMessage(code: UInt32) -> String {
         [
             String(localized: "The network refused this transfer.", comment: "Shielded transfer refused; the reason follows"),
-            sentence(for: PlatformRefusal(code: code)) ?? String(
-                localized: "The reason code is \(String(code)).",
-                comment: "Transfer from the Shielded balance refused by the network: second sentence of the error, when the app cannot explain the reason. %@ = the network's code of the reason, a number."),
+            reason(code: code),
             String(
                 localized: "The funds stay held for now, and the wallet frees them by itself later. The transfer can still go through until then, so check your history before you send it again.",
                 comment: "Shielded transfer refused; follows the reason"),
         ].joined(separator: " ")
+    }
+
+    /// What a screen says about an identity top-up a node refused with `code`
+    /// while the wallet keeps sending it (`codeBehindRefusedTopUp`).
+    static func refusedTopUpMessage(code: UInt32) -> String {
+        [
+            String(
+                localized: "The network refused this top-up.",
+                comment: "Identity top-up paid from the Platform balance: first sentence of the error when the network refused it; the reason follows. Top-up = adding Dash to the user's identity (Dash network account)."),
+            reason(code: code),
+            String(
+                localized: "It can still go through, so check your identity's balance before you top up again.",
+                comment: "Identity top-up refused by the network: last sentence of the error, after the reason. It = the refused top-up, which may still be credited. Identity = the user's Dash network account."),
+        ].joined(separator: " ")
+    }
+
+    private static func reason(code: UInt32) -> String {
+        sentence(for: PlatformRefusal(code: code)) ?? String(
+            localized: "The reason code is \(String(code)).",
+            comment: "Transfer from the Shielded balance or identity top-up refused by the network: second sentence of the error, when the app cannot explain the reason. %@ = the network's code of the reason, a number.")
     }
 
     private static func withDelivery(_ sentence: String, _ delivery: PlatformPaymentDelivery?) -> String {

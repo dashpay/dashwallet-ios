@@ -272857,6 +272857,9 @@
         }
       }
     },
+    "It can still go through, so check your identity's balance before you top up again." : {
+      "comment" : "Identity top-up refused by the network: last sentence of the error, after the reason. It = the refused top-up, which may still be credited. Identity = the user's Dash network account."
+    },
     "It can take up to a few minutes for your %@ to arrive at the destination address using %@" : {
       "comment" : "Dash DEX › Swap complete screen: message under the title. First %@ = the name of the received coin (e.g. Bitcoin), second %@ = the swap network (e.g. Maya, NEAR).",
       "localizations" : {
@@ -543825,6 +543828,9 @@
         }
       }
     },
+    "The network refused this top-up." : {
+      "comment" : "Identity top-up paid from the Platform balance: first sentence of the error when the network refused it; the reason follows. Top-up = adding Dash to the user's identity (Dash network account)."
+    },
     "The network refused this transfer." : {
       "comment" : "Shielded transfer refused; the reason follows"
     },
@@ -549774,7 +549780,7 @@
       }
     },
     "The reason code is %@." : {
-      "comment" : "Transfer from the Shielded balance refused by the network: second sentence of the error, when the app cannot explain the reason. %@ = the network's code of the reason, a number."
+      "comment" : "Transfer from the Shielded balance or identity top-up refused by the network: second sentence of the error, when the app cannot explain the reason. %@ = the network's code of the reason, a number."
     },
     "The receive address changed. Enter the amount again." : {
       "comment" : "Receive — toast after an amount request was dropped because the address changed while the amount was typed",

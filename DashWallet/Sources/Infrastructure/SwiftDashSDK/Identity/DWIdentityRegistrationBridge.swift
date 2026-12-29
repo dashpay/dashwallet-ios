@@ -165,6 +165,10 @@ public final class DWIdentityRegistrationBridge: NSObject {
     /// the row reports the attempt as interrupted, without a reason.
     public private(set) var lastFailureReason: String?
 
+    /// False after a refused top-up that can still go through
+    /// (`CoordinatorError.isRefusedTopUp`).
+    private(set) var lastFailureOffersRetry = true
+
     /// Funding source the SwiftUI form picked for the next
     /// `startCreateUsername:` call. Defaults to `.core` so any caller
     /// that doesn't set it (legacy Obj-C call sites, future paths)
@@ -471,6 +475,8 @@ public final class DWIdentityRegistrationBridge: NSObject {
             UsernameRegistrationFailureWording.message(
                 for: $0, username: coord.currentUsername ?? "", paidFromShielded: paidFromShielded)
         }
+        lastFailureOffersRetry =
+            (coord.lastError as? DWIdentityRegistrationCoordinator.CoordinatorError)?.isRefusedTopUp != true
 
         // Reset preferredFundingSource to the safe default on
         // `.completed` only. On `.failed`, preserve the source so a

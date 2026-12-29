@@ -1239,9 +1239,8 @@ class CreateUsernameViewModel: ObservableObject {
                     } else {
                         let paidFromShielded = DWIdentityRegistrationCoordinator.shared.currentFundingSource == .shielded
                         continuation.resume(
-                            returning: .failure(
-                                Self.registrationFailureMessage(
-                                    error, username: submittedUsername, paidFromShielded: paidFromShielded)))
+                            returning: Self.registrationFailureOutcome(
+                                error, username: submittedUsername, paidFromShielded: paidFromShielded))
                     }
                 }
             }
@@ -1270,7 +1269,8 @@ class CreateUsernameViewModel: ObservableObject {
              .identityRegistration, .dpnsRegistration, .availabilityCheck, .purchase,
              .purchaseCompletedInOriginalContext, .insufficientPlatformCredits, .insufficientShieldedBalance,
              .shieldedBalanceImmature, .shieldedPoolTooSmall, .noShieldedFallbackAddress, .shieldedCreateUnconfirmed,
-             .platformWriteUnconfirmed, .missingInvitation, .alreadyInFlight, .invalidTemporaryUsername,
+             .platformWriteUnconfirmed, .identityTopUpRefused, .missingInvitation, .alreadyInFlight,
+             .invalidTemporaryUsername,
              .contextChanged, .usernameUnavailable, .identityTopUp, .identityBalanceUnavailable,
              .insufficientCoreBalanceForTopUp, .shieldedTopUpNotPriced, .shieldedTopUpPending,
              .topUpExceedsConfirmed, .topUpNotConfirmed,
@@ -1337,6 +1337,16 @@ class CreateUsernameViewModel: ObservableObject {
             return .refusedBesideUnfinishedLocks(refusal)
         }
         return .failure(error.localizedDescription)
+    }
+
+    /// How the form reports a failed submission. One that may have been sent
+    /// (`isSubmissionUnconfirmed`) offers no second try.
+    static func registrationFailureOutcome(
+        _ error: Error, username: String, paidFromShielded: Bool
+    ) -> UsernameRegistrationOutcome {
+        let message = registrationFailureMessage(error, username: username, paidFromShielded: paidFromShielded)
+        let isUnconfirmed = (error as? DWIdentityRegistrationCoordinator.CoordinatorError)?.isSubmissionUnconfirmed == true
+        return isUnconfirmed ? .submittedUnconfirmed(message) : .failure(message)
     }
 
     /// Human wording for a failed registration — the shared mapping
