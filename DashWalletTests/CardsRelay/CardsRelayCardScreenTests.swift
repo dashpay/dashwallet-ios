@@ -134,6 +134,18 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         XCTAssertNotNil(screen.state.orderHelpUrl)
     }
 
+    func testOrderHelpStaysWhenTheSavedOrderCannotBeReadAgain() async throws {
+        try await saveOrder()
+        let screen = makeScreen()
+        try await settle()
+        try db.run("ALTER TABLE cardsrelay_orders RENAME TO hidden_orders")
+
+        NotificationCenter.default.post(name: CardsRelayOrderStore.readsDidChange, object: nil)
+        try await settle()
+
+        XCTAssertNotNil(screen.state.orderHelpUrl)
+    }
+
     func testOrderHelpGoesWithTheDeletedOrderOfAWipedWallet() async throws {
         try await saveOrder()
         let screen = makeScreen()

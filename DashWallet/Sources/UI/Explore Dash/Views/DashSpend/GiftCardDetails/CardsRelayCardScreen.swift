@@ -166,8 +166,7 @@ final class CardsRelayCardScreen: ObservableObject {
 
     private let log: @Sendable (String) -> Void
     private var isShown = false
-    /// Counts the reloads: only the latest one shows what it read.
-    private var reloads = 0
+    private var reloading: Task<Void, Never>?
     private var isAppActive = true
     private var purchase: CardsRelayOrderWatch.Purchase?
     private var watch: CardsRelayOrderWatch?
@@ -341,20 +340,30 @@ final class CardsRelayCardScreen: ObservableObject {
         }
     }
 
+    /// Reloads run one after another, so that one started earlier, before a wipe for one, never puts back what a
+    /// later one took away.
     private func reload() async {
-        reloads += 1
-        let latest = reloads
+        let previous = reloading
+        let next = Task { [weak self] in
+            await previous?.value
+            await self?.readAndShow()
+        }
+        reloading = next
+        await next.value
+    }
+
+    private func readAndShow() async {
         // Saved at the purchase, so it is known before CardsRelay was asked, and whatever the read says.
-        let savedOrderId = (try? await store.order(payment: payment))?.id
+        var savedOrderId = state.orderId
+        do {
+            savedOrderId = try await store.order(payment: payment)?.id
+        } catch {}
         do {
             let read = try await store.read(payment: payment)
             await didReadStore()
-            // One that started earlier, before a wipe for one, must not put back what a later one took away.
-            guard latest == reloads else { return }
             show(read, savedOrderId: savedOrderId)
         } catch {
-            guard latest == reloads else { return }
-            state.orderId = savedOrderId ?? state.orderId
+            state.orderId = savedOrderId
             // A read that fails keeps what the screen shows; with nothing shown yet, nothing is said of the order.
             if state.order == nil, state.cards.isEmpty { state.isUnreadable = true }
         }
