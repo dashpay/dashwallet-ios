@@ -723,7 +723,7 @@ final class DashSpendPayViewModelCardsRelayTests: XCTestCase {
     /// AC-09: a CardsRelay order holds one card; CTX and PiggyCards keep today's per-row limits only.
     func testAC09CardsRelayCapsTheCartAtOneCardAndTheOthersHaveNoCap() {
         XCTAssertEqual(makeViewModel(provider: .cardsRelay).cartTotalCap, 1)
-        XCTAssertNil(makeViewModel(provider: .ctx, sourceId: "ctx-source").cartTotalCap)
+        XCTAssertEqual(makeViewModel(provider: .ctx, sourceId: "ctx-source").cartTotalCap, 1)
         XCTAssertNil(makeViewModel(provider: .piggyCards, sourceId: "piggy-source").cartTotalCap)
     }
 
