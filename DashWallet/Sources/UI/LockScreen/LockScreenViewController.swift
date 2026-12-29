@@ -232,7 +232,7 @@ final class LockScreenViewController: DWBasePayViewController, NavigationFullscr
 // MARK: - RecoverWalletViewControllerDelegate
 
 extension LockScreenViewController: RecoverWalletViewControllerDelegate {
-    func recoverViewControllerDidVerifyPhrase(forPinReset controller: RecoverWalletViewController) {
+    func recoverViewControllerDidVerifyPhraseForPinReset(_ controller: RecoverWalletViewController) {
         // Ownership proven, wallet untouched: set a new PIN, which unlocks.
         dismiss(animated: true) { [weak self] in
             self?.presentSetNewPin()

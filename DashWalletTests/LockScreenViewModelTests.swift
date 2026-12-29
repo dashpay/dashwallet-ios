@@ -207,4 +207,12 @@ final class LockScreenViewModelTests: XCTestCase {
         wait(for: [shakeEnd], timeout: 2)
         XCTAssertEqual(model.pin, "5")
     }
+
+    /// The requirement is optional, so a method under another name compiles
+    /// and is never called.
+    func testTheLockScreenAnswersTheVerifiedPhrase() {
+        let selector = #selector(
+            RecoverWalletViewControllerDelegate.recoverViewControllerDidVerifyPhraseForPinReset(_:))
+        XCTAssertTrue(LockScreenViewController.instancesRespond(to: selector))
+    }
 }
