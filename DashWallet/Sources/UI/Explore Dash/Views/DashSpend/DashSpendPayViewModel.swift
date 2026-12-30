@@ -1158,6 +1158,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         defer {
             isProcessingPayment = false
             purchaseSheet = nil
+            // What changed while it ran (the network, the balance, the rates) was not judged then.
+            checkAmountForErrors()
             if rereadsAfterPurchase {
                 rereadsAfterPurchase = false
                 startCardsRelayReread()
@@ -1517,6 +1519,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     var isNetworkAvailable: Bool { networkStatus == .online }
 
     func checkAmountForErrors() {
+        // Not while a purchase runs: its payment lowers the balance, so the funds check would flag the amount just
+        // paid. Every event leads here (an edit, the network, the wallet, the sync); the purchase re-checks the form
+        // when it ends.
+        guard !isProcessingPayment else { return }
+
         guard isNetworkAvailable else {
             error = SendAmountError.networkUnavailable
             return
@@ -1600,8 +1607,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// edit would — or a funds verdict, unless an amount was entered that does
     /// not convert to DASH: it reads as 0, which would clear the verdict.
     private func canRecheck(fundsVerdictOnly: Bool) -> Bool {
-        // A block is not re-judged while a purchase runs: the funds check would flag the amount just paid.
-        if error is GiftCardPurchaseBlock { return !isProcessingPayment }
+        if error is GiftCardPurchaseBlock { return true }
         guard let shown = error as? SendAmountError else { return false }
         if shown == .syncingChain { return !fundsVerdictOnly }
         return shown.isFundsVerdict && (amount == 0 || requestedDashDuffs > 0)

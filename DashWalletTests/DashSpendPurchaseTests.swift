@@ -291,19 +291,23 @@ final class DashSpendPurchaseTests: XCTestCase {
     }
 
     /// A view model on the stubs, at $40 per Dash.
+    /// `online`: the network taken as reachable (`OnlineDashSpendPayViewModel`), for a test that reads the form's
+    /// verdict.
     private func viewModelOnTheStubs(provider: GiftCardProvider,
-                                     walletRefusal: SendAmountError? = nil) -> DashSpendPayViewModel {
+                                     walletRefusal: SendAmountError? = nil,
+                                     online: Bool = false) -> DashSpendPayViewModel {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: ctx, piggyCards: piggyCards, cardsRelay: cardsRelay, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
             payments: payments, purchases: recorder,
             makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") },
             walletRefusal: { _ in walletRefusal })
-        let viewModel = DashSpendPayViewModel(
-            merchant: merchant, provider: provider,
-            confirmedTerms: CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["1", "1000"]),
-            exchangeRate: { _ in rate },
-            dependencies: dependencies)
+        let terms = CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["1", "1000"])
+        let viewModel = online
+            ? OnlineDashSpendPayViewModel(merchant: merchant, provider: provider, confirmedTerms: terms,
+                                          exchangeRate: { _ in rate }, dependencies: dependencies)
+            : DashSpendPayViewModel(merchant: merchant, provider: provider, confirmedTerms: terms,
+                                    exchangeRate: { _ in rate }, dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
         viewModel.sheetDismissalWait = 0.01
         return viewModel
@@ -1569,6 +1573,32 @@ final class DashSpendPurchaseTests: XCTestCase {
         await assertCancelled(purchase, on: viewModel)
         XCTAssertTrue(payments.isEmpty)
         XCTAssertTrue(recorder.records.isEmpty)
+    }
+
+    /// Fails when an event during a purchase re-judges the form (the payment lowers the balance, so the amount being
+    /// paid reads as unaffordable), or when the form is left unjudged after the purchase ends.
+    func testTheFormIsNotJudgedWhileAPurchaseRunsAndIsJudgedWhenItEnds() async throws {
+        let online = try XCTUnwrap(viewModelOnTheStubs(provider: .ctx, online: true) as? OnlineDashSpendPayViewModel)
+        let viewModel: DashSpendPayViewModel = online
+        online.sendableDuffs = Self.confirmedDuffs
+        viewModel.updateTotalAmount(25)
+        XCTAssertNil(viewModel.error)
+        try viewModel.beginPurchase(price: 25)
+        guard case .confirm(let snapshot)? = viewModel.purchaseSheet else {
+            return XCTFail("the Confirm sheet did not open")
+        }
+        payments.requestedByURL = Self.higherDuffs
+
+        let purchase = startPurchase(snapshot, on: viewModel)
+        guard await priceChange(on: viewModel) != nil else { return }
+        online.sendableDuffs = 0
+        // What a network status, a balance or a sync event runs.
+        viewModel.checkAmountForErrors()
+        XCTAssertNil(viewModel.error)
+
+        viewModel.resolvePriceChange(pay: false)
+        await assertCancelled(purchase, on: viewModel)
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
     }
 
     /// The network fee counts toward the price: a fee that takes the total past the silent
