@@ -304,8 +304,13 @@ final class DashSpendPurchaseTests: XCTestCase {
     /// verdict.
     private func viewModelOnTheStubs(provider: GiftCardProvider,
                                      walletRefusal: SendAmountError? = nil,
-                                     online: Bool = false) -> DashSpendPayViewModel {
-        let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
+                                     online: Bool = false, rates: Rates? = nil) -> DashSpendPayViewModel {
+        let retrievedAt = Int(Date().timeIntervalSince1970)
+        let fixed = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: retrievedAt)
+        // `rates`: the wallet's rates as a test changes them; without them the rate is always 40.
+        let exchangeRate: (String) -> GiftCardPaymentGuard.ExchangeRate = { currency in
+            rates.map { GiftCardPaymentGuard.ExchangeRate(price: $0.prices[currency], retrievedAt: retrievedAt) } ?? fixed
+        }
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: ctx, piggyCards: piggyCards, cardsRelay: cardsRelay, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
             payments: payments, purchases: recorder,
@@ -314,9 +319,11 @@ final class DashSpendPurchaseTests: XCTestCase {
         let terms = CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["1", "1000"])
         let viewModel = online
             ? OnlineDashSpendPayViewModel(merchant: merchant, provider: provider, confirmedTerms: terms,
-                                          exchangeRate: { _ in rate }, dependencies: dependencies)
+                                          exchangeRate: exchangeRate, ratesAreFetching: { rates?.areFetching ?? false },
+                                          dependencies: dependencies)
             : DashSpendPayViewModel(merchant: merchant, provider: provider, confirmedTerms: terms,
-                                    exchangeRate: { _ in rate }, dependencies: dependencies)
+                                    exchangeRate: exchangeRate, ratesAreFetching: { rates?.areFetching ?? false },
+                                    dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
         viewModel.sheetDismissalWait = 0.01
         return viewModel
@@ -1602,9 +1609,10 @@ final class DashSpendPurchaseTests: XCTestCase {
     /// A CTX purchase held at the "Price updated" sheet, on a view model with the network taken as reachable and a
     /// wallet that can send the $25 card.
     /// `beforeConfirm` runs with the Confirm sheet open, before Confirm is tapped.
-    private func heldPurchase(beforeConfirm: (OnlineDashSpendPayViewModel) -> Void = { _ in })
+    private func heldPurchase(rates: Rates? = nil, beforeConfirm: (OnlineDashSpendPayViewModel) -> Void = { _ in })
         async throws -> (OnlineDashSpendPayViewModel, Task<Data, Error>)? {
-        let online = try XCTUnwrap(viewModelOnTheStubs(provider: .ctx, online: true) as? OnlineDashSpendPayViewModel)
+        let online = try XCTUnwrap(viewModelOnTheStubs(provider: .ctx, online: true, rates: rates)
+            as? OnlineDashSpendPayViewModel)
         online.sendableDuffs = Self.confirmedDuffs
         online.updateTotalAmount(25)
         XCTAssertNil(online.error)
@@ -1643,10 +1651,8 @@ final class DashSpendPurchaseTests: XCTestCase {
     func testTheAmountBeingPaidIsNotJudgedAgainstTheBalanceDuringAPurchase() async throws {
         guard let (viewModel, purchase) = try await heldPurchase() else { return }
         viewModel.sendableDuffs = 0
-        // What a network status, a balance, a sync event and two rate ticks run.
+        // What a network status, a balance and a sync event run.
         viewModel.checkAmountForErrors()
-        viewModel.exchangeRatesDidChange()
-        viewModel.exchangeRatesDidChange()
         XCTAssertNil(viewModel.error)
 
         viewModel.resolvePriceChange(pay: false)
@@ -1655,6 +1661,23 @@ final class DashSpendPurchaseTests: XCTestCase {
         // Nothing was paid: the next event judges the balance as it is.
         viewModel.checkAmountForErrors()
         XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+    }
+
+    /// A rate lost while the purchase runs raises the block at its tick (Roman: shown, P2), and its return clears the
+    /// block without judging the amount being paid (two ticks, ledger 33).
+    func testARateLostDuringAPurchaseRaisesTheBlockAndItsReturnDoesNotFlagTheAmount() async throws {
+        let rates = Rates(["USD": 40])
+        guard let (viewModel, purchase) = try await heldPurchase(rates: rates) else { return }
+        viewModel.sendableDuffs = 0
+        rates.prices["USD"] = nil
+        viewModel.exchangeRatesDidChange()
+        XCTAssertEqual(viewModel.error as? GiftCardPurchaseBlock, .rateMissing)
+        rates.prices["USD"] = 40
+        viewModel.exchangeRatesDidChange()
+        XCTAssertNil(viewModel.error)
+
+        viewModel.resolvePriceChange(pay: false)
+        await assertCancelled(purchase, on: viewModel)
     }
 
     /// A network lost while the purchase runs is shown at once, and stays after it.
@@ -1708,6 +1731,10 @@ final class DashSpendPurchaseTests: XCTestCase {
             (DashSpendError.paymentStatusUnknown(txIdWire: Self.unknownTxid, reason: "timeout"), true),
             (DashSpendError.paymentNotAcknowledged(txIdWire: Self.unknownTxid, reason: "connection lost"), true),
             (DashSpendError.transactionRejected, false),
+            (DashSpendError.purchaseCancelled, false),
+            (DashSpendError.paymentProcessingError("refused"), false),
+            (DashSpendError.authenticationCancelled, false),
+            (DashSpendError.networkError, false),
         ]
         for (failure, paid) in outcomes {
             guard let form = try await formAfterPurchase(endingWith: failure) else { return }
