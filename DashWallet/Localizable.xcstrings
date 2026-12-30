@@ -145314,43 +145314,43 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Core no puede pagar este tipo de dirección de Platform"
+            "value" : "Core no puede pagar a este tipo de dirección de Platform"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Core ne peut pas payer ce type d'adresse Platform"
+            "value" : "Core ne peut pas envoyer vers ce type d'adresse Platform"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Core non può pagare questo tipo di indirizzo Platform"
+            "value" : "Core non può inviare a questo tipo di indirizzo Platform"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Core nie może opłacić tego rodzaju adresu Platform"
+            "value" : "Core nie może płacić na ten rodzaj adresu Platform"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Core não pode pagar este tipo de endereço da Platform"
+            "value" : "O Core não pode enviar para este tipo de endereço da Platform"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Core не может оплатить этот тип адреса Platform"
+            "value" : "Core не может отправлять на этот тип адреса Platform"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Core не може оплатити такий тип адреси Platform"
+            "value" : "Core не може надсилати на такий тип адреси Platform"
           }
         }
       }
@@ -253991,13 +253991,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'identité ne peut pas encore payer une adresse blindée"
+            "value" : "L'identité ne peut pas encore envoyer vers une adresse blindée"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'identità non può ancora pagare un indirizzo schermato"
+            "value" : "L'identità non può ancora inviare a un indirizzo schermato"
           }
         },
         "pl" : {
@@ -254009,19 +254009,19 @@
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A identidade ainda não pode pagar um endereço blindado"
+            "value" : "A identidade ainda não pode enviar para um endereço blindado"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Идентификатор пока не может оплатить экранированный адрес"
+            "value" : "Идентификатор пока не может отправлять на экранированный адрес"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ідентифікатор поки не може оплатити екрановану адресу"
+            "value" : "Ідентифікатор поки не може надсилати на екрановану адресу"
           }
         }
       }
@@ -394146,43 +394146,43 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Platform no puede pagar este tipo de dirección de Platform"
+            "value" : "Platform no puede pagar a este tipo de dirección de Platform"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Platform ne peut pas payer ce type d'adresse Platform"
+            "value" : "Platform ne peut pas envoyer vers ce type d'adresse Platform"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Platform non può pagare questo tipo di indirizzo Platform"
+            "value" : "Platform non può inviare a questo tipo di indirizzo Platform"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Platform nie może opłacić tego rodzaju adresu Platform"
+            "value" : "Platform nie może płacić na ten rodzaj adresu Platform"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A Platform não pode pagar este tipo de endereço da Platform"
+            "value" : "A Platform não pode enviar para este tipo de endereço da Platform"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Platform не может оплатить этот тип адреса Platform"
+            "value" : "Platform не может отправлять на этот тип адреса Platform"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Platform не може оплатити такий тип адреси Platform"
+            "value" : "Platform не може надсилати на такий тип адреси Platform"
           }
         }
       }
@@ -590574,7 +590574,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce vendeur n'est pas disponible à l'achat pour le moment. Veuillez choisir un autre fournisseur."
+            "value" : "Il n'est pas possible d'acheter chez ce vendeur pour le moment. Veuillez choisir un autre fournisseur."
           }
         },
         "it" : {
@@ -594564,13 +594564,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Zahlung ging an die Platform-Adresse einer anderen Person, aber ihre Sperre gibt nicht mehr an, wem sie gehört. Sie wurde nicht abgeschlossen und es wurde nichts gesendet."
+            "value" : "Diese Zahlung war für die Platform-Adresse einer anderen Person bestimmt, aber ihre Sperre gibt nicht mehr an, wem sie gehört. Sie wurde nicht abgeschlossen und es wurde nichts gesendet."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este pago fue a la dirección de Platform de otra persona, pero su bloqueo ya no indica de quién. No se finalizó y no se envió nada."
+            "value" : "Este pago estaba destinado a la dirección de Platform de otra persona, pero su bloqueo ya no indica de quién. No se finalizó y no se envió nada."
           }
         },
         "fr" : {
@@ -594588,25 +594588,25 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ta płatność trafiła na cudzy adres Platform, ale jej blokada nie wskazuje już, czyj to adres. Nie została dokończona i nic nie wysłano."
+            "value" : "Ta płatność była przeznaczona na cudzy adres Platform, ale jej blokada nie wskazuje już, czyj to adres. Nie została dokończona i nic nie wysłano."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este pagamento foi para o endereço da Platform de outra pessoa, mas seu bloqueio não informa mais de quem. Ele não foi concluído e nada foi enviado."
+            "value" : "Este pagamento era destinado ao endereço da Platform de outra pessoa, mas seu bloqueio não informa mais de quem. Ele não foi concluído e nada foi enviado."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Этот платёж был отправлен на чужой адрес Platform, но его блокировка больше не указывает, чей. Он не был завершён, и ничего не отправлено."
+            "value" : "Этот платёж предназначался для чужого адреса Platform, но его блокировка больше не указывает, чей. Он не был завершён, и ничего не отправлено."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Цей платіж було надіслано на чужу адресу Platform, але його блокування більше не вказує, чия вона. Його не завершено, і нічого не відправлено."
+            "value" : "Цей платіж призначався для чужої адреси Platform, але його блокування більше не вказує, чия вона. Його не завершено, і нічого не відправлено."
           }
         }
       }
