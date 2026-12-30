@@ -8,8 +8,9 @@ import Foundation
 
 /// `WalletStorage` whose mnemonic is held in memory: storing, reading,
 /// deleting it and its availability never touch the app's Keychain, so a
-/// stopped test leaves no phrase behind. The other members (metadata, stamps,
-/// wallet listing) are not overridden and still use the Keychain.
+/// stopped test leaves no phrase behind. The other members (the passphrase
+/// overload of `storeMnemonic`, `deletePassphrase`, metadata, stamps, wallet
+/// listing) are not overridden and still use the Keychain.
 final class InMemoryWalletStorage: WalletStorage {
     private var mnemonics: [Data: Data] = [:]
 

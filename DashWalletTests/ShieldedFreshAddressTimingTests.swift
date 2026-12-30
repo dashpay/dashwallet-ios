@@ -33,12 +33,10 @@ final class ShieldedFreshAddressTimingTests: XCTestCase {
         let mnemonic = try Mnemonic.generate(wordCount: 12)
         let walletId = try await manager.createWallet(mnemonic: mnemonic, network: .testnet).walletId
         addTeardownBlock {
-            // Checked on every exit, so a phrase that did reach the app's
-            // wallet storage fails the test and is removed.
-            let appStorage = WalletStorage()
-            XCTAssertNotEqual(appStorage.mnemonicAvailability(for: walletId), .present,
+            // Checked (read only) on every exit: a phrase that reached the
+            // app's wallet storage fails the test.
+            XCTAssertNotEqual(WalletStorage().mnemonicAvailability(for: walletId), .present,
                               "the app's wallet storage never holds the throwaway phrase")
-            XCTAssertNoThrow(try appStorage.deleteMnemonic(for: walletId))
         }
 
         let storage = InMemoryWalletStorage()
