@@ -529653,6 +529653,9 @@
         }
       }
     },
+    "The currency of this merchant's gift cards could not be confirmed, so nothing can be bought right now. Please try again." : {
+      "comment" : "DashSpend › Buy gift card screen: error when the gift card provider did not confirm which currency the merchant's cards are in. A Try Again button follows."
+    },
     "The Dash arrives at the recipient's address after the network processes the withdrawal — this can take up to 10 minutes." : {
       "comment" : "Send › Confirm sheet: note on a withdrawal from Platform to Core: the Dash arrives after the network processes it, which can take up to 10 minutes.",
       "localizations" : {
@@ -537395,6 +537398,12 @@
           }
         }
       }
+    },
+    "The gift card provider answered for a different card value than the one ordered. Nothing was sent. Please try again or contact support." : {
+      "comment" : "DashSpend › Buy gift card screen: error when the gift card provider's order is for another card value than the one ordered. Nothing was paid."
+    },
+    "The gift card provider answered in a different currency than the one ordered. Nothing was sent. Please try again or contact support." : {
+      "comment" : "DashSpend › Buy gift card screen: error when the gift card provider's order is in another currency than the one ordered. Nothing was paid."
     },
     "The gift card provider returned an invalid payment address. Nothing was sent. Please try again or contact support." : {
       "comment" : "DashSpend: error message when the provider's Dash address is not valid; the payment was stopped.",
@@ -567298,6 +567307,9 @@
           }
         }
       }
+    },
+    "There is no exchange rate for this gift card's currency right now, so it cannot be bought. Please try again later." : {
+      "comment" : "DashSpend › Buy gift card screen: error when the wallet has no exchange rate for the currency of the merchant's gift cards."
     },
     "There is no identity to pay from" : {
       "comment" : "Send › Select source: reason the Identity source is unavailable, the user has no identity."
@@ -622380,7 +622392,7 @@
       }
     },
     "Try Again" : {
-      "comment" : "Button, a verb phrase: retry the failed wallet restore. Shown in the alert that reports a failed recovery.\nWallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
+      "comment" : "Button, a verb phrase: retry the failed wallet restore. Shown in the alert that reports a failed recovery.\nDashSpend › Buy gift card screen: button under the error that loads the merchant's gift card details again.\nWallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

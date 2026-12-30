@@ -221,7 +221,7 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
             payments: payments, purchases: purchases,
             makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
         let viewModel = DashSpendPayViewModel(
-            merchant: testnetCardsRelayMerchant, provider: .cardsRelay, exchangeRate: { rate }, dependencies: dependencies)
+            merchant: testnetCardsRelayMerchant, provider: .cardsRelay, exchangeRate: { _ in rate }, dependencies: dependencies)
         viewModel.sheetDismissalWait = 0.01
 
         do {
@@ -246,7 +246,7 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
             cardsRelayCatalogue: UnreadCardsRelayCatalogue(),
             payments: RecordingPayments(), purchases: RecordingPurchases(),
             makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
-        return DashSpendPayViewModel(merchant: testnetCardsRelayMerchant, provider: provider, exchangeRate: { rate },
+        return DashSpendPayViewModel(merchant: testnetCardsRelayMerchant, provider: provider, exchangeRate: { _ in rate },
                                      dependencies: dependencies)
     }
 

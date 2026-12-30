@@ -1874,7 +1874,7 @@ final class AppLoggerTests: XCTestCase {
         // A row above is satisfied by any hit: each DAO keeps all its failure lines.
         let failureLines = [
             // updateCardDetails throws its failure to GiftCardDetailsViewModel, which logs it.
-            "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 5,
+            "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 6,
             "Models/Tx Metadata/DAO/TransactionMetadataDAO.swift": 8,
             "Models/Tx Metadata/DAO/IconBitmapDAO.swift": 4,
             "Models/Swap/DAO/SwapOrdersDAO.swift": 6,

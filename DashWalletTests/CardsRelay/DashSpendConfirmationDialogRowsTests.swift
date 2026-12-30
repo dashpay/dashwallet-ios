@@ -72,6 +72,16 @@ final class DashSpendConfirmationDialogRowsTests: XCTestCase {
         XCTAssertEqual(rows.formattedYouPay, "$10.00")
     }
 
+    /// The sheet writes the price in the snapshot's card currency.
+    func testYouPayIsWrittenInTheCardCurrency() {
+        let rows = DashSpendConfirmationDialog(
+            merchantName: "Merchant", merchantIconUrl: "", originalPrice: 10, discount: Decimal(string: "0.03") ?? 0,
+            youPay: Decimal(string: "9.70") ?? 0, currency: "GBP", dashAmount: 19_400_000, quantities: nil,
+            isWaiting: false, onConfirm: {}, onCancel: {})
+        XCTAssertEqual(rows.formattedYouPay, GiftCardCurrency.string(Decimal(string: "9.70") ?? 0, currency: "GBP"))
+        XCTAssertNotEqual(rows.formattedYouPay, GiftCardCurrency.string(Decimal(string: "9.70") ?? 0, currency: "USD"))
+    }
+
     /// The price comes from the snapshot, never recomputed from the face value and the discount: half a cent up.
     func testYouPayIsTheSnapshotPriceNotARecomputation() {
         let rows = dialog(price: 25, discount: Decimal(string: "0.035") ?? 0, youPay: Decimal(string: "24.13") ?? 0)

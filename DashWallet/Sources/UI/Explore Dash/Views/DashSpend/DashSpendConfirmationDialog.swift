@@ -33,6 +33,8 @@ struct DashSpendConfirmationDialog: View {
     let discount: Decimal
     /// The fiat price the buyer pays, from the purchase snapshot.
     let youPay: Decimal
+    /// The currency the card is priced in; CardsRelay and PiggyCards cards are in US dollars.
+    var currency: String = kDefaultCurrencyCode
     /// What the buyer pays, in duffs at the wallet's rate.
     let dashAmount: UInt64
     let quantities: [Decimal: Int]?
@@ -48,7 +50,11 @@ struct DashSpendConfirmationDialog: View {
     let onConfirm: () -> Void
     let onCancel: () -> Void
 
-    private let fiatFormatter = NumberFormatter.fiatFormatter(currencyCode: kDefaultCurrencyCode)
+    private func fiat(_ amount: Decimal) -> String {
+        GiftCardCurrency.string(amount, currency: currency)
+    }
+
+    private var currencySymbol: String { GiftCardCurrency.symbol(for: currency) }
     /// The savings row's title: «Premium» when `readsAsPremium`, «Discount» otherwise.
     var savingsRowTitle: String {
         readsAsPremium
@@ -73,17 +79,13 @@ struct DashSpendConfirmationDialog: View {
 
     /// The «You pay» row: the snapshot's price.
     var formattedYouPay: String {
-        fiatFormatter.string(from: NSDecimalNumber(decimal: youPay)) ?? ""
+        fiat(youPay)
     }
 
     private var formattedPayAmount: String {
-        let hasCents = youPay != Decimal(Int(truncating: NSDecimalNumber(decimal: youPay)))
-        let formatter = NumberFormatter.fiatFormatter(currencyCode: kDefaultCurrencyCode)
-        if !hasCents {
-            formatter.minimumFractionDigits = 0
-            formatter.maximumFractionDigits = 0
-        }
-        return formatter.string(from: NSDecimalNumber(decimal: youPay))?.strippingCurrencySymbol(formatter) ?? ""
+        GiftCardCurrency.string(youPay, currency: currency, trimsWholeAmounts: true)
+            .replacingOccurrences(of: GiftCardCurrency.symbol(for: currency), with: "")
+            .trimmingCharacters(in: .whitespaces)
     }
 
     private var quantityLines: [String] {
@@ -92,8 +94,7 @@ struct DashSpendConfirmationDialog: View {
             .filter { $0.value > 0 }
             .sorted { $0.key < $1.key }
             .map { denomination, count in
-                let amount = fiatFormatter.string(from: NSDecimalNumber(decimal: denomination)) ?? "$\(denomination)"
-                return "\(count) x \(amount)"
+                "\(count) x \(fiat(denomination))"
             }
     }
 
@@ -101,7 +102,7 @@ struct DashSpendConfirmationDialog: View {
         DashSpendSheetBody(maxHeight: maxHeight) {
             VStack(spacing: 0) {
                 DashSpendAmountView(
-                    currencySymbol: fiatFormatter.currencySymbol,
+                    currencySymbol: currencySymbol,
                     amount: formattedPayAmount
                 )
                 .frame(height: 70)
@@ -173,7 +174,7 @@ struct DashSpendConfirmationDialog: View {
             }
 
             detailsRow(title: String(localized: "Gift card total", comment: "DashSpend › Confirm purchase sheet: row title, the value of the gift cards before the discount.")) {
-                Text(fiatFormatter.string(from: NSDecimalNumber(decimal: originalPrice)) ?? "")
+                Text(fiat(originalPrice))
                     .font(.subhead)
                     .foregroundColor(.dash.primaryText)
             }
@@ -323,12 +324,6 @@ enum GiftCardAmountText {
         formatter.roundingMode = .halfEven
         let amount = Decimal(duffs) / Decimal(100_000_000)
         return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? "\(amount)"
-    }
-}
-
-private extension String {
-    func strippingCurrencySymbol(_ formatter: NumberFormatter) -> String {
-        replacingOccurrences(of: formatter.currencySymbol, with: "").trimmingCharacters(in: .whitespaces)
     }
 }
 

@@ -161,7 +161,7 @@ enum CTXGiftCardDelivery: Equatable {
 struct GiftCardDetailsUIState {
     var merchantName: String = ""
     var merchantUrl: String? = nil
-    var formattedPrice: String = "$0.00"
+    var formattedPrice: String = ""
     var cardNumber: String? = nil
     var cardPin: String? = nil
     var redeemUrlChallenge: String? = nil
@@ -266,6 +266,7 @@ class GiftCardDetailsViewModel: ObservableObject {
     let txId: Data
     @Published private(set) var uiState = GiftCardDetailsUIState()
 
+    /// PiggyCards sells in USD; a CTX card is formatted in its own currency.
     private let currencyFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
@@ -413,7 +414,8 @@ class GiftCardDetailsViewModel: ObservableObject {
         guard let card = await giftCardsDAO.get(byTxId: txId) else { return }
 
         purchaseAmount = card.price
-        let formattedPrice = currencyFormatter.string(from: card.price as NSDecimalNumber) ?? "$0.00"
+        let formattedPrice = GiftCardCurrency.ofSavedCard(card.currency)
+            .map { GiftCardCurrency.string(card.price, currency: $0) } ?? GiftCardCurrency.number(card.price)
         let displayCards = buildDisplayCards(from: card, fallbackFormattedPrice: formattedPrice)
         let isClaimLink = displayCards.first?.isClaimLink ?? GiftCardDetailsCardItem.isLink(card.number)
         let barcodeImage = displayCards.first?.barcodeImage ?? imageFromBarcode(value: card.barcodeValue, format: card.barcodeFormat)
@@ -635,6 +637,13 @@ class GiftCardDetailsViewModel: ObservableObject {
                 + "currency: \(AppLogMessage.singleLine(response.cryptoCurrency ?? "", maxLength: 16)), "
                 + "created: \(AppLogMessage.singleLine(response.created ?? "nil", maxLength: 40))")
 
+            // A card saved without a currency gets the card currency CTX names for its order; the payment
+            // currency is not the card's, and a card CTX names none for stays as it is (USD).
+            if giftCard.currency == nil,
+               let currency = GiftCardCurrency.normalize(response.cardFiatCurrency) {
+                await giftCardsDAO.backfillCurrency(txId: txId, currency: currency)
+            }
+
             switch response.status.lowercased() {
             case "fulfilled":
                 let delivery = CTXGiftCardDelivery(
@@ -781,7 +790,8 @@ class GiftCardDetailsViewModel: ObservableObject {
                     barcodeFormat: firstEntry?.barcodeFormat,
                     note: serializedNote,
                     provider: giftCard.provider,
-                    redeemUrlChallenge: giftCard.redeemUrlChallenge
+                    redeemUrlChallenge: giftCard.redeemUrlChallenge,
+                    currency: giftCard.currency
                 )
 
                 await giftCardsDAO.update(dto: updatedCard)

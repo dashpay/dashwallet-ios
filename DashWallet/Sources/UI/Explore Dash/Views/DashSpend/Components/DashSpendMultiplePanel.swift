@@ -65,6 +65,10 @@ struct DashSpendMultiplePanel: View {
     var totalCap: Int?
     /// The amount being paid stays on screen until the purchase is over: the list only scrolls.
     var isListLocked = false
+    /// A card value as the card's currency writes it; `nil` writes it in US dollars.
+    var cardValueLabel: ((Decimal) -> String)? = nil
+    /// Loads the merchant again; set when the error on screen is one a new load may clear.
+    var onRetry: (() -> Void)? = nil
     let onContinue: () -> Void
     let onReset: () -> Void
 
@@ -94,6 +98,7 @@ struct DashSpendMultiplePanel: View {
                     DenominationCard(
                         denominations: denominations,
                         iconName: iconName,
+                        cardValueLabel: cardValueLabel,
                         // A VoiceOver action may still reach a disabled stepper; it changes nothing then.
                         quantities: isListLocked ? .constant(quantities) : $quantities,
                         totalCap: totalCap,
@@ -135,6 +140,10 @@ struct DashSpendMultiplePanel: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
                         .padding(.bottom, 4)
+
+                    if let onRetry {
+                        DashSpendRetryButton(action: onRetry)
+                    }
                 } else if showCost {
                     Text(costMessage)
                         .font(.subhead)
@@ -161,6 +170,7 @@ struct DashSpendMultiplePanel: View {
 private struct DenominationCard: View {
     let denominations: [Decimal]
     let iconName: String
+    let cardValueLabel: ((Decimal) -> String)?
     @Binding var quantities: [Decimal: Int]
     let totalCap: Int?
     let inventoryLimits: [Decimal: Int]
@@ -183,7 +193,8 @@ private struct DenominationCard: View {
                         }
                     ),
                     inventoryLimit: DashSpendCartLimits(quantities: quantities, inventoryLimits: inventoryLimits,
-                                                        totalCap: totalCap).addLimit(for: denomination)
+                                                        totalCap: totalCap).addLimit(for: denomination),
+                    label: cardValueLabel?(denomination)
                 )
             }
 

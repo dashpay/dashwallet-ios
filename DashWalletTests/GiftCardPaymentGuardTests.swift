@@ -449,6 +449,9 @@ final class DashSpendPayApprovalTests: XCTestCase {
             website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: nil)
     }
 
+    /// What CTX has confirmed the test merchant sells: any dollar amount these tests buy.
+    private static let usdTerms = CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["1", "1000"])
+
     private var usableRate: GiftCardPaymentGuard.ExchangeRate {
         GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
     }
@@ -467,7 +470,8 @@ final class DashSpendPayApprovalTests: XCTestCase {
         // The wallet of these tests holds nothing; they are about the steps after its check.
         var dependencies = DashSpendPayViewModel.Dependencies.live()
         dependencies.walletRefusal = { _ in nil }
-        let viewModel = DashSpendPayViewModel(merchant: merchant, provider: provider, exchangeRate: { rate }, now: now,
+        let viewModel = DashSpendPayViewModel(merchant: merchant, provider: provider, confirmedTerms: Self.usdTerms,
+                                              exchangeRate: { _ in rate }, now: now,
                                               dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
         viewModel.sheetDismissalWait = 0.01
@@ -598,8 +602,8 @@ final class DashSpendPayApprovalTests: XCTestCase {
     func testPurchaseStopsBeforeTheProviderWhenTheConfirmedRateWentStale() async throws {
         var clock = Date()
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(clock.timeIntervalSince1970))
-        let viewModel = DashSpendPayViewModel(merchant: merchant, provider: .ctx,
-                                              exchangeRate: { rate }, now: { clock })
+        let viewModel = DashSpendPayViewModel(merchant: merchant, provider: .ctx, confirmedTerms: Self.usdTerms,
+                                              exchangeRate: { _ in rate }, now: { clock })
         try viewModel.beginPurchase(price: 25)
         guard case .confirm(let snapshot)? = viewModel.purchaseSheet else {
             return XCTFail("the Confirm sheet did not open")
@@ -1025,13 +1029,14 @@ final class DashSpendPurchaseSheetLayoutTests: XCTestCase {
             confirmedAmount: 493_700_000, confirmedFiat: 192.50,
             requestedAmount: warning ? 552_940_000 : 513_440_000,
             requestedFiat: warning ? 215.60 : 200.20, needsWarning: warning)
-        return height(of: DashSpendPriceUpdatedDialog(change: change, maxHeight: maxHeight, onPay: {}, onCancel: {}))
+        return height(of: DashSpendPriceUpdatedDialog(
+            change: change, currency: "USD", maxHeight: maxHeight, onPay: {}, onCancel: {}))
     }
 
     private func confirm(maxHeight: CGFloat?, quantities: [Decimal: Int]?) -> CGFloat {
         height(of: DashSpendConfirmationDialog(
             merchantName: "Merchant", merchantIconUrl: "", originalPrice: 200, discount: 0.0375,
-            youPay: 192.5, dashAmount: 493_700_000, quantities: quantities, isWaiting: false, maxHeight: maxHeight,
+            youPay: 192.5, currency: "USD", dashAmount: 493_700_000, quantities: quantities, isWaiting: false, maxHeight: maxHeight,
             onConfirm: {}, onCancel: {}))
     }
 

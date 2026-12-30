@@ -113,6 +113,7 @@ where they disagree, ADR-0001 wins.
 | [0118](0118-check-the-order-in-its-own-object-that-writes-to-the-store-the-screen-reads.md) | Check the order in its own object that writes to the store the screen reads | payments | Proposed | |
 | [0119](0119-derive-the-refund-label-from-the-stored-read-through-its-own-provider.md) | Derive the refund label from the stored read through its own history provider | payments | Proposed | |
 | [0120](0120-encode-itf-code-39-ean-13-and-upc-a-in-the-app.md) | Encode ITF, Code 39, EAN-13 and UPC-A in the app | payments | Proposed | |
+| [0121](0121-store-a-gift-cards-currency-in-a-nullable-column-where-null-means-usd.md) | Store a gift card's currency in a nullable column where NULL means USD | storage | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

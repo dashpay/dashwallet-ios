@@ -84,6 +84,8 @@ struct GiftCardPurchaseRecord: Equatable {
     /// The order id, or the order metadata, the details poller reads. `nil` for CardsRelay: the poller asks CTX or
     /// PiggyCards about a row with a note, and the CardsRelay order id is kept in `cardsrelay_orders`.
     let note: String?
+    /// The card's currency, as the provider names it; `nil` is USD (CardsRelay, and rows of older versions).
+    var currency: String? = nil
 }
 
 @MainActor
@@ -191,7 +193,8 @@ final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
             merchantUrl: purchase.merchantUrl,
             price: purchase.price,
             note: purchase.note,
-            provider: purchase.provider.displayName)
+            provider: purchase.provider.displayName,
+            currency: purchase.currency)
     }
 
     private static func logSaved(_ purchase: GiftCardPurchaseRecord) {

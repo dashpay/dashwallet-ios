@@ -281,7 +281,7 @@ final class DashSpendPayViewModelCardsRelayTests: XCTestCase {
         let viewModel = DashSpendPayViewModel(
             merchant: exploreMerchant(providerId: providerId, sourceId: sourceId, merchantId: merchantId,
                                       denominationsType: denominationsType, seedDenominations: seedDenominations),
-            provider: provider, exchangeRate: { rate }, dependencies: dependencies)
+            provider: provider, exchangeRate: { _ in rate }, dependencies: dependencies)
         created.append(viewModel)
         return viewModel
     }
