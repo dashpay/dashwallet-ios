@@ -147,10 +147,11 @@ enum DashConnectUri {
 
     // MARK: - dashpay://sign
 
-    /// 1 to 20,480 bytes of transition, and the characters the longest one
-    /// takes in unpadded base64url.
-    private static let maxTransitionLength = 20480
-    private static let maxTransitionCharacters = 27307
+    /// 1 to 20,410 bytes of transition, and the characters the longest one
+    /// takes in unpadded base64url. The signed one must fit Platform's 20,480
+    /// bytes, so 70 are left for the signature and its key's id.
+    private static let maxTransitionLength = 20410
+    private static let maxTransitionCharacters = 27214
     private static let maxExpiryDigits = 11
     private static let maxIdCharacters = 45
     private static let signParameters: Set<String> = ["v", "n", "exp", "st", "app", "cb"]

@@ -131,8 +131,8 @@ final class AppSignUriTests: XCTestCase {
         }
     }
 
-    func testTheTransitionIsAtMost20480Bytes() throws {
-        let longest = Data(repeating: 7, count: 20480)
+    func testTheTransitionIsAtMost20410Bytes() throws {
+        let longest = Data(repeating: 7, count: 20410)
         XCTAssertEqual(
             try DashConnectUri.parseSignRequest(uri(st: Self.base64URL(longest)), carrier: .link).transition, longest)
         assertInvalid(uri(st: Self.base64URL(longest + [7])))
