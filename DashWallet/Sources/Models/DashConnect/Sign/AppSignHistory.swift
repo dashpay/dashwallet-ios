@@ -18,7 +18,8 @@ enum AppSignHistory {
             guard let send = send(for: move) else { continue }
             dao.insert(
                 send, operationId: operationId(transactionId, index), walletId: walletId, scope: scope,
-                isOwnDestination: isOwn(send, walletId), status: .submitting, sentAt: now)
+                isOwnDestination: isOwn(send, walletId), status: .submitting, sentAt: now,
+                coreFeeDuffs: send.destinationKind == .core ? move.coreFeeDuffs : nil)
         }
         guard !moves.isEmpty else { return }
         DWLogger.log("🔗 DASHCONNECT :: sign request recorded in History, recipients: \(moves.count)")
@@ -157,26 +158,37 @@ enum AppSignArrivals {
                 .filter { isPayout($0, of: send) && !paidOut.values.contains($0.txHashData) }
                 .min { $0.date < $1.date }?.txHashData
         }
-        payouts.withLock { $0 = Set(paidOut.values) }
+        payouts.withLock { $0 = paidOut }
         return sends.filter { paidOut[$0.operationId] == nil }
+    }
+
+    /// Whether `transaction` pays out one of `sends`, for a caller that may run
+    /// before Home has paired them: a notification, also in the background.
+    static func paysOut(_ transaction: Transaction, anyOf sends: [CreditSendRecord]) -> Bool {
+        let paidOut = payouts.withLock { $0 }
+        return paidOut.values.contains(transaction.txHashData) || sends.contains {
+            $0.isOwnDestination && $0.send.destinationKind == .core && paidOut[$0.operationId] == nil && isPayout(transaction, of: $0)
+        }
     }
 
     private static func isPayout(_ transaction: Transaction, of send: CreditSendRecord) -> Bool {
         transaction.direction == .received && send.sentAt <= transaction.date
-            && isPayout(
-                addresses: transaction.outputAddresses, duffs: transaction.sdkNetAmount ?? 0, of: send.send)
+            && isPayout(addresses: transaction.outputAddresses, duffs: transaction.sdkNetAmount ?? 0, of: send)
     }
 
-    /// Core's fee, which the app chose, comes out of what was withdrawn.
-    static func isPayout(addresses: [String], duffs: Int64, of send: CreditSend) -> Bool {
-        duffs > 0 && addresses.contains(send.destination)
-            && UInt64(duffs) <= send.amountDuffs
+    /// Core's fee, at the rate the app chose, can come out of what was
+    /// withdrawn and nothing else can: a smaller amount is another payment.
+    static func isPayout(addresses: [String], duffs: Int64, of send: CreditSendRecord) -> Bool {
+        guard duffs > 0, addresses.contains(send.send.destination), let coreFeeDuffs = send.coreFeeDuffs else { return false }
+        let paid = UInt64(duffs)
+        return paid <= send.send.amountDuffs && paid.addingClamped(coreFeeDuffs) >= send.send.amountDuffs
     }
 
     /// Whether the transaction pays out a withdrawal an app asked for.
     static func isPayout(_ txHash: Data) -> Bool {
-        payouts.withLock { $0.contains(txHash) }
+        payouts.withLock { $0.values.contains(txHash) }
     }
 
-    private static let payouts = OSAllocatedUnfairLock(initialState: Set<Data>())
+    /// The payouts Home has found, by the operation id of their withdrawal.
+    private static let payouts = OSAllocatedUnfairLock<[String: Data]>(initialState: [:])
 }

@@ -61,10 +61,10 @@ final class AppSignEffectsTests: XCTestCase {
             [AppSignMove(
                 destination: .coreAddress(ScriptAddressCodec.address(
                     forScript: Data(hex: "76a914111111111111111111111111111111111111111188ac")!, network: .testnet)!),
-                credits: 500_000_000)])
+                credits: 500_000_000, coreFeeDuffs: 144 * 190)])
         XCTAssertEqual(
             AppSignTransitionReader.moves(in: Bytes.withdrawalToPayout, isMainnet: false),
-            [AppSignMove(destination: .registeredPayout, credits: 5_000_000_000_000)])
+            [AppSignMove(destination: .registeredPayout, credits: 5_000_000_000_000, coreFeeDuffs: 190)])
     }
 
     func testATransferToAddressesReadsEachOfThem() {

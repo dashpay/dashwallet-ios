@@ -106,7 +106,9 @@ signed bytes before it sends them and only ever sends those again.
   alone, no balance is chosen for the user: the request can be approved as it is, and Platform decides.
 - **What the request moves is in the Home history** like the wallet's own sends, in the credit-send
   ledger of the external-send redesign (#1501). A row follows the stored record, so a late answer never
-  undoes a confirmed one. An own transfer is one row: the arrival is paired with it. A top-up that comes
+  undoes a confirmed one. An own transfer is one row: the arrival is paired with it. The payout of a
+  withdrawal is a receipt at its address of the withdrawn amount less at most the Core fee at the rate the
+  app chose, and is not announced as a payment received. A top-up that comes
   with a request is recorded where every identity top-up is.
 - **The sheet is its own**, over the tab bar on any tab, and not part of the Connections page: signing
   needs no username and leaves no connection. One request is on screen at a time across both, and an open

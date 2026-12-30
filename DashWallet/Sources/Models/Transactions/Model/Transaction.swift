@@ -110,7 +110,7 @@ class Transaction: TransactionDataItem, Identifiable {
         /// persister writes the row asynchronously). Display-only; never
         /// persisted.
         init(syntheticTxid: Data, direction: UInt32, netAmount: Int64,
-             fee: UInt64?, context: UInt32, externalSentAddresses: [String]) {
+             fee: UInt64?, context: UInt32, externalSentAddresses: [String], outputAddresses: [String]) {
             walletId = nil
             txid = syntheticTxid
             self.direction = direction
@@ -121,7 +121,7 @@ class Transaction: TransactionDataItem, Identifiable {
             blockHeight = 0
             // Synthetics are only ever demo rows or our own standard sends.
             typeKind = TransactionTypeKind.standard.rawValue
-            outputAddresses = []
+            self.outputAddresses = outputAddresses
             inputAddresses = []
             inputCount = 0
             ownedInputAmount = 0
@@ -854,14 +854,15 @@ class Transaction: TransactionDataItem, Identifiable {
     ///   - contextRaw: 0=mempool, 1=instantSend, 2=inBlock, 3=chainLocked.
     init(syntheticTxid txid: Data, directionRaw: UInt32, netAmount: Int64,
          fee: UInt64?, contextRaw: UInt32, date: Date,
-         externalSentAddresses: [String] = []) {
+         externalSentAddresses: [String] = [], outputAddresses: [String] = []) {
         self.snapshot = SDKSnapshot(
             syntheticTxid: txid,
             direction: directionRaw,
             netAmount: netAmount,
             fee: fee,
             context: contextRaw,
-            externalSentAddresses: externalSentAddresses)
+            externalSentAddresses: externalSentAddresses,
+            outputAddresses: outputAddresses)
         self.date = date
         self.firstStored = nil
     }

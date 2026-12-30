@@ -18,6 +18,8 @@ struct AppSignMove: Equatable {
 
     let destination: Destination
     let credits: UInt64
+    /// Of a withdrawal, the most that Core's fee can take out of `credits`.
+    var coreFeeDuffs: UInt64 = 0
 }
 
 /// Reads the credits a transition of an identity sends away, unsigned as the app
@@ -81,7 +83,7 @@ enum AppSignTransitionReader {
 
     private static func withdrawal(_ reader: inout Reader, version: UInt64, isMainnet: Bool) -> [AppSignMove]? {
         guard version <= 1, let credits = reader.integer(),
-              reader.integer(max: UInt64(UInt32.max)) != nil, reader.integer(max: 2) != nil else { return nil }
+              let coreFeePerByte = reader.integer(max: UInt64(UInt32.max)), reader.integer(max: 2) != nil else { return nil }
         let destination: AppSignMove.Destination
         // Version 0 always names a script.
         let namesScript = version == 0 ? 1 : reader.integer(max: 1)
@@ -94,7 +96,9 @@ enum AppSignTransitionReader {
             destination = .coreAddress(address)
         default: return nil
         }
-        return reader.endsAfterTheTail() ? [AppSignMove(destination: destination, credits: credits)] : nil
+        let coreFeeDuffs = coreFeePerByte * WithdrawalCoreFee.assetUnlockTxBytes
+        return reader.endsAfterTheTail()
+            ? [AppSignMove(destination: destination, credits: credits, coreFeeDuffs: coreFeeDuffs)] : nil
     }
 
     private static func transferToAddresses(_ reader: inout Reader, isMainnet: Bool) -> [AppSignMove]? {

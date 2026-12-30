@@ -1701,9 +1701,9 @@ extension HomeViewModel {
     }
 
     /// Categories a transaction belongs to. Overlaps are allowed (a gift-card
-    /// purchase is also a sent tx); rewards and shielded receipts are carved
-    /// out of received, mirroring how the old single-select filter separated
-    /// rewards from receives.
+    /// purchase is also a sent tx); rewards and the payouts of the wallet's own
+    /// withdrawals are carved out of received, mirroring how the old
+    /// single-select filter separated rewards from receives.
     static func categories(of transaction: Transaction, giftCardTxIds: Set<Data>? = nil) -> Set<TransactionFilterCategory> {
         if transaction.isCoinbaseTransaction {
             return [.rewards]
@@ -1727,7 +1727,7 @@ extension HomeViewModel {
         case .sent:
             categories.insert(.sent)
         case .received:
-            if !isShieldedReceipt {
+            if !isShieldedReceipt, !transaction.isIdentityWithdrawalReceipt {
                 categories.insert(.received)
             }
         case .moved, .notAccountFunds:

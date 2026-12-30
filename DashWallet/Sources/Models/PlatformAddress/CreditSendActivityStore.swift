@@ -160,6 +160,8 @@ struct CreditSendRecord: Equatable {
     let isOwnDestination: Bool
     let status: CreditSendStatus
     let sentAt: Date
+    /// The most that Core's fee can take out of a withdrawal to an own address. Nil for every other send.
+    var coreFeeDuffs: UInt64?
 }
 
 /// What a recording site knows about whose a send's destination is.
@@ -208,6 +210,7 @@ enum CreditSendActivitySchema {
     static let colOwnDestination = SQLite.Expression<Int64>("own_destination")
     static let colStatus = SQLite.Expression<Int64>("status")
     static let colSentAt = SQLite.Expression<Double>("sent_at")
+    static let colCoreFeeDuffs = SQLite.Expression<Int64?>("core_fee_duffs")
 }
 
 struct AddCreditSendActivityTable: Migration {
@@ -229,6 +232,15 @@ struct AddCreditSendActivityTable: Migration {
             t.column(S.colSentAt)
         })
         try db.run(S.table.createIndex(S.colWalletId, S.colScope, ifNotExists: true))
+    }
+}
+
+/// Adds `CreditSendRecord.coreFeeDuffs`, which pairs a withdrawal an app asked for with its payout.
+struct AddCoreFeeToCreditSendActivity: Migration {
+    var version: Int64 = 20261230120000
+
+    func migrateDatabase(_ db: Connection) throws {
+        try db.run(CreditSendActivitySchema.table.addColumn(CreditSendActivitySchema.colCoreFeeDuffs))
     }
 }
 
@@ -264,12 +276,13 @@ final class CreditSendActivityDAO {
     @discardableResult
     func insert(
         _ send: CreditSend, operationId: String, walletId: Data, scope: String, isOwnDestination: Bool = false,
-        status: CreditSendStatus, sentAt: Date
+        status: CreditSendStatus, sentAt: Date, coreFeeDuffs: UInt64? = nil
     ) -> Bool {
         typealias S = CreditSendActivitySchema
         let inserted: Bool
         do {
-            try db.run(S.table.insert(
+            let coreFee = coreFeeDuffs.map { [S.colCoreFeeDuffs <- Int64(clamping: $0)] } ?? []
+            try db.run(S.table.insert([
                 S.colOperationId <- operationId,
                 S.colWalletId <- walletId,
                 S.colScope <- scope,
@@ -279,7 +292,7 @@ final class CreditSendActivityDAO {
                 S.colAmountCredits <- Int64(clamping: send.amountCredits),
                 S.colOwnDestination <- isOwnDestination ? 1 : 0,
                 S.colStatus <- status.rawValue,
-                S.colSentAt <- sentAt.timeIntervalSince1970))
+                S.colSentAt <- sentAt.timeIntervalSince1970] + coreFee))
             inserted = true
         } catch {
             inserted = false
@@ -328,7 +341,8 @@ final class CreditSendActivityDAO {
                     amountCredits: UInt64(max(0, row[S.colAmountCredits]))),
                 isOwnDestination: row[S.colOwnDestination] != 0,
                 status: status,
-                sentAt: Date(timeIntervalSince1970: row[S.colSentAt]))
+                sentAt: Date(timeIntervalSince1970: row[S.colSentAt]),
+                coreFeeDuffs: (try? row.get(S.colCoreFeeDuffs)).flatMap { $0 }.map { UInt64(max(0, $0)) })
         }
     }
 

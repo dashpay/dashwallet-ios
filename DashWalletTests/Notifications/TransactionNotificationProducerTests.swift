@@ -183,6 +183,30 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertTrue(watchBodies.isEmpty)
     }
 
+    /// The same for a withdrawal from the wallet's identity that an app asked
+    /// for: only the payment after it is announced.
+    func testIdentityWithdrawalPayoutDoesNotPost() async {
+        producer = TransactionNotificationProducer(
+            dispatcher: dispatcher,
+            store: store,
+            rowSource: { [weak self] _, _ in self?.rows ?? [] },
+            appState: appState,
+            watchBridge: { [weak self] body in self?.watchBodies.append(body) },
+            catchUpBoundary: { nil },
+            isShieldedWithdrawalPayout: { _ in false },
+            isIdentityWithdrawalPayout: { $0.txid == Data(repeating: 0x0a, count: 32) },
+            now: { Self.referenceNow })
+        rows = [makeRow(txidByte: 0x0a, netAmount: 150_000)]
+
+        await producer.scanAndNotify()
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertTrue(watchBodies.isEmpty)
+
+        rows = [makeRow(txidByte: 0x0b, netAmount: 150_000)]
+        await producer.scanAndNotify()
+        XCTAssertEqual(client.addedRequests.count, 1)
+    }
+
     func testZeroAmountReceivedRowDoesNotPost() async {
         rows = [makeRow(netAmount: 0)]
 

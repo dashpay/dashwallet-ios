@@ -138,6 +138,9 @@ final class TransactionNotificationProducer {
     /// Whether a received row is the L1 payout of the app's own Shielded →
     /// Core withdrawal — an internal transfer, not a payment from someone.
     private let isShieldedWithdrawalPayout: (ObservedTransaction) -> Bool
+    /// The same for a withdrawal from the wallet's identity that an app asked
+    /// for with `dashpay://sign`.
+    private let isIdentityWithdrawalPayout: (ObservedTransaction) -> Bool
     private let now: () -> Date
     private var cancellables = Set<AnyCancellable>()
 
@@ -151,6 +154,9 @@ final class TransactionNotificationProducer {
          fiatFormatter: @escaping (Decimal) async -> String = TransactionNotificationProducer.defaultFiatFormatter,
          catchUpBoundary: @escaping () -> Date? = TransactionNotificationProducer.defaultCatchUpBoundary,
          isShieldedWithdrawalPayout: @escaping (ObservedTransaction) -> Bool = { $0.wrapped.isShieldedWithdrawalReceipt },
+         isIdentityWithdrawalPayout: @escaping (ObservedTransaction) -> Bool = {
+             AppSignArrivals.paysOut($0.wrapped, anyOf: SwiftDashSDKWalletSource.fetchCreditSends())
+         },
          now: @escaping () -> Date = Date.init) {
         self.dispatcher = dispatcher
         self.store = store
@@ -161,6 +167,7 @@ final class TransactionNotificationProducer {
         self.fiatFormatter = fiatFormatter
         self.catchUpBoundary = catchUpBoundary
         self.isShieldedWithdrawalPayout = isShieldedWithdrawalPayout
+        self.isIdentityWithdrawalPayout = isIdentityWithdrawalPayout
         self.now = now
     }
 
@@ -398,6 +405,8 @@ final class TransactionNotificationProducer {
         case notReceived = "not-received"
         /// The payout of the app's own Shielded → Core withdrawal.
         case shieldedWithdrawal = "shielded-withdrawal"
+        /// The payout of a withdrawal from the wallet's identity.
+        case identityWithdrawal = "identity-withdrawal"
         case notFresh = "not-fresh"
         case zeroAmount = "zero-amount"
         /// Suppressed because the app is frontmost (and consumed, so a
@@ -421,6 +430,8 @@ final class TransactionNotificationProducer {
 
         // Replay guard: a row that cannot prove it is fresh does not notify.
         guard let stamp = Self.freshnessStamp(for: tx), stamp >= cutoff else { return .notFresh }
+        // After the replay guard: it reads the ledger, which a restore's burst of rows need not.
+        guard !isIdentityWithdrawalPayout(tx) else { return .identityWithdrawal }
 
         let amount = tx.wrapped.dashAmount
         guard amount > 0 else { return .zeroAmount }
