@@ -71,6 +71,25 @@ final class GiftCardCurrencyStorageTests: XCTestCase {
         XCTAssertEqual(rows.map(\.currency), [nil])
     }
 
+    /// Only a missing column leads to a write without the currency: a write that failed for another reason is not
+    /// retried without it, as that would put the stored currency back to NULL.
+    func testAWriteThatFailsForAnotherReasonKeepsTheStoredCurrency() async throws {
+        let connection = try makeConnection()
+        let dao = GiftCardsDAOImpl(connection: { connection })
+        await dao.create(dto: card(currency: "GBP"))
+        // A failure that a write carrying a currency meets, and a write without one would not: SQLite's generic
+        // error (as for the missing column), for another reason.
+        try connection.run("""
+            CREATE TRIGGER refuse_a_currency BEFORE INSERT ON gift_cards WHEN NEW.currency IS NOT NULL
+            BEGIN SELECT abs(-9223372036854775808); END
+            """)
+
+        await dao.update(dto: card(price: 30, currency: nil))
+
+        XCTAssertEqual(try storedCurrency(in: connection), "GBP")
+        XCTAssertEqual(try connection.scalar(GiftCard.table.filter(GiftCard.txId == txId).select(GiftCard.price)), "25")
+    }
+
     func testACardIsSavedWhenTheCurrencyMigrationDidNotRun() async throws {
         let connection = try makeLegacyConnection()
         let dao = GiftCardsDAOImpl(connection: { connection })

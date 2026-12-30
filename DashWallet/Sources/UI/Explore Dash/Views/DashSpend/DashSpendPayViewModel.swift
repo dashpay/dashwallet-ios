@@ -220,7 +220,17 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     private var merchantUrl: String? = nil
     private(set) var sourceId: String?
     private let providerConfiguredIsFixed: Bool?
-    private(set) var amount: Decimal = 0
+    private(set) var amount: Decimal = 0 {
+        didSet {
+            // While the purchase runs its amount stays held: the form can go back to it before the payment ends.
+            if !isProcessingPayment, let held = heldAmount, held != amount { heldAmount = nil }
+        }
+    }
+    /// The amount of the purchase that is running, or that paid while the form still holds it: its funds are not
+    /// judged, as the payment lowers the balance (CTX may broadcast an unacknowledged payment later). Only that amount:
+    /// another one on the form is judged. Dropped when the form holds another amount after the purchase, when the
+    /// purchase paid nothing, or when Confirm is tapped again.
+    private var heldAmount: Decimal?
     private(set) var savingsFraction: Decimal = 0.0
     @Published private(set) var isLoading = false
     @Published private(set) var isProcessingPayment = false
@@ -285,6 +295,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// The currency of the purchase the sheet is about, set when the Confirm sheet opens.
     private(set) var purchaseCurrency = GiftCardCurrency.usd
     private var rateObserver: CurrencyExchangerObserver?
+    /// Whether the screen re-judges the form when the wallet's rates change: only while it is subscribed, and only for
+    /// a provider that sells in the card currency.
+    var observesRates: Bool { rateObserver != nil }
 
     /// What the CTX merchant sells, from the answer that confirmed its currency.
     private var ctxTerms: CTXMerchantTerms?
@@ -878,9 +891,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         guard Self.sellsInCardCurrency(provider) else { return }
         let ownsError = error == nil || error is GiftCardPurchaseBlock
             || (error as? SendAmountError)?.isFundsVerdict == true
-        // Not while a purchase runs: a block raised by one tick would let the next judge the funds again, and
-        // flag the amount just paid. Not once the screen is gone: nobody reads the form.
-        guard ownsError, !Self.isResyncingWallet, !isScreenGone, !isProcessingPayment else { return }
+        // Not once the screen is gone: nobody reads the form. During a purchase the funds stage is held for the
+        // purchase's own amount (`checkAmountForErrors`), so a second tick cannot flag the amount being paid.
+        guard ownsError, !Self.isResyncingWallet, !isScreenGone else { return }
         if error == nil {
             error = purchaseBlock
         } else {
@@ -1107,6 +1120,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             DWLogger.log("Gift card purchase not started: not the confirmation on screen, or one is already running")
             throw DashSpendError.purchaseCancelled
         }
+        // A new purchase is judged on the balance as it is: an earlier one of the same amount no longer holds it.
+        heldAmount = nil
         guard confirmSecondsLeft == nil else {
             DWLogger.log("\(CardsRelayLog.prefix)purchase not started: the wait between orders is not over")
             throw DashSpendError.purchaseCancelled
@@ -1153,17 +1168,46 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             throw DashSpendError.purchaseCancelled
         }
 
+        heldAmount = snapshot.price
         isProcessingPayment = true
         purchaseSheet = .waitingForProvider(snapshot)
-        defer {
-            isProcessingPayment = false
-            purchaseSheet = nil
-            if rereadsAfterPurchase {
-                rereadsAfterPurchase = false
-                startCardsRelayReread()
-            }
+        let outcome: Result<Data, Error>
+        do {
+            outcome = .success(try await payAfterStart(snapshot, approval: approval, confirmedPrice: confirmedPrice))
+        } catch {
+            outcome = .failure(error)
         }
+        // Decided before the purchase ends, so no event judges the paid amount in between. An amount edited during
+        // the purchase was not paid, so the hold stays only while the form still holds the purchase's amount.
+        heldAmount = Self.paid(outcome) && amount == snapshot.price ? snapshot.price : nil
+        isProcessingPayment = false
+        purchaseSheet = nil
+        if rereadsAfterPurchase {
+            rereadsAfterPurchase = false
+            startCardsRelayReread()
+        }
+        return try outcome.get()
+    }
 
+    /// Whether a purchase's outcome paid: a transaction left the wallet. Every other outcome left the balance as it was.
+    private static func paid(_ outcome: Result<Data, Error>) -> Bool {
+        guard case .failure(let error) = outcome else { return true }
+        guard let spendError = error as? DashSpendError else { return false }
+        switch spendError {
+        case .paymentStatusUnknown, .paymentNotAcknowledged:
+            return true
+        case .networkError, .parsingError, .invalidCode, .invalidCredentials, .unauthorized, .tokenRefreshFailed,
+             .insufficientFunds, .invalidMerchant, .invalidAmount, .merchantUnavailable, .transactionRejected,
+             .purchaseLimitExceeded, .serverError, .customError, .unknown, .paymentProcessingError,
+             .previousSwapPending, .swapAwaitingInstantLock, .authenticationCancelled, .purchaseCancelled,
+             .cardsRelaySessionEnded, .cardsRelayPurchaseFailed:
+            return false
+        }
+    }
+
+    /// The purchase from the provider's order to the payment, once it has started.
+    private func payAfterStart(_ snapshot: GiftCardPurchaseSnapshot, approval: GiftCardPaymentGuard.Approval,
+                               confirmedPrice: Decimal) async throws -> Data {
         // Wire-order txid (`Transaction.txHashData` convention) — the gift-card
         // metadata key.
         let txidWire: Data
@@ -1543,7 +1587,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
         #endif
 
-        if let refusal = fundsRefusal(requestedDuffs: requestedDashDuffs) {
+        // The amount a purchase is paying, or paid, is not judged against the balance its payment lowers.
+        let holdsFunds = heldAmount == amount
+        if !holdsFunds, let refusal = fundsRefusal(requestedDuffs: requestedDashDuffs) {
             // Re-checked on every balance event while it is up: re-setting the
             // same refusal would only re-render both panels.
             if (error as? SendAmountError) != refusal { error = refusal }
@@ -1600,8 +1646,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// edit would — or a funds verdict, unless an amount was entered that does
     /// not convert to DASH: it reads as 0, which would clear the verdict.
     private func canRecheck(fundsVerdictOnly: Bool) -> Bool {
-        // A block is not re-judged while a purchase runs: the funds check would flag the amount just paid.
-        if error is GiftCardPurchaseBlock { return !isProcessingPayment }
+        if error is GiftCardPurchaseBlock { return true }
         guard let shown = error as? SendAmountError else { return false }
         if shown == .syncingChain { return !fundsVerdictOnly }
         return shown.isFundsVerdict && (amount == 0 || requestedDashDuffs > 0)
