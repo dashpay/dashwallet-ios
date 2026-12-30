@@ -1462,13 +1462,18 @@ final class DashSpendPurchaseTests: XCTestCase {
     /// The rates are watched only by a CTX screen, which sells in the card currency, and only while it is subscribed.
     func testOnlyACTXScreenWatchesTheRatesWhileItIsSubscribed() {
         let ctxScreen = viewModelOnTheStubs(provider: .ctx)
+        let cardsRelayScreen = viewModelOnTheStubs(provider: .cardsRelay)
+        // Also when an assertion below fails: the screens observe the wallet's shared state while subscribed.
+        addTeardownBlock { @MainActor in
+            ctxScreen.unsubscribeFromAll()
+            cardsRelayScreen.unsubscribeFromAll()
+        }
         XCTAssertFalse(ctxScreen.observesRates)
         ctxScreen.subscribeToUpdates()
         XCTAssertTrue(ctxScreen.observesRates)
         ctxScreen.unsubscribeFromAll()
         XCTAssertFalse(ctxScreen.observesRates)
 
-        let cardsRelayScreen = viewModelOnTheStubs(provider: .cardsRelay)
         cardsRelayScreen.subscribeToUpdates()
         XCTAssertFalse(cardsRelayScreen.observesRates)
         cardsRelayScreen.unsubscribeFromAll()
@@ -1735,6 +1740,8 @@ final class DashSpendPurchaseTests: XCTestCase {
             (DashSpendError.paymentProcessingError("refused"), false),
             (DashSpendError.authenticationCancelled, false),
             (DashSpendError.networkError, false),
+            // An error of another kind tells of no payment.
+            (NSError(domain: "DashSpendPurchaseTests", code: 1), false),
         ]
         for (failure, paid) in outcomes {
             guard let form = try await formAfterPurchase(endingWith: failure) else { return }
