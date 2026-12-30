@@ -67,7 +67,6 @@ struct GiftCardResponse: Codable {
     let cryptoAmount: String?
     let cryptoCurrency: String?
     let paymentCryptoNetwork: String?
-    let percentDiscount: String?
     let rate: String?
     let redeemType: String?
     let redeemUrl: String?
@@ -96,7 +95,6 @@ struct GiftCardResponse: Codable {
         case cryptoCurrency = "paymentCryptoCurrency"
         case paymentCryptoNetwork
         case paymentId
-        case percentDiscount
         case rate
         case redeemType
         case redeemUrl
@@ -120,9 +118,11 @@ struct MerchantResponse: Decodable {
     let logoUrl: String
     let enabled: Bool
 
-    // Support both production (savingsPercentage) and staging (userDiscount) field names
-    let savingsPercentage: Int?  // Production API field
-    let userDiscount: Int?        // Staging API field
+    // The buyer's discount in basis points (380 is 3.8%). `userDiscountBasisPoints` is CTX's
+    // new name for it; the other two carry the same value for clients that read the old names.
+    let userDiscountBasisPoints: Int?
+    let savingsPercentage: Int?
+    let userDiscount: Int?
 
     let denominationsType: String
     let denominations: [String]
@@ -143,6 +143,7 @@ struct MerchantResponse: Decodable {
         case name
         case logoUrl
         case enabled
+        case userDiscountBasisPoints
         case savingsPercentage
         case userDiscount
         case denominationsType
@@ -169,8 +170,11 @@ struct MerchantResponse: Decodable {
         logoUrl = try container.decodeIfPresent(String.self, forKey: .logoUrl) ?? ""
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
 
-        savingsPercentage = try container.decodeIfPresent(Int.self, forKey: .savingsPercentage)
-        userDiscount = try container.decodeIfPresent(Int.self, forKey: .userDiscount)
+        // A discount that is not a whole number from 0 to 10,000 basis points is read as absent, so
+        // the next name decides and the merchant stays readable.
+        userDiscountBasisPoints = Self.decodeBasisPoints(from: container, forKey: .userDiscountBasisPoints)
+        savingsPercentage = Self.decodeBasisPoints(from: container, forKey: .savingsPercentage)
+        userDiscount = Self.decodeBasisPoints(from: container, forKey: .userDiscount)
 
         let primaryDenominationType = try container.decodeIfPresent(String.self, forKey: .denominationsType)
         let legacyDenominationType = try container.decodeIfPresent(String.self, forKey: .denominationType)
@@ -187,6 +191,12 @@ struct MerchantResponse: Decodable {
         info = try container.decodeIfPresent(MerchantInfo.self, forKey: .info)
         cardImageUrl = try container.decodeIfPresent(String.self, forKey: .cardImageUrl) ?? ""
         currency = try container.decodeIfPresent(String.self, forKey: .currency) ?? ""
+    }
+
+    private static func decodeBasisPoints(from container: KeyedDecodingContainer<CodingKeys>,
+                                          forKey key: CodingKeys) -> Int? {
+        (try? container.decodeIfPresent(Int.self, forKey: key))
+            .flatMap { (0...10_000).contains($0) ? $0 : nil }
     }
 
     private static func decodeDenominations(from container: KeyedDecodingContainer<CodingKeys>) -> [String] {
@@ -214,9 +224,9 @@ struct MerchantResponse: Decodable {
         return []
     }
 
-    // Computed property to get discount value from either field
+    // Computed property to get discount value from any of its names
     var discount: Int {
-        return savingsPercentage ?? userDiscount ?? 0
+        return userDiscountBasisPoints ?? savingsPercentage ?? userDiscount ?? 0
     }
 
     // Computed property to get location count from either field
