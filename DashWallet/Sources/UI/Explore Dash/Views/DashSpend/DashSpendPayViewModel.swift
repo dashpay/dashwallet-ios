@@ -221,12 +221,16 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     private(set) var sourceId: String?
     private let providerConfiguredIsFixed: Bool?
     private(set) var amount: Decimal = 0 {
-        didSet { if let paid = paidAmount, paid != amount { paidAmount = nil } }
+        didSet {
+            // While the purchase runs its amount stays held: the form can go back to it before the payment ends.
+            if !isProcessingPayment, let held = heldAmount, held != amount { heldAmount = nil }
+        }
     }
-    /// The amount a purchase from this form paid, while the form still holds it: its funds are not judged, as the
-    /// payment lowered the balance (CTX may broadcast an unacknowledged payment later). Dropped when the form holds
-    /// another amount or Confirm is tapped again.
-    private var paidAmount: Decimal?
+    /// The amount of the purchase that is running, or that paid while the form still holds it: its funds are not
+    /// judged, as the payment lowers the balance (CTX may broadcast an unacknowledged payment later). Only that amount:
+    /// another one on the form is judged. Dropped when the form holds another amount after the purchase, when the
+    /// purchase paid nothing, or when Confirm is tapped again.
+    private var heldAmount: Decimal?
     private(set) var savingsFraction: Decimal = 0.0
     @Published private(set) var isLoading = false
     @Published private(set) var isProcessingPayment = false
@@ -1117,7 +1121,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             throw DashSpendError.purchaseCancelled
         }
         // A new purchase is judged on the balance as it is: an earlier one of the same amount no longer holds it.
-        paidAmount = nil
+        heldAmount = nil
         guard confirmSecondsLeft == nil else {
             DWLogger.log("\(CardsRelayLog.prefix)purchase not started: the wait between orders is not over")
             throw DashSpendError.purchaseCancelled
@@ -1164,6 +1168,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             throw DashSpendError.purchaseCancelled
         }
 
+        heldAmount = snapshot.price
         isProcessingPayment = true
         purchaseSheet = .waitingForProvider(snapshot)
         let outcome: Result<Data, Error>
@@ -1172,8 +1177,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         } catch {
             outcome = .failure(error)
         }
-        // Set before the purchase ends, so no event judges the paid amount in between.
-        if Self.paid(outcome) { paidAmount = amount }
+        // Decided before the purchase ends, so no event judges the paid amount in between. An amount edited during
+        // the purchase was not paid, so the hold stays only while the form still holds the purchase's amount.
+        heldAmount = Self.paid(outcome) && amount == snapshot.price ? snapshot.price : nil
         isProcessingPayment = false
         purchaseSheet = nil
         if rereadsAfterPurchase {
@@ -1582,7 +1588,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         #endif
 
         // The amount a purchase is paying, or paid, is not judged against the balance its payment lowers.
-        let holdsFunds = isProcessingPayment || paidAmount == amount
+        let holdsFunds = heldAmount == amount
         if !holdsFunds, let refusal = fundsRefusal(requestedDuffs: requestedDashDuffs) {
             // Re-checked on every balance event while it is up: re-setting the
             // same refusal would only re-render both panels.

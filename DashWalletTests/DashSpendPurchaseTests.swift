@@ -1771,6 +1771,39 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertEqual(form.error as? SendAmountError, .insufficientFunds)
     }
 
+    /// Only the purchase's own amount is exempt from the funds check: an amount edited while the CTX payment runs is
+    /// judged at its edit, and stays judged after a payment CTX did not acknowledge.
+    func testAnAmountEditedDuringAPurchaseIsJudgedOnTheBalance() async throws {
+        guard let (viewModel, purchase) = try await heldPurchase() else { return }
+        viewModel.sendableDuffs = 0
+        viewModel.updateTotalAmount(50)
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+
+        payments.failure = DashSpendError.paymentNotAcknowledged(txIdWire: Self.unknownTxid, reason: "connection lost")
+        viewModel.resolvePriceChange(pay: true)
+        _ = try? await finish(purchase, on: viewModel)
+        XCTAssertFalse(viewModel.isProcessingPayment)
+        viewModel.checkAmountForErrors()
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+    }
+
+    /// An amount edited away and back while the payment runs is the purchase's amount again: it stays unjudged
+    /// through the payment and after a payment CTX did not acknowledge.
+    func testTheAmountOfAPurchaseEditedAwayAndBackStaysUnjudged() async throws {
+        guard let (viewModel, purchase) = try await heldPurchase() else { return }
+        viewModel.sendableDuffs = 0
+        viewModel.updateTotalAmount(50)
+        viewModel.updateTotalAmount(25)
+        XCTAssertNil(viewModel.error)
+
+        payments.failure = DashSpendError.paymentNotAcknowledged(txIdWire: Self.unknownTxid, reason: "connection lost")
+        viewModel.resolvePriceChange(pay: true)
+        _ = try? await finish(purchase, on: viewModel)
+        XCTAssertFalse(viewModel.isProcessingPayment)
+        viewModel.checkAmountForErrors()
+        XCTAssertNil(viewModel.error)
+    }
+
     /// A new Confirm for the amount just paid is judged on the balance as it is: the wallet's refusal stays through
     /// the events that follow.
     func testAConfirmAfterAPaidPurchaseIsJudgedOnTheBalance() async throws {
