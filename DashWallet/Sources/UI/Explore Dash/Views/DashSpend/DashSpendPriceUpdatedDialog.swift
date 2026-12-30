@@ -34,7 +34,7 @@ struct DashSpendPriceUpdatedDialog: View {
         GiftCardCurrency.string(amount, currency: currency)
     }
 
-    private var approximateRequestedFiat: String { "≈ " + fiat(change.requestedFiat) }
+    var approximateRequestedFiat: String { "≈ " + fiat(change.requestedFiat) }
 
     private var increasePercent: String {
         PercentageFormatter.format(percent: Self.percent(of: change.increaseFraction))

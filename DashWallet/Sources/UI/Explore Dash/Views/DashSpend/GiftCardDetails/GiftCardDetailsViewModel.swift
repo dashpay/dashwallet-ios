@@ -223,6 +223,13 @@ private struct GiftCardPayloadEntry: Codable {
 
 @MainActor
 class GiftCardDetailsViewModel: ObservableObject {
+    /// The currency a CTX poll gives a card saved without one: the card currency CTX names for its order. The payment
+    /// currency is not the card's, and a card CTX names none for, or one that already has a currency, gets nothing.
+    nonisolated static func currencyToBackfill(stored: String?, cardCurrency: String?) -> String? {
+        guard stored == nil else { return nil }
+        return GiftCardCurrency.normalize(cardCurrency)
+    }
+
     private var cancellableBag = Set<AnyCancellable>()
     private lazy var ctxSpendRepository = CTXSpendRepository.shared
     private lazy var piggyCardsRepository = PiggyCardsRepository.shared
@@ -625,10 +632,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                 + "currency: \(AppLogMessage.singleLine(response.cryptoCurrency ?? "", maxLength: 16)), "
                 + "created: \(AppLogMessage.singleLine(response.created ?? "nil", maxLength: 40))")
 
-            // A card saved without a currency gets the card currency CTX names for its order; the payment
-            // currency is not the card's, and a card CTX names none for stays as it is (USD).
-            if giftCard.currency == nil,
-               let currency = GiftCardCurrency.normalize(response.cardFiatCurrency) {
+            if let currency = Self.currencyToBackfill(stored: giftCard.currency, cardCurrency: response.cardFiatCurrency) {
                 await giftCardsDAO.backfillCurrency(txId: txId, currency: currency)
             }
 

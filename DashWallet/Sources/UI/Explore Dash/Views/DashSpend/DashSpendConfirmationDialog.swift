@@ -88,7 +88,7 @@ struct DashSpendConfirmationDialog: View {
             .trimmingCharacters(in: .whitespaces)
     }
 
-    private var quantityLines: [String] {
+    var quantityLines: [String] {
         guard let quantities = quantities else { return [] }
         return quantities
             .filter { $0.value > 0 }

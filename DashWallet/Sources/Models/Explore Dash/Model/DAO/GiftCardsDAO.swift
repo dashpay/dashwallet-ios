@@ -90,7 +90,7 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
     
     func create(dto: GiftCard) async {
         do {
-            var setters = [GiftCard.txId <- dto.txId,
+            let setters = [GiftCard.txId <- dto.txId,
                            GiftCard.merchantName <- dto.merchantName,
                            GiftCard.merchantUrl <- dto.merchantUrl,
                            GiftCard.price <- dto.price.description,
@@ -101,11 +101,16 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
                            GiftCard.note <- dto.note,
                            GiftCard.provider <- dto.provider,
                            GiftCard.redeemUrlChallenge <- dto.redeemUrlChallenge]
-            // A failed migration is logged and the app goes on; the paid card must still be saved.
-            if hasCurrencyColumn() {
-                setters.append(GiftCard.currency <- Self.currencyToStore(for: dto))
+            do {
+                try await execute(GiftCard.table.insert(
+                    or: .replace, setters + [GiftCard.currency <- Self.currencyToStore(for: dto)]))
+            } catch let error where Self.isMissingCurrencyColumn(error) {
+                // A failed migration is logged and the app goes on; the paid card must still be saved. Only the
+                // missing column itself leads here: a write that failed for another reason is not retried
+                // without the currency, as that would put a stored one back to NULL.
+                logger.warning("GiftCardsDAO: create without the currency: the currency column is missing")
+                try await execute(GiftCard.table.insert(or: .replace, setters))
             }
-            try await execute(GiftCard.table.insert(or: .replace, setters))
             // The written row is visible at once, as on develop; a row that kept a currency the DTO does not
             // carry is then read back, and a failed read leaves the DTO in place.
             cacheSet(dto, forKey: dto.txId.hexEncodedString())
@@ -231,10 +236,13 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
         }
     }
 
-    private func hasCurrencyColumn() -> Bool {
-        let query = "SELECT COUNT(*) FROM pragma_table_info('gift_cards') WHERE name = 'currency'"
-        let count = try? db.scalar(query) as? Int64
-        return count == 1
+    /// Whether a write failed because the table has no `currency` column (its migration did not run), and for no
+    /// other reason. SQLite names the column in the error of a statement that writes or reads it.
+    private static func isMissingCurrencyColumn(_ error: Error) -> Bool {
+        guard case let SQLite.Result.error(message, code, _) = error, code == 1 /* SQLITE_ERROR */ else {
+            return false
+        }
+        return message.contains("no such column: currency") || message.contains("has no column named currency")
     }
 
     /// The currency a full-row write stores: the DTO's, or the one the row already has. A

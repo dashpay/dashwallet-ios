@@ -45,7 +45,8 @@ The rows already on devices have no currency. All of them were bought while ever
   column.
 - **Write:** a purchase stores the currency the order was made in. A whole-row write stores
   `COALESCE(new, stored)`, so a writer without a currency keeps the stored one and never puts NULL
-  over it.
+  over it. Only when SQLite reports the column itself missing (its migration did not run) is the
+  paid card saved without it; a write that failed for any other reason is not retried without it.
 - **Backfill:** `backfillCurrency` writes only where the column is NULL. The details poller calls it
   with the card currency CTX returns for the order, so a row saved without a currency gets one
   while it is still being polled. Rows that are no longer polled stay NULL, which reads as USD.
