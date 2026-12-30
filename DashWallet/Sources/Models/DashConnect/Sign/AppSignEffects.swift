@@ -260,7 +260,7 @@ struct AppSignFeeEstimate: Equatable {
         fixed += transitionBytes * Self.creditsPerStoredByte
     }
 
-    /// The credits a contested name sets aside for its vote.
+    /// The most credits a contested document sets aside for its vote.
     static func votingFund(in details: String?) -> UInt64 {
         fields("prefunded voting balance", in: details).reduce(0) { sum, value in
             sum.addingClamped(UInt64(value.prefix { ("0" ... "9").contains($0) }) ?? 0)

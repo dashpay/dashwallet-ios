@@ -68830,6 +68830,9 @@
     "An earlier payment is still being processed. Try again in a moment." : {
       "comment" : "Send › Send failed sheet: message when an earlier payment blocks this one."
     },
+    "An earlier top-up may still arrive. Check your balances before you approve another one." : {
+      "comment" : "DashConnect › Sign a request: warning over the button Top up identity, when the result of a top-up made for this request before is not known"
+    },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
       "comment" : "DashPay › Create username: text of the alert 'A top-up hasn't finished'. Top-up = adding credits to the identity; Platform = Dash Platform.",
       "localizations" : {
@@ -478898,8 +478901,8 @@
         }
       }
     },
-    "Set aside for the vote on the name" : {
-      "comment" : "DashConnect › Sign a request: label of an amount: credits that registering a username puts aside, because others may vote on who gets the name"
+    "Set aside for the vote, at most" : {
+      "comment" : "DashConnect › Sign a request: label of an amount: the most credits that creating a document can put aside for a vote on it, e.g. on who gets a username. The real amount can be lower"
     },
     "Set date" : {
       "comment" : "DashConnect › approval sheet › Connection expiration period: option, a verb, to pick an end date, and the title of the calendar it opens.",
@@ -561038,7 +561041,7 @@
         }
       }
     },
-    "The wallet could not save the signed request, so nothing was sent. Try again." : {
+    "The wallet could not save this request, so nothing was sent. Try again." : {
       "comment" : "DashConnect › Sign a request: error message, a problem with the storage of the device"
     },
     "The wallet could not sign this request. Try again." : {

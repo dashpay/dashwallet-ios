@@ -790,6 +790,42 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(opened.first?.query, "contract=social&ac=failed")
     }
 
+    /// It may still pay for the request, or be paid twice.
+    func testATopUpThatMayStillArriveIsNamedWhenTheBalanceIsTooLow() async {
+        let store = AppSignRecordStore(defaults: defaults, refusals: refusals)
+        let (hash, scope) = (AppSignRecord.hash(of: AppSignVector.transition), platform.scope(on: .testnet)!)
+        for (last, isKept) in [(AppTransitionOutcome.confirmed, false), (.stale, false), (.pending, true)] {
+            try? await setUp()
+            store.setEarlierTopUp(.unconfirmed, for: hash, scope: scope)
+            platform.outcomes = [.insufficientCredits, last]
+            let viewModel = viewModel()
+            viewModel.receive(AppSignVector.uri, carrier: .link)
+            _ = await waitForApproval(viewModel)
+            viewModel.approve()
+            let result = await waitForResult(viewModel)
+            XCTAssertEqual(result, .insufficientCredits)
+            XCTAssertTrue(viewModel.mayGetEarlierTopUp)
+            let reopened = self.viewModel()
+            reopened.receive(AppSignVector.uri, carrier: .link)
+            _ = await waitForResult(reopened)
+            XCTAssertTrue(reopened.mayGetEarlierTopUp)
+            viewModel.sendAgain()
+            _ = await waitForResult(viewModel)
+            XCTAssertEqual(store.earlierTopUp(for: hash, scope: scope), isKept ? .unconfirmed : nil, "\(last)")
+        }
+
+        // A second one that arrived does not settle the first.
+        try? await setUp()
+        store.setEarlierTopUp(.unconfirmed, for: hash, scope: scope)
+        platform.outcomes = [.insufficientCredits]
+        let viewModel = await shortOfBalance()
+        viewModel.topUpSource = .core
+        viewModel.approve()
+        _ = await waitForResult(viewModel)
+        XCTAssertEqual(platform.topUps.count, 1)
+        XCTAssertTrue(viewModel.mayGetEarlierTopUp)
+    }
+
     /// The same identity id on another chain or in another wallet is not the
     /// one whose balance was too low.
     func testNoTopUpIsOfferedOnceTheWalletOrItsChainChanged() async {

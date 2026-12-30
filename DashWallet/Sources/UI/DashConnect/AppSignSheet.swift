@@ -118,7 +118,7 @@ struct AppSignSheet: View {
     private func finished(_ result: AppSignViewModel.Result) -> some View {
         AppSignOutcomeView(
             illustration: Self.illustration(of: result),
-            title: Self.title(of: result), text: Self.text(of: result) + toppedUpText(result), detail: Self.detail(of: result),
+            title: Self.title(of: result), text: Self.text(of: result) + toppedUpText(result) + earlierTopUpText(result), detail: Self.detail(of: result),
             returnHost: viewModel.returnHost
         ) {
             if result == .insufficientCredits, let onTopUp {
@@ -189,6 +189,14 @@ struct AppSignSheet: View {
     private func toppedUpText(_ result: AppSignViewModel.Result) -> String {
         guard viewModel.hasToppedUp, result.status != .ok, result.status != .pending else { return "" }
         return "\n\n" + AppSignViewModel.toppedUpText
+    }
+
+    /// Over the button that would top up once more.
+    private func earlierTopUpText(_ result: AppSignViewModel.Result) -> String {
+        guard viewModel.mayGetEarlierTopUp, result == .insufficientCredits else { return "" }
+        return "\n\n" + String(
+            localized: "An earlier top-up may still arrive. Check your balances before you approve another one.",
+            comment: "DashConnect › Sign a request: warning over the button Top up identity, when the result of a top-up made for this request before is not known")
     }
 
     // MARK: - Results in words

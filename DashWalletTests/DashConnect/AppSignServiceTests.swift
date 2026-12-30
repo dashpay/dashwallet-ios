@@ -312,6 +312,28 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertNil(store.earlierTopUp(for: record.transitionHash, scope: scope))
     }
 
+    /// The money could be moved twice: after a kill nothing would tell of the first time.
+    func testNoTopUpStartsThatCouldNotBeRemembered() async throws {
+        let suite = "AppSignUnwritable"
+        let defaults = try XCTUnwrap(UnwritableDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = AppSignRecordStore(defaults: defaults, refusals: AppSignRefusals())
+        let service = AppSignService(
+            platform: platform, store: store, operationGate: DashConnectOperationGate(), now: { [unowned self] in now })
+        let request = try request(service)
+        guard case .review(let review, let context, _) = try await service.open(request) else { return XCTFail("not open") }
+        do {
+            _ = try await service.approve(
+                request, review: review, context: context,
+                as: .init(authorization: .pin, topUp: AppSignTopUp(from: .core, netCredits: 50_000_000)))
+            XCTFail("approved")
+        } catch {
+            XCTAssertEqual(error as? AppSignService.Interruption, .notStored)
+        }
+        XCTAssertEqual(platform.calls, ["review", "authorize"], "nothing was paid or signed")
+        XCTAssertNil(store.earlierTopUp(for: review.transitionHash, scope: context.scope))
+    }
+
     // MARK: - Keys to turn off
 
     private static let transferKey = AppSignIdentityKey(
@@ -358,24 +380,25 @@ final class AppSignServiceTests: XCTestCase {
         }
     }
 
-    /// Limits only ever rise: an old copy hides no change.
-    func testAKeyThatGetsNewLimitsIsDescribedWithoutAnotherRead() async throws {
+    /// They may have been raised on another device.
+    func testTheLimitsAKeyHasNowAreReadFromPlatform() async throws {
         let limits = Data(hex: "170012da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3e0907010100000000")!
         platform.summary = FakeAppSignPlatform.summary(.other, name: "IdentityKeyLimitsUpdate", complete: false, details: "x")
-        platform.identityKeys = [7: Self.transferKey]
+        func key(budget: UInt64?) -> [UInt32: AppSignIdentityKey] {
+            [7: .init(purpose: .authentication, securityLevel: .high, bounds: nil, totalBudget: budget, expiresAt: budget)]
+        }
         let request = AppSignUri(
             network: .testnet, expiresAt: AppSignVector.expiresAt, transition: limits, appId: nil, callback: nil)
-        guard case .review(_, _, let known) = try await service().open(request) else { return XCTFail("not open") }
-        XCTAssertEqual(known, [7: Self.transferKey])
-        XCTAssertEqual(platform.refreshed, [])
-
-        platform.identityKeys = [:]
-        platform.keysAfterRefresh = [7: Self.transferKey]
+        platform.identityKeys = key(budget: 1)
+        platform.keysAfterRefresh = key(budget: 4)
         guard case .review(_, _, let read) = try await service().open(request) else { return XCTFail("not open") }
-        XCTAssertEqual(read, [7: Self.transferKey], "added on another device")
+        XCTAssertEqual(read, key(budget: 4))
+        XCTAssertEqual(platform.refreshed, [FakeAppSignPlatform.active])
 
-        platform.identityKeys = [:]
         platform.refreshError = AppTransitionError.readFailed(message: "")
+        guard case .review(_, _, let stored) = try await service().open(request) else { return XCTFail("still offered") }
+        XCTAssertEqual(stored, key(budget: nil), "what it is for is known, its limits now are not")
+        platform.identityKeys = [:]
         guard case .review(_, _, let unknown) = try await service().open(request) else { return XCTFail("still offered") }
         XCTAssertEqual(unknown, [:])
     }
@@ -765,6 +788,20 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertFalse(isOpen())
         _ = try await service().resume(try await reopen().1, scope: scope)
         XCTAssertFalse(isOpen(), "confirmed")
+    }
+
+    /// Two devnets of one name are two chains.
+    func testARequestIsOpenOnItsOwnDevnetOnly() async throws {
+        platform.network = .testnet
+        platform.endpoint = "https://one"
+        let scope = platform.scope(on: .testnet)!
+        platform.outcomes = [.pending]
+        _ = try await approve(service())
+        XCTAssertTrue(store.hasOpenRequest(ofIdentity: FakeAppSignPlatform.active, scope: scope, now: now))
+        for endpoint in ["https://two", nil] {
+            let other = AppSignScope(storeKey: scope.storeKey, endpoint: endpoint)
+            XCTAssertFalse(store.hasOpenRequest(ofIdentity: FakeAppSignPlatform.active, scope: other, now: now))
+        }
     }
 
     func testNotSentSaysNothingAboutAnEarlierCopy() async throws {

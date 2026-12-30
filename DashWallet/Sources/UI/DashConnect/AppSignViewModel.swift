@@ -112,6 +112,9 @@ final class AppSignViewModel: ObservableObject {
     @Published private(set) var profiles: [Data: AppSignProfile] = [:]
     /// The identity got its top-up in this approval.
     @Published private(set) var hasToppedUp = false
+    /// The balance is too low, and a top-up made for the request before may
+    /// still arrive.
+    @Published private(set) var mayGetEarlierTopUp = false
 
     /// Closes the sheet. Set by its presenter.
     var onClose: () -> Void = {}
@@ -422,7 +425,7 @@ final class AppSignViewModel: ObservableObject {
             return DashConnectPlatformError.authorizationFailed.localizedDescription
         case .notStored:
             return String(
-                localized: "The wallet could not save the signed request, so nothing was sent. Try again.",
+                localized: "The wallet could not save this request, so nothing was sent. Try again.",
                 comment: "DashConnect › Sign a request: error message, a problem with the storage of the device")
         case .notSigned:
             return String(
@@ -554,6 +557,7 @@ final class AppSignViewModel: ObservableObject {
         do {
             let isActive = try await service.isActive(identity: identityId, of: request, scope: scope)
             guard !Task.isCancelled else { return }
+            mayGetEarlierTopUp = service.earlierTopUp(for: request, scope: scope) == .unconfirmed
             phase = isActive
                 ? .finished(.insufficientCredits)
                 : .otherIdentity(id: identityId, name: platform.name(ofIdentity: identityId), scope: scope)

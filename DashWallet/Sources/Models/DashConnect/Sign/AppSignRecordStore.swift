@@ -151,9 +151,12 @@ struct AppSignRecordStore {
         DashConnectStores.excludingWipe {
             refusals.byKey[Self.key(record.transitionHash, scope)] = nil
             removeExpired(scope: scope, now: now)
-            // Only the stored record takes over from what is known of a top-up.
+            // Only the stored record takes over from what is known of a top-up. One
+            // that may still arrive counts until the request is done (`settle`).
             guard write(record, scope: scope) else { return false }
-            defaults.removeObject(forKey: Self.key(record.transitionHash, scope, suffix: Self.topUpKeySuffix))
+            if earlierTopUp(for: record.transitionHash, scope: scope) != .unconfirmed {
+                forgetTopUp(for: record.transitionHash, scope: scope)
+            }
             return true
         }
     }
@@ -181,8 +184,13 @@ struct AppSignRecordStore {
         update(sent.transitionHash, scope: scope) { stored in
             let settled = stored.settled(by: outcome, of: sent, in: launch)
             if settled == nil { refusals.byKey[Self.key(sent.transitionHash, scope)] = outcome }
+            if settled == nil || settled?.state == .confirmed { forgetTopUp(for: sent.transitionHash, scope: scope) }
             return settled
         }
+    }
+
+    private func forgetTopUp(for transitionHash: Data, scope: AppSignScope) {
+        defaults.removeObject(forKey: Self.key(transitionHash, scope, suffix: Self.topUpKeySuffix))
     }
 
     /// How long a request without a result keeps the wallet from changing the
@@ -199,28 +207,37 @@ struct AppSignRecordStore {
         }
     }
 
-    /// The records of the wallet and network of `scope` that read, by key.
+    /// The records of the wallet and chain of `scope` that read, by key. The
+    /// whole key is compared: two devnets of one name share its start.
     private func records(scope: AppSignScope) -> [String: AppSignRecord] {
         let prefix = scope.storeKey + "."
         return defaults.dictionaryRepresentation().reduce(into: [:]) { records, entry in
-            guard entry.key.hasPrefix(prefix), entry.key.hasSuffix(Self.keySuffix), let stored = entry.value as? Data else { return }
-            records[entry.key] = try? PropertyListDecoder().decode(AppSignRecord.self, from: stored)
+            guard entry.key.hasPrefix(prefix), entry.key.hasSuffix(Self.keySuffix), let stored = entry.value as? Data,
+                  let record = try? PropertyListDecoder().decode(AppSignRecord.self, from: stored),
+                  entry.key == Self.key(record.transitionHash, scope) else { return }
+            records[entry.key] = record
         }
     }
 
-    /// The top-up made for a request that was not signed after it.
+    /// The top-up made for a request that was not signed after it, or that may
+    /// still arrive.
     func earlierTopUp(for transitionHash: Data, scope: AppSignScope) -> AppSignEarlierTopUp? {
         defaults.string(forKey: Self.key(transitionHash, scope, suffix: Self.topUpKeySuffix))
             .map { AppSignEarlierTopUp(rawValue: $0) ?? .unconfirmed }
     }
 
-    /// Kept across a kill, which can come while the top-up runs.
-    func setEarlierTopUp(_ topUp: AppSignEarlierTopUp?, for transitionHash: Data, scope: AppSignScope) {
+    /// Kept across a kill, which can come while the top-up runs. False when it
+    /// could not be stored: no top-up may start then.
+    @discardableResult
+    func setEarlierTopUp(_ topUp: AppSignEarlierTopUp?, for transitionHash: Data, scope: AppSignScope) -> Bool {
         DashConnectStores.excludingWipe {
             let key = Self.key(transitionHash, scope, suffix: Self.topUpKeySuffix)
-            guard let topUp else { return defaults.removeObject(forKey: key) }
-            defaults.set(topUp.rawValue, forKey: key)
-            _ = defaults.synchronize()
+            if let topUp {
+                defaults.set(topUp.rawValue, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+            return defaults.synchronize()
         }
     }
 

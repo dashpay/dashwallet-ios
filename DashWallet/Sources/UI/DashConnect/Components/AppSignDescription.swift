@@ -400,8 +400,8 @@ struct AppSignDescription: Equatable {
                 localized: "Price",
                 comment: "DashConnect › Sign a request: label of an amount, a noun: what a document costs"), $0) },
             votingFund == 0 ? nil : amountLine(String(
-                localized: "Set aside for the vote on the name",
-                comment: "DashConnect › Sign a request: label of an amount: credits that registering a username puts aside, because others may vote on who gets the name"), votingFund),
+                localized: "Set aside for the vote, at most",
+                comment: "DashConnect › Sign a request: label of an amount: the most credits that creating a document can put aside for a vote on it, e.g. on who gets a username. The real amount can be lower"), votingFund),
             document.recipientId.map { identityLine(recipientTitle, $0) },
             Line(title: contractTitle, value: document.dataContractId.toBase58String()),
             Line(title: String(localized: "Document", comment: "DashConnect sign: a document's id"), value: document.documentId.toBase58String()),

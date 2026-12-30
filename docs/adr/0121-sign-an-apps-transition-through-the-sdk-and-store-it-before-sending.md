@@ -94,16 +94,19 @@ signed bytes before it sends them and only ever sends those again.
   always counts as High, since its recipient is encrypted and the wallet cannot tell its own address.
 - **Four kinds are read in the app.** The SDK gives a withdrawal, a transfer to Platform addresses, a
   shield and a change of a key's limits only as decoded text. A small strict reader takes their amounts
-  and recipients, and the new limits, from the bytes the SDK has checked. The limits a key has now come
-  from the wallet's own copy: Platform only raises them, so an old copy never hides a change. The reader
-  decides nothing about the request, the decoded fields stay on the sheet, and it goes once the SDK has typed fields for them (`TODO(platform-summary-kinds)`).
+  and recipients, and the new limits, from the bytes the SDK has checked. The limits a key has now are
+  read from Platform first, and left out when that fails: the request is still offered. The reader
+  decides nothing about the request, the decoded fields stay on the sheet, and it goes once the SDK has
+  typed fields for them (`TODO(platform-summary-kinds)`).
 - **A balance too low is topped up with the same approval.** The sheet compares the balance with the
   amounts and an estimated fee, and offers only the balances that can pay the whole top-up. After one
   prompt the wallet tops the identity up, checks the request again, and signs it unchanged. A top-up
   that failed or whose result is unknown signs nothing. The wallet remembers a top-up that was made for
   a request and not followed by a signature, also across a kill, and never suggests another one for it:
   the balance is read again, and a second top-up is only the user's own choice. One that fails leaves what
-  was known of the one before it. When the balance is short of the estimated fee
+  was known of the one before it, and none starts that could not be remembered. One whose result is
+  unknown is remembered until the request is confirmed or refused for good, and is named when Platform
+  finds the balance too low. When the balance is short of the estimated fee
   alone, no balance is chosen for the user: the request can be approved as it is, and Platform decides.
 - **What the request moves is in the Home history** like the wallet's own sends, in the credit-send
   ledger of the external-send redesign (#1501). A row follows the stored record, so a late answer never

@@ -28,7 +28,8 @@ final class AppSignService {
         /// The wallet, the network, the identity or the signing key is not
         /// the one that was shown.
         case changed
-        /// The signed bytes could not be stored, so nothing was sent.
+        /// The signed bytes, or that a top-up starts, could not be stored, so
+        /// nothing was sent.
         case notStored
         /// The key did not sign.
         case notSigned
@@ -140,18 +141,22 @@ final class AppSignService {
         return .review(review, context, try await keysTurnedOff(by: review, scope: context.scope))
     }
 
-    /// The identity's keys, to describe the one that gets `limits`. The wallet's
-    /// own copy is enough: Platform only raises limits, so an old one shows no
-    /// smaller change than there is. Platform is read only when the key is not
-    /// in it, and the request is offered without its description if it stays
-    /// unknown.
+    /// The identity's keys, to describe the one that gets `limits`. They are read
+    /// from Platform first, as its limits may have been raised on another
+    /// device. When that fails, the wallet's own copy still says what the key is
+    /// for, which never changes, but not which limits it has now.
     private func keysWithNewLimits(
         _ limits: AppSignKeyLimits, ofIdentity identityId: Data, scope: AppSignScope
     ) async -> [UInt32: AppSignIdentityKey] {
-        let keys = platform.keys(ofIdentity: identityId)
-        guard keys[limits.keyId] == nil else { return keys }
-        try? await platform.refresh(identity: identityId, scope: scope)
-        return platform.keys(ofIdentity: identityId)
+        do {
+            try await platform.refresh(identity: identityId, scope: scope)
+            return platform.keys(ofIdentity: identityId)
+        } catch {
+            return platform.keys(ofIdentity: identityId)[limits.keyId].map {
+                [limits.keyId: AppSignIdentityKey(
+                    purpose: $0.purpose, securityLevel: $0.securityLevel, bounds: $0.bounds, totalBudget: nil, expiresAt: nil)]
+            } ?? [:]
+        }
     }
 
     /// The identity's keys, when `review` turns some of them off. They are read
@@ -278,10 +283,14 @@ final class AppSignService {
         if let topUp = approval.topUp {
             let (hash, scope) = (review.transitionHash, context.scope)
             let earlier = store.earlierTopUp(for: hash, scope: scope)
-            store.setEarlierTopUp(.unconfirmed, for: hash, scope: scope)
+            guard store.setEarlierTopUp(.unconfirmed, for: hash, scope: scope) else {
+                store.setEarlierTopUp(earlier, for: hash, scope: scope)
+                throw Interruption.notStored
+            }
             switch await platform.topUp(identity: review.ownerId, with: topUp, scope: scope) {
             case .toppedUp:
-                store.setEarlierTopUp(.arrived, for: hash, scope: scope)
+                // The one before it may still arrive as well.
+                store.setEarlierTopUp(earlier == .unconfirmed ? .unconfirmed : .arrived, for: hash, scope: scope)
                 approval.onToppedUp()
             case .unconfirmed:
                 throw Interruption.topUpUnconfirmed
