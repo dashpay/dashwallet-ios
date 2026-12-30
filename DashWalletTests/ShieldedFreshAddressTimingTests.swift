@@ -25,18 +25,20 @@ final class ShieldedFreshAddressTimingTests: XCTestCase {
             modelContainer: ShieldedWithdrawalHistoryFixture.makeContainer())
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("fresh-address-timing-\(UUID().uuidString)")
+        addTeardownBlock {
+            _ = await manager.shutdown()
+            try? FileManager.default.removeItem(at: directory)
+        }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let mnemonic = try Mnemonic.generate(wordCount: 12)
         let walletId = try await manager.createWallet(mnemonic: mnemonic, network: .testnet).walletId
         addTeardownBlock {
             // Checked on every exit, so a phrase that did reach the app's
-            // Keychain fails the test and is removed.
-            let appKeychain = WalletStorage()
-            XCTAssertNotEqual(appKeychain.mnemonicAvailability(for: walletId), .present,
-                              "the app's Keychain never holds the throwaway phrase")
-            try? appKeychain.deleteMnemonic(for: walletId)
-            _ = await manager.shutdown()
-            try? FileManager.default.removeItem(at: directory)
+            // wallet storage fails the test and is removed.
+            let appStorage = WalletStorage()
+            XCTAssertNotEqual(appStorage.mnemonicAvailability(for: walletId), .present,
+                              "the app's wallet storage never holds the throwaway phrase")
+            XCTAssertNoThrow(try appStorage.deleteMnemonic(for: walletId))
         }
 
         let storage = InMemoryWalletStorage()
