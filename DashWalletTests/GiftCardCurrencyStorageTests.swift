@@ -114,9 +114,21 @@ final class GiftCardCurrencyStorageTests: XCTestCase {
     /// The cards list (`observeAll`) shows the currency the row kept, not the currency-less write.
     func testTheCardsListShowsTheCurrencyAWriteWithoutOneKept() async throws {
         let connection = try makeConnection()
+        // The DAO loads every card in the background when it starts; wait for that load, seen by a card
+        // only it can show, so it cannot replace the list after the writes below.
+        let otherTxId = Data(repeating: 0xC2, count: 32)
+        try connection.run(GiftCard.table.insert(
+            GiftCard.txId <- otherTxId,
+            GiftCard.merchantName <- "Other Merchant",
+            GiftCard.price <- "10",
+            GiftCard.provider <- "CTX"))
         let dao = GiftCardsDAOImpl(connection: { connection })
-        await dao.create(dto: card(currency: "GBP"))
+        let loaded = expectation(description: "the initial load published")
+        let load = dao.observeAll().first { $0.contains { $0.txId == otherTxId } }.sink { _ in loaded.fulfill() }
+        await fulfillment(of: [loaded], timeout: 5)
+        load.cancel()
 
+        await dao.create(dto: card(currency: "GBP"))
         await dao.update(dto: card(currency: nil))
 
         var shown: [GiftCard] = []
