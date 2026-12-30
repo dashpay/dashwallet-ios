@@ -67,6 +67,7 @@ final class LockScreenViewModel: ObservableObject {
     /// a PIN, as typed after biometrics.
     var filledBoxes: Int { isUnlocked ? filledAtUnlock : pin.count }
     private var filledAtUnlock = 0
+    private var loggedUnreadablePin = false
 
     /// Called once the wallet is unlocked, by PIN or biometrics.
     var onUnlock: (() -> Void)?
@@ -139,6 +140,10 @@ final class LockScreenViewModel: ObservableObject {
         let record = service.pinRecord
         let pinUnreadable = isPinUnreadable(record)
         showsBiometricButton = record != .missing && !pinUnreadable && isBiometricAuthenticationAllowed
+        if pinUnreadable, !loggedUnreadablePin {
+            DWLogger.log("LockScreen: the PIN record cannot be read, PIN entry is off")
+        }
+        loggedUnreadablePin = pinUnreadable
 
         // No PIN record wins over a stale lockout too: there is nothing to
         // guess, and setting a PIN resets the counters.

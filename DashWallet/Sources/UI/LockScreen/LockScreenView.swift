@@ -298,6 +298,8 @@ private struct LockScreenPinInput: View {
 
     private var boxes: some View {
         PinBoxes(length: viewModel.pinLength, filled: viewModel.filledBoxes, emptyColor: .white)
+            // The last box fills at once: the shake's animation would fade it in.
+            .animation(nil, value: viewModel.filledBoxes)
             .modifier(ShakeEffect(shakes: CGFloat(viewModel.rejections)))
             .animation(.linear(duration: 0.4), value: viewModel.rejections)
     }
