@@ -25,10 +25,12 @@ struct AppSignRecord: Codable, Equatable {
     let signedAt: Date
     var signedTransition: Data?
     var state: State
-    /// The launch of the app that knows of no copy that left the device: the
-    /// one that signed it, or that was told that nothing was sent. `nil` once
-    /// a copy may be out.
+    /// The launch of the app that knows of no copy that can still land: the one
+    /// that signed it, or that was told that nothing was sent or that the
+    /// balance was too low. `nil` once a copy may be out.
     var neverSentIn: UUID?
+    /// Platform refused the last copy because the balance was too low.
+    var lacksCredits: Bool?
     /// Counts the times it was sent. An answer to an earlier attempt that
     /// comes after a later one started decides nothing but a confirmation.
     var attempt = 0
@@ -71,8 +73,12 @@ struct AppSignRecord: Codable, Equatable {
             record.state = .signed
             record.neverSentIn = launch
             return record
+        // The SDK says so only when every node refused the first copy, or a
+        // proved block holds the bytes with that error: none can land any more.
         case .insufficientCredits:
             record.state = .signed
+            record.neverSentIn = launch
+            record.lacksCredits = true
             return record
         case .stale, .rejected:
             return nil

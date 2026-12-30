@@ -379,7 +379,9 @@ final class AppSignViewModel: ObservableObject {
                     comment: "DashConnect sign: the identity, network or key changed during the approval"))
             } catch AppSignService.Interruption.topUpFailed(let message) {
                 isApproving = false
-                check(note: message)
+                // An earlier one may still arrive although this one failed.
+                let earlier = service.earlierTopUp(for: request, scope: opening.context.scope)
+                check(note: [message, earlier.map(Self.text(of:))].compactMap { $0 }.joined(separator: "\n"))
             } catch AppSignService.Interruption.topUpUnconfirmed {
                 isApproving = false
                 check(note: Self.text(of: .unconfirmed))
@@ -495,8 +497,8 @@ final class AppSignViewModel: ObservableObject {
             phase = .finished(.alreadyDone)
         case .signed where phase == .checking:
             // Approved, but Platform did not take it: the user sends it again,
-            // not the link. Only a balance too low is a refusal kept like that.
-            if record.neverSentIn == nil {
+            // not the link.
+            if record.lacksCredits == true {
                 await askForCredits(of: record.identityId, scope: scope)
             } else {
                 phase = .finished(service.mayHaveBeenSent(record) ? .pending : .notSent)

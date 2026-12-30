@@ -248,6 +248,10 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
         return try await runtime.wallet.reviewAppTransition(transition, signer: runtime.signer)
     }
 
+    func owner(of transition: Data) -> Data? {
+        try? ManagedPlatformWallet.parseStateTransition(transition).ownerId
+    }
+
     func sign(_ transition: Data, keyId: UInt32, reviewedHash: Data) async throws -> SignedAppTransition {
         let runtime = try requireRuntime()
         return try await runtime.wallet.signAppTransition(

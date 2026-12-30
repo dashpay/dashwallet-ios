@@ -23,6 +23,8 @@ final class FakeAppSignPlatform: AppSignPlatform {
     var signError: Error?
     var submitError: Error?
     var outcomes: [AppTransitionOutcome] = []
+    /// Answers in place of `outcomes`, by whether an earlier copy may be out.
+    var answer: ((_ mayHaveBeenSent: Bool) -> AppTransitionOutcome)?
     var authorization: () async throws -> Void = {}
     private(set) var authorized: [AppSignAuthorization] = []
     var isDashConnectAvailable = true
@@ -76,6 +78,8 @@ final class FakeAppSignPlatform: AppSignPlatform {
             ownerId: owner, transitionHash: AppSignRecord.hash(of: transition), signingKey: key, summary: summary)
     }
 
+    func owner(of transition: Data) -> Data? { owner }
+
     func isAvailable() async throws -> Bool { isDashConnectAvailable }
 
     func balance(ofIdentity identityId: Data) async throws -> UInt64 {
@@ -122,6 +126,7 @@ final class FakeAppSignPlatform: AppSignPlatform {
         submitted.append((signed, mayHaveBeenSent))
         await whileSubmitting()
         if let submitError { throw submitError }
+        if let answer { return answer(mayHaveBeenSent) }
         return outcomes.isEmpty ? .confirmed : outcomes.removeFirst()
     }
 
@@ -423,6 +428,19 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertEqual(platform.identityId, FakeAppSignPlatform.active)
     }
 
+    /// Missing keys are added to the active identity: the switch leads to one,
+    /// the refusal does not.
+    func testAnotherIdentityWithoutAKeyIsNamedBeforeTheKeyIsMissed() async throws {
+        platform.owner = FakeAppSignPlatform.other
+        platform.reviewError = AppTransitionError.noEligibleKey
+        let service = service()
+        let opening = try await service.open(try request(service))
+        XCTAssertEqual(opening, .otherIdentity(FakeAppSignPlatform.other, platform.scope(on: .testnet)!))
+
+        platform.identityId = FakeAppSignPlatform.other
+        await assertRefused(.failed) { _ = try await service.open(try request(service)) }
+    }
+
     // MARK: - Approving
 
     func testAnApprovalAsksThenSignsThenStoresThenSends() async throws {
@@ -674,16 +692,17 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertEqual(platform.calls.filter { $0.hasPrefix("sign") }.count, 1)
     }
 
-    /// Only the submission known to be the first one is told so to the SDK.
-    func testAnySubmissionAfterOneThatPlatformAnsweredIsNotTheFirst() async throws {
+    /// No copy can land after a proved refusal for the balance, so the next
+    /// answer is read as one to a first copy.
+    func testABalanceTooLowLeavesNoCopyOut() async throws {
         platform.outcomes = [.insufficientCredits, .confirmed]
         _ = try await approve(service())
         XCTAssertEqual(record?.state, .signed)
         let (scope, found) = try await reopen()
-        XCTAssertNil(found.neverSentIn)
+        XCTAssertEqual(found.lacksCredits, true)
         let outcome = try await service().resume(found, scope: scope)
         XCTAssertEqual(outcome, .confirmed)
-        XCTAssertEqual(platform.submitted.map(\.mayHaveBeenSent), [false, true])
+        XCTAssertEqual(platform.submitted.map(\.mayHaveBeenSent), [false, false])
         XCTAssertEqual(Set(platform.submitted.map(\.bytes)).count, 1)
     }
 

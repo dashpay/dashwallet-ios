@@ -71,6 +71,9 @@ protocol AppSignPlatform: AnyObject {
     func context() async throws -> AppSignContext
     /// Checks and describes `transition`. Signs nothing.
     func review(_ transition: Data) async throws -> AppTransitionReview
+    /// The identity `transition` acts for, read from its bytes alone; `nil`
+    /// when they name none.
+    func owner(of transition: Data) -> Data?
     /// Whether DashConnect is available on the network now. Throws when that
     /// cannot be read.
     func isAvailable() async throws -> Bool

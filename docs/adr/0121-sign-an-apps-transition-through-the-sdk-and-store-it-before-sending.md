@@ -60,7 +60,9 @@ signed bytes before it sends them and only ever sends those again.
   proves no copy can land and that the app has to build anew (stale, rejected) removes it. Too few
   credits and "not sent" keep the bytes for another try. Only a submission known to be the first is
   passed to the SDK as such. Only the launch of the app that signed the bytes, or was told that nothing
-  was sent, knows that: in a later one the record may come from a backup made before they left.
+  was sent or that the credits did not suffice, knows that no copy can land: the SDK reports too few
+  credits only when every node refused the first copy or a proved block holds it with that error. In a
+  later launch the record may come from a backup made before the bytes left.
 - **The same link again.** `confirmed` says it is done; `sent` sends the same bytes; `signed` waits for
   the user to try again. A record that does not read stops the request, since it may be a signed copy.
   A refusal (stale, rejected) is kept in memory for the run of the app, for the same wallet and network,
@@ -78,7 +80,8 @@ signed bytes before it sends them and only ever sends those again.
   transition only has its number. The identity is read from Platform first, as the key may have been added
   or its limits raised on another device. If that fails or the key stays unknown, the request is not offered.
 - **Another identity of the wallet** is named, and the user switches to it with a button. Nothing
-  switches by itself, and the wallet stays on that identity afterwards. A request for an identity that
+  switches by itself, and the wallet stays on that identity afterwards. It is named before a missing key
+  is: keys are added to the active identity only (ADR-0122). A request for an identity that
   is not in the wallet names both and sends the user back to the app.
 - **Approving counts as a payment** under Advanced Security, of what the request spends, its estimated
   fee and the top-up that comes with it. One that spends nothing at the usual fee counts as 0; a fee the
@@ -98,7 +101,8 @@ signed bytes before it sends them and only ever sends those again.
   prompt the wallet tops the identity up, checks the request again, and signs it unchanged. A top-up
   that failed or whose result is unknown signs nothing. The wallet remembers a top-up that was made for
   a request and not followed by a signature, also across a kill, and never suggests another one for it:
-  the balance is read again, and a second top-up is only the user's own choice. When the balance is short of the estimated fee
+  the balance is read again, and a second top-up is only the user's own choice. One that fails leaves what
+  was known of the one before it. When the balance is short of the estimated fee
   alone, no balance is chosen for the user: the request can be approved as it is, and Platform decides.
 - **What the request moves is in the Home history** like the wallet's own sends, in the credit-send
   ledger of the external-send redesign (#1501). A row follows the stored record, so a late answer never

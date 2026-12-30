@@ -123,6 +123,14 @@ final class AppSignService {
         } catch AppTransitionError.notHeld(let owner) {
             guard let active = context.identityId else { throw Self.notHeld(owner) }
             return .notInWallet(owner, active: active)
+        } catch AppTransitionError.noEligibleKey {
+            // The SDK looks for a key only once it knows that the wallet holds
+            // the owner. Missing keys are added to the active identity, so
+            // another one has to become that first.
+            if let owner = platform.owner(of: request.transition), owner != context.identityId {
+                return .otherIdentity(owner, context.scope)
+            }
+            throw refusal(of: .noEligibleKey)
         }
         guard review.transitionHash == hash else { throw Self.invalid }
         guard review.ownerId == context.identityId else { return .otherIdentity(review.ownerId, context.scope) }
@@ -172,8 +180,10 @@ final class AppSignService {
         do {
             return try await platform.review(request.transition)
         } catch let error as AppTransitionError {
-            if case .notHeld = error { throw error }
-            throw refusal(of: error)
+            switch error {
+            case .notHeld, .noEligibleKey: throw error
+            case .unsupported, .invalid, .keyChanged, .readFailed, .signingFailed: throw refusal(of: error)
+            }
         }
     }
 
@@ -248,6 +258,7 @@ final class AppSignService {
         try requireValid(request)
         if let topUp = approval.topUp {
             let (hash, scope) = (review.transitionHash, context.scope)
+            let earlier = store.earlierTopUp(for: hash, scope: scope)
             store.setEarlierTopUp(.unconfirmed, for: hash, scope: scope)
             switch await platform.topUp(identity: review.ownerId, with: topUp, scope: scope) {
             case .toppedUp:
@@ -256,7 +267,8 @@ final class AppSignService {
             case .unconfirmed:
                 throw Interruption.topUpUnconfirmed
             case .failed(let message):
-                store.setEarlierTopUp(nil, for: hash, scope: scope)
+                // This one moved nothing; the one before it may still arrive.
+                store.setEarlierTopUp(earlier, for: hash, scope: scope)
                 throw Interruption.topUpFailed(message)
             }
             // A top-up can take minutes.
@@ -323,6 +335,7 @@ final class AppSignService {
             var stored = stored
             stored.state = .sent
             stored.neverSentIn = nil
+            stored.lacksCredits = nil
             stored.attempt += 1
             return stored
         }

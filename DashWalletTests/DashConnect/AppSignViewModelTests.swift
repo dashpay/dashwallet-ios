@@ -625,6 +625,29 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(wiped.topUpSource, .core)
     }
 
+    /// The first top-up may still arrive, or did: the second one moved nothing.
+    func testAFailedSecondTopUpKeepsWhatIsKnownOfTheFirst() async {
+        let store = AppSignRecordStore(defaults: defaults, refusals: refusals)
+        let (hash, scope) = (AppSignRecord.hash(of: AppSignVector.transition), platform.scope(on: .testnet)!)
+        for earlier in [AppSignEarlierTopUp.unconfirmed, .arrived] {
+            store.setEarlierTopUp(earlier, for: hash, scope: scope)
+            let viewModel = await shortOfBalance()
+            let warning = viewModel.note
+            XCTAssertNotNil(warning)
+            platform.topUpOutcome = .failed("no coins")
+            platform.whileToppingUp = {
+                XCTAssertEqual(store.earlierTopUp(for: hash, scope: scope), .unconfirmed, "what a kill would leave")
+            }
+            viewModel.topUpSource = .core
+            viewModel.approve()
+            await wait(for: viewModel) { $0.note?.contains("no coins") == true && !$0.isApproving }
+            XCTAssertTrue(viewModel.note?.contains(warning ?? "-") == true, viewModel.note ?? "")
+            XCTAssertNil(viewModel.topUpSource, "nothing is suggested again")
+            XCTAssertFalse(viewModel.canApprove)
+            XCTAssertEqual(store.earlierTopUp(for: hash, scope: scope), earlier)
+        }
+    }
+
     func testARequestThatExpiresDuringTheTopUpIsNotSigned() async {
         let viewModel = await shortOfBalance()
         platform.whileToppingUp = { [unowned self] in now = Date(timeIntervalSince1970: TimeInterval(AppSignVector.expiresAt)) }
@@ -744,6 +767,23 @@ final class AppSignViewModelTests: XCTestCase {
         let result = await waitForResult(second)
         XCTAssertEqual(result, .insufficientCredits)
         XCTAssertEqual(platform.submitted.count, 1)
+    }
+
+    /// The SDK answers "pending" to a copy that may be out, whatever a node says.
+    func testTryingAgainWhileStillShortOffersTheTopUpAgain() async {
+        platform.answer = { $0 ? .pending : .insufficientCredits }
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        let first = await waitForResult(viewModel)
+        XCTAssertEqual(first, .insufficientCredits)
+        viewModel.sendAgain()
+        let second = await waitForResult(viewModel)
+        XCTAssertEqual(second, .insufficientCredits)
+        XCTAssertEqual(platform.submitted.count, 2)
+        viewModel.returnToApp()
+        XCTAssertEqual(opened.first?.query, "contract=social&ac=failed")
     }
 
     /// The same identity id on another chain or in another wallet is not the
