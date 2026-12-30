@@ -66,7 +66,8 @@ enum CardsRelayError: Error, Equatable {
     case merchantDisabled
     case orderRefused
     /// CardsRelay takes no new orders from this email because earlier ones were not paid.
-    case unpaidOrdersPaused
+    /// `retryAfter`: the seconds left of the block, when CardsRelay knows them.
+    case unpaidOrdersPaused(retryAfter: Int?)
     case idempotencyConflict
 
     // Request-level refusals
@@ -155,7 +156,7 @@ extension CardsRelayError {
         let plain: [CardsRelayError] = [
             .authInvalid, .serviceUnavailable, .codeExpired, .tooManyAttempts, .merchantNotFound, .orderNotFound,
             .endpointNotFound, .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable, .merchantDisabled,
-            .orderRefused, .unpaidOrdersPaused, .idempotencyConflict, .clientUnknown, .methodNotAllowed,
+            .orderRefused, .idempotencyConflict, .clientUnknown, .methodNotAllowed,
             .payloadTooLarge, .regionNotAllowed,
         ]
         return Dictionary(uniqueKeysWithValues: plain.compactMap { error in error.wireCode.map { ($0, error) } })
@@ -232,6 +233,7 @@ extension CardsRelayError {
 
         switch code {
         case "REQUEST_IN_PROGRESS": return .requestInProgress(retryAfter: retryAfter)
+        case "UNPAID_ORDERS_BLOCK": return .error(.unpaidOrdersPaused(retryAfter: retryAfter))
         case "RATE_LIMITED": return .error(.rateLimited(retryAfter: max(1, retryAfter ?? 1)))
         case "CODE_INVALID": return .error(.codeInvalid(attemptsLeft: object["attemptsLeft"] as? Int))
         case "VALIDATION_ERROR": return .error(.invalidInput(inputs: inputs))

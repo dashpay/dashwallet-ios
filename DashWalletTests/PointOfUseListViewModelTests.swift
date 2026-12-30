@@ -327,6 +327,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
 
         XCTAssertEqual(request?.searchRadius, .greatestFiniteMagnitude)
         XCTAssertEqual(request?.isShowAllHidden, false)
+        XCTAssertEqual(request?.hidesDistance, false)
     }
 
     func testMerchantDetailsOnNearbyUseTheFilterRadius() {
@@ -338,6 +339,40 @@ final class PointOfUseListViewModelTests: XCTestCase {
 
         XCTAssertEqual(viewModel.detailsRequest(for: merchant(1, type: .physical))?.searchRadius,
                        PointOfUseListFilters.Radius.five.meters)
+    }
+
+    /// Online lists merchants with stores from anywhere, so their details are not limited to the radius either.
+    func testMerchantDetailsOnOnlineAreNotLimitedToTheRadius() {
+        let viewModel = makeViewModel(kind: .merchants,
+                                      segments: [segment(tag: MerchantsListSegment.online.rawValue, showMap: false)],
+                                      initialFilters: .defaults(sortBy: .name))
+
+        XCTAssertEqual(viewModel.detailsRequest(for: merchant(1, type: .onlineAndPhysical))?.searchRadius,
+                       .greatestFiniteMagnitude)
+    }
+
+    func testOnlineShowsNoDistanceAndKeepsNoPannedPoint() {
+        location.isAuthorized = true
+        location.currentLocation = CLLocation(latitude: 40.758, longitude: -73.985)
+        let merchant = ExplorePointOfUse.Merchant(merchantId: "1", paymentMethod: .dash, type: .onlineAndPhysical,
+                                                  deeplink: nil, savingsBasisPoints: 0, denominationsType: nil,
+                                                  redeemType: nil)
+        let store = ExplorePointOfUse(id: 1, name: "Place", category: .merchant(merchant), active: true, city: nil,
+                                      territory: nil, address1: nil, address2: nil, address3: nil, address4: nil,
+                                      latitude: 40.7, longitude: -74, website: nil, phone: nil, logoLocation: nil,
+                                      coverImage: nil, source: nil)
+        let viewModel = makeViewModel(kind: .merchants,
+                                      segments: [segment(tag: MerchantsListSegment.online.rawValue, showMap: false)])
+        viewModel.mapDidMove(center: CLLocationCoordinate2D(latitude: 41.5, longitude: -74.5), bounds: bounds)
+
+        XCTAssertNil(viewModel.rowModel(for: store).subtitle)
+        XCTAssertNil(viewModel.detailsRequest(for: store)?.searchCenterCoordinate)
+        XCTAssertEqual(viewModel.detailsRequest(for: store)?.hidesDistance, true)
+    }
+
+    func testAMerchantWithoutCoordinatesHasNoMap() {
+        XCTAssertFalse(merchant(1, type: .onlineAndPhysical).showMap)
+        XCTAssertFalse(merchant(2, type: .physical).showMap)
     }
 
     func testOnlineMerchantDetailsHideShowAll() {
@@ -423,7 +458,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
     func testAnOnlineMerchantRowHasNoDistance() {
         location.isAuthorized = true
         location.currentLocation = CLLocation(latitude: 40.0, longitude: -74.0)
-        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: MerchantsListSegment.all.rawValue)])
 
         let row = viewModel.rowModel(for: place(1, at: (40.01, -74.0), category: .merchant(merchantInfo(type: .online))))
 
@@ -433,7 +468,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
     func testAPhysicalMerchantRowMeasuresFromTheDevice() {
         location.isAuthorized = true
         location.currentLocation = CLLocation(latitude: 40.0, longitude: -74.0)
-        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: MerchantsListSegment.all.rawValue)])
 
         let row = viewModel.rowModel(for: place(1, at: (40.01, -74.0), category: .merchant(merchantInfo(type: .physical))))
 
@@ -443,7 +478,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
     func testAMerchantRowMeasuresFromThePannedMapCenter() {
         location.isAuthorized = true
         location.currentLocation = CLLocation(latitude: 40.0, longitude: -74.0)
-        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: MerchantsListSegment.all.rawValue)])
         viewModel.mapDidMove(center: CLLocationCoordinate2D(latitude: 41.0, longitude: -74.0), bounds: bounds)
 
         let row = viewModel.rowModel(for: place(1, at: (41.02, -74.0), category: .merchant(merchantInfo(type: .physical))))
@@ -452,7 +487,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
     }
 
     func testAMerchantRowHasNoDistanceWithoutLocation() {
-        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
+        let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: MerchantsListSegment.all.rawValue)])
 
         let row = viewModel.rowModel(for: place(1, at: (40.01, -74.0), category: .merchant(merchantInfo(type: .physical))))
 

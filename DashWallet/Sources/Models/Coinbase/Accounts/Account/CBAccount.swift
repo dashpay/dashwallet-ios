@@ -61,8 +61,8 @@ extension CBAccount {
         info.plainAmount
     }
 
-    var isDashAccount: Bool {
-        info.currency.code == kDashAccount
+    var fiatBalanceFormatted: String {
+        info.fiatBalanceFormatted
     }
 
     private var accountNameForApiRequest: String {
@@ -214,73 +214,6 @@ extension CBAccount {
     }
 }
 
-// MARK: Trade
-extension CBAccount {
-    func convert(amount: String, to destination: CBAccount) async throws -> CoinbaseSwapeTrade {
-        let fiatCurrency = Coinbase.sendLimitCurrency
-
-        if let decimalAmount = Decimal(string: amount),
-           let amountInUSD = try? Coinbase.shared.currencyExchanger.convert(to: "USD", amount: decimalAmount, amountCurrency: info.currencyCode) {
-            if amountInUSD < kMinUSDAmountOrder {
-                let min = NSDecimalNumber(decimal: kMinUSDAmountOrder)
-                let localFormatter = NumberFormatter.fiatFormatter(currencyCode: fiatCurrency)
-                let str = localFormatter.string(from: min) ?? "$1.99"
-                throw Coinbase.Error.transactionFailed(.enteredAmountTooLow(minimumAmount: str))
-            } 
-            
-            // TODO: disabled until Coinbase changes are clear
-//            else if amountInUSD > Coinbase.shared.sendLimit {
-//                throw Coinbase.Error.transactionFailed(.limitExceded)
-//            }
-        }
-
-        let baseIds: BaseDataCollectionResponse<CoinbaseBaseIDForCurrency> = try await CoinbaseAPI.shared.request(.getBaseIdForUSDModel("USD"))
-
-        var targetAsset: String!
-        var sourceAsset: String!
-
-        for item in baseIds.data {
-            if item.base == info.currencyCode {
-                sourceAsset = item.baseID
-            }
-
-            if item.base == destination.info.currencyCode {
-                targetAsset = item.baseID
-            }
-        }
-
-        guard let sourceAsset, let targetAsset else {
-            throw Coinbase.Error.transactionFailed(.message("Can't find source or target asset"))
-        }
-
-        let dto = CoinbaseSwapeTradeRequest(amount: amount,
-                                            amountAsset: info.currencyCode,
-                                            targetAsset: targetAsset,
-                                            sourceAsset: sourceAsset)
-
-        let response: BaseDataResponse<CoinbaseSwapeTrade> = try await CoinbaseAPI.shared.request(.swapTrade(dto))
-        return response.data
-    }
-
-    public func commitTradeOrder(orderID: String) async throws -> CoinbaseSwapeTrade {
-        do {
-            try await authInterop.refreshTokenIfNeeded()
-            let result: BaseDataResponse<CoinbaseSwapeTrade> = try await httpClient.request(.swapTradeCommit(orderID))
-            let _ = try? await refreshAccount() // Ignore if fails
-
-            return result.data
-        } catch HTTPClientError.statusCode(let r) {
-            if let error = r.error?.errors.first {
-                throw Coinbase.Error.transactionFailed(.message(error.message))
-            }
-
-            throw Coinbase.Error.unknownError
-        } catch {
-            throw error
-        }
-    }
-}
-
 // MARK: Deposit
 
 extension CBAccount {
@@ -297,29 +230,5 @@ extension CBAccount {
         let result: BaseDataResponse<CoinbaseDepositResponse> = try await httpClient.request(.deposit(accountId: info.id, dto: request))
         
         return result.data
-    }
-}
-
-// MARK: SourceViewDataProvider
-
-extension CBAccount: SourceViewDataProvider {
-    var image: SourceItemImage {
-        .remote(info.iconURL)
-    }
-
-    var title: String {
-        info.currency.code
-    }
-
-    var subtitle: String? {
-        accountName
-    }
-
-    var balanceFormatted: String {
-        info.balanceFormatted
-    }
-
-    var fiatBalanceFormatted: String {
-        info.fiatBalanceFormatted
     }
 }

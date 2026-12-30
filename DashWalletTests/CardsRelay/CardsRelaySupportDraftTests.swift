@@ -35,7 +35,7 @@ final class CardsRelaySupportDraftTests: XCTestCase {
         let draft = CardsRelaySupportDraft(merchant: "Mock Number", amount: Decimal(string: "52.75") ?? 0,
                                            code: "ORDER_REFUSED")
         let mail = try fields(draft, email: "reader@example.com")
-        XCTAssertEqual(mail.to, "support@dash.org")
+        XCTAssertEqual(mail.to, "dash@support.cardsrelay.com,support@dash.org")
         XCTAssertEqual(mail.subject, "CardsRelay Issue: Order Refused")
         XCTAssertEqual(mail.body, """
         Merchant: Mock Number
@@ -62,6 +62,10 @@ final class CardsRelaySupportDraftTests: XCTestCase {
         XCTAssertEqual(mail.body?.contains("Refusal code: unknown"), true)
     }
 
+    func testBothAddressesAreOfferedToAWalletUserWithoutAMailApp() {
+        XCTAssertEqual(CardsRelaySupportDraft.supportAddresses, "dash@support.cardsrelay.com, support@dash.org")
+    }
+
     // MARK: - The card screen
 
     private let payment = String(repeating: "ab", count: 32)
@@ -74,7 +78,7 @@ final class CardsRelaySupportDraftTests: XCTestCase {
 
     func testTheCardScreensDraftNamesTheOrderAndItsPayment() throws {
         let mail = try fields(cardDraft(), email: "reader@example.com")
-        XCTAssertEqual(mail.to, "support@dash.org")
+        XCTAssertEqual(mail.to, "dash@support.cardsrelay.com,support@dash.org")
         XCTAssertEqual(mail.subject, "CardsRelay Issue: Gift Card Order")
         XCTAssertEqual(mail.body, """
         Merchant: Mock Fail

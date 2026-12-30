@@ -7,6 +7,7 @@ prose, not `% s`; a number is ASCII digits only, as Foundation reads it. Foundat
 text that takes an argument is refused when it holds a percent CODE does not account for (unread).
 """
 import re
+import unicodedata
 
 # A width never starts with 0, which is the flag: with no character that both the flags and the width can take,
 # a failed match gives each character back once, so a scan is linear in the text (a long `%000…` included).
@@ -96,6 +97,61 @@ def unread(english, translation):
         if m.group("unread") or "*" in m.group(0):
             return m.group(0).strip()
     return None
+
+
+# Scripts that write no space between words: a code may touch their letters (ja "%@を", ko "%@로").
+_UNSPACED_SCRIPTS = ("CJK", "HIRAGANA", "KATAKANA", "HANGUL", "THAI", "LAO", "KHMER", "MYANMAR", "TIBETAN")
+# Languages that write no space between words: a code may touch any letter in them (zh "收到%@Dash").
+UNSPACED_LANGUAGES = {"ja", "zh", "th", "lo", "km", "my", "bo"}
+
+
+def _word_character(character):
+    if not (character.isalpha() or character.isdigit()):
+        return False
+    return not unicodedata.name(character, "").startswith(_UNSPACED_SCRIPTS)
+
+
+def _touches(text, first=1):
+    """(argument, side, word) per side of a code or variable of `text` written against a letter or digit, in text
+    order: `argument` is its position (as positions() reads it from `first`) or ARG for the count of a form, `side`
+    "before" or "after", `word` the code with the word it touches ("%@tarifa", "1%@"). A neighbour that belongs to
+    another code (`%1$lld%2$@`) is none, nor a letter of a script that writes no space between words. A literal
+    percent written against the code is part of it: in "%lld%%debido" the argument runs into "debido"."""
+    tokens = list(_TOKEN.finditer(text))
+    taken = {i for m in tokens for i in range(m.start(), m.end())}
+    at = {m.start(): position for m, position in positions(text, first)}
+
+    def word_at(i):
+        return 0 <= i < len(text) and i not in taken and _word_character(text[i])
+
+    for m in tokens:
+        if m.group(0) == "%%":
+            continue
+        argument = ARG if m.group(0) == ARG else at[m.start()]
+        first_unit, last_unit = m.start(), m.end()
+        while text.startswith("%%", last_unit):
+            last_unit += 2
+        while first_unit >= 2 and text.startswith("%%", first_unit - 2):
+            first_unit -= 2
+        start, end = first_unit, last_unit
+        while word_at(start - 1):
+            start -= 1
+        while word_at(end):
+            end += 1
+        for side, touches in (("before", start < first_unit), ("after", end > last_unit)):
+            if touches:
+                yield argument, side, text[start:end]
+
+
+def touching(english, translation, language=None, first=1):
+    """The first code or variable of `translation` written against a word ("%@tarifa", "1%@") on a side where the
+    same argument of `english` is not, else None: on screen the argument runs into that word. In a language that
+    writes no space between words any letter may touch it. `first` as in positions()."""
+    if language in UNSPACED_LANGUAGES:
+        return None
+    allowed = {(argument, side) for argument, side, _ in _touches(english, first)}
+    return next((word for argument, side, word in _touches(translation, first) if (argument, side) not in allowed),
+                None)
 
 
 def takes_second_argument(text):
