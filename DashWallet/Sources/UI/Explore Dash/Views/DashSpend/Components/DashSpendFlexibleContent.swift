@@ -24,8 +24,9 @@ enum DashSpendMode: CaseIterable, Hashable {
 
     var localizedTitle: String {
         switch self {
-        case .single: return String(localized: "Single", comment: "DashSpend")
-        case .multiple: return String(localized: "Multiple", comment: "DashSpend")
+        case .single: return String(localized: "Single", comment: "DashSpend › gift card purchase: option to buy one gift card, the opposite of 'Multiple'. Adjective.")
+        case .multiple: return String(localized: "Multiple",
+            comment: "DashSpend › gift card purchase: option to buy several gift cards at once, the opposite of 'Single'. Adjective.")
         }
     }
 }
@@ -33,7 +34,8 @@ enum DashSpendMode: CaseIterable, Hashable {
 struct DashSpendFlexibleContent: View {
     @ObservedObject var viewModel: DashSpendPayViewModel
     @Binding var quantities: [Decimal: Int]
-    let onAction: () -> Void
+    /// Continue, with the mode it was tapped in.
+    let onAction: (DashSpendMode) -> Void
 
     @State private var segmentSelection: DashSpendMode = .single
     @State private var goingForward: Bool = true
@@ -58,8 +60,7 @@ struct DashSpendFlexibleContent: View {
 
     private var multipleActionEnabled: Bool {
         !quantities.isEmpty &&
-        viewModel.error == nil &&
-        !viewModel.isLoading &&
+        viewModel.canPay &&
         !viewModel.isProcessingPayment &&
         multipleTotalAmount >= viewModel.minimumAmount &&
         multipleTotalAmount <= multipleMaxAmount
@@ -137,20 +138,20 @@ struct DashSpendFlexibleContent: View {
                 isFixedDenomination: false,
                 denominations: [],
                 selectedDenomination: nil,
-                actionEnabled: viewModel.error == nil && !viewModel.isLoading,
+                actionEnabled: viewModel.canPay,
                 inProgress: viewModel.isProcessingPayment,
                 input: $viewModel.input,
                 showLimits: viewModel.showLimits,
-                error: viewModel.error,
+                error: viewModel.formError,
                 minimumLimitMessage: viewModel.minimumLimitMessage,
                 maximumLimitMessage: viewModel.maximumLimitMessage,
                 amount: viewModel.amount,
                 minimumAmount: viewModel.minimumAmount,
                 maximumAmount: viewModel.maximumAmount,
-                showCost: viewModel.showCost,
+                showCost: viewModel.showsCostLine(cart: nil),
                 costMessage: viewModel.costMessage,
                 onDenominationSelected: { _ in },
-                onAction: onAction
+                onAction: { onAction(.single) }
             )
 //            .ignoresSafeArea(.all, edges: .bottom)
         }
@@ -179,10 +180,7 @@ struct DashSpendFlexibleContent: View {
                             if newValue == .single {
                                 // Restore single-mode amount-driven validation after returning
                                 // from multiple mode where total is derived from quantities.
-                                // Region-agnostic parse: `input.decimal()` (nil-locale
-                                // `Decimal(string:)`) truncates "5,5" to 5 on comma-decimal
-                                // locales, dropping the fraction.
-                                viewModel.updateTotalAmount(PastedAmountParser.parse(viewModel.input, locale: .current)?.decimalValue ?? viewModel.amount)
+                                viewModel.updateTotalAmount(viewModel.typedAmount)
                             }
                         }
                     ),
@@ -205,7 +203,7 @@ struct DashSpendFlexibleContent: View {
                     isFixedDenomination: false,
                     denominations: [],
                     selectedDenomination: nil,
-                    actionEnabled: viewModel.error == nil && !viewModel.isLoading,
+                    actionEnabled: viewModel.canPay,
                     inProgress: viewModel.isProcessingPayment,
                     input: $viewModel.input,
                     showLimits: viewModel.showLimits,
@@ -215,10 +213,10 @@ struct DashSpendFlexibleContent: View {
                     amount: viewModel.amount,
                     minimumAmount: viewModel.minimumAmount,
                     maximumAmount: viewModel.maximumAmount,
-                    showCost: viewModel.showCost,
+                    showCost: viewModel.showsCostLine(cart: nil),
                     costMessage: viewModel.costMessage,
                     onDenominationSelected: { _ in },
-                    onAction: onAction
+                    onAction: { onAction(.single) }
                 )
                 .transition(.asymmetric(
                     insertion: .opacity.combined(with: .offset(x: goingForward ? 50 : -50)),
@@ -227,6 +225,7 @@ struct DashSpendFlexibleContent: View {
             } else {
                 DashSpendMultiplePanel(
                     denominations: multipleDenominations,
+                    iconName: viewModel.denominationIconName,
                     quantities: $quantities,
                     actionEnabled: multipleActionEnabled,
                     inProgress: viewModel.isProcessingPayment,
@@ -234,7 +233,7 @@ struct DashSpendFlexibleContent: View {
                     showCost: multipleShowCost,
                     costMessage: viewModel.costMessage,
                     inventoryLimits: [:],
-                    onContinue: onAction,
+                    onContinue: { onAction(.multiple) },
                     onReset: { quantities.removeAll() }
                 )
                 .transition(.asymmetric(
@@ -265,7 +264,7 @@ private struct DashSpendFlexibleContentPreview: View {
         DashSpendFlexibleContent(
             viewModel: FlexiblePreviewViewModel(),
             quantities: $quantities,
-            onAction: {}
+            onAction: { _ in }
         )
     }
 }
@@ -292,7 +291,7 @@ private class FlexiblePreviewViewModel: DashSpendPayViewModel {
             latitude: nil, longitude: nil, website: nil, phone: nil,
             logoLocation: nil, coverImage: nil, source: "ctx"
         )
-        super.init(merchant: merchant, provider: .ctx)
+        super.init(merchant: merchant, provider: .ctx, dependencies: .preview())
         merchantTitle = "Amazon"
         minimumAmount = 5
         maximumAmount = 100

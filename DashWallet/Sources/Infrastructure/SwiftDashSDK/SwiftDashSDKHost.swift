@@ -180,10 +180,12 @@ protocol SwiftDashSDKWalletRowStore: AnyObject {
     func loadFromPersistor() async throws -> [Wallet]
     func createWallet(
         mnemonic: String,
+        passphrase: String?,
         network: Network,
         name: String?,
         createDefaultAccounts: Bool,
-        birthHeight: UInt32?
+        birthHeight: UInt32?,
+        holdMnemonic: Bool
     ) throws -> Wallet
     func deleteWallet(walletId: Data) throws
     @discardableResult
@@ -324,6 +326,12 @@ extension SwiftDashSDKHost {
 
 @MainActor
 final class SwiftDashSDKHost {
+    /// Posted on the main actor once a runtime is published: its wallet,
+    /// network and store can be read from now on. A reader that saw the
+    /// identity as still loading reads it again (DashConnect holds a link
+    /// that cold-started the wallet until then).
+    static let runtimeDidStartNotification = Notification.Name("org.dashfoundation.dash.swiftDashSDKRuntimeDidStart")
+
 
     // MARK: - Singleton
 
@@ -574,7 +582,7 @@ final class SwiftDashSDKHost {
     /// False for an empty normalized phrase or an empty wallet set —
     /// `allSatisfy` on `[]` is vacuously true, and a walletless install must
     /// never authorize a wipe. Throws when enumeration or any individual
-    /// mnemonic read fails. Consumers: `canWipeWithPhrase` and the
+    /// mnemonic read fails. Consumers: `storedWalletsMatch` and the
     /// Wallets-screen reset routing.
     nonisolated static func allStoredMnemonicsMatch(phrase: String) throws -> Bool {
         try allMnemonicsMatch(phrase: phrase, in: strictlyPersistedMnemonics())
@@ -621,27 +629,38 @@ final class SwiftDashSDKHost {
         var errorDescription: String? {
             switch self {
             case .unsupportedNetwork(let network):
-                return String(localized: "Platform SDK does not support \(WalletEnvironment.displayName(of: network))", comment: "Wallet setup error")
+                return String(localized: "Platform SDK does not support \(WalletEnvironment.displayName(of: network))",
+                    comment: "Wallet setup error when the wallet cannot start: the Platform SDK cannot work on this network. %@ = network name (e.g. Mainnet).")
             case .sdkInitFailed(let error):
-                return String(localized: "SDK init failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "SDK init failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error, shown when the wallet cannot start: the SDK (the app's Dash Platform library) failed to start. %@ = the system's error text.")
             case .modelContainerFailed(let error):
-                return String(localized: "ModelContainer setup failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "ModelContainer setup failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error: the local wallet database could not be opened. ModelContainer is a technical name, keep it. %@ = system error text.")
             case .configureFailed(let error):
-                return String(localized: "PlatformWalletManager configure failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "PlatformWalletManager configure failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error: the wallet manager could not be set up. PlatformWalletManager is a technical name, keep it. %@ = system error text.")
             case .walletBootstrapFailed(let error):
-                return String(localized: "Wallet bootstrap failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "Wallet bootstrap failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error, shown when the wallet cannot start: the stored wallet could not be loaded at startup. %@ = the system's error text.")
             case .walletCreationFailed(let error):
-                return String(localized: "Wallet creation failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "Wallet creation failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error, shown when creating or restoring a wallet: the new wallet could not be created. %@ = the system's error text.")
             case .walletNotFound(let network):
-                return String(localized: "No persisted SwiftDashSDK wallet found for \(WalletEnvironment.displayName(of: network))", comment: "Wallet setup error")
+                return String(localized: "No persisted SwiftDashSDK wallet found for \(WalletEnvironment.displayName(of: network))",
+                    comment: "Wallet setup error: no saved wallet was found on this network. SwiftDashSDK is a technical name. %@ = network name (e.g. Mainnet).")
             case .invalidMnemonic:
-                return String(localized: "SwiftDashSDKHost received an invalid mnemonic", comment: "Wallet setup error")
+                return String(localized: "SwiftDashSDKHost received an invalid mnemonic",
+                    comment: "Wallet setup error when creating or restoring a wallet: the recovery phrase (mnemonic) is invalid. SwiftDashSDKHost: keep as is.")
             case .mnemonicPersistenceFailed(let error):
-                return String(localized: "Mnemonic persistence failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "Mnemonic persistence failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error when creating or restoring a wallet: the recovery phrase (mnemonic) could not be saved. %@ = system error text.")
             case .mnemonicRoundTripMismatch:
-                return String(localized: "Mnemonic round-trip mismatch", comment: "Wallet setup error")
+                return String(localized: "Mnemonic round-trip mismatch",
+                    comment: "Wallet setup error, shown when creating or restoring a wallet: the recovery phrase (mnemonic) read back after saving does not match the one saved.")
             case .devnetConfigurationChanged:
-                return String(localized: "Devnet configuration changed while the runtime was starting", comment: "Wallet setup error")
+                return String(localized: "Devnet configuration changed while the runtime was starting",
+                    comment: "Wallet setup error, shown when the wallet cannot start: the developer network (devnet) settings were changed while the wallet was starting.")
             }
         }
     }
@@ -926,6 +945,25 @@ final class SwiftDashSDKHost {
         case alreadyExists(walletId: Data)
     }
 
+    /// The networks a create or import starting on `currentNetwork` makes a
+    /// wallet for, the running network first.
+    nonisolated static func provisionedNetworks(startingFrom currentNetwork: Network) throws -> [Network] {
+        // Mainnet and testnet mirror each other (unchanged). Devnet
+        // provisions ONLY itself: a devnet wallet must never cause a
+        // mainnet/testnet wallet row to be created, and mainnet/testnet
+        // creation must never start mirroring to devnet.
+        switch currentNetwork {
+        case .mainnet:
+            return [.mainnet, .testnet]
+        case .testnet:
+            return [.testnet, .mainnet]
+        case .devnet:
+            return [.devnet]
+        default:
+            throw HostError.unsupportedNetwork(currentNetwork)
+        }
+    }
+
     /// Networks that still need a persisted representation for a logical
     /// wallet, ordered so the running network is created first. Keeping this
     /// decision pure makes the cross-network add behavior regression-testable
@@ -935,21 +973,7 @@ final class SwiftDashSDKHost {
         persistedWalletIds: Set<Data>,
         currentNetwork: Network
     ) throws -> [Network] {
-        // Mainnet and testnet mirror each other (unchanged). Devnet
-        // provisions ONLY itself: a devnet wallet must never cause a
-        // mainnet/testnet wallet row to be created, and mainnet/testnet
-        // creation must never start mirroring to devnet.
-        let candidates: [Network]
-        switch currentNetwork {
-        case .mainnet:
-            candidates = [.mainnet, .testnet]
-        case .testnet:
-            candidates = [.testnet, .mainnet]
-        case .devnet:
-            candidates = [.devnet]
-        default:
-            throw HostError.unsupportedNetwork(currentNetwork)
-        }
+        let candidates = try provisionedNetworks(startingFrom: currentNetwork)
 
         let walletIds = try SwiftDashSDKStoredWalletNetworkResolver.walletIds(for: mnemonic)
         return candidates.filter { network in
@@ -1237,6 +1261,14 @@ final class SwiftDashSDKHost {
     /// invariant doesn't hold here.
     @discardableResult
     func stopAsync() async -> PlatformWalletShutdownMetrics? {
+        // A send waiting for the network finishes on the wallet it was signed with first; no
+        // send starts until the stop is done.
+        if SendInFlight.isActive {
+            DWLogger.log("HOST stop: waiting for the payment being sent")
+        }
+        await SendInFlight.closeForRuntimeStop()
+        defer { SendInFlight.reopenAfterRuntimeStop() }
+
         protocolCompatibility.detach()
         let drainWatch = contactCryptoDrainWatch
         contactCryptoDrainWatch = nil
@@ -1580,8 +1612,8 @@ final class SwiftDashSDKHost {
             DWLogger.log(
                 "DashPay unlock: wallet=\(idTag) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending) unlocked=\(unlocked) tookMs=\(ms)")
         } catch {
-            DWLogger.log(
-                "DashPay unlock FAILED: wallet=\(idTag) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending) error=\(String(describing: error))")
+            Self.logger.warning(
+                "DashPay unlock FAILED: wallet=\(idTag, privacy: .public) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending, privacy: .public) error=\(error)")
         }
 
         // A single unlock at load time is not enough: it schedules the drain
@@ -1625,8 +1657,8 @@ final class SwiftDashSDKHost {
                         "DashPay unlock: wallet=\(idTag) draining \(status.pendingAccountBuilds) deferred build(s); unlocked=\(unlocked) tookMs=\(ms)")
                     drained = true
                 } catch {
-                    DWLogger.log(
-                        "DashPay unlock: wallet=\(idTag) re-unlock failed: \(String(describing: error))")
+                    Self.logger.warning(
+                        "DashPay unlock: wallet=\(idTag, privacy: .public) re-unlock failed: \(error)")
                     return
                 }
                 // Let `draining` publish before the next element is considered,
@@ -1719,6 +1751,8 @@ final class SwiftDashSDKHost {
             do {
                 let created = try rows.createWallet(
                     mnemonic: entry.mnemonic,
+                    // The keychain entry is a mnemonic without a BIP-39 passphrase (dashpay/platform#6950).
+                    passphrase: nil,
                     network: network,
                     name: "dashwallet",
                     createDefaultAccounts: true,
@@ -1731,7 +1765,9 @@ final class SwiftDashSDKHost {
                     // conservative-correct choice; a needless full
                     // scan is recoverable, a tip-anchored miss of old
                     // funds is not.
-                    birthHeight: Self.importedWalletBirthHeight(for: network))
+                    birthHeight: Self.importedWalletBirthHeight(for: network),
+                    // The mnemonic stays in the keychain (`WalletStorage`).
+                    holdMnemonic: false)
                 if created.walletId != entry.walletId {
                     try? rows.deleteWallet(walletId: created.walletId)
                     DWLogger.log("HOST keychain recovery: created wallet id did not match its keychain id; discarded")
@@ -1971,9 +2007,28 @@ final class SwiftDashSDKHost {
         modelContainer = handles.modelContainer
         runningNetwork = handles.network
         ContestedUsernameFee.shared.runtimeDidStart()
+        NotificationCenter.default.post(name: Self.runtimeDidStartNotification, object: nil)
         protocolCompatibility.attach(
             client: SwiftDashSDKProtocolCompatibilityClient(sdk: handles.sdk),
             network: String(describing: handles.network))
+    }
+
+    // MARK: - Signers
+
+    /// A `KeychainSigner` over `modelContainer` for the network this host
+    /// runs. Returns `nil` when `modelContainer` is not the running wallet's
+    /// store, because no wallet runs or the host moved to another network
+    /// after the caller read the container.
+    ///
+    /// The signer's network decides which derivation path SwiftDashSDK
+    /// accepts for an identity key. It derives a key at the key's stored path
+    /// only when that path is the identity key path of the signer's network
+    /// (dashpay/platform#6572). `KeychainSigner`'s own default network is
+    /// testnet, so a signer built without one fails to sign with every
+    /// mainnet identity key that has no private key stored in the Keychain.
+    func keychainSigner(over modelContainer: ModelContainer) -> KeychainSigner? {
+        guard let runningNetwork, self.modelContainer === modelContainer else { return nil }
+        return KeychainSigner(modelContainer: modelContainer, network: runningNetwork)
     }
 
     // MARK: - ModelContainer

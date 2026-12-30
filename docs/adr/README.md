@@ -25,7 +25,7 @@ where they disagree, ADR-0001 wins.
 | [0017](0017-answer-an-app-connect-request-at-most-once.md) | Answer an App Connect request at most once | platform | Accepted | |
 | [0018](0018-run-app-connect-platform-writes-through-one-executor.md) | Run App Connect Platform writes through one executor | platform | Accepted | |
 | [0019](0019-let-one-state-table-decide-what-a-connection-shows-and-offers.md) | Let one state table decide what a connection shows and offers | platform | Accepted | |
-| [0020](0020-judge-request-age-and-expiry-by-proved-platform-block-time.md) | Judge request age and expiry by proved Platform block time | platform | Accepted | |
+| [0020](0020-judge-request-age-and-expiry-by-proved-platform-block-time.md) | Judge request age and expiry by proved Platform block time | platform | Superseded | [0079](0079-judge-request-age-by-the-wallets-clock-and-expiry-by-block-time.md) |
 | [0021](0021-record-a-consensus-refusal-on-the-intent.md) | Record a consensus refusal on the intent and show it as Refused | platform | Accepted | |
 | [0022](0022-derive-disconnected-apps-from-the-intents-a-disconnect-marked.md) | Derive disconnected apps from the intents a disconnect marked | platform | Accepted | |
 | [0023](0023-remove-crowdnode-entirely-as-android-does.md) | Remove CrowdNode entirely, as Android does | ui | Proposed | |
@@ -41,8 +41,16 @@ where they disagree, ADR-0001 wins.
 | [0033](0033-turn-off-only-the-unrecorded-keys-the-question-listed.md) | Turn off only the unrecorded keys the question listed | keys | Superseded | [0016](0016-turn-off-unrecorded-keys-on-disconnect-without-asking.md) |
 | [0034](0034-subtract-own-top-ups-via-a-typed-top-up-event.md) | Subtract own top-ups via a typed top-up event | ui | Accepted | |
 | [0035](0035-run-every-vote-through-a-pure-vote-attempt-state-machine.md) | Run every vote through a pure vote-attempt state machine | ui | Proposed | |
+| [0036](0036-ship-the-ios-screens-and-the-sdk-binding-as-two-surfaces.md) | Ship the iOS screens and the SDK binding as two surfaces | platform | Proposed | |
 | [0037](0037-cast-quick-voting-sequentially-under-one-authentication.md) | Cast Quick voting sequentially under one authentication | ui | Proposed | |
 | [0038](0038-let-only-the-voting-store-write-the-remembered-node-choice.md) | Let only the voting store write the remembered node choice | ui | Proposed | |
+| [0039](0039-estimate-the-fee-on-send-and-recompute-it-on-confirm.md) | Estimate the fee on Send and recompute it on Confirm | payments | Superseded | [0043](0043-bind-the-fee-where-the-sdk-can-and-mark-the-rest-as-an-estimate.md) |
+| [0040](0040-report-three-send-outcomes-and-retry-only-when-nothing-left-the-source.md) | Report send outcomes and retry only when nothing left the source | payments | Proposed | |
+| [0041](0041-keep-identity-to-shielded-off-in-this-release.md) | Keep Identity to Shielded off in this release | payments | Proposed | |
+| [0042](0042-report-moved-to-platform-when-a-shielded-to-identity-top-up-fails-after-the-unshield.md) | Report movedToPlatform when a Shielded to Identity top-up fails after the unshield | payments | Superseded | [0044](0044-top-up-an-identity-from-shielded-in-one-step.md) |
+| [0043](0043-bind-the-fee-where-the-sdk-can-and-mark-the-rest-as-an-estimate.md) | Bind the fee where the SDK can and mark the rest as an estimate | payments | Proposed | |
+| [0044](0044-top-up-an-identity-from-shielded-in-one-step.md) | Top up an identity from Shielded in one step | payments | Proposed | |
+| [0045](0045-add-an-external-identity-top-up-and-a-non-blocking-identity-read-to-the-sdk.md) | Add an external-identity top-up and a non-blocking identity read to the SDK | platform | Proposed | |
 | [0046](0046-build-fresh-shielded-addresses-across-the-app-and-swiftdashsdk.md) | Build fresh shielded addresses across the app and SwiftDashSDK | platform | Accepted | |
 | [0047](0047-draw-the-random-diversifier-index-inside-the-sdk.md) | Draw the random diversifier index inside the SDK | keys | Accepted | |
 | [0048](0048-recognise-own-shielded-recipients-through-an-sdk-predicate.md) | Recognise own shielded recipients through an SDK predicate | payments | Proposed | |
@@ -54,10 +62,12 @@ where they disagree, ADR-0001 wins.
 | [0055](0055-keep-the-app-connect-rules-in-swift-until-android-shares-the-platform-wallet.md) | Keep the App Connect rules in Swift until Android shares the platform wallet | platform | Accepted | |
 | [0056](0056-know-no-app-and-ask-before-returning-to-one.md) | Know no app: show every app as unknown and ask before returning to it | ui | Accepted | |
 | [0057](0057-tell-a-connection-sheet-from-one-basis-and-placed-keys-only.md) | Tell a connection sheet from one basis, and claim access only from placed keys | ui | Accepted | |
-| [0058](0058-answer-a-login-without-a-username-with-the-pages-own-state.md) | Answer a login without a username with the page's own state, and open nothing | ui | Accepted | |
+| [0058](0058-answer-a-login-without-a-username-with-the-pages-own-state.md) | Answer a login without a username with the page's own state, and open nothing | ui | Superseded | [0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md) |
 | [0059](0059-route-every-app-log-line-through-dwlogger-with-an-os-logger-shaped-applogger.md) | Route every app log line through DWLogger with an os.Logger-shaped AppLogger | logging | Proposed | |
 | [0060](0060-redact-log-values-at-interpolation-with-os-logger-privacy-defaults.md) | Redact log values at interpolation with os.Logger's privacy defaults | logging | Proposed | |
 | [0061](0061-write-every-logged-error-as-a-type-case-and-code-summary.md) | Write every logged error as a type, case and code summary | logging | Proposed | |
+| [0062](0062-decide-every-source-and-destination-pair-in-one-policy.md) | Decide every source and destination pair in one policy | payments | Proposed | |
+| [0063](0063-give-the-send-flow-one-typed-scan-input-one-lifecycle-owner-and-one-source-snapshot.md) | Give the send flow one typed scan input, one lifecycle owner and one source snapshot | payments | Proposed | |
 | [0064](0064-model-receive-options-as-a-receive-only-enum.md) | Model Receive options as a Receive-only enum | ui | Accepted | |
 | [0065](0065-recognize-platform-refusals-by-consensus-code-in-one-table.md) | Recognize Platform refusals by consensus code in one table | platform | Proposed | |
 | [0066](0066-declare-the-app-and-the-zero-loss-check-as-the-feature-surfaces.md) | Declare the app and the zero-loss check as the feature's surfaces | l10n | Accepted | |
@@ -70,6 +80,42 @@ where they disagree, ADR-0001 wins.
 | [0073](0073-make-the-sync-phase-write-the-same-catalog-as-the-xcode-app.md) | Make the sync phase write the same Catalog as the Xcode app, and compile only the shipped locales | l10n | Accepted | |
 | [0074](0074-report-a-kept-response-from-the-write-point-or-from-a-failed-lookup.md) | Report a kept response from the write point, or from the same predicate when the lookup fails | platform | Accepted | |
 | [0075](0075-turn-off-unattributed-dashpay-profile-keys-except-keys-that-cannot-be-checked.md) | Turn off unattributed DashPay profile keys with any disconnect, except keys that cannot be checked | keys | Accepted | |
+| [0076](0076-feed-the-existing-strings-and-stringsdict-resources-from-the-catalog.md) | Feed the existing .strings and .stringsdict resources from the Catalog | l10n | Accepted | |
+| [0077](0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md) | Take the wording checks' reference from the Catalog of the last translation pull | l10n | Accepted | |
+| [0078](0078-never-remove-a-key-in-a-source-push.md) | Never remove a key in a source push | l10n | Accepted | |
+| [0079](0079-judge-request-age-by-the-wallets-clock-and-expiry-by-block-time.md) | Judge request age by the wallet's clock and key expiry by block time | platform | Proposed | |
+| [0080](0080-refuse-dash-key-and-dash-st-codes-on-every-network.md) | Refuse dash-key and dash-st codes on every network | platform | Accepted | |
+| [0081](0081-render-errors-at-the-call-site-through-applogger.md) | Render errors at the call site through AppLogger | logging | Accepted | |
+| [0082](0082-write-error-detail-only-as-codes.md) | Write error detail only as codes | logging | Accepted | |
+| [0083](0083-enforce-with-swiftlint-regex-rules-and-a-pre-merge-rescan.md) | Enforce with SwiftLint regex rules and a pre-merge rescan | logging | Accepted | |
+| [0084](0084-write-transient-failures-as-async-warnings.md) | Write transient failures as async warnings | logging | Accepted | |
+| [0085](0085-choose-a-failure-level-by-its-origin.md) | Choose a failure line's level by its origin | logging | Accepted | |
+| [0086](0086-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md) | Classify a charged Shielded registration failure by the SDK's proven outcome | platform | Proposed | |
+| [0087](0087-measure-returned-funds-as-the-fallback-address-increase.md) | Measure returned funds as the fallback address increase | platform | Proposed | |
+| [0088](0088-download-through-the-tx-client-and-upload-the-source-through-the-rest-api.md) | Download through the tx client with a per-run configuration, upload the source through the REST API | l10n | Superseded | [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) |
+| [0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md) | Hold a login while the username is unknown, and answer it once the names are read | ui | Accepted | |
+| [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) | Download through the tx client and upload the source through the REST API, with the credentials read once per run | l10n | Accepted | |
+| [0092](0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md) | Build external send as a new module over the existing spend seams | payments | Proposed | |
+| [0093](0093-ask-for-the-pin-on-the-confirmations-send-for-the-whole-debit.md) | Ask for the PIN on the confirmation's Send, for the whole debit | payments | Accepted | |
+| [0094](0094-own-cardsrelay-session-renewal-in-one-actor-per-network.md) | Own CardsRelay session renewal in one actor per network | payments | Proposed | |
+| [0095](0095-report-cardsrelay-refusals-as-a-dedicated-error.md) | Report CardsRelay refusals as a dedicated error | payments | Proposed | |
+| [0096](0096-extend-the-cardsrelay-client-with-check-session-and-context-bound-verification.md) | Extend the CardsRelay client with a session check and context-bound verification | payments | Proposed | |
+| [0097](0097-keep-each-session-and-its-email-in-one-device-only-keychain-item.md) | Keep each CardsRelay session and its email in one device-only Keychain item | storage | Proposed | |
+| [0098](0098-retire-unremovable-sessions-in-a-list-outside-the-keychain.md) | Retire unremovable CardsRelay sessions in a list outside the Keychain | storage | Proposed | |
+| [0099](0099-sign-out-of-cardsrelay-through-its-own-throwing-call.md) | Sign out of CardsRelay through its own throwing call | payments | Proposed | |
+| [0101](0101-redeem-ctx-link-gift-cards-in-a-restricted-in-app-web-view.md) | Redeem CTX link gift cards in a restricted in-app web view, with the system browser as the fallback | ui | Proposed | |
+| [0109](0109-decide-merchant-and-provider-visibility-from-one-set-of-offered-providers.md) | Decide merchant and provider visibility from one set of offered providers | payments | Proposed | |
+| [0110](0110-turn-the-live-merchant-details-into-one-pure-cardsrelay-offer.md) | Turn the live merchant details into one pure CardsRelay offer | payments | Proposed | |
+| [0111](0111-gate-cardsrelays-pay-on-a-load-state-of-its-own-and-re-read-it-on-every-appearance.md) | Gate CardsRelay's Pay on a load state of its own and re-read it on every appearance | payments | Proposed | |
+| [0112](0112-compute-one-cardsrelay-price-half-a-cent-up-and-use-it-everywhere.md) | Compute one CardsRelay price half a cent up and use it everywhere | payments | Proposed | |
+| [0113](0113-run-a-cardsrelay-purchase-in-its-own-object.md) | Run a CardsRelay purchase in its own object | payments | Proposed | |
+| [0114](0114-save-cardsrelay-orders-in-their-own-table.md) | Save CardsRelay orders in their own table | storage | Proposed | |
+| [0115](0115-write-the-payments-txid-to-the-order-before-broadcasting.md) | Write the payment's txid to the order before broadcasting | payments | Proposed | |
+| [0116](0116-report-a-definite-refusal-after-still-processing-as-itself.md) | Report a definite refusal after a still-processing answer as itself | payments | Proposed | |
+| [0117](0117-keep-what-cardsrelay-answered-in-its-own-table-keyed-by-the-payment-txid.md) | Keep what CardsRelay answered in its own table keyed by the payment's txid | payments | Proposed | |
+| [0118](0118-check-the-order-in-its-own-object-that-writes-to-the-store-the-screen-reads.md) | Check the order in its own object that writes to the store the screen reads | payments | Proposed | |
+| [0119](0119-derive-the-refund-label-from-the-stored-read-through-its-own-provider.md) | Derive the refund label from the stored read through its own history provider | payments | Proposed | |
+| [0120](0120-encode-itf-code-39-ean-13-and-upc-a-in-the-app.md) | Encode ITF, Code 39, EAN-13 and UPC-A in the app | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

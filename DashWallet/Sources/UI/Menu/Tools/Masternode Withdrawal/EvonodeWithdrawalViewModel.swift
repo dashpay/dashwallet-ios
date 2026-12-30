@@ -21,6 +21,64 @@ import Foundation
 import SwiftDashSDK
 import UIKit
 
+// MARK: - OwnerWithdrawalRefusal
+
+/// Plain wording for the SDK's refusals of an owner-key withdrawal whose payout
+/// it cannot stand behind. All of them happen before anything is sent. The SDK
+/// has no typed code for them, so they are told apart by their message.
+enum OwnerWithdrawalRefusal {
+    enum Reason: String {
+        /// Platform would pay another script than the one on record.
+        case payoutDiffers
+        /// There is no script to compare, or Platform has no usable payout key.
+        case payoutUnverifiable
+    }
+
+    /// One exportable line for a withdrawal that did not succeed: whether it may
+    /// have been sent, the refusal's reason when it is one, and the error's
+    /// type, never its text.
+    static func log(_ error: Error, screen: String, role: String) {
+        let outcome = PlatformRefusal.isUnconfirmedOutcome(error) ? "unconfirmed" : "not completed"
+        let refusal = reason(for: error).map { ", refused \($0.rawValue)" } ?? ""
+        DWLogger.log("MASTERNODE :: \(screen) withdrawal \(outcome), role \(role)\(refusal), \(AppLogMessage.errorSummary(error))")
+    }
+
+    /// The exportable line for an attempt that ended before the SDK was asked.
+    static func logNotStarted(_ why: String, screen: String) {
+        DWLogger.log("MASTERNODE :: \(screen) withdrawal not started, \(why)")
+    }
+
+    // TODO(platform-error-codes): the SDK has no typed code for these refusals.
+    /// `nil` when `error` is not one of these refusals.
+    static func reason(for error: Error) -> Reason? {
+        guard PlatformRefusal.textMayNameRefusal(error) else { return nil }
+        let detail = error.localizedDescription
+        if detail.contains("Platform would pay a different script than the registered masternode payout") {
+            return .payoutDiffers
+        }
+        let unverifiable = [
+            "cannot verify an owner withdrawal without a single registered payout script",
+            "Platform has no usable payout key for this masternode",
+        ]
+        return unverifiable.contains(where: detail.contains) ? .payoutUnverifiable : nil
+    }
+
+    static func message(for error: Error) -> String? {
+        switch reason(for: error) {
+        case .payoutDiffers:
+            return String(
+                localized: "Withdrawing with the owner key is blocked: the payout address doesn't match the node's registration. Nothing was sent. If the node has a payout key, use it; otherwise wait for an update.",
+                comment: "Masternodes › Withdraw: error when the withdrawal was refused before sending: the payout address differs from the node's registration.")
+        case .payoutUnverifiable:
+            return String(
+                localized: "Withdrawing with the owner key is blocked: the payout address couldn't be verified. Nothing was sent. Refreshing the node's details may help; otherwise use the payout key if the node has one, or wait for an update.",
+                comment: "Masternodes › Withdraw: error when the withdrawal was refused before anything was sent, because the payout address could not be checked.")
+        case nil:
+            return nil
+        }
+    }
+}
+
 // MARK: - EvonodeWithdrawalViewModel
 
 /// Claim (withdraw) an evonode's Platform credits to the Core chain.
@@ -59,15 +117,18 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
     static let creditsPerDuff: UInt64 = 1000
 
     /// Headroom kept back from a Max withdrawal so the identity can still pay
-    /// the transition fee. A masternode withdrawal is the same
-    /// IdentityCreditWithdrawal an identity Max to Core runs, so it holds back
-    /// the same reserve: the 0.004 DASH Platform minimum plus a small margin.
+    /// the transition fee and the withdrawal can carry the Core fee. A
+    /// masternode withdrawal is the same IdentityCreditWithdrawal an identity
+    /// Max to Core runs, so it holds back the same reserve: the 0.004 DASH
+    /// Platform minimum plus a small margin, plus the Core fee.
     static let feeReserveCredits = IdentityWithdrawViewModel.feeReserveCredits(target: .transparent)
 
-    /// The fee figure shown to the user (the Platform minimum above).
-    static let estimatedFeeCredits = IdentityWithdrawViewModel.minimumFeeCredits(target: .transparent)
+    /// The fee figure shown to the user: the Platform minimum and the Core fee.
+    static let estimatedFeeCredits = IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent)
 
-    /// Platform's minimum withdrawal: 1000 duffs (`system_limits.min_withdrawal_amount`).
+    /// The least the destination may receive: 1000 duffs
+    /// (`system_limits.min_withdrawal_amount`). The protocol's minimum is this
+    /// plus the Core fee, which `submit()` adds on top.
     static let minWithdrawalCredits: UInt64 = 1_000_000
 
     private static let logger = AppLogger(category: "swift-sdk-migration.evonode-withdrawal")
@@ -134,7 +195,8 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
     var destinationErrorMessage: String? {
         let trimmed = destinationText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !destinationIsValid else { return nil }
-        return String(localized: "Not a valid Dash address for this network", comment: "Evonode withdrawal")
+        return String(localized: "Not a valid Dash address for this network",
+            comment: "Masternodes › Withdraw: error under the address field when the text is not a Dash address of the network the wallet uses (mainnet or testnet).")
     }
 
     func resetDestinationToPayoutAddress() {
@@ -161,7 +223,7 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
 
     // MARK: Amount
 
-    /// Maximum claimable after the fee reserve (whole duffs).
+    /// Maximum the destination can receive after the fee reserve (whole duffs).
     var maxWithdrawableCredits: UInt64 {
         guard claimableCredits > Self.feeReserveCredits else { return 0 }
         let net = claimableCredits - Self.feeReserveCredits
@@ -202,8 +264,9 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
 
     var amountDuffs: UInt64 { parsedDashAmount.plainDashAmount }
 
-    /// What gets submitted: whole duffs × 1000 — always a multiple of 1000
-    /// credits, as Platform requires for a withdrawal.
+    /// What the destination receives: whole duffs × 1000 — always a multiple
+    /// of 1000 credits, as Platform requires for a withdrawal. `submit()`
+    /// withdraws it plus the Core fee, also a multiple of 1000.
     var amountCredits: UInt64 {
         if let maxAmountCredits { return maxAmountCredits }
         return amountDuffs * Self.creditsPerDuff
@@ -221,13 +284,15 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
         if maxWithdrawableCredits == 0 {
             return String(
                 localized: "The claimable balance is too small to cover the Platform withdrawal fee.",
-                comment: "Evonode withdrawal")
+                comment: "Masternodes › Withdraw: error under the amount when the evonode's withdrawable balance is smaller than the Platform withdrawal fee.")
         }
         if credits > maxWithdrawableCredits {
-            return String(localized: "You can withdraw up to \(maxWithdrawableDashFormatted) DASH — the rest stays to cover the Platform fee. Tap Max to use it.", comment: "Evonode withdrawal")
+            return String(localized: "You can withdraw up to \(maxWithdrawableDashFormatted) DASH — the rest stays to cover the Platform fee. Tap Max to use it.",
+                comment: "Masternodes › Withdraw: error under the amount. %@ = the largest amount, a Dash number without the currency. Max = the button's title.")
         }
         if credits < Self.minWithdrawalCredits {
-            return String(localized: "The minimum withdrawal is \((Self.minWithdrawalCredits / Self.creditsPerDuff).formattedDashAmountWithoutCurrencySymbol) DASH.", comment: "Evonode withdrawal")
+            return String(localized: "The minimum withdrawal is \((Self.minWithdrawalCredits / Self.creditsPerDuff).formattedDashAmountWithoutCurrencySymbol) DASH.",
+                comment: "Masternodes › Withdraw: error under the amount when it is too small. %@ = the minimum, a Dash number without the currency (e.g. 0.001).")
         }
         return nil
     }
@@ -299,21 +364,26 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
     var signingKeyLabel: String {
         switch signingKey {
         case .transfer:
-            return String(localized: "Payout address key", comment: "Evonode withdrawal signing key")
+            return String(localized: "Payout address key",
+                comment: "Masternodes › Withdraw › confirmation: value of the Signed with row: the withdrawal is signed with the key of the evonode's payout address.")
         case .owner:
             let ownership = PersistentMasternode.keyOwnershipLabel(
                 inWallet: keys.ownerKeyInWallet,
                 accountType: 9,
                 index: keys.ownerKeyIndex ?? 0)
-            return String(localized: "Owner key (\(ownership))", comment: "Evonode withdrawal signing key")
+            return String(localized: "Owner key (\(ownership))",
+                comment: "Masternodes › Withdraw › confirmation: Signed with value: the evonode's owner key. %@ = where the key is (e.g. in this wallet).")
         case nil:
-            return String(localized: "Not available", comment: "")
+            return String(localized: "Not available",
+                comment: "Tools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase.")
         }
     }
 
     // MARK: Submit
 
-    /// Auth gate, then the claim. Never broadcasts without the user passing
+    /// Auth gate, then the claim of `amountCredits` plus the Core fee
+    /// (`WithdrawalCoreFee`), which Platform takes out of what it withdraws,
+    /// so the destination receives `amountCredits`. Never broadcasts without the user passing
     /// the PIN / biometric prompt. On success `phase` carries the remaining
     /// claimable balance Platform proved after the withdrawal. An ambiguous
     /// outcome (broadcast accepted, result unconfirmed) lands in
@@ -323,7 +393,9 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
         guard canContinue, let signingKey else { return }
         guard let manager = SwiftDashSDKHost.shared.manager,
               let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
-            phase = .failed(String(localized: "Wallet is not ready. Try again in a moment.", comment: "Evonode withdrawal"))
+            OwnerWithdrawalRefusal.logNotStarted("wallet not ready", screen: "wallet")
+            phase = .failed(String(localized: "Wallet is not ready. Try again in a moment.",
+                comment: "Error message when the wallet is still loading and the action cannot start yet (masternode tools, voting keys). The user should retry shortly."))
             return
         }
 
@@ -340,10 +412,13 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
         case .ok:
             break
         case .cancelled:
+            OwnerWithdrawalRefusal.logNotStarted("authentication cancelled", screen: "wallet")
             phase = .idle
             return
         case .failed, .timedOut:
-            phase = .failed(String(localized: "Authentication failed", comment: ""))
+            OwnerWithdrawalRefusal.logNotStarted("authentication \(outcome)", screen: "wallet")
+            phase = .failed(String(localized: "Authentication failed",
+                comment: "Tools › Masternode withdrawal: error when the PIN or biometric check before the withdrawal failed."))
             return
         }
 
@@ -353,18 +428,19 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
             let remaining = try await manager.masternodeWithdraw(
                 walletId: walletId,
                 proTxHash: masternode.proTxHash,
-                amountCredits: credits,
+                amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: credits),
                 signingKey: signingKey,
                 destinationAddress: destination,
                 ownerKeyIndexHint: ownerKeyIndexHint)
             Self.logger.info("🏛️ EVONODE :: withdrawal accepted, remaining \(remaining, privacy: .private) credits")
             phase = .success(remainingCredits: remaining)
-        } catch PlatformWalletError.masternodeWithdrawalUnconfirmed(let detail) {
+        } catch PlatformWalletError.masternodeWithdrawalUnconfirmed(let detail, _) {
             Self.logger.error("🏛️ EVONODE :: withdrawal outcome unconfirmed: \(detail)")
             phase = .submittedUnconfirmed(detail)
         } catch {
             Self.logger.error("🏛️ EVONODE :: withdrawal failed: \(error)")
-            phase = .failed(error.localizedDescription)
+            OwnerWithdrawalRefusal.log(error, screen: "wallet", role: "\(signingKey)")
+            phase = .failed(OwnerWithdrawalRefusal.message(for: error) ?? error.localizedDescription)
         }
     }
 

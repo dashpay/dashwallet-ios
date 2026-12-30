@@ -45,6 +45,77 @@ struct PointOfUseDetailsRequest {
     let searchRadius: Double?
     let searchCenterCoordinate: CLLocationCoordinate2D?
     let filters: PointOfUseListFilters?
+    /// Opened from the Online list, whose row stands for no particular store: no distance to one is shown.
+    var hidesDistance = false
+}
+
+// MARK: - PointOfUseRowModel
+
+/// What one list row shows, worked out by the view model so the row only
+/// draws it.
+struct PointOfUseRowModel: Equatable {
+    enum PaymentMethod: Equatable {
+        case dash
+        case giftCard
+    }
+
+    enum Accessory: Equatable {
+        /// The best discount across the gift card providers ("~4%"), if any,
+        /// and how the merchant is paid.
+        case merchant(savings: String?, paymentMethod: PaymentMethod)
+        /// Which operations the ATM supports.
+        case atm(buy: Bool, sell: Bool)
+        case none
+    }
+
+    let title: String
+    let logoURL: URL?
+    /// Distance for a physical merchant; distance and operator for an ATM.
+    let subtitle: String?
+    let accessory: Accessory
+}
+
+// MARK: - MerchantListSavings
+
+/// The savings label of a merchant row. Savings are basis points (400 = 4%).
+enum MerchantListSavings {
+    /// The row label of a merchant, or nil when it shows none.
+    /// For a merchant listed by a filter, the savings are those of its enabled entries of the filter's providers
+    /// and, when a card type is checked, of that type. A merchant with no such entry, like the «Discount» sort,
+    /// shows its merchant-level discount.
+    static func text(for merchant: ExplorePointOfUse.Merchant) -> String? {
+        var providers = merchant.giftCardProviders
+        if let filterProviders = merchant.filterProviders {
+            providers = providers.filter { $0.isEnabled == true && $0.provider.map(filterProviders.contains) == true }
+        }
+        if let cardTypes = merchant.filterCardTypes {
+            // Each provider's shown entry, then its type: another row of the same provider does not stand in.
+            providers = GiftCardProvider.allCases
+                .filter { merchant.filterProviders?.contains($0) ?? true }
+                .compactMap { merchant.entry(for: $0) }
+                .filter { $0.isEnabled == true && cardTypes.contains($0.denominationsType) }
+        }
+        let basisPoints = basisPoints(providers: providers,
+                                      merchantLevelBasisPoints: merchant.savingsBasisPoints)
+        guard let basisPoints else { return nil }
+        return text(basisPoints: basisPoints)
+    }
+
+    /// The best positive savings among the enabled provider entries, in basis points.
+    /// Without provider entries, the merchant-level discount (legacy) is used.
+    static func basisPoints(providers: [ExplorePointOfUse.Merchant.GiftCardProviderInfo],
+                            merchantLevelBasisPoints: Int) -> Int? {
+        let basisPoints = providers.isEmpty
+            ? merchantLevelBasisPoints
+            : providers.filter { $0.isEnabled == true }.map { $0.savingsPercentage }.max() ?? 0
+        return basisPoints > 0 ? basisPoints : nil
+    }
+
+    /// Converts basis points to a percentage rounded to the nearest whole number (e.g., 400 -> ~4%).
+    static func text(basisPoints: Int) -> String {
+        let discountPercentage = (Double(basisPoints) / 100).rounded()
+        return String(format: String(localized: "~%.0f%%", comment: "Explore › Where to Spend: discount on a merchant row. %.0f = the percentage number; ~ means about; %% is the percent sign."), discountPercentage)
+    }
 }
 
 // MARK: - PointOfUseListViewModel
@@ -143,7 +214,7 @@ final class PointOfUseListViewModel: ObservableObject {
         // would otherwise run unfiltered and could land after the filtered one.
         let appliesDefaults = model.filters(for: segment) == nil
         if appliesDefaults {
-            model.setFilters(.defaults(sortBy: defaultSortBy(for: segment)), for: segment)
+            model.setFilters(defaultFilters(for: segment), for: segment)
         }
 
         // The previous segment's area may have another radius, or be unset.
@@ -178,20 +249,28 @@ final class PointOfUseListViewModel: ObservableObject {
     var searchRadius: Double { model.currentRadius }
 
     var appliedFiltersText: String {
-        model.appliedFiltersLocalizedString ?? String(localized: "Default filters applied", comment: "Explore Dash")
+        model.appliedFiltersLocalizedString ?? String(localized: "Default filters applied",
+            comment: "Explore › Where to Spend and ATMs: text under Filtered by when the user chose no filters.")
     }
 
     /// The filters the filter screen opens with: the current ones, with a sort
     /// this segment offers.
     var filtersForEditing: PointOfUseListFilters {
         let segment = model.currentSegment
-        var filters = model.filters ?? PointOfUseListFilters()
+        var filters = model.filters ?? defaultFilters(for: segment)
 
         if let sortBy = filters.sortBy, segment.sortOptions.contains(sortBy) {
             return filters
         }
         filters.sortBy = defaultSortBy(for: segment)
         return filters
+    }
+
+    /// The filters the current segment starts with and resets to.
+    var defaultFilters: PointOfUseListFilters { defaultFilters(for: model.currentSegment) }
+
+    private func defaultFilters(for segment: PointOfUseListSegment) -> PointOfUseListFilters {
+        .defaults(sortBy: defaultSortBy(for: segment), groups: segment.filterGroups)
     }
 
     /// Applies filters and searches `bounds`, the map area the new radius
@@ -217,13 +296,15 @@ final class PointOfUseListViewModel: ObservableObject {
         switch configuration.kind {
         case .atms:
             guard model.currentSegment.showMap else { return nil }
-            format = String(localized: "%d ATM(s) in %@", comment: "Explore: number of ATMs, then the search radius (a distance, e.g. 20 mi)")
+            format = String(localized: "%d ATM(s) in %@",
+                comment: "Explore › ATMs: count above the list on the map. %d = the number of ATMs, %@ = the search radius (e.g. 20 miles).")
         case .merchants:
             guard model.showMap,
                   model.currentSegment != MerchantsListSegment.all,
                   items.contains(where: { $0.isPhysical })
             else { return nil }
-            format = String(localized: "%d merchant(s) in %@", comment: "Explore: number of merchants, then the search radius (a distance, e.g. 20 mi)")
+            format = String(localized: "%d merchant(s) in %@",
+                comment: "Explore › Where to Spend: count above the list on the map. %d = the number of merchants, %@ = the search radius (e.g. 20 miles).")
         }
 
         return String.localizedStringWithFormat(format, items.count, formattedSearchRadius)
@@ -309,6 +390,47 @@ final class PointOfUseListViewModel: ObservableObject {
         }
     }
 
+    // MARK: Rows
+
+    func rowModel(for pointOfUse: ExplorePointOfUse) -> PointOfUseRowModel {
+        let logoURL = pointOfUse.logoLocation.flatMap(URL.init(string:))
+
+        if let atm = pointOfUse.atm {
+            // ATMs measure from the device, not a panned map center.
+            let distance = location.isAuthorized ? distanceText(to: pointOfUse, from: location.currentLocation) : nil
+            let subtitle = [distance, pointOfUse.source].compactMap { $0 }.joined(separator: " • ")
+            return PointOfUseRowModel(title: pointOfUse.name, logoURL: logoURL,
+                                      subtitle: subtitle.isEmpty ? nil : subtitle,
+                                      accessory: .atm(buy: atm.type != .sell,
+                                                      sell: atm.type == .sell || atm.type == .buySell))
+        }
+
+        guard let merchant = pointOfUse.merchant else {
+            return PointOfUseRowModel(title: pointOfUse.name, logoURL: logoURL, subtitle: nil, accessory: .none)
+        }
+
+        var subtitle: String?
+        // Online is where to buy online: how far a store is plays no part there.
+        if merchant.type != .online && !isOnlineList {
+            // From the panned map center when there is one, else the device.
+            let origin = searchCenterCoordinate.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
+                ?? (location.isAuthorized ? location.currentLocation : nil)
+            subtitle = distanceText(to: pointOfUse, from: origin)
+        }
+
+        let savings = MerchantListSavings.text(for: merchant)
+
+        return PointOfUseRowModel(title: pointOfUse.name, logoURL: logoURL, subtitle: subtitle,
+                                  accessory: .merchant(savings: savings,
+                                                       paymentMethod: merchant.paymentMethod == .giftCard ? .giftCard : .dash))
+    }
+
+    private func distanceText(to pointOfUse: ExplorePointOfUse, from origin: CLLocation?) -> String? {
+        guard let origin, let latitude = pointOfUse.latitude, let longitude = pointOfUse.longitude else { return nil }
+        let distance = CLLocation(latitude: latitude, longitude: longitude).distance(from: origin)
+        return ExploreDash.distanceFormatter.string(from: Measurement(value: floor(distance), unit: UnitLength.meters))
+    }
+
     // MARK: Details
 
     /// `nil` for a Where to Spend row that is not a merchant.
@@ -324,18 +446,25 @@ final class PointOfUseListViewModel: ObservableObject {
         case .merchants:
             guard let merchant = pointOfUse.merchant else { return nil }
 
-            // All lists merchants from anywhere, so their other locations are
-            // not limited to the radius.
-            let searchRadius = model.currentSegment == MerchantsListSegment.all
-                ? Double.greatestFiniteMagnitude
-                : model.filters?.currentRadius
+            // Only Nearby lists within a radius. Online and All list merchants
+            // from anywhere, so their locations are not limited to it.
+            let searchRadius = model.currentSegment == MerchantsListSegment.nearby
+                ? model.filters?.currentRadius
+                : Double.greatestFiniteMagnitude
             return PointOfUseDetailsRequest(
                 pointOfUse: pointOfUse,
                 isShowAllHidden: merchant.type == .online,
                 searchRadius: searchRadius,
-                searchCenterCoordinate: model.searchCenterCoordinate,
-                filters: model.filters)
+                searchCenterCoordinate: isOnlineList ? nil : model.searchCenterCoordinate,
+                filters: model.filters,
+                hidesDistance: isOnlineList)
         }
+    }
+
+    /// Whether the merchants' Online list is shown. A point the user panned to on another list does not apply to it.
+    private var isOnlineList: Bool {
+        guard case .merchants = configuration.kind else { return false }
+        return model.currentSegment == MerchantsListSegment.online
     }
 
     // MARK: Database sync
@@ -344,11 +473,12 @@ final class PointOfUseListViewModel: ObservableObject {
     /// the old schema.
     func refreshSyncBanner() {
         let fileExists = FileManager.default.fileExists(atPath: databaseURL.path)
-        isSyncBannerVisible = !fileExists || ExploreDatabaseConnection.hasOldMerchantIdSchema(at: databaseURL)
+        isSyncBannerVisible = !fileExists || ExploreDatabaseConnection.hasOutdatedSchema(at: databaseURL)
     }
 
     private func databaseDidUpdate() {
-        isSyncBannerVisible = false
+        // From the file on disk: an install that failed announces the update too, to reopen the connection.
+        refreshSyncBanner()
 
         // The database connection is reopened after an update; refetch once
         // it has been.

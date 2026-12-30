@@ -37,7 +37,7 @@ struct TransferAmountView<ViewModel: TransferAmountViewModelProtocol>: View {
             )
 
             VStack(alignment: .leading, spacing: 20) {
-                TopIntro(title: String(localized: "Transfer DASH", comment: "Coinbase"))
+                TopIntro(title: String(localized: "Transfer DASH", comment: "Coinbase › Transfer Dash: screen title, moving Dash between Coinbase and this wallet."))
 
                 DashUIKit.EnterAmountView(
                     value: $viewModel.inputValue,
@@ -58,7 +58,7 @@ struct TransferAmountView<ViewModel: TransferAmountViewModelProtocol>: View {
                 // does not reduce this. An error (e.g. insufficient balance) supersedes it.
                 ReceiveEstimateView(
                     isVisible: !viewModel.inputValue.isEmpty,
-                    title: String(localized: "You will receive", comment: "Coinbase"),
+                    title: String(localized: "You will receive", comment: "Coinbase › Transfer Dash: label above the amount that arrives."),
                     amount: viewModel.receiveAmount,
                     fiat: viewModel.receiveFiat,
                     errorMessage: viewModel.errorMessage,
@@ -109,7 +109,8 @@ struct TransferAmountView<ViewModel: TransferAmountViewModelProtocol>: View {
                 set: { viewModel.setInput($0) }
             ),
             showDecimalSeparator: true,
-            actionButtonText: String(localized: "Transfer", comment: "Coinbase"),
+            actionButtonText: String(localized: "Transfer",
+                comment: "Button, a verb: send the entered amount (Coinbase, Uphold) or confirm a username transfer (Username marketplace)."),
             actionEnabled: viewModel.canContinue,
             inProgress: viewModel.isProcessing,
             actionHandler: { viewModel.transfer() }
@@ -206,7 +207,8 @@ final class MockTransferAmountViewModel: TransferAmountViewModelProtocol {
     TransferAmountView(
         viewModel: MockTransferAmountViewModel(
             canContinue: false,
-            errorMessage: String(localized: "Amount too low", comment: "")
+            errorMessage: String(localized: "Amount too low",
+                comment: "Coinbase › Transfer Dash: error message under the amount when it is below the minimum (sample text of a design preview).")
         )
     )
     .background(Color.dash.primaryBackground)

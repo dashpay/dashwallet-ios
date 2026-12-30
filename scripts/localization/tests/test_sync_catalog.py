@@ -346,6 +346,122 @@ class SyncCatalogTest(unittest.TestCase):
         self.assertEqual([n for n in os.listdir(os.path.dirname(self.catalog))
                           if n.startswith((".Localizable", "Localizable.xcstrings."))], [])
 
+    def test_a_staging_file_the_publish_could_not_remove_is_named_and_kept(self):
+        import io
+        import sync_catalog
+        from unittest import mock
+        cat = catalog_io.read_catalog(self.catalog)
+        cat["strings"]["Leftover key"] = {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "x"}}}}
+        catalog_io.write_catalog(self.catalog, cat)
+        real_remove = os.remove
+        for times in (1, None):  # once, then always
+            with self.subTest(times=times):
+                refused = []
+
+                def remove(name):
+                    if name.endswith(".sync") and (times is None or len(refused) < times):
+                        refused.append(name)
+                        raise PermissionError(13, "Permission denied", name)
+                    return real_remove(name)
+                err = io.StringIO()
+                with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(os, "remove", remove), \
+                        mock.patch("sys.stderr", err):
+                    self.assertEqual(sync_catalog.main(), 1)
+                staging = refused[0]
+                self.assertTrue(os.path.exists(staging))
+                self.assertEqual(err.getvalue(), "error: Catalog sync failed: %s, staged for %s, could not be removed "
+                                                 "([Errno 13] Permission denied): delete %s, then build again\n"
+                                 % (staging, self.catalog, staging))
+                real_remove(staging)
+                catalog_io.write_catalog(self.catalog, cat)  # the next subtest syncs again
+
+    def test_a_moved_aside_file_that_is_gone_is_never_called_left_as_it_is(self):
+        import io
+        import sync_catalog
+        from unittest import mock
+        cat = catalog_io.read_catalog(self.catalog)
+        cat["strings"]["Leftover key"] = {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "x"}}}}
+        catalog_io.write_catalog(self.catalog, cat)
+        real_rename, asides = os.rename, []
+
+        def rename(src, dst):
+            real_rename(src, dst)
+            if dst.endswith(".aside"):
+                asides.append(dst)
+                os.remove(dst)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(os, "rename", rename), \
+                mock.patch("sys.stderr", err):
+            self.assertEqual(sync_catalog.main(), 1)
+        self.assertFalse(os.path.exists(self.catalog))
+        self.assertNotIn("left as it is", err.getvalue())
+        self.assertIn("%s is missing, and %s, the file it was moved to while it was published, is gone: restore %s, "
+                      "then build again" % (self.catalog, asides[0], self.catalog), err.getvalue())
+
+    def test_a_staging_file_named_beside_another_file_is_kept(self):
+        import io
+        import sync_catalog
+        from unittest import mock
+        cat = catalog_io.read_catalog(self.catalog)
+        cat["strings"]["Leftover key"] = {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "x"}}}}
+        catalog_io.write_catalog(self.catalog, cat)
+        real_remove, refused = os.remove, []
+
+        def remove(name):
+            if name.endswith(".aside") or name.endswith(".sync") and not refused:
+                if name.endswith(".sync"):
+                    refused.append(name)
+                raise PermissionError(13, "Permission denied", name)
+            return real_remove(name)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(os, "remove", remove), \
+                mock.patch("sys.stderr", err):
+            self.assertEqual(sync_catalog.main(), 1)
+        self.assertTrue(os.path.exists(refused[0]))
+        self.assertIn("delete %s, then build again" % refused[0], err.getvalue())
+
+    def test_a_staging_file_that_cannot_be_removed_keeps_the_copy_error(self):
+        import io
+        import sync_catalog
+        from unittest import mock
+        cat = catalog_io.read_catalog(self.catalog)
+        cat["strings"]["Leftover key"] = {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "x"}}}}
+        catalog_io.write_catalog(self.catalog, cat)
+        real_copyfile, real_remove = shutil.copyfile, os.remove
+
+        def full_disk(src, dst, **kw):
+            if dst.endswith(".sync"):
+                raise OSError(28, "No space left on device")
+            return real_copyfile(src, dst, **kw)
+
+        def remove(name):
+            if name.endswith(".sync"):
+                raise PermissionError(13, "Permission denied", name)
+            return real_remove(name)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(os, "remove", remove), \
+                mock.patch.object(sync_catalog.shutil, "copyfile", full_disk), mock.patch("sys.stderr", err):
+            self.assertEqual(sync_catalog.main(), 1)
+        self.assertIn("No space left on device", err.getvalue())
+
+    def test_a_folder_without_hard_links_is_not_called_a_saved_edit(self):
+        import io
+        import sync_catalog
+        from unittest import mock
+        cat = catalog_io.read_catalog(self.catalog)
+        cat["strings"]["Leftover key"] = {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "x"}}}}
+        catalog_io.write_catalog(self.catalog, cat)
+
+        def link(src, dst, **kw):
+            raise OSError(45, "Operation not supported", src, None, dst)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(os, "link", link), \
+                mock.patch("sys.stderr", err):
+            self.assertEqual(sync_catalog.main(), 1)
+        self.assertIn("cannot hold a hard link", err.getvalue())
+        self.assertNotIn("edit saved", err.getvalue())
+        self.assertNotIn("build again", err.getvalue())
+
     def test_a_sync_with_no_change_of_its_own_leaves_a_saved_edit_and_syncs_again(self):
         self.assertEqual(self.run_sync().returncode, 0)
         os.remove(os.path.join(self.root, "obj", ".catalog-sync-stamp"))

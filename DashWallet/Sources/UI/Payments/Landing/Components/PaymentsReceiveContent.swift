@@ -208,7 +208,8 @@ struct PaymentsReceiveContent: View {
                 } label: {
                     DashUIKit.MenuItem(
                         leadingIcon: .custom(DashIcon.Menu.importPrivateKey.rawValue, bundle: .dashUIKit),
-                        title: String(localized: "Import private key", comment: "Payments"),
+                        title: String(localized: "Import private key",
+                            comment: "Payments › Receive: menu row that opens the screen to import (sweep) the funds of a private key, for example from a paper wallet."),
                         accessory: .none
                     )
                     .modifier(MenuViewModifier())
@@ -242,9 +243,10 @@ struct PaymentsReceiveContent: View {
                         // (never on Quick Receive).
                         if let username = viewModel.shownUsername {
                             copyRow(
-                                label: String(localized: "Username", comment: ""),
+                                label: String(localized: "Username", comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."),
                                 value: username,
-                                copyLabel: String(localized: "Copy username", comment: "Receive, Identity option"),
+                                copyLabel: String(localized: "Copy username",
+                                    comment: "Payments › Receive: VoiceOver label of the button that copies the user's DashPay username."),
                                 action: onCopyUsername)
                         }
 
@@ -256,7 +258,7 @@ struct PaymentsReceiveContent: View {
                         HStack(spacing: 12) {
                             if let address = viewModel.currentAddress {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(String(localized: "Your DASH address", comment: "Payments"))
+                                    Text(String(localized: "Your DASH address", comment: "Payments › Receive: label above the wallet's Dash address that others can pay to."))
                                         .dashFont(.footnote)
                                         .foregroundStyle(Color.dash.secondaryText)
 
@@ -282,12 +284,14 @@ struct PaymentsReceiveContent: View {
                                 .onTapGesture { onCopyAddress() }
                                 .accessibilityElement(children: .combine)
                                 .accessibilityAddTraits(.isButton)
-                                .accessibilityHint(Text(String(localized: "Copy", comment: "")))
+                                .accessibilityHint(Text(String(localized: "Copy",
+                                    comment: "Receive: VoiceOver hint on the receive address: tapping it copies the address. A verb.")))
                             } else {
                                 // Same full-width, leading slot the address takes,
                                 // so the copy button stays on the trailing edge
                                 // instead of the pair centring in the row.
-                                Text(String(localized: "No address available", comment: "Payments"))
+                                Text(String(localized: "No address available",
+                                    comment: "Payments › Receive: text shown in place of the address when the wallet has no address to show yet."))
                                     .font(.footnote)
                                     .foregroundColor(Color.dash.secondaryText)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -319,7 +323,7 @@ struct PaymentsReceiveContent: View {
                 // the button looking live.
                 HStack(spacing: 20) {
                     DashUIKit.DashButton(
-                        text: String(localized: "Share address", comment: "Payments"),
+                        text: String(localized: "Share address", comment: "Payments › Receive: button that opens the share sheet to send the wallet's address to someone."),
                         isEnabled: hasAddress,
                         size: .medium,
                         style: .tintedGray,
@@ -327,7 +331,7 @@ struct PaymentsReceiveContent: View {
                     )
 
                     DashUIKit.DashButton(
-                        text: String(localized: "Specify amount", comment: "Payments"),
+                        text: String(localized: "Specify amount", comment: "Payments › Receive: button that opens the screen to request a specific amount, a verb."),
                         isEnabled: viewModel.canSpecifyAmount,
                         size: .medium,
                         style: .tintedGray,
@@ -354,17 +358,18 @@ struct PaymentsReceiveContent: View {
 
                 VStack(spacing: 12) {
                     copyRow(
-                        label: String(localized: "Username", comment: ""),
+                        label: String(localized: "Username", comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."),
                         value: viewModel.shownUsername,
-                        copyLabel: String(localized: "Copy username", comment: "Receive, Identity option"),
+                        copyLabel: String(localized: "Copy username", comment: "Payments › Receive: VoiceOver label of the button that copies the user's DashPay username."),
                         action: onCopyUsername)
 
                     // One line, cut in the middle like an address: both ends
                     // are what a person compares.
                     copyRow(
-                        label: String(localized: "Identity ID", comment: ""),
+                        label: String(localized: "Identity ID",
+                            comment: "Payments › Receive › Identity: row label of the identity's ID, the long code that identifies the user's Dash identity."),
                         value: viewModel.receiveIdentity?.identityIdBase58,
-                        copyLabel: String(localized: "Copy Identity ID", comment: "Receive, Identity option"),
+                        copyLabel: String(localized: "Copy Identity ID", comment: "Payments › Receive › Identity: VoiceOver label of the button that copies the identity's ID."),
                         action: onCopyAddress)
                 }
             }
@@ -375,7 +380,8 @@ struct PaymentsReceiveContent: View {
 
             HStack(spacing: 20) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Share ID", comment: "Receive, Identity option"),
+                    text: String(localized: "Share ID",
+                        comment: "Payments › Receive › Identity: button that opens the share sheet to send the identity's ID to someone. Keep it short."),
                     isEnabled: hasAddress,
                     size: .medium,
                     style: .tintedGray,
@@ -383,7 +389,7 @@ struct PaymentsReceiveContent: View {
                 )
 
                 DashUIKit.DashButton(
-                    text: String(localized: "Specify amount", comment: "Payments"),
+                    text: String(localized: "Specify amount", comment: "Payments › Receive: button that opens the screen to request a specific amount, a verb."),
                     isEnabled: viewModel.canSpecifyAmount,
                     size: .medium,
                     style: .tintedGray,
@@ -397,10 +403,10 @@ struct PaymentsReceiveContent: View {
             DashUIKit.SystemMessageView(
                 title: String(localized:
                     "Most exchanges and many wallets can send only to Core addresses",
-                    comment: "Receive, Identity option warning"),
+                    comment: "Payments › Receive › Identity: title of the warning box; Core addresses are the wallet's regular Dash addresses."),
                 subtitle: String(localized:
                     "Funds sent to your identity pay for Dash apps and usernames.",
-                    comment: "Receive, Identity option warning"),
+                    comment: "Payments › Receive › Identity: text of the warning box under 'Most exchanges and many wallets can send only to Core addresses'."),
                 icon: DashIcon.SystemMessage.warningTriangle.source,
                 backgroundColor: Color.dash.yellowAlpha10
             )
@@ -432,7 +438,7 @@ struct PaymentsReceiveContent: View {
             .onTapGesture(perform: action)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
-            .accessibilityHint(Text(String(localized: "Copy", comment: "")))
+            .accessibilityHint(Text(String(localized: "Copy", comment: "Receive: VoiceOver hint on a value row (an address or a key): tapping it copies the value. A verb.")))
 
             DashUIKit.DashButton(
                 leadingIcon: .custom(DashIcon.Icons.copyOutline.rawValue, bundle: .dashUIKit),
@@ -479,11 +485,13 @@ struct PaymentsReceiveContent: View {
                     .background(Color.dash.white)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else if viewModel.network == .platform && !viewModel.platformIsReady {
-                placeholder(String(localized: "Platform sync starting…", comment: ""))
+                placeholder(String(localized: "Platform sync starting…",
+                    comment: "Payments › Receive: text shown in place of the QR code while the Dash Platform part of the wallet is still starting."))
             } else if viewModel.network == .shielded {
                 placeholder(shieldedPlaceholderMessage)
             } else {
-                placeholder(String(localized: "No address available", comment: ""))
+                placeholder(String(localized: "No address available",
+                    comment: "Payments › Receive: text shown in place of the QR code when the wallet has no address to show yet."))
             }
 
             if viewModel.network == .shielded && viewModel.isShowingShieldedFallback {
@@ -501,9 +509,11 @@ struct PaymentsReceiveContent: View {
     private var shieldedPlaceholderMessage: String {
         switch viewModel.shieldedReceiveState {
         case .ready(.unavailable):
-            return String(localized: "No address available", comment: "")
+            return String(localized: "No address available",
+                comment: "Payments › Receive: text shown in place of the QR code when the wallet has no address to show yet.")
         case .idle, .ready(.notReady), .ready(.fresh), .ready(.fallback):
-            return String(localized: "Shielded wallet starting…", comment: "")
+            return String(localized: "Shielded wallet starting…",
+                comment: "Payments › Receive: text shown in place of the QR code while the private (shielded) part of the wallet is still starting.")
         }
     }
 
@@ -544,20 +554,21 @@ private struct ReceiveReceiptCard: View {
     var body: some View {
         VStack(spacing: 16) {
             PaymentSuccessHeader(
-                title: String(localized: "Received", comment: "Receive success title"),
+                title: String(localized: "Received", comment: "Payments › Receive › Payment received: title of the success screen, an adjective: the payment was received."),
                 amountDuffs: Int64(clamping: receipt.amountDuffs),
                 fiatText: CurrencyExchanger.shared.fiatAmountString(
                     for: receipt.amountDuffs.dashAmount))
 
             VStack(spacing: 8) {
-                row(String(localized: "Balance", comment: "Receive receipt rail"),
+                row(String(localized: "Balance",
+                    comment: "Receive › payment received: row title; the value names the balance the payment arrived in (e.g. Core, Platform or Shielded). A noun."),
                     receipt.rail.balanceName)
-                row(String(localized: "Status", comment: "Receive receipt status"),
+                row(String(localized: "Status", comment: "Payments › Receive › Payment received: row label of the received payment's status (e.g. confirmed), a noun."),
                     receipt.statusTitle)
-                row(String(localized: "Time", comment: "Receive receipt time"),
+                row(String(localized: "Time", comment: "Payments › Receive › Payment received: row label of the time the payment arrived, a noun."),
                     receipt.receivedAt.formatted(date: .omitted, time: .shortened))
                 if let memo = receipt.memo, !memo.isEmpty {
-                    row(String(localized: "Memo", comment: "Receive receipt memo"), memo)
+                    row(String(localized: "Memo", comment: "Payments › Receive › Payment received: row label of the note the sender attached to the payment."), memo)
                 }
             }
             .padding(14)
@@ -567,7 +578,7 @@ private struct ReceiveReceiptCard: View {
                 Button {
                     onViewTransaction(transactionId)
                 } label: {
-                    Text(String(localized: "View transaction", comment: "Receive receipt action"))
+                    Text(String(localized: "View transaction", comment: "Payments › Receive › Payment received: button that opens the details of the received transaction."))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.blue)
                 }
@@ -579,9 +590,10 @@ private struct ReceiveReceiptCard: View {
             ButtonsGroup(
                 orientation: .horizontal,
                 size: .large,
-                positiveButtonText: String(localized: "Done", comment: "Receive receipt action"),
+                positiveButtonText: String(localized: "Done", comment: "Payments › Receive › Payment received: button that closes the screen, a verb."),
                 positiveButtonAction: onDone,
-                negativeButtonText: String(localized: "Receive another", comment: "Receive receipt action"),
+                negativeButtonText: String(localized: "Receive another",
+                    comment: "Payments › Receive › Payment received: button that shows the receive screen again to receive one more payment."),
                 negativeButtonAction: onReceiveAnother)
                 .padding(.bottom, 16)
         }
@@ -619,7 +631,7 @@ struct ReceiveWatchingIndicator: View {
             // at that size.
             SwiftUI.ProgressView()
                 .controlSize(.small)
-            Text(String(localized: "Watching for a payment…", comment: "Receive screen activity"))
+            Text(String(localized: "Watching for a payment…", comment: "Payments › Receive: status text next to a spinner while the screen waits for an incoming payment."))
                 .dashFont(.caption1)
                 .foregroundColor(.dash.secondaryText)
         }
@@ -628,27 +640,33 @@ struct ReceiveWatchingIndicator: View {
     }
 }
 
-/// Lays its children out in equal widths. Its ideal width is the widest
-/// child's times their count, so `ViewThatFits` only picks it when every
-/// child gets at least its whole title.
-private struct EvenOptionRow: Layout {
+/// Lays its children out in equal widths, `spacing` apart. Its ideal width is
+/// the widest child's times their count plus the gaps, so `ViewThatFits` only
+/// picks it when every child gets at least its whole title.
+struct EvenOptionRow: Layout {
+    var spacing: CGFloat = 0
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
         let widest = ideal.map(\.width).max() ?? 0
-        let width = proposal.width.map { max($0, widest * CGFloat(subviews.count)) }
-            ?? widest * CGFloat(subviews.count)
+        let needed = widest * CGFloat(subviews.count) + gaps(subviews.count)
+        let width = proposal.width.map { max($0, needed) } ?? needed
         return CGSize(width: width, height: ideal.map(\.height).max() ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard !subviews.isEmpty else { return }
-        let width = bounds.width / CGFloat(subviews.count)
+        let width = (bounds.width - gaps(subviews.count)) / CGFloat(subviews.count)
         for (index, subview) in subviews.enumerated() {
             subview.place(
-                at: CGPoint(x: bounds.minX + width * CGFloat(index), y: bounds.midY),
+                at: CGPoint(x: bounds.minX + (width + spacing) * CGFloat(index), y: bounds.midY),
                 anchor: .leading,
                 proposal: ProposedViewSize(width: width, height: bounds.height))
         }
+    }
+
+    private func gaps(_ count: Int) -> CGFloat {
+        spacing * CGFloat(max(count - 1, 0))
     }
 }
 

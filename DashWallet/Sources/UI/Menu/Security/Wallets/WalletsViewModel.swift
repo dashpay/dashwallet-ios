@@ -200,7 +200,7 @@ final class WalletsViewModel: ObservableObject {
                 targetName: targetName,
                 previousId: previousId,
                 message: error.localizedDescription))
-            DWLogger.log("🔁 WALLETOP [\(opID)] switch FAILED after \(ms)ms: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🔁 WALLETOP [\(opID, privacy: .public)] switch FAILED after \(ms)ms: \(error)")
             throw error
         }
         if thenFinish {
@@ -230,7 +230,8 @@ final class WalletsViewModel: ObservableObject {
             return try Mnemonic.generate(wordCount: length.wordCount)
         } catch {
             Self.logger.error("mnemonic generation failed: \(error)")
-            errorMessage = String(localized: "Could not generate a recovery phrase.", comment: "Wallets")
+            errorMessage = String(localized: "Could not generate a recovery phrase.",
+                comment: "Wallets › Add Wallet › New Wallet: error message when a new recovery phrase could not be generated.")
             return nil
         }
     }
@@ -296,7 +297,7 @@ final class WalletsViewModel: ObservableObject {
             // blocking overlay with no owner.
             state.finish()
             let ms = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
-            DWLogger.log("🔁 WALLETOP [\(opID)] add FAILED after \(ms)ms: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🔁 WALLETOP [\(opID, privacy: .public)] add FAILED after \(ms)ms: \(error)")
             errorMessage = error.localizedDescription
             return nil
         }
@@ -352,7 +353,7 @@ final class WalletsViewModel: ObservableObject {
         guard let context = SwiftDashSDKHost.shared.modelContainer?.mainContext,
               let persisted = Self.fetchPersistentWallet(walletId: walletId, in: context) else {
             Self.logger.error("rename: no PersistentWallet row for target")
-            errorMessage = String(localized: "Could not rename this wallet.", comment: "Wallets")
+            errorMessage = String(localized: "Could not rename this wallet.", comment: "Wallets › Rename Wallet: error message when the new name could not be saved.")
             return
         }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -426,7 +427,8 @@ final class WalletsViewModel: ObservableObject {
             // a wallet to switch to. The screen refuses this case up front
             // (`beginRemove`); this bail is defense in depth.
             Self.logger.error("removeWallet: refusing to remove the only wallet on this network")
-            errorMessage = String(localized: "Cannot remove the last wallet here.", comment: "Wallets")
+            errorMessage = String(localized: "Cannot remove the last wallet here.",
+                comment: "Wallets: error message when the user tries to remove the only wallet of the current network.")
             return
         }
 
@@ -481,7 +483,7 @@ final class WalletsViewModel: ObservableObject {
             // this screen, so only the overlay window can still surface the
             // failure. The wiper leaves wallet state retryable by design.
             state.fail(.failedWalletRemoval(message: error.localizedDescription))
-            DWLogger.log("🔁 WALLETOP [\(opID)] remove FAILED after \(ms)ms: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🔁 WALLETOP [\(opID, privacy: .public)] remove FAILED after \(ms)ms: \(error)")
             reload()
             return
         }
@@ -539,7 +541,8 @@ final class WalletsViewModel: ObservableObject {
     }
 
     nonisolated static func fallbackName(for walletId: Data) -> String {
-        String(localized: "Wallet \(shortId(walletId))…", comment: "Wallets — placeholder name with short id")
+        String(localized: "Wallet \(shortId(walletId))…",
+            comment: "Menu › Wallets: name shown for a wallet that has no name. %@ = the first characters of the wallet's ID in hex (e.g. 3fa2b1c0).")
     }
 
     /// First-4-bytes hex label of a walletId — display fallbacks and log

@@ -27,13 +27,17 @@ protocol HomeViewControllerDelegate: AnyObject {
     /// Opens the payments landing on the Receive tab with `network`
     /// preselected in its Core/Platform/Shielded toggle.
     func showReceiveLanding(network: ChainNetwork)
-    /// Opens the balance-row send sheet (Send ↔ Internal) pinned to
-    /// `network` as the source.
+    /// Opens Send on its Address step with `network`'s balance pinned as
+    /// the source (`ExternalSendHostController.addressHost`).
     func showSendLanding(network: ChainNetwork)
 }
 
 class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
     private var cancellableBag = Set<AnyCancellable>()
+    /// Waiting for the screen to clear; see `presentReclassifyTransactionWhenPossible`.
+    private var isWaitingToPresentReclassify = false
+    /// The one-time sheet is up or on its way: never a second one.
+    private var hasPresentedReclassify = false
     var model: DWHomeProtocol!
     var viewModel: HomeViewModel!
     private var homeView: HomeView!
@@ -61,10 +65,6 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         set { }
     }
     
-    deinit {
-        print("☠️ \(String(describing: self))")
-    }
-
     override func loadView() {
         let frame = UIScreen.main.bounds
         homeView = HomeView(frame: frame, delegate: self, viewModel: viewModel)
@@ -233,11 +233,37 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         homeView.model = model
     }
 
-    private func showReclassifyTransaction(with transaction: Transaction?) {
-        let vc = TxReclassifyTransactionsInfoViewController.controller()
+    /// Shows the one-time reclassify sheet once nothing else is on screen.
+    /// A new transaction usually lands while another sheet is up (the
+    /// "Received" confirmation, Send, a details sheet); presenting then fails
+    /// silently, and the sheet would be lost because it only shows once. So
+    /// it waits, re-checking every second, and counts as shown only when it
+    /// actually appears (in `present`'s completion).
+    ///
+    /// The transaction is read from the view model on every try, so a wallet
+    /// wipe or switch while it waits drops the old wallet's transaction, and
+    /// a sheet already shown is not offered again.
+    private func presentReclassifyTransactionWhenPossible() {
+        guard !hasPresentedReclassify, let transaction = viewModel.reclassifyCandidate else {
+            isWaitingToPresentReclassify = false
+            return
+        }
+        let somethingIsPresented = presentedViewController != nil
+            || view.window?.rootViewController?.presentedViewController != nil
+        guard view.window != nil, !somethingIsPresented else {
+            isWaitingToPresentReclassify = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.presentReclassifyTransactionWhenPossible()
+            }
+            return
+        }
+        isWaitingToPresentReclassify = false
+        hasPresentedReclassify = true
+        let vc = TxReclassifyTransactionsInfoViewController(transaction: transaction)
         vc.delegate = self
-        vc.transaction = transaction
-        self.present(vc, animated: true, completion: nil)
+        present(vc, animated: true) { [weak self] in
+            self?.viewModel.reclassifyTransactionShown(isShown: true)
+        }
     }
 
     private func presentTransactionDetails(_ transaction: Transaction) {
@@ -308,9 +334,10 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
             .removeDuplicates()
             .filter { $0 != nil }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] tx in
-                self?.showReclassifyTransaction(with: tx)
-                self?.viewModel.reclassifyTransactionShown(isShown: true)
+            .sink { [weak self] _ in
+                // A try already waiting picks the transaction up itself.
+                guard let self, !self.isWaitingToPresentReclassify else { return }
+                self.presentReclassifyTransactionWhenPossible()
             }
             .store(in: &cancellableBag)
     }
@@ -321,25 +348,31 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         let message: String
         
         if coinjoin {
-            let position = diffSeconds > 0 ? String(localized: "ahead", comment: "TimeSkew") : String(localized: "behind", comment: "TimeSkew")
-            message = String(localized: "Your device time is \(position) by \(abs(diffSeconds)) seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin.", comment: "TimeSkew")
+            let position = diffSeconds > 0 ? String(localized: "ahead",
+                comment: "Home › device time warning: the word inserted into 'Your device time is … by … seconds': the clock is ahead of network time. Adverb.")
+                : String(localized: "behind",
+                    comment: "Home › device time warning: the word inserted into 'Your device time is … by … seconds': the clock is behind network time. Adverb.")
+            message = String(localized: "Your device time is \(position) by \(abs(diffSeconds)) seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin.",
+                comment: "Home: warning when the device clock is off. %@ = 'ahead' or 'behind' (translated apart), %lld = seconds. 'Set time automatically' is an iOS setting.")
         } else {
-            message = String(localized: "Your device time is off by \(abs(diffSeconds / 60)) minutes. You probably cannot send or receive Dash due to this problem.\n\nYou should check and if necessary correct your date, time and timezone settings.", comment: "TimeSkew")
+            message = String(localized: "Your device time is off by \(abs(diffSeconds / 60)) minutes. You probably cannot send or receive Dash due to this problem.\n\nYou should check and if necessary correct your date, time and timezone settings.",
+                comment: "Home: warning dialog message when the device clock is off. %lld = the number of minutes.")
         }
         
         showModalDialog(
             style: .warning,
             icon: .system("exclamationmark.triangle"),
-            heading: String(localized: "Check date & time settings", comment: "TimeSkew"),
+            heading: String(localized: "Check date & time settings",
+                comment: "Home: warning dialog title when the device clock differs from network time; asks the user to check the iOS date and time settings."),
             textBlock1: message,
-            positiveButtonText: String(localized: "Settings", comment: ""),
+            positiveButtonText: String(localized: "Settings", comment: "Home › Check date and time settings dialog: button that opens the iOS Settings app. A noun, the iOS app."),
             positiveButtonAction: hasSettings ? {
                 self.viewModel.showTimeSkewAlertDialog = false
                 if let url = settingsURL {
                     UIApplication.shared.open(url)
                 }
             } : nil,
-            negativeButtonText: String(localized: "Dismiss", comment: ""),
+            negativeButtonText: String(localized: "Dismiss", comment: "Home › Check date and time settings dialog: button, a verb: close the dialog."),
             negativeButtonAction: {
                 self.viewModel.showTimeSkewAlertDialog = false
             }
@@ -351,10 +384,17 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         showModalDialog(
             style: .regular,
             icon: .system("arrow.down.circle"),
-            heading: String(localized: "Move your mixed coins", comment: "CoinJoin"),
-            textBlock1: String(localized: "You have \(amount) in CoinJoin mixed coins. CoinJoin is no longer supported — move them to your spendable balance.", comment: "CoinJoin"),
-            positiveButtonText: String(localized: "Move funds", comment: "CoinJoin"),
-            positiveButtonAction: {
+            heading: String(localized: "Move your mixed coins",
+                comment: "Home: title of the dialog and sheet asking the user to move coins out of CoinJoin, which is no longer supported. Mixed coins = coins mixed for privacy."),
+            textBlock1: String(localized: "You have \(amount) in CoinJoin mixed coins. CoinJoin is no longer supported — move them to your spendable balance.",
+                comment: "Home › Move your mixed coins dialog: message. CoinJoin = a coin mixing feature, keep as is. %@ = a Dash amount (e.g. 1.25 DASH)."),
+            textBlock2: viewModel.coinJoinMoveText,
+            // Without a quote that can move anything there is nothing to confirm.
+            positiveButtonText: viewModel.canMoveCoinJoin
+                ? String(localized: "Move funds",
+                    comment: "CoinJoin funds alert: button, a verb: move the CoinJoin mixed coins to the spendable balance.")
+                    : String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
+            positiveButtonAction: !viewModel.canMoveCoinJoin ? { self.viewModel.showCoinJoinSweepDialog = false } : {
                 DWLogger.log("HomeViewController: sweep invoked from Home popup")
                 self.viewModel.showCoinJoinSweepDialog = false
                 Task { @MainActor in
@@ -379,14 +419,15 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
                     self.showModalDialog(
                         style: .error,
                         icon: .system("exclamationmark.triangle"),
-                        heading: String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
+                        heading: String(localized: "Move CoinJoin Funds",
+                            comment: "Home › CoinJoin funds: title of the error dialog when moving the CoinJoin mixed coins to the spendable balance failed."),
                         textBlock1: errorMessage,
-                        positiveButtonText: String(localized: "OK", comment: ""),
+                        positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                         positiveButtonAction: nil
                     )
                 }
             },
-            negativeButtonText: String(localized: "Later", comment: "CoinJoin"),
+            negativeButtonText: String(localized: "Later", comment: "Move your mixed coins (dialog and sheet): button, an adverb: close it now and decide later."),
             negativeButtonAction: {
                 // Persisted: stops the per-launch re-prompt until new mixed
                 // coins arrive; the Tools/Settings row stays available.
@@ -586,21 +627,12 @@ extension HomeViewController: ShortcutsActionDelegate {
     }
 }
 
-// MARK: - DWQRScanModelDelegate
+// MARK: - Scanner
 
 extension HomeViewController {
     /// The Home scanner (the Scan shortcut, `dashwallet://scanqr`) also reads
     /// DashConnect codes, and opens the Connections screen with them: the
     /// same place a tapped DashConnect link goes, but as a scan.
-    ///
-    /// The scan delegate is `DWBasePayViewController`; only Home answers this
-    /// optional half, so the lock screen and the Send scanners keep treating
-    /// these codes as not-a-payment.
-    @objc(qrScanModel:didScanDashConnectURI:)
-    func qrScanModel(_ viewModel: DWQRScanModel, didScanDashConnectURI uri: String) {
-        dismiss(animated: true) { [weak self] in
-            (self?.tabBarController as? MainTabbarController)?.openDashConnect(uri, scanned: true)
-        }
-    }
+    override var readsDashConnectCodes: Bool { true }
 }
 

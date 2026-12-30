@@ -69,21 +69,44 @@ struct ConnectionsScreen: View {
                             // creating one.
                             DashUIKit.NavigationBarElement.plus.button(
                                 action: viewModel.needsUsername ? startCreatingUsername : showScanner)
-                                .accessibilityLabel(Text(String(localized: "Connect an app", comment: "DashConnect")))
+                                .accessibilityLabel(Text(String(localized: "Connect an app",
+                                    comment: "DashConnect › Connections screen: VoiceOver label of the + button that starts connecting a new app.")))
                         }
                     }
                 )
 
-                content
+                ZStack {
+                    VStack(alignment: .leading, spacing: 0) {
+                        content
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                    let showsResolvingOverlay = viewModel.isResolvingRequest
+                        || (!viewModel.isPresentationReady && viewModel.pendingRequest != nil)
+                    if showsResolvingOverlay, !viewModel.isDisconnecting, !viewModel.isWaitingForUsername {
+                        Color.black.opacity(0.08)
+                            .ignoresSafeArea(edges: .bottom)
+
+                        // The app declares its own `ProgressView: UIView`, which shadows
+                        // SwiftUI's in any file importing both.
+                        SwiftUI.ProgressView(String(localized: "Checking connection request…",
+                            comment: "DashConnect › Connections screen: text next to a spinner while the wallet reads a new sign-in request from an app."))
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .background(Color.primaryBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                }
             }
 
-            if viewModel.isProcessingStateTransition || viewModel.isDisconnecting {
+            if viewModel.isDisconnecting || viewModel.isWaitingForUsername {
                 Color.black.opacity(0.08)
                     .ignoresSafeArea()
 
                 // The app declares its own `ProgressView: UIView`, which shadows
                 // SwiftUI's in any file importing both.
-                SwiftUI.ProgressView(String(localized: "Completing DashConnect request…", comment: "DashConnect"))
+                SwiftUI.ProgressView(String(localized: "Completing DashConnect request…",
+                    comment: "DashConnect › Connections screen: text next to a spinner while the wallet disconnects an app or finishes a request. DashConnect is a feature name."))
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
                     .background(Color.primaryBackground)
@@ -99,7 +122,7 @@ struct ConnectionsScreen: View {
             return Alert(
                 title: Text(message.title),
                 message: Text(message.text),
-                dismissButton: .default(Text(String(localized: "OK", comment: ""))) {
+                dismissButton: .default(Text(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."))) {
                     viewModel.message = nil
                 }
             )
@@ -118,11 +141,6 @@ struct ConnectionsScreen: View {
                     onOpen: { viewModel.openPendingReturn() },
                     onStay: { viewModel.stayInWallet() })
                     .approveSheetPresentation()
-            }
-        }
-        .sheet(isPresented: isTokenPurchaseSheetPresented) {
-            if let purchase = viewModel.pendingTokenPurchase {
-                tokenPurchaseSheet(for: purchase)
             }
         }
         .sheet(item: shownConnectionBinding, onDismiss: {
@@ -183,7 +201,7 @@ struct ConnectionsScreen: View {
                 kind: .noUsername(onCreateUsername: onCreateUsername == nil ? nil : startCreatingUsername))
         } else if !viewModel.hasConnectionsOrHistory {
             title
-            ConnectionsEmptyState(kind: .noApps(onScanQR: showScanner, onMockScan: mockScan))
+            ConnectionsEmptyState(kind: .noApps(onScanQR: showScanner))
         } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
@@ -201,7 +219,8 @@ struct ConnectionsScreen: View {
     }
 
     private var title: some View {
-        TopIntro(title: String(localized: "Connections", comment: "DashConnect"))
+        TopIntro(title: String(localized: "Connections",
+            comment: "More › Tools: menu row and screen title of DashConnect, the list of apps the user signed in to with this wallet. A plural noun."))
             .padding(.horizontal, viewModel.hasConnectionsOrHistory && !viewModel.featureUnavailable ? 0 : 20)
             .padding(.top, 10)
     }
@@ -234,17 +253,21 @@ struct ConnectionsScreen: View {
 
     private static func emptyTabText(_ tab: ConnectionsTab) -> String {
         switch tab {
-        case .active: return String(localized: "No active connections", comment: "DashConnect: an empty tab")
-        case .disconnected: return String(localized: "No disconnected connections", comment: "DashConnect: an empty tab")
-        case .expired: return String(localized: "No expired connections", comment: "DashConnect: an empty tab")
+        case .active: return String(localized: "No active connections", comment: "DashConnect › Connections screen: text of the Active tab when it has no connections.")
+        case .disconnected: return String(localized: "No disconnected connections",
+            comment: "DashConnect › Connections screen: text of the Disconnected tab when it has no connections.")
+        case .expired: return String(localized: "No expired connections", comment: "DashConnect › Connections screen: text of the Expired tab when it has no connections.")
         }
     }
 
     private static func tabName(_ tab: ConnectionsTab) -> String {
         switch tab {
-        case .active: return String(localized: "Active", comment: "DashConnect connection status")
-        case .disconnected: return String(localized: "Disconnected", comment: "DashConnect connection status")
-        case .expired: return String(localized: "Expired", comment: "DashConnect connection status")
+        case .active: return String(localized: "Active",
+            comment: "DashConnect › Connections screen: status of an app connection that is on, and the name of the tab that lists such connections. An adjective.")
+        case .disconnected: return String(localized: "Disconnected",
+            comment: "DashConnect › Connections screen: name of the tab that lists the connections the user ended. An adjective.")
+        case .expired: return String(localized: "Expired",
+            comment: "DashConnect › Connections screen: status of a connection whose time ran out, and the name of the tab that lists such connections. An adjective.")
         }
     }
 
@@ -299,7 +322,7 @@ struct ConnectionsScreen: View {
         ApproveConnectionSheet(
             request: request,
             isLoading: viewModel.isApproving,
-            errorText: viewModel.approveError,
+            errorText: ConnectionsViewModel.sheetNote(anotherRequest: viewModel.anotherRequestNote, own: viewModel.approveError),
             onApprove: { viewModel.approvePendingRequest() },
             onRetry: { viewModel.retryPendingRequest() },
             onDeny: { viewModel.denyPendingRequest(asksToReturn: true) }
@@ -309,22 +332,11 @@ struct ConnectionsScreen: View {
         .approveSheetPresentation(isTall: false)
     }
 
-    private func tokenPurchaseSheet(for purchase: DashConnectTokenPurchaseRequest) -> some View {
-        ApproveTokenPurchaseSheet(
-            request: purchase,
-            isLoading: viewModel.isApprovingPurchase,
-            errorText: viewModel.purchaseApproveError,
-            onApprove: { viewModel.approvePendingTokenPurchase() },
-            onDeny: { viewModel.denyPendingTokenPurchase() }
-        )
-        .approveSheetPresentation()
-    }
-
     // MARK: - Presentation bindings
 
     private var isApproveSheetPresented: Binding<Bool> {
         Binding(
-            get: { viewModel.pendingRequest != nil || viewModel.pendingReturn != nil },
+            get: { viewModel.isPresentationReady && (viewModel.pendingRequest != nil || viewModel.pendingReturn != nil) },
             set: { isPresented in
                 guard !isPresented else { return }
                 if viewModel.pendingRequest == nil {
@@ -339,17 +351,6 @@ struct ConnectionsScreen: View {
         )
     }
 
-    private var isTokenPurchaseSheetPresented: Binding<Bool> {
-        Binding(
-            get: { viewModel.pendingTokenPurchase != nil },
-            set: { isPresented in
-                if !isPresented && !viewModel.isApprovingPurchase {
-                    viewModel.denyPendingTokenPurchase()
-                }
-            }
-        )
-    }
-
     private var shownConnectionBinding: Binding<ConnectionSheetItem?> {
         Binding(
             get: { viewModel.shownConnection },
@@ -359,7 +360,7 @@ struct ConnectionsScreen: View {
 
     private var messageBinding: Binding<ConnectionsScreenMessage?> {
         Binding(
-            get: { viewModel.message },
+            get: { viewModel.isPresentationReady ? viewModel.message : nil },
             set: { viewModel.message = $0 }
         )
     }
@@ -370,22 +371,10 @@ struct ConnectionsScreen: View {
         // Not while something signs or an approval is up: the scanner would
         // cover it.
         guard viewModel.mayScan() else { return }
-        let scanner = GenericQRScannerController()
-
-        scanner.onQRCodeScanned = { value in
-            vc?.dismiss(animated: true) {
-                viewModel.onQRScanned(value)
-            }
+        let scanner = QRScannerController.addressScanner(expectsDashAddress: false) { value in
+            viewModel.onQRScanned(value)
         }
-        scanner.onCancel = {
-            vc?.dismiss(animated: true)
-        }
-
         vc?.present(scanner, animated: true)
-    }
-
-    private func mockScan() {
-        viewModel.onQRScanned(MockDashConnectDataSource.sampleLoginQRCode)
     }
 }
 

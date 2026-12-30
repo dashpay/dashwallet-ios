@@ -145,6 +145,29 @@ final class ShieldedActivityOwnRecipientTests: XCTestCase {
         XCTAssertEqual(result.filter { $0.isExternalDestination }.count, 1)
     }
 
+    // MARK: - Shield from an identity
+
+    /// Identity credits shielded to one of the wallet's own addresses, fresh
+    /// ones included, are an internal transfer, as a Shielded → Shielded send.
+    func testShieldFromIdentityToAnOwnAddressIsOwnFunds() throws {
+        let recipient = Self.randomRecipient()
+        try insert(id: 1, kind: ShieldedActivityItem.Kind.shieldFromIdentity.rawValue, account: 2, counterparty: recipient)
+        var asked: [(UInt32, Data)] = []
+
+        let item = try XCTUnwrap(items { account, raw in asked.append((account, raw)); return true }.first)
+
+        XCTAssertFalse(item.isExternalDestination)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertEqual(asked.first?.0, 2)
+        XCTAssertEqual(asked.first?.1, recipient)
+    }
+
+    func testShieldFromIdentityToSomeoneElseIsExternal() throws {
+        try insert(id: 1, kind: ShieldedActivityItem.Kind.shieldFromIdentity.rawValue, counterparty: Self.randomRecipient())
+        let item = try XCTUnwrap(items { _, _ in false }.first)
+        XCTAssertTrue(item.isExternalDestination)
+    }
+
     // MARK: - Answers kept across fetches
 
     @MainActor

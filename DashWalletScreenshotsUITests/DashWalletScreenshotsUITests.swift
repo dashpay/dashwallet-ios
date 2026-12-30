@@ -48,7 +48,7 @@ class DashWalletScreenshotsUITests: XCTestCase {
             waitAndTap(app.buttons["tabbar_home_button"])
             waitAndTap(app.cells["shortcut_secure_wallet"])
             waitAndTap(app.buttons["show_recovery_button"])
-            waitAndTap(app.otherElements["seedphrase_checkbox"])
+            waitAndTap(app.buttons["seedphrase_checkbox"])
             waitAndTap(app.buttons["seedphrase_continue_button"])
             sleep(1)
             // Seed Phrase Backup
@@ -56,7 +56,9 @@ class DashWalletScreenshotsUITests: XCTestCase {
 
             waitAndTap(app.navigationBars.buttons.element(boundBy: 0))
             waitAndTap(app.navigationBars.buttons.element(boundBy: 0))
-            waitAndTap(app.navigationBars.buttons.element(boundBy: 0))
+            // Backup Info closes with the DashUIKit bar's Close circle, not a
+            // system bar item.
+            waitAndTap(app.buttons["navigationbar-close"])
 
             waitAndTap(app.buttons["tabbar_payments_button"])
             waitAndTap(app.buttons["send_pasteboard_button"])

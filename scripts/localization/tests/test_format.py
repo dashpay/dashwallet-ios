@@ -10,8 +10,10 @@ and `foundation_format.py --self-test` (exit 0 / 2; FORMATTER_FORCE_ROUTE forces
 Fixtures: fixtures/format/<locale>.lproj for en, uk, zh-Hant-TW, de.
 """
 import os
+import plistlib
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -25,6 +27,7 @@ import foundation_format as formatter  # noqa: E402
 COUNTS = (0, 1, 2, 5, 21, 101)
 PARCELS = "%d parcels"
 VISITED = "Visited %1$d of %2$#@places@ today"
+LINE_ENDS = "\u2028\u2029\u0085"  # str.splitlines() ends a line at each; JSON leaves them unescaped
 SENTINEL = "\u27c2format-crash"
 EN_ENV = {"LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8"}
 
@@ -55,6 +58,20 @@ class CountedPhraseTests(unittest.TestCase):
     def test_one_form_locale_uses_other_for_all_counts(self):
         for n in COUNTS:
             self.assertEqual(fmt("zh-Hant-TW", PARCELS, [n]), "%d 個包裹" % n)
+
+    def test_a_result_ends_only_at_a_newline(self):
+        for ch in LINE_ENDS:
+            with self.subTest(repr(ch)), tempfile.TemporaryDirectory() as root:
+                text = "Zeile%szwei" % ch
+                os.makedirs(os.path.join(root, "de.lproj"))
+                with open(os.path.join(root, "de.lproj", "Localizable.strings"), "wb") as f:
+                    f.write(('"plain" = "%s";\n' % text).encode("utf-16"))
+                with open(os.path.join(root, "de.lproj", "Localizable.stringsdict"), "wb") as f:
+                    plistlib.dump({"counted": {"NSStringLocalizedFormatKey": "%#@n@", "n": {
+                        "NSStringFormatSpecTypeKey": "NSStringPluralRuleType", "NSStringFormatValueTypeKey": "d",
+                        "other": "%d " + text}}}, f)
+                out = formatter.format_texts(root, [("de", "plain", []), ("de", "counted", [2]), ("de", "plain", [])])
+                self.assertEqual([r["text"] for r in out], [text, "2 " + text, text])
 
     def test_text_around_the_counted_variable(self):
         self.assertEqual(fmt("en", VISITED, [3, 1]), "Visited 3 of 1 place today")

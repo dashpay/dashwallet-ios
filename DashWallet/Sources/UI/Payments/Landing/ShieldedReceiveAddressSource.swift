@@ -80,9 +80,10 @@ struct SDKShieldedReceiveAddressSource: ShieldedReceiveAddressSource {
         }
     }
 
-    /// DIP-0018 display form: HRP `dash`/`tdash`, payload = 0x10 type byte +
-    /// the 43 raw Orchard address bytes. `nil` when the bytes can't be encoded.
+    /// DIP-0018 display form (`Bech32m.shieldedDisplayAddress`): HRP
+    /// `dash`/`tdash`, payload = 0x10 type byte + the 43 raw Orchard address
+    /// bytes. `nil` when the bytes are not a 43-byte address.
     static func encode(raw: Data, mainnet: Bool) -> String? {
-        Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: mainnet), data: Data([0x10]) + raw)
+        Bech32m.shieldedDisplayAddress(raw43: raw, mainnet: mainnet)
     }
 }

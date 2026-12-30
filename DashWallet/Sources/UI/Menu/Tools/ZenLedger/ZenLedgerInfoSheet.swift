@@ -18,6 +18,8 @@
 import SwiftUI
 import DashUIKit
 
+private let logger = AppLogger(category: "zen-ledger-info-sheet")
+
 struct ZenLedgerInfoSheet: View {
     @ObservedObject private var viewModel = ZenLedgerViewModel()
     @State private var showAlert: Bool = false
@@ -41,13 +43,15 @@ struct ZenLedgerInfoSheet: View {
 
                 // Text content
                 VStack(alignment: .center, spacing: 6) {
-                    Text(String(localized: "Simplify your crypto taxes", comment: "ZenLedger"))
+                    Text(String(localized: "Simplify your crypto taxes",
+                        comment: "Tools: subtitle of the ZenLedger menu row and title of the ZenLedger info sheet. ZenLedger is a crypto tax service."))
                         .font(.system(size: 28, weight: .bold))
                         .foregroundColor(Color.dash.primaryText)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text(String(localized: "Connect your crypto wallets to the ZenLedger platform. Learn more and get started with your Dash Wallet transactions.", comment: "ZenLedger"))
+                    Text(String(localized: "Connect your crypto wallets to the ZenLedger platform. Learn more and get started with your Dash Wallet transactions.",
+                        comment: "Tools › ZenLedger info sheet: description. ZenLedger is a crypto tax service, keep as is."))
                         .font(.system(size: 15))
                         .foregroundColor(Color.dash.secondaryText)
                         .multilineTextAlignment(.center)
@@ -75,7 +79,8 @@ struct ZenLedgerInfoSheet: View {
             // Button
             VStack(spacing: 0) {
                 DashButton(
-                    text: String(localized: "Export all transactions", comment: "ZenLedger"),
+                    text: String(localized: "Export all transactions",
+                        comment: "Tools › ZenLedger info sheet: button, a verb phrase: send the whole transaction history to ZenLedger, a tax service."),
                     style: .filledBlue,
                     size: .large,
                     stretch: true,
@@ -96,22 +101,28 @@ struct ZenLedgerInfoSheet: View {
     private func resolveAlert() -> Alert {
         if errorAlert {
             Alert(
-                title: Text(String(localized: "Error", comment: "")),
-                message: Text(String(localized: "There was an error when exporting your transaction history to ZenLedger", comment: "ZenLedger")),
-                dismissButton: .cancel(Text(String(localized: "Close", comment: "ZenLedger"))) {
+                title: Text(String(localized: "Error",
+                    comment: "Title of an error alert. Noun.")),
+                message: Text(String(localized: "There was an error when exporting your transaction history to ZenLedger",
+                    comment: "Menu › Tools › ZenLedger: alert message when sending the transaction history to ZenLedger failed. ZenLedger is a product name, do not translate.")),
+                dismissButton: .cancel(Text(String(localized: "Close", comment: "Tools › ZenLedger: button that closes the error alert."))) {
                     errorAlert = false
                 }
             )
         } else if !viewModel.isSynced {
             Alert(
-                title: Text(String(localized: "The chain is syncing…", comment: "ZenLedger")),
-                message: Text(String(localized: "Wait until the chain is fully synced, so we can review your transaction history.", comment: "ZenLedger")),
-                dismissButton: .cancel(Text(String(localized: "Close", comment: "ZenLedger")))
+                title: Text(String(localized: "The chain is syncing…",
+                    comment: "Menu › Tools › ZenLedger: alert title when the wallet has not finished syncing with the Dash network.")),
+                message: Text(String(localized: "Wait until the chain is fully synced, so we can review your transaction history.",
+                    comment: "Menu › Tools › ZenLedger: alert message when the wallet has not finished syncing; the export needs the full transaction history.")),
+                dismissButton: .cancel(Text(String(localized: "Close", comment: "Tools › ZenLedger: button that closes the alert saying the chain is still syncing.")))
             )
         } else {
             Alert(
-                title: Text(String(localized: "Allow sending all transactions from Dash Wallet to Zenledger?", comment: "ZenLedger")),
-                primaryButton: .default(Text(String(localized: "Allow", comment: "ZenLedger"))) {
+                title: Text(String(localized: "Allow sending all transactions from Dash Wallet to Zenledger?",
+                    comment: "Menu › Tools › ZenLedger: alert asking to send the transaction history to ZenLedger, a tax service. Keep the product names.")),
+                primaryButton: .default(Text(String(localized: "Allow",
+                    comment: "Menu › Tools › ZenLedger: alert button, a verb: allow sending the transaction history to ZenLedger."))) {
                     export()
                 },
                 secondaryButton: .cancel()
@@ -129,7 +140,7 @@ struct ZenLedgerInfoSheet: View {
                     presentationMode.wrappedValue.dismiss()
                 }
             } catch {
-                DWLogger.log("ZenLedger error: \(error)")
+                logger.error("ZenLedger error: \(error)")
                 errorAlert = true
                 showAlert = true
             }

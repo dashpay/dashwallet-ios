@@ -28,7 +28,8 @@ struct HomeUsernameRow: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(String(localized: "My profile, \(username)", comment: "Home — persistent username row accessibility label")))
+        .accessibilityLabel(Text(String(localized: "My profile, \(username)",
+            comment: "Home › username row: VoiceOver label of the button that opens the user's DashPay profile. %@ = the user's username.")))
     }
 }
 

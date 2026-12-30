@@ -26,10 +26,6 @@ extension UITableView {
         register(T.self, forCellReuseIdentifier: T.reuseIdentifier)
     }
 
-    func dequeueReusableCell<T: UITableViewCell>(type: T.Type, for indexPath: IndexPath) -> T {
-        dequeueReusableCell(withIdentifier: T.reuseIdentifier, for: indexPath) as! T
-    }
-
     func registerNibForHeaderFooterView<T: UITableViewHeaderFooterView>(for type: T.Type) {
         register(UINib(nibName: T.reuseIdentifier, bundle: nil), forHeaderFooterViewReuseIdentifier: T.reuseIdentifier)
     }

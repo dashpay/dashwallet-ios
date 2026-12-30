@@ -15,22 +15,6 @@ struct Amount: Codable {
 }
 
 extension Amount {
-    var formattedFiatAmount: String {
-        assert(currency != kDashCurrency)
-
-        guard let decimal = amount.decimal() else {
-            return "—"
-        }
-
-        let numberFormatter = NumberFormatter.fiatFormatter(currencyCode: currency)
-
-        guard let string = numberFormatter.string(from: decimal as NSNumber) else {
-            return "—"
-        }
-
-        return string
-    }
-
     var formattedDashAmount: String {
         assert(currency == kDashCurrency)
 

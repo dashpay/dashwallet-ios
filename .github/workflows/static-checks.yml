@@ -1,0 +1,65 @@
+name: "Static checks"
+
+# The cheap, secret-free checks that used to be the first job of unit-tests.yml:
+# every test file is in the target, no old Swift lookup, translator comments,
+# identity top-ups announced. They live in their own workflow because the
+# unit-tests concurrency group replaces a pending develop run, and these checks
+# compare each push only with its previous commit, so a replaced run would leave
+# that commit unchecked. Here every develop commit keeps its own run.
+#
+# No `paths` filter: a path-filtered check is absent on a PR it does not match.
+on:
+  pull_request:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Pull request runs share a group per branch, so a new push cancels the old run.
+# A develop push or a dispatch gets its own group per commit, so each develop
+# commit keeps its own result.
+concurrency:
+  group: static-checks-${{ github.ref }}${{ github.event_name != 'pull_request' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  membership:
+    name: Every test file is in the target
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python3 scripts/ci/check_test_target_membership.py
+      # Swift looks texts up with String(localized:) since the String Catalog move;
+      # NSLocalizedString stays only in Objective-C.
+      - run: python3 scripts/ci/test_check_no_old_swift_lookup.py
+      - run: python3 scripts/ci/check_no_old_swift_lookup.py
+      # Every text in use reaches Translators with a comment that explains it
+      # (scripts/localization/TRANSLATION_SYNC.md §11). Only findings the base's
+      # Catalog lacks fail: a pull request's base branch, a push's previous commit.
+      - run: python3 scripts/ci/test_check_translator_comments.py
+      - name: Check translator comments
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BASE_REF" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_REF"
+          elif [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]]; then
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+          else
+            echo "no base commit to compare with (a manual run): nothing to check"
+            exit 0
+          fi
+          python3 scripts/ci/check_translator_comments.py --check --base FETCH_HEAD
+      - run: python3 scripts/test_convert_strings_to_utf8.py
+      # Every identity top-up is announced as the wallet's own (ADR-0034), so
+      # Receive raises no Receipt for it.
+      - run: python3 scripts/ci/test_check_identity_top_up_announced.py
+      - run: python3 scripts/ci/check_identity_top_up_announced.py

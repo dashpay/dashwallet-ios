@@ -21,11 +21,11 @@ extension PointOfUseListFilters.SortBy {
     var filterLocalizedString: String {
         switch self {
         case .distance:
-            return String(localized: "Sorted by distance", comment: "Explore Dash/Filters")
+            return String(localized: "Sorted by distance", comment: "Explore › Where to Spend: applied filter shown under Filtered by, the list is sorted by distance.")
         case .name:
-            return String(localized: "Sorted by name", comment: "Explore Dash/Filters")
+            return String(localized: "Sorted by name", comment: "Explore › Where to Spend: applied filter shown under Filtered by, the list is sorted by name.")
         case .discount:
-            return String(localized: "Sorted by discount", comment: "Explore Dash/Filters")
+            return String(localized: "Sorted by discount", comment: "Explore › Where to Spend: applied filter shown under Filtered by, the list is sorted by gift card discount.")
         }
     }
 }
@@ -34,23 +34,44 @@ extension PointOfUseListFilters.SortBy {
 
 struct PointOfUseListFilters: Equatable {
     
-    enum SpendingOptions {
+    enum SpendingOptions: Hashable {
         case dash
         case ctx
         #if PIGGYCARDS_ENABLED
         case piggyCards
         #endif
+        case cardsRelay
 
         var filterLocalizedString: String {
             switch self {
             case .dash:
-                return String(localized: "Pay with Dash", comment: "Explore Dash/Filters")
+                return String(localized: "Pay with Dash", comment: "Explore › Where to Spend: applied filter shown under Filtered by, merchants that accept Dash directly.")
             case .ctx:
-                return String(localized: "CTX gift card", comment: "Explore Dash/Filters")
+                return String(localized: "CTX gift card",
+                    comment: "Explore › Where to Spend: applied filter shown under Filtered by, merchants paid with CTX gift cards. CTX is a provider name.")
             #if PIGGYCARDS_ENABLED
             case .piggyCards:
-                return String(localized: "PiggyCards gift card", comment: "Explore Dash/Filters")
+                return String(localized: "PiggyCards gift card",
+                    comment: "Explore › Where to Spend: applied filter shown under Filtered by, merchants paid with PiggyCards gift cards, a provider name.")
             #endif
+            case .cardsRelay:
+                return String(localized: "CardsRelay gift card", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
+            }
+        }
+
+        /// The gift card provider this option stands for; nil for «Pay with Dash».
+        var giftCardProvider: GiftCardProvider? {
+            switch self {
+            case .dash:
+                return nil
+            case .ctx:
+                return .ctx
+            #if PIGGYCARDS_ENABLED
+            case .piggyCards:
+                return .piggyCards
+            #endif
+            case .cardsRelay:
+                return .cardsRelay
             }
         }
     }
@@ -85,17 +106,17 @@ struct PointOfUseListFilters: Equatable {
         var displayText: String {
             if Locale.usesMetricMeasurementSystem {
                 switch self {
-                case .one: return String(localized: "2 km", comment: "Explore Dash: Filters")
-                case .five: return String(localized: "8 km", comment: "Explore Dash: Filters")
-                case .twenty: return String(localized: "32 km", comment: "Explore Dash: Filters")
-                case .fifty: return String(localized: "80 km", comment: "Explore Dash: Filters")
+                case .one: return String(localized: "2 km", comment: "Explore › Where to Spend › Filters: radius option, a distance in kilometres. Translate the unit only.")
+                case .five: return String(localized: "8 km", comment: "Explore › Where to Spend › Filters: radius option, a distance in kilometres. Translate the unit only.")
+                case .twenty: return String(localized: "32 km", comment: "Explore › Where to Spend › Filters: radius option, a distance in kilometres. Translate the unit only.")
+                case .fifty: return String(localized: "80 km", comment: "Explore › Where to Spend › Filters: radius option, a distance in kilometres. Translate the unit only.")
                 }
             } else {
                 switch self {
-                case .one: return String(localized: "1 mile", comment: "Explore Dash: Filters")
-                case .five: return String(localized: "5 miles", comment: "Explore Dash: Filters")
-                case .twenty: return String(localized: "20 miles", comment: "Explore Dash: Filters")
-                case .fifty: return String(localized: "50 miles", comment: "Explore Dash: Filters")
+                case .one: return String(localized: "1 mile", comment: "Explore › Where to Spend › Filters: radius option, a distance in miles. Translate the unit only.")
+                case .five: return String(localized: "5 miles", comment: "Explore › Where to Spend › Filters: radius option, a distance in miles. Translate the unit only.")
+                case .twenty: return String(localized: "20 miles", comment: "Explore › Where to Spend › Filters: radius option, a distance in miles. Translate the unit only.")
+                case .fifty: return String(localized: "50 miles", comment: "Explore › Where to Spend › Filters: radius option, a distance in miles. Translate the unit only.")
                 }
             }
         }
@@ -137,7 +158,7 @@ struct PointOfUseListFilters: Equatable {
         }
 
         if let value = merchantPaymentTypes {
-            string += value.map { $0.filterLocalizedString }
+            string += OfferedGiftCardProviders.current().offeredPaymentTypes(value).map { $0.filterLocalizedString }
         }
 
         if let value = territory {
@@ -149,6 +170,36 @@ struct PointOfUseListFilters: Equatable {
         }
 
         return string.isEmpty ? nil : string.joined(separator: ", ")
+    }
+}
+
+// MARK: Provider options
+
+extension OfferedGiftCardProviders {
+    /// The filter's provider options: the providers offered to this wallet user (build, network and region), in
+    /// display order. A provider not offered has no option at all, so the filter holds no state the wallet user
+    /// cannot see (ADR-0109, owner 2026-12-19).
+    var filterProviderOptions: [PointOfUseListFilters.SpendingOptions] {
+        var options: [PointOfUseListFilters.SpendingOptions] = [.ctx]
+        #if PIGGYCARDS_ENABLED
+        if contains(.piggyCards) {
+            options.append(.piggyCards)
+        }
+        #endif
+        if contains(.cardsRelay) {
+            options.append(.cardsRelay)
+        }
+        return options
+    }
+
+    /// An applied filter's spending options as they read now: a provider no longer offered (PiggyCards after a
+    /// region restriction was found) is dropped, and a filter left with no option at all reads as «Pay with Dash»,
+    /// as unchecking the last option does (AC-02). The merchant query, the filter screen and the list's summary all
+    /// read the filter through this.
+    func offeredPaymentTypes(_ types: [PointOfUseListFilters.SpendingOptions]) -> [PointOfUseListFilters.SpendingOptions] {
+        let options = filterProviderOptions
+        let kept = types.filter { $0 == .dash || options.contains($0) }
+        return kept.isEmpty && !types.isEmpty ? [.dash] : kept
     }
 }
 

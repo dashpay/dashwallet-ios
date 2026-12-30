@@ -23,8 +23,10 @@ public final class SendCoinsService: NSObject {
     private let sendToAddress: AddressSend
 
     /// A send to a plain address. `sessionAuthSufficient` is `WalletSendService`'s flag:
-    /// `false` asks for the PIN or biometrics even when the app was just unlocked.
-    typealias AddressSend = (_ address: String, _ amount: UInt64, _ sessionAuthSufficient: Bool) async throws -> Data
+    /// `false` asks for the PIN or biometrics even when the app was just unlocked. `lastCheck` runs between that
+    /// prompt and the broadcast.
+    typealias AddressSend = (_ address: String, _ amount: UInt64, _ sessionAuthSufficient: Bool,
+                             _ lastCheck: WalletSendService.LastSendCheck?) async throws -> Data
 
     /// - Parameters:
     ///   - makeBIP70Service: builds the service `payWithDashUrl` pays through.
@@ -36,14 +38,14 @@ public final class SendCoinsService: NSObject {
         BIP70PaymentService.makeForCurrentWallet(requiresHTTPS: false)
     }, sendToAddress: AddressSend? = nil) {
         self.makeBIP70Service = makeBIP70Service
-        self.sendToAddress = sendToAddress ?? { address, amount, sessionAuthSufficient in
+        self.sendToAddress = sendToAddress ?? { address, amount, sessionAuthSufficient, lastCheck in
             try await WalletSendService.shared.sendCarryingUnknownOutcome(
-                address: address, amount: amount, sessionAuthSufficient: sessionAuthSufficient)
+                address: address, amount: amount, sessionAuthSufficient: sessionAuthSufficient, lastCheck: lastCheck)
         }
         super.init()
     }
 
-    /// Pays a gift card order that names a plain address and an amount (PiggyCards). The send
+    /// Pays a gift card order that names a plain address and an amount (PiggyCards, CardsRelay). The send
     /// is asked with `sessionAuthSufficient: false`, so `WalletSendService` prompts for the
     /// PIN or biometrics even when the app was just unlocked.
     ///
@@ -52,22 +54,25 @@ public final class SendCoinsService: NSObject {
     /// transaction it just handed to the network. Every other failure is thrown as
     /// `WalletSendService.send` throws it.
     ///
+    /// - Parameter lastCheck: runs between the PIN and the broadcast (`WalletSendService.finish`).
     /// - Returns: the wire-order txid of the broadcast transaction
     ///   (`Transaction.txHashData` convention).
-    func payGiftCardOrder(address: String, amount: UInt64) async throws -> Data {
+    func payGiftCardOrder(address: String, amount: UInt64,
+                          lastCheck: WalletSendService.LastSendCheck?) async throws -> Data {
         do {
-            return try await sendToAddress(address, amount, false)
+            return try await sendToAddress(address, amount, false, lastCheck)
         } catch let unknown as WalletSendService.BroadcastOutcomeUnknown {
             throw Self.paymentStatusUnknown(from: unknown)
         }
     }
 
     /// The gift card error for a payment whose broadcast outcome is unknown. The reason is the
-    /// SDK's diagnostic when the send error carries one; it is logged, never shown.
+    /// SDK's diagnostic when the send error carries one, otherwise the error's summary; it is
+    /// logged, never shown.
     static func paymentStatusUnknown(from unknown: WalletSendService.BroadcastOutcomeUnknown) -> DashSpendError {
         let reason = unknown.underlying.userInfo[WalletSendService.diagnosticKey] as? String
         return .paymentStatusUnknown(
-            txIdWire: unknown.txidWire, reason: reason ?? unknown.underlying.localizedDescription)
+            txIdWire: unknown.txidWire, reason: reason ?? AppLogMessage.errorSummary(unknown.underlying))
     }
 
     /// Submits a DashDEX (SwapKit) deposit. Memo-less routes remain a plain send to the
@@ -122,18 +127,29 @@ public final class SendCoinsService: NSObject {
     ///   acknowledged, so the verdict decides nothing the buyer is standing by for.
     func payWithDashUrl(url paymentUrlString: String, awaitAcceptance: Bool = true,
                         validate: @escaping (Confirmation) async throws -> Void) async throws -> Data {
-        guard let uri = BIP70URI(paymentUrlString), let requestURL = uri.r else {
-            throw DashSpendError.paymentProcessingError(String(localized: "Invalid payment request", comment: "DashSpend"))
+        // The link's terms are judged as every reader judges them (`BIP70URI.amountSource`): one that leaves what it
+        // asks open, a malformed or contradictory required amount among them, is refused like any invalid link. The
+        // invoice is paid as fetched, so a malformed optional amount is left to it. No app asked for this payment,
+        // so none is called back: a checkout that requires an app callback cannot be met here, and an optional one
+        // is ignored. Another currency's request is not Dash's to pay.
+        guard let uri = BIP70URI(paymentUrlString), uri.scheme == "dash", !uri.hasUnsupportedRequirement,
+              !uri.requiredFields.contains("sender"), uri.amountSource != nil,
+              let requestURL = uri.fetchableRequestURL else {
+            throw DashSpendError.paymentProcessingError(String(localized: "Invalid payment request",
+                comment: "DashSpend › buy a gift card: error when the payment link from the gift card provider is not a valid payment request."))
         }
 
         let network = try PaymentNetworkResolver.current()
         let service = makeBIP70Service()
         let result: SendResult
         do {
+            // Refused before the fetch, the price check and the prompt; the send itself holds
+            // the slot only from the build on.
+            try SendInFlight.refuseIfActive()
             result = try await service.confirmAndSendHeadless(
                 from: requestURL, scheme: uri.scheme, network: network,
-                callbackScheme: uri.callbackScheme, awaitAcceptance: awaitAcceptance,
-                validate: validate)
+                callbackScheme: nil, awaitAcceptance: awaitAcceptance,
+                validate: validate, holdingSend: { try await SendInFlight.holding($0) })
         } catch BIP70Error.paymentNotAcknowledged(let txHashDisplay, let reason) {
             // The merchant may already hold the signed bytes; hand the caller the txid so the
             // order is recorded rather than dropped on the floor.
@@ -143,6 +159,11 @@ public final class SendCoinsService: NSObject {
             // The coins are gone as far as the merchant is concerned — it already holds the
             // signed bytes and can broadcast them itself. Hand the caller the txid so the
             // purchase is recorded rather than dropped; the caller decides how to present it.
+            throw DashSpendError.paymentStatusUnknown(
+                txIdWire: Data(txHashDisplay.reversed()), reason: reason)
+        } catch BIP70Error.failedAfterAcknowledgement(let txHashDisplay, let reason) {
+            // The merchant acknowledged the Payment, so it holds the signed bytes and may fulfil the
+            // order although the broadcast failed or the request expired: the same in-progress state.
             throw DashSpendError.paymentStatusUnknown(
                 txIdWire: Data(txHashDisplay.reversed()), reason: reason)
         }

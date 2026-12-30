@@ -36,24 +36,7 @@ class ExtendedPublicKeySheetViewModel: ObservableObject {
         let model = ExtendedPublicKeysModel()
         guard let xpub = model.bip44AccountXpub else { return }
         keyValue = xpub
-        qrImage = generateQRCode(from: keyValue)
-    }
-
-    private func generateQRCode(from string: String) -> UIImage? {
-        guard !string.isEmpty,
-              let filter = CIFilter(name: "CIQRCodeGenerator"),
-              let data = string.data(using: .utf8) else { return nil }
-
-        filter.setValue(data, forKey: "inputMessage")
-        filter.setValue("M", forKey: "inputCorrectionLevel")
-
-        guard let outputImage = filter.outputImage else { return nil }
-
-        let scale = 180.0 / outputImage.extent.width
-        let scaledImage = outputImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(scaledImage, from: scaledImage.extent) else { return nil }
-        return UIImage(cgImage: cgImage)
+        qrImage = QRCodeGenerator.image(for: keyValue, size: 180, correctionLevel: .medium)
     }
 }
 
@@ -97,7 +80,8 @@ struct ExtendedPublicKeySheet: View {
 
             // Title + tappable key text
             VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "Extended public key (BIP44)", comment: ""))
+                Text(String(localized: "Extended public key (BIP44)",
+                    comment: "Menu › Tools › Extended public key: sheet title; the key (xpub) of the wallet's BIP44 standard account. Keep BIP44 as is."))
                     .font(.system(size: 28, weight: .bold))
                     .foregroundColor(.dash.primaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,7 +95,8 @@ struct ExtendedPublicKeySheet: View {
                     }
                 }) {
                     Text(viewModel.keyValue.isEmpty
-                         ? String(localized: "Not available", comment: "")
+                         ? String(localized: "Not available",
+                             comment: "Tools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase.")
                          : viewModel.keyValue)
                         .font(.system(size: 15))
                         .foregroundColor(.dash.secondaryText)
@@ -122,7 +107,7 @@ struct ExtendedPublicKeySheet: View {
                 .overlay(
                     Group {
                         if isCopied {
-                            Text(String(localized: "Copied", comment: ""))
+                            Text(String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."))
                                 .font(.caption)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
@@ -141,7 +126,7 @@ struct ExtendedPublicKeySheet: View {
 
             // Share key button
             DashButton(
-                text: String(localized: "Share key", comment: ""),
+                text: String(localized: "Share key", comment: "Menu › Tools › Extended public key: button, a verb phrase: share the extended public key with another app."),
                 style: .tintedBlue,
                 action: { showShareSheet = true }
             )

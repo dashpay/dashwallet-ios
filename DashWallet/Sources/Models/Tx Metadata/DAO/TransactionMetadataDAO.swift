@@ -19,6 +19,8 @@ import Foundation
 import SQLite
 import Combine
 
+private let logger = AppLogger(category: "transaction-metadata-dao")
+
 // MARK: - Metadata Change Event
 
 enum TransactionMetadataChange {
@@ -32,6 +34,7 @@ enum TransactionMetadataChange {
 
 protocol TransactionMetadataDAO {
     func create(dto: TransactionMetadata)
+    func createIfMissing(dto: TransactionMetadata)
     func get(by hash: Data, ignoreCache: Bool) -> TransactionMetadata?
     func update(dto: TransactionMetadata)
     func delete(dto: TransactionMetadata)
@@ -47,29 +50,26 @@ extension TransactionMetadataDAO {
 // MARK: - TransactionMetadataDAOImpl
 
 class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableObject {
-    private var db: Connection { DatabaseConnection.shared.db }
+    private var db: Connection { connection() }
+    private let connection: () -> Connection
     private var cache: [Data: TransactionMetadata] = [:]
 
     private let queue = DispatchQueue(label: "org.dash.infrastructure.queue.transaction-metadata-dao", attributes: .concurrent)
     
     @Published private(set) var lastChange: TransactionMetadataChange?
+
+    /// - Parameter connection: the database read on each call; by default the app's own.
+    init(connection: @escaping () -> Connection = { DatabaseConnection.shared.db }) {
+        self.connection = connection
+        super.init()
+    }
     
     func create(dto: TransactionMetadata) {
         do {
-            let transactionMetadata = TransactionMetadata.table.insert(or: .replace,
-                                                     TransactionMetadata.txHashColumn <- dto.txHash,
-                                                     TransactionMetadata.txCategoryColumn <- dto.taxCategory.rawValue,
-                                                     TransactionMetadata.txRateColumn <- dto.rate,
-                                                     TransactionMetadata.txRateCurrencyCodeColumn <- dto.rateCurrency,
-                                                     TransactionMetadata.txRateMaximumFractionDigitsColumn <- dto.rateMaximumFractionDigits,
-                                                     TransactionMetadata.timestamp <- dto.timestamp,
-                                                     TransactionMetadata.memo <- dto.memo,
-                                                     TransactionMetadata.service <- dto.service,
-                                                     TransactionMetadata.customIconId <- dto.customIconId)
-            try db.run(transactionMetadata)
+            try db.run(Self.insertion(of: dto, or: .replace))
 
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: create failed: \(error)")
         }
 
         queue.async(flags: .barrier) { [weak self] in
@@ -81,18 +81,43 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         }
     }
 
+    /// For a caller that found no row: a read that failed looks the same, and a row that is there after all is kept.
+    func createIfMissing(dto: TransactionMetadata) {
+        do {
+            try db.run(Self.insertion(of: dto, or: .ignore))
+        } catch {
+            logger.error("TransactionMetadataDAO: create failed: \(error)")
+        }
+        guard let stored = get(by: dto.txHash, ignoreCache: true) else { return }
+        DispatchQueue.main.async { [weak self] in self?.lastChange = .created(stored) }
+    }
+
+    private static func insertion(of dto: TransactionMetadata, or conflict: OnConflict) -> Insert {
+        TransactionMetadata.table.insert(
+            or: conflict,
+            TransactionMetadata.txHashColumn <- dto.txHash,
+            TransactionMetadata.txCategoryColumn <- dto.taxCategory.rawValue,
+            TransactionMetadata.txRateColumn <- dto.rate,
+            TransactionMetadata.txRateCurrencyCodeColumn <- dto.rateCurrency,
+            TransactionMetadata.txRateMaximumFractionDigitsColumn <- dto.rateMaximumFractionDigits,
+            TransactionMetadata.timestamp <- dto.timestamp,
+            TransactionMetadata.memo <- dto.memo,
+            TransactionMetadata.service <- dto.service,
+            TransactionMetadata.customIconId <- dto.customIconId)
+    }
+
     func all() -> [TransactionMetadata] {
         let txUserInfos = TransactionMetadata.table
 
         var userInfos: [TransactionMetadata] = []
 
         do {
-            for txInfo in try db.prepare(txUserInfos) {
+            for txInfo in try Array(db.prepareRowIterator(txUserInfos)) {
                 let userInfo = TransactionMetadata(row: txInfo)
                 userInfos.append(userInfo)
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: all failed: \(error)")
         }
 
         return userInfos
@@ -106,7 +131,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         let txUserInfo = TransactionMetadata.table.filter(TransactionMetadata.txHashColumn == hash)
 
         do {
-            for txInfo in try db.prepare(txUserInfo) {
+            for txInfo in try Array(db.prepareRowIterator(txUserInfo)) {
                 let userInfo = TransactionMetadata(row: txInfo)
                 queue.async(flags: .barrier) { [weak self] in
                     self?.cache[hash] = userInfo
@@ -114,7 +139,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 return userInfo
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: get failed: \(error)")
         }
 
         return nil
@@ -125,12 +150,12 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         var userInfos: [TransactionMetadata] = []
 
         do {
-            for txInfo in try db.prepare(customIconsQuery) {
+            for txInfo in try Array(db.prepareRowIterator(customIconsQuery)) {
                 let userInfo = TransactionMetadata(row: txInfo)
                 userInfos.append(userInfo)
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: getCustomIcons failed: \(error)")
         }
 
         return userInfos
@@ -199,7 +224,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 }
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: update failed: \(error)")
         }
     }
 
@@ -217,7 +242,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 }
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: delete failed: \(error)")
         }
     }
 
@@ -233,7 +258,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 }
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: deleteAll failed: \(error)")
         }
     }
 

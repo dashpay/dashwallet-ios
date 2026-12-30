@@ -21,6 +21,8 @@ import Combine
 import DashUIKit
 import Foundation
 
+private let logger = AppLogger(category: "buy-enter-amount-view-model")
+
 @MainActor
 final class BuyEnterAmountViewModel: ObservableObject {
     let coin: SwapCryptoCurrency
@@ -141,6 +143,8 @@ final class BuyEnterAmountViewModel: ObservableObject {
         } catch {
             guard requestID == validationRequestID else { return }
             isValidating = false
+            logger.error(
+                "Swap: buy validation failed for \(coin.code, privacy: .public): \(error) — code: \(SwapKitErrorCopy.logCode(of: (error as NSError).localizedDescription), privacy: .public)")
             validationErrorMessage = validationMessage(from: error)
         }
     }
@@ -167,7 +171,7 @@ final class BuyEnterAmountViewModel: ObservableObject {
         let requestID = rateRequestID
 
         isLoading = true
-        statusMessage = String(localized: "Loading rates…", comment: "Dash DEX")
+        statusMessage = String(localized: "Loading rates…", comment: "Dash DEX › Buy Dash › Enter amount: status text while the exchange rates are loading.")
         rateErrorMessage = nil
         defer {
             if requestID == rateRequestID {
@@ -199,9 +203,10 @@ final class BuyEnterAmountViewModel: ObservableObject {
             }
         } catch {
             guard requestID == rateRequestID else { return }
+            logger.warning("Swap: buy rate not loaded for \(coin.code, privacy: .public): \(error)")
             rateErrorMessage = String(
                 localized: "Unable to load rate data",
-                comment: "Dash DEX"
+                comment: "Dash DEX › Buy Dash › Enter amount: error when the exchange rates could not be loaded."
             )
         }
     }
@@ -345,7 +350,7 @@ final class BuyEnterAmountViewModel: ObservableObject {
 
     private func validationMessage(from error: Error) -> String {
         let raw = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        return SwapKitErrorCopy.message(for: raw, coin: coin)
+        return SwapKitErrorCopy.message(for: raw, coin: coin, origin: .userAction)
     }
 
     private enum RateError: Error {

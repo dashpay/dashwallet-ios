@@ -48,13 +48,13 @@ extension TransactionDirection {
     var title: String {
         switch self {
         case .sent:
-            return String(localized: "Amount Sent", comment: "");
+            return String(localized: "Amount Sent", comment: "Transaction details: title above the amount of a sent payment.");
         case .received:
-            return String(localized: "Amount received", comment: "");
+            return String(localized: "Amount received", comment: "Transaction details: title above the amount of a received payment.");
         case .moved:
-            return String(localized: "Moved to Address", comment: "");
+            return String(localized: "Moved to Address", comment: "Transaction details: title above the amount of a transfer between the wallet's own addresses.");
         case .notAccountFunds:
-            return String(localized: "Registered Masternode", comment: "");
+            return String(localized: "Registered Masternode", comment: "Transaction details: title of a transaction that registered a masternode. Adjective + noun.");
         }
     }
 
@@ -114,7 +114,7 @@ extension TransactionDirection {
 extension TransactionDataItem {
     var formattedDashAmountWithDirectionalSymbol: String {
         guard dashAmount != UInt64.max else {
-            return String(localized: "Syncing...", comment: "Transaction/Amount")
+            return String(localized: "Syncing...", comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")
         }
 
         let formatted = dashAmount.formattedDashAmount
@@ -128,7 +128,8 @@ extension TransactionDataItem {
 
     func attributedDashAmount(with font: UIFont, color: UIColor = .dw_label()) -> NSAttributedString {
         guard dashAmount != UInt64.max else {
-            return NSAttributedString(string: String(localized: "Syncing...", comment: "Transaction/Amount"))
+            return NSAttributedString(string: String(localized: "Syncing...",
+                comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle."))
         }
 
         let formatted = formattedDashAmountWithDirectionalSymbol

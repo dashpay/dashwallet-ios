@@ -19,10 +19,8 @@ import DashUIKit
 struct TransferPrivacyTip: View {
     /// What the confirm sheet is confirming.
     enum Context {
-        /// A balance-to-balance route. `isFullWithdrawal` matters only for
-        /// `.platformToCore`: the amount is the whole balance, which the
-        /// copy says out loud.
-        case route(InternalTransferRoute, isFullWithdrawal: Bool)
+        /// A balance-to-balance route.
+        case route(InternalTransferRoute)
         /// An identity top-up funded from `from` — the copy carries the
         /// linkability consequence of that source, same as the profile
         /// sheet's top-up picker.
@@ -58,13 +56,13 @@ struct TransferPrivacyTip: View {
     /// - to Shielded (either source) and every identity top-up: privacy nudge.
     /// - Shielded → Core (L1 withdraw): up-to-10-minute spend delay.
     /// - Shielded → Platform (unshield) / Core → Platform: settles fast.
-    /// - Platform → Core: full-balance withdrawal + network processing delay.
+    /// - Platform → Core: network processing delay.
     private var icon: DashIconSource {
         switch context {
-        case .route(.shieldedToCore, _), .route(.platformToCore, _),
+        case .route(.shieldedToCore), .route(.platformToCore),
              .identityWithdrawal(.transparent):
             return DashIcon.SystemMessage.timerSmall.source
-        case .route(.shieldedToPlatform, _), .route(.coreToPlatform, _),
+        case .route(.shieldedToPlatform), .route(.coreToPlatform),
              .identityWithdrawal(.platform):
             // Their message is about when the funds are spendable, so they
             // take the timing glyph rather than the privacy shield.
@@ -77,38 +75,37 @@ struct TransferPrivacyTip: View {
     private var title: String {
         switch context {
         case .identityWithdrawal(.transparent):
-            return String(localized: "Processing time", comment: "Platform → Transparent withdrawal")
+            return String(localized: "Processing time", comment: "Internal transfer › identity to Core withdrawal: title of the info card about how long the withdrawal takes.")
         case .identityWithdrawal(.platform):
             return String(localized: "Ready right away", comment: "Identity → Platform credit transfer")
-        case .route(.shieldedToCore, _):
-            return String(localized: "Up to 10 minutes to spend", comment: "")
-        case .route(.platformToCore, let isFullWithdrawal):
-            return isFullWithdrawal
-                ? String(localized: "Withdraws the entire balance", comment: "Full-balance Platform → Transparent withdrawal")
-                : String(localized: "Processing time", comment: "Platform → Transparent withdrawal")
-        case .route(.shieldedToPlatform, _), .route(.coreToPlatform, _):
+        case .route(.shieldedToCore):
+            return String(localized: "Up to 10 minutes to spend",
+                comment: "Internal transfer › Shielded to Core: title of the info card; the received Dash can be spent only after up to 10 minutes.")
+        case .route(.platformToCore):
+            return String(localized: "Processing time", comment: "Internal transfer › Platform to Core: title of the info card about how long the withdrawal takes.")
+        case .route(.shieldedToPlatform), .route(.coreToPlatform):
             // Both messages say the funds are spendable immediately — the same
             // statement the identity → Platform transfer already titles this
             // way. "Privacy tip" over a sentence about timing reads as a
             // heading for a different card.
             return String(localized: "Ready right away", comment: "Identity → Platform credit transfer")
         default:
-            return String(localized: "Privacy tip", comment: "")
+            return String(localized: "Privacy tip", comment: "Internal transfer: title of the info card with advice on keeping the transfer private.")
         }
     }
 
     private var message: String {
         switch context {
-        case .route(let route, let isFullWithdrawal):
-            return Self.routeMessage(route, isFullWithdrawal: isFullWithdrawal)
+        case .route(let route):
+            return Self.routeMessage(route)
         case .identityWithdrawal(let target):
             switch target {
             case .transparent:
                 // Same asynchronous asset-unlock payout the Platform → Core
                 // withdrawal describes, so it borrows that route's wording.
                 return String(
-                    localized: "The Dash arrives in your Transparent balance once the network processes the withdrawal.",
-                    comment: "")
+                    localized: "The Dash arrives in your Core balance once the network processes the withdrawal.",
+                    comment: "Internal transfer › identity to Core withdrawal: text of the info card. Core balance = the wallet's regular Dash balance.")
             case .platform:
                 return String(
                     localized: "These credits move to your Platform balance and are ready to spend right away.",
@@ -130,33 +127,29 @@ struct TransferPrivacyTip: View {
         }
     }
 
-    private static func routeMessage(_ route: InternalTransferRoute, isFullWithdrawal: Bool) -> String {
+    private static func routeMessage(_ route: InternalTransferRoute) -> String {
         switch route {
         case .coreToShielded, .platformToShielded:
             return String(
                 localized: "For best privacy, wait at least 2 hours before using these funds.",
-                comment: "")
+                comment: "Internal transfer › to the Shielded balance: text of the privacy tip card; advice to wait before spending the moved funds.")
         case .shieldedToCore:
             return String(
                 localized: "After this transfer, it can take up to 10 minutes before you can use your Dash. This delay is part of how your privacy is protected.",
-                comment: "")
+                comment: "Internal transfer › Shielded to Core: text of the info card about the delay before the Dash can be spent.")
         case .shieldedToPlatform:
             // Unshield to Platform Payment settles quickly.
             return String(
                 localized: "These funds move to your Platform Payment balance and are ready to spend right away.",
-                comment: "")
+                comment: "Internal transfer › Shielded to Platform: text of the info card. Platform Payment balance = the wallet's balance on Dash Platform.")
         case .coreToPlatform:
             return String(
                 localized: "These funds move to your Platform balance and are ready to spend as soon as the transfer completes.",
-                comment: "")
+                comment: "Internal transfer › Core to Platform: text of the info card. Platform balance = the wallet's balance on Dash Platform.")
         case .platformToCore:
-            return isFullWithdrawal
-                ? String(
-                    localized: "This withdraws your entire Platform balance in one transfer. The Dash arrives in your Transparent balance once the network processes the withdrawal.",
-                    comment: "")
-                : String(
-                    localized: "The Dash arrives in your Transparent balance once the network processes the withdrawal.",
-                    comment: "")
+            return String(
+                localized: "The Dash arrives in your Core balance once the network processes the withdrawal.",
+                comment: "Internal transfer › Platform to Core: text of the info card. Core balance = the wallet's regular Dash balance.")
         }
     }
 }
@@ -170,8 +163,8 @@ private func privacyTipSample(_ context: TransferPrivacyTip.Context) -> some Vie
         .background(Color.dash.primaryBackground)
 }
 
-private func privacyTipSample(_ route: InternalTransferRoute, isFullWithdrawal: Bool = false) -> some View {
-    privacyTipSample(.route(route, isFullWithdrawal: isFullWithdrawal))
+private func privacyTipSample(_ route: InternalTransferRoute) -> some View {
+    privacyTipSample(.route(route))
 }
 
 @available(iOS 17, *)
@@ -193,9 +186,6 @@ private func privacyTipSample(_ route: InternalTransferRoute, isFullWithdrawal: 
 /// `.platformToCore` is the one route whose copy changes with the flag.
 @available(iOS 17, *)
 #Preview("Platform → Core") { privacyTipSample(.platformToCore) }
-
-@available(iOS 17, *)
-#Preview("Platform → Core · full") { privacyTipSample(.platformToCore, isFullWithdrawal: true) }
 
 /// Identity top-up from the privacy-recommended source.
 @available(iOS 17, *)
@@ -220,7 +210,7 @@ private func privacyTipSample(_ route: InternalTransferRoute, isFullWithdrawal: 
 /// must stay pinned to the first one.
 @available(iOS 17, *)
 #Preview("Large type") {
-    privacyTipSample(.platformToCore, isFullWithdrawal: true)
+    privacyTipSample(.platformToCore)
         .environment(\.dynamicTypeSize, .accessibility1)
 }
 
