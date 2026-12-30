@@ -265,30 +265,6 @@ final class AppConnectEncryptionRotationTests: XCTestCase {
 
     // MARK: - DIP "Key Derivation Vectors", through the wallet's call path
 
-    /// In-memory `WalletStorage`, so the resolver never touches the Keychain.
-    private final class InMemoryWalletStorage: WalletStorage {
-        private var mnemonics: [Data: Data] = [:]
-
-        override func storeMnemonic(_ mnemonic: String, for walletId: Data) throws {
-            mnemonics[walletId] = Data(mnemonic.utf8)
-        }
-
-        override func retrieveMnemonicUTF8Bytes(for walletId: Data) throws -> Data {
-            guard let data = mnemonics[walletId], !data.isEmpty else { throw WalletStorageError.mnemonicNotFound }
-            return data
-        }
-
-        override func deleteMnemonic(for walletId: Data) throws {
-            mnemonics[walletId] = nil
-        }
-
-        override func retrievePassphraseUTF8Bytes(for walletId: Data) throws -> Data? { nil }
-
-        override func mnemonicAvailability(for walletId: Data) -> MnemonicAvailability {
-            mnemonics[walletId] != nil ? .present : .absent
-        }
-    }
-
     @MainActor
     func testTheWalletDerivesTheDIPVectors() throws {
         let storage = InMemoryWalletStorage()

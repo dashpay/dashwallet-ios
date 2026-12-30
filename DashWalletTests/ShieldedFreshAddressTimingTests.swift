@@ -13,12 +13,9 @@ import XCTest
 /// real SDK offline: an in-memory store, a wallet from a freshly generated
 /// throwaway phrase, and a bound shielded account. No address is printed.
 ///
-/// The SDK's resolver reads the phrase only from the keychain `WalletStorage`
-/// the app uses, so the test stores it there and removes it at teardown. A
-/// random phrase can match no wallet anyone imported. The keychain service is
-/// not overridden for the test host: the app's launch would then migrate and
-/// reconcile its wallets against an empty keychain while writing to the app's
-/// own defaults and store.
+/// The resolver reads the phrase from an `InMemoryWalletStorage`, so the test
+/// never writes to the app's Keychain and a stopped run leaves no wallet the
+/// app could recover.
 @MainActor
 final class ShieldedFreshAddressTimingTests: XCTestCase {
     func testFreshAddressDerivationP95IsWithin500ms() async throws {
@@ -29,13 +26,12 @@ final class ShieldedFreshAddressTimingTests: XCTestCase {
         let mnemonic = try Mnemonic.generate(wordCount: 12)
         let walletId = try await manager.createWallet(mnemonic: mnemonic, network: .testnet).walletId
 
-        let storage = WalletStorage()
+        let storage = InMemoryWalletStorage()
         try storage.storeMnemonic(mnemonic, for: walletId)
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("fresh-address-timing-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         addTeardownBlock {
-            try? storage.deleteMnemonic(for: walletId)
             _ = await manager.shutdown()
             try? FileManager.default.removeItem(at: directory)
         }
@@ -63,6 +59,8 @@ final class ShieldedFreshAddressTimingTests: XCTestCase {
         XCTAssertEqual(addresses.count, 100, "every fresh address is distinct")
         let p95 = durations.sorted()[94]
         XCTAssertLessThanOrEqual(p95, 0.5, String(format: "p95 = %.1f ms", p95 * 1000))
+        XCTAssertEqual(WalletStorage().mnemonicAvailability(for: walletId), .absent,
+                       "the app's Keychain never holds the throwaway phrase")
     }
 }
 #endif

@@ -1054,6 +1054,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		5762A1B2C3D4E5F600000002 /* ShieldedResumeRecipientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5762A1B2C3D4E5F600000001 /* ShieldedResumeRecipientTests.swift */; };
 		496AAD70BCBDB862B786DCFE /* ShieldedReceiveAddressSourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD5846776ABFB3DAB1FC8208 /* ShieldedReceiveAddressSourceTests.swift */; };
 		10D79B3F44DC6368CA74C1CC /* ShieldedFreshAddressTimingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C60897ABDCDD88066F48E1A /* ShieldedFreshAddressTimingTests.swift */; };
+		1387B11E0000000000000001 /* InMemoryWalletStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1387F11E0000000000000001 /* InMemoryWalletStorage.swift */; };
 		5E3C71FD9EBF1ABC3E6B73CE /* PaymentsLandingReceiveSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B354A021D00554F3FFF789F6 /* PaymentsLandingReceiveSessionTests.swift */; };
 		7A30001430A1000000000014 /* ShieldedRecoveryTapActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */; };
 		7A11E5E70000000000000032 /* AdvancedSecurityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */; };
@@ -3184,6 +3185,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		5762A1B2C3D4E5F600000001 /* ShieldedResumeRecipientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedResumeRecipientTests.swift; sourceTree = "<group>"; };
 		CD5846776ABFB3DAB1FC8208 /* ShieldedReceiveAddressSourceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedReceiveAddressSourceTests.swift; sourceTree = "<group>"; };
 		3C60897ABDCDD88066F48E1A /* ShieldedFreshAddressTimingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedFreshAddressTimingTests.swift; sourceTree = "<group>"; };
+		1387F11E0000000000000001 /* InMemoryWalletStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InMemoryWalletStorage.swift; sourceTree = "<group>"; };
 		B354A021D00554F3FFF789F6 /* PaymentsLandingReceiveSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentsLandingReceiveSessionTests.swift; sourceTree = "<group>"; };
 		7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedRecoveryTapActionTests.swift; sourceTree = "<group>"; };
 		7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedSecurityTests.swift; sourceTree = "<group>"; };
@@ -7316,6 +7318,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				5762A1B2C3D4E5F600000001 /* ShieldedResumeRecipientTests.swift */,
 				CD5846776ABFB3DAB1FC8208 /* ShieldedReceiveAddressSourceTests.swift */,
 				3C60897ABDCDD88066F48E1A /* ShieldedFreshAddressTimingTests.swift */,
+				1387F11E0000000000000001 /* InMemoryWalletStorage.swift */,
 				B354A021D00554F3FFF789F6 /* PaymentsLandingReceiveSessionTests.swift */,
 				7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */,
 				7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */,
@@ -10514,6 +10517,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				5762A1B2C3D4E5F600000002 /* ShieldedResumeRecipientTests.swift in Sources */,
 				496AAD70BCBDB862B786DCFE /* ShieldedReceiveAddressSourceTests.swift in Sources */,
 				10D79B3F44DC6368CA74C1CC /* ShieldedFreshAddressTimingTests.swift in Sources */,
+				1387B11E0000000000000001 /* InMemoryWalletStorage.swift in Sources */,
 				5E3C71FD9EBF1ABC3E6B73CE /* PaymentsLandingReceiveSessionTests.swift in Sources */,
 				7A30001430A1000000000014 /* ShieldedRecoveryTapActionTests.swift in Sources */,
 				7A11E5E70000000000000032 /* AdvancedSecurityTests.swift in Sources */,
