@@ -392,10 +392,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
         updateRequestStates(for: Array(rowsByContact.keys) + maybeSent.keys, ownerId: ownerId)
         readKeyExchangeRequestsIfDue(every: Self.keyExchangeReadInterval)
 
-        // Keep the payment-history rows flowing without any screen
-        // open: the projection is app-pulled (see
-        // refreshPaymentsProjection), so ride the snapshot refresh at
-        // most once a minute.
+        // Keep the payment-history rows complete without any screen
+        // open (see refreshPaymentsProjection): ride the snapshot refresh
+        // at most once a minute.
         if Date().timeIntervalSince(lastPaymentsProjection) > 60 {
             refreshPaymentsProjection()
         }
@@ -453,17 +452,12 @@ final class SwiftDashSDKContactsService: ObservableObject {
         return (paying + held).sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// Project the Rust-side DashPay payment history into SwiftData.
+    /// Has the SDK store the DashPay payment history of the main identity
+    /// again, so its `PersistentDashpayPayment` rows are what the wallet holds.
     ///
-    /// The SDK persister deliberately does NOT push payment rows —
-    /// `PersistentDashpayPayment` is populated only by this app-pulled
-    /// projection (`PlatformWalletManager.refreshDashPayPayments`:
-    /// one FFI read of `managed_identity_get_dashpay_payments` + one
-    /// upsert pass). Discovered 2026-07-08: dashwallet never called
-    /// it, so payments recorded in Rust (send-time entries AND
-    /// reconcile-derived received entries) never reached the store —
-    /// the profile sheet showed "No payments" while the example app
-    /// (which calls it) showed the same channel's history fine.
+    /// The SDK stores a payment when it records it and is the only writer of
+    /// these rows; this call repairs rows that are missing or behind. It
+    /// returns once they are stored, and throws when the store refuses them.
     func refreshPaymentsProjection() {
         guard let manager = SwiftDashSDKHost.shared.manager,
               let wallet = SwiftDashSDKHost.shared.wallet,
@@ -484,7 +478,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
         } catch {
             Self.logger.error("👥 CONTACTS :: payments projection failed: \(error)")
         }
-        // The projection may have upserted payment rows; keep the tx-list
+        // The rows may have changed; keep the tx-list
         // classification overlay in step.
         DashPayPaymentTxLookup.shared.refresh()
     }
@@ -1049,15 +1043,19 @@ final class SwiftDashSDKContactsService: ObservableObject {
         do {
             if let answered {
                 _ = try await wallet.acceptContactRequest(answered, signer: signer)
-            } else {
-                _ = try await wallet.sendContactRequest(
-                    senderIdentityId: pair.ownerId,
-                    recipientIdentityId: pair.contactId,
-                    accountLabel: nil,
-                    autoAcceptProof: nil,
-                    signer: signer)
+                return .sent
             }
-            return .sent
+            let result = try await wallet.sendContactRequest(
+                senderIdentityId: pair.ownerId,
+                recipientIdentityId: pair.contactId,
+                intent: .first,
+                accountLabel: nil,
+                autoAcceptProof: nil,
+                signer: signer)
+            switch result {
+            case .sent: return .sent
+            case .alreadySent: return .alreadySent
+            }
         } catch {
             Self.logger.error("👥 CONTACTS :: classical \(action.logName, privacy: .public) failed: \(error)")
             return .of(ServiceError.sdk(error), sentOn: .classical)

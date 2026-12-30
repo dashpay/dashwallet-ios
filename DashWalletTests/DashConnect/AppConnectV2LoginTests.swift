@@ -117,8 +117,8 @@ final class AppConnectV2LoginTests: XCTestCase {
         Data(SHA256.hash(data: Data(SHA256.hash(data: data))))
     }
 
-    /// Platform adds no ECDSA_HASH160 key from protocol version 16 on, and an
-    /// ECDSA_SECP256K1 authentication key only with an expiry.
+    /// Platform adds no ECDSA_HASH160 key from protocol version 16 on. The
+    /// expiry is the wallet's own choice (ADR-0091).
     func testAuthKeysAreRegisteredAsThePointWithTheirBindingLevelAndLimits() throws {
         let plan = try Self.vectorPlan()
         let publicKey = Data([0x02]) + Data(repeating: 0x11, count: 32)

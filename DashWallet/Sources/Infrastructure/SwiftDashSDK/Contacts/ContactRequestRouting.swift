@@ -191,7 +191,7 @@ enum ContactActionOutcome: Equatable {
              PlatformWalletError.keyExchangeSigningTurnedOff,
              PlatformWalletError.keyExchangeRequestsUsedUp,
              PlatformWalletError.shieldedBalanceHeld,
-             // The same call made again would send a private request as well.
+             // The contact has the public request; the app offers no second one.
              PlatformWalletError.publicContactRequestAlreadyDelivered:
             return .refused(text(for: error))
         case PlatformWalletError.keyExchangeReadNotSettled:

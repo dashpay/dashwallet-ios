@@ -47,7 +47,7 @@ struct ContactActionNotice: Identifiable, Equatable {
                 comment: "DashPay › Add contact: title of a message; the other person already has the user's contact request.")
             message = String(
                 localized: "\(name) already has your contact request. Nothing was sent and nothing was paid.",
-                comment: "DashPay › Add contact: message when the user sends a private contact request to someone who has one from them. %@ = the other person's username.")
+                comment: "DashPay › Add contact: message when the user sends a contact request to someone who has one from them. %@ = the other person's username.")
         case (.alreadySent, .answer):
             title = String(
                 localized: "Already connected",

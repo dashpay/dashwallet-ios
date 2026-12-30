@@ -89,6 +89,8 @@ final class ContactActionOutcomeTests: XCTestCase {
             PlatformWalletError.publicContactRequestUnconfirmed(raw),
             PlatformWalletError.transactionBroadcastUnconfirmed(raw),
             SDKError.stateTransitionResultUnconfirmed(raw),
+            SDKError.stateTransitionResultUnconfirmed(
+                raw, receipt: VerifiedTransactionReceipt(blockHeight: 14_000, code: 40_105, gasUsed: 5_000_000)),
         ]
         for error in errors {
             XCTAssertEqual(ContactActionOutcome.of(error, sentOn: .classical), .mayHaveBeenSent, "\(error)")

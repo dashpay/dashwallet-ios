@@ -2150,6 +2150,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		C0A7AC70DE200000E5700208 /* WiperRemovesContactDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC70DE200000E5700207 /* WiperRemovesContactDataTests.swift */; };
 		C0A7AC70DE200000E5700206 /* ShieldedActivityKindTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC70DE200000E5700205 /* ShieldedActivityKindTests.swift */; };
 		C0A7AC70DE200000E5700204 /* ContactActionOutcomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC70DE200000E5700203 /* ContactActionOutcomeTests.swift */; };
+		CE122CCF7FC8A92C03B0FC12 /* EvonodeStatusFailureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE12AA8F12A50CD11D6696AC /* EvonodeStatusFailureTests.swift */; };
 		C0A7AC70DE200000E5700202 /* ContactRequestRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC70DE200000E5700201 /* ContactRequestRoutingTests.swift */; };
 		C0A7AC70DE200000E5700402 /* ContactRequestCostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC70DE200000E5700401 /* ContactRequestCostTests.swift */; };
 		C0A7AC70DE200000E5700404 /* ContactRequestFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC70DE200000E5700403 /* ContactRequestFlowTests.swift */; };
@@ -4021,6 +4022,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		C0A7AC70DE200000E5700207 /* WiperRemovesContactDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiperRemovesContactDataTests.swift; sourceTree = "<group>"; };
 		C0A7AC70DE200000E5700205 /* ShieldedActivityKindTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedActivityKindTests.swift; sourceTree = "<group>"; };
 		C0A7AC70DE200000E5700203 /* ContactActionOutcomeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactActionOutcomeTests.swift; sourceTree = "<group>"; };
+		EE12AA8F12A50CD11D6696AC /* EvonodeStatusFailureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EvonodeStatusFailureTests.swift; sourceTree = "<group>"; };
 		C0A7AC70DE200000E5700201 /* ContactRequestRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactRequestRoutingTests.swift; sourceTree = "<group>"; };
 		C0A7AC70DE200000E5700401 /* ContactRequestCostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactRequestCostTests.swift; sourceTree = "<group>"; };
 		C0A7AC70DE200000E5700403 /* ContactRequestFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactRequestFlowTests.swift; sourceTree = "<group>"; };
@@ -7393,6 +7395,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C0A7AC70DE200000E5700207 /* WiperRemovesContactDataTests.swift */,
 				C0A7AC70DE200000E5700205 /* ShieldedActivityKindTests.swift */,
 				C0A7AC70DE200000E5700203 /* ContactActionOutcomeTests.swift */,
+				EE12AA8F12A50CD11D6696AC /* EvonodeStatusFailureTests.swift */,
 				C0A7AC70DE200000E5700201 /* ContactRequestRoutingTests.swift */,
 				C0A7AC70DE200000E5700401 /* ContactRequestCostTests.swift */,
 				C0A7AC70DE200000E5700403 /* ContactRequestFlowTests.swift */,
@@ -10630,6 +10633,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C0A7AC70DE200000E5700208 /* WiperRemovesContactDataTests.swift in Sources */,
 				C0A7AC70DE200000E5700206 /* ShieldedActivityKindTests.swift in Sources */,
 				C0A7AC70DE200000E5700204 /* ContactActionOutcomeTests.swift in Sources */,
+				CE122CCF7FC8A92C03B0FC12 /* EvonodeStatusFailureTests.swift in Sources */,
 				C0A7AC70DE200000E5700202 /* ContactRequestRoutingTests.swift in Sources */,
 				C0A7AC70DE200000E5700402 /* ContactRequestCostTests.swift in Sources */,
 				C0A7AC70DE200000E5700404 /* ContactRequestFlowTests.swift in Sources */,

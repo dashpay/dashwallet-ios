@@ -118,7 +118,7 @@ final class EvonodeStatusViewModel: ObservableObject {
 
     // MARK: Failure copy
 
-    private static func failure(for error: Error) -> Phase {
+    static func failure(for error: Error) -> Phase {
         guard let sdkError = error as? SDKError else {
             return .failed(
                 title: String(localized: "Couldn't get the evonode's status.",
@@ -144,7 +144,7 @@ final class EvonodeStatusViewModel: ObservableObject {
         case .invalidParameter(let detail), .invalidState(let detail), .protocolError(let detail),
              .cryptoError(let detail), .notFound(let detail), .notImplemented(let detail),
              .internalError(let detail), .unknown(let detail),
-             .stateTransitionResultUnconfirmed(let detail), .identityCreateKeysRefused(let detail),
+             .stateTransitionResultUnconfirmed(let detail, _, _), .identityCreateKeysRefused(let detail),
              .consensusRejection(_, let detail):
             return .failed(
                 title: String(localized: "Couldn't get the evonode's status.",
