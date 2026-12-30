@@ -45,31 +45,84 @@ final class ContactPrivatePaymentsModel: ObservableObject {
         let isPending: Bool
     }
 
+    /// Why private payments can be missing from the list.
+    enum Gap: Equatable {
+        /// The wallet has not read them to the end yet.
+        case stillReading
+        /// A read failed: another one can bring them.
+        case readFailed
+        /// One came to an address the identity gave a contact, and no request that was read says which: a newer
+        /// request to that contact took the place of the one with the address.
+        case contactNotKnown
+
+        /// What the profile says, whether or not the list shows anything.
+        var message: String {
+            // swiftlint:disable line_length
+            switch self {
+            case .stillReading:
+                return String(
+                    localized: "Private payments are still being read. More may appear here.",
+                    comment: "DashPay › Contact profile › Activity: note under the list of payments while the wallet has not finished reading private payments. 'More' = more payments.")
+            case .readFailed:
+                return String(
+                    localized: "Private payments could not be read to the end. Some may be missing here.",
+                    comment: "DashPay › Contact profile › Activity: note under the list of payments after reading private payments failed; a 'Try again' button follows. 'Some' = some payments.")
+            case .contactNotKnown:
+                return String(
+                    localized: "A private payment came to an address you gave a contact earlier, and the wallet can't tell which contact. Some payments may be missing here.",
+                    comment: "DashPay › Contact profile › Activity: note under the list of payments when the wallet received a private payment at an address from an older contact request that a newer one replaced. The address was given to one of the user's contacts, maybe not to this one.")
+            }
+            // swiftlint:enable line_length
+        }
+    }
+
     /// Newest first, those without a known date last.
     @Published private(set) var received: [Payment] = []
     /// In no order: the profile sorts its whole list.
     @Published private(set) var sent: [SentPayment] = []
-    /// Whether an empty `received` means that nothing came.
-    @Published private var isReceivedComplete = false
-    /// Whether an empty `sent` means that nothing was sent.
+    /// What the list as shown can be missing; nil when it is all the wallet can tell of.
+    @Published private(set) var gap: Gap? = .stillReading
+    @Published private(set) var isReading = false
     @Published private var isSentKnown = false
-    /// Whether the list as shown is all there is.
-    var isComplete: Bool { isReceivedComplete && isSentKnown }
 
+    private let payments: ReceivedPrivatePayments
     private let readSent: @MainActor () -> [SentPayment]?
+    private let readRequests: @MainActor () async -> Void
 
-    /// `readSent` gives the payments sent to the contact's address, nil when they cannot be read.
-    init(contactId: Data, payments: ReceivedPrivatePayments, readSent: (@MainActor () -> [SentPayment]?)? = nil) {
-        self.readSent = readSent ?? { Self.sentPayments(toContact: contactId) }
+    convenience init(contactId: Data) {
+        let service = SwiftDashSDKContactsService.shared
+        self.init(
+            contactId: contactId,
+            payments: PlatformAddressSyncCoordinator.shared.receivedPrivatePayments,
+            requestReads: service.keyExchangeReads,
+            requestReadFailures: service.keyExchangeReadFailures,
+            readSent: { Self.sentPayments(toContact: contactId) },
+            readRequests: { await service.syncNow() })
+    }
+
+    /// `requestReads` and `requestReadFailures` tell of the reads of the contact requests, which say whose address a
+    /// payment came to. `readSent` gives the payments sent to the contact's address, nil when they cannot be read.
+    init(
+        contactId: Data,
+        payments: ReceivedPrivatePayments,
+        requestReads: AnyPublisher<KeyExchangeRead?, Never>,
+        requestReadFailures: AnyPublisher<Bool, Never>,
+        readSent: @escaping @MainActor () -> [SentPayment]?,
+        readRequests: @escaping @MainActor () async -> Void
+    ) {
+        self.payments = payments
+        self.readSent = readSent
+        self.readRequests = readRequests
+        reloadSent()
         payments.$received
             .map { Self.payments(in: $0, ofContact: contactId) }
             .removeDuplicates()
             .assign(to: &$received)
-        payments.$received
-            .map { $0.map { $0.isEstablished && $0.isEveryContactKnown } ?? false }
+        let isReadFailed = payments.$isReadFailed.combineLatest(requestReadFailures) { $0 || $1 }
+        Publishers.CombineLatest4(payments.$received, isReadFailed, $isSentKnown, requestReads)
+            .map { Self.gap(received: $0, isReadFailed: $1, isSentKnown: $2, requests: $3) }
             .removeDuplicates()
-            .assign(to: &$isReceivedComplete)
-        reloadSent()
+            .assign(to: &$gap)
     }
 
     /// Reads the sent payments again: a payment was recorded, or the contact gave another address.
@@ -77,6 +130,30 @@ final class ContactPrivatePaymentsModel: ObservableObject {
         let read = readSent()
         if let read, read != sent { sent = read }
         if isSentKnown != (read != nil) { isSentKnown = read != nil }
+    }
+
+    /// Reads everything the list is made of once more. `gap` then says what the reads left.
+    func readAgain() async {
+        guard !isReading else { return }
+        isReading = true
+        defer { isReading = false }
+        await readRequests()
+        payments.refresh()
+        reloadSent()
+    }
+
+    static func gap(
+        received: ReceivedShieldedPayments?, isReadFailed: Bool, isSentKnown: Bool, requests: KeyExchangeRead?
+    ) -> Gap? {
+        if isReadFailed { return .readFailed }
+        guard let received, received.isEstablished else { return .stillReading }
+        // Asked only now: until the wallet is loaded neither list can be read, and nothing has failed.
+        guard isSentKnown else { return .readFailed }
+        guard !received.isEveryContactKnown else { return nil }
+        switch requests {
+        case .complete, .notActive: return .contactNotKnown
+        case .unsettled, .keyUnavailable, nil: return .stillReading
+        }
     }
 
     /// The payments the active wallet sent from Shielded to the private address the contact gives now. One sent to an

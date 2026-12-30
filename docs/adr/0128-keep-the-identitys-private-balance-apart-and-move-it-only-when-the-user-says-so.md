@@ -50,6 +50,8 @@ from one account, so the two balances cannot be spent together.
   reads the recovery phrase from the Keychain once each time. When the Keychain is locked the balance is not known, and
   the wallet tries again when the app becomes active and after each sync.
 - Only the user moves the balance to Shielded, after seeing the amount and the fee.
+- When the fee would take all of it, the card says so and names the least a move costs. It does not call the balance
+  smaller than that fee: a balance made of many small payments costs more to move.
 
 ## Consequences
 

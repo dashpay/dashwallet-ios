@@ -27,12 +27,14 @@ enum ContactPaymentRefusal: Equatable {
     /// payment to the same contact while the first may still land.
     case earlierPaymentConfirming
 
+    /// Why, and what to do. That nothing was sent is said once, by the Send failed sheet itself
+    /// (`SendFailedContent.info`).
     var localizedMessage: String {
         // swiftlint:disable line_length
         switch self {
         case .addressChanged:
             return String(
-                localized: "This contact's private address changed. Nothing was sent. Open the payment again to pay the new address.",
+                localized: "This contact's private address changed. Open the payment again to pay the new address.",
                 comment: "Send › Send failed sheet: message when the contact replaced their private address while the payment to them was open.")
         case .noAddress:
             return String(
@@ -44,8 +46,8 @@ enum ContactPaymentRefusal: Equatable {
                 comment: "DashPay › Contact profile, and Send › Send failed sheet: why this contact cannot be paid privately right now; on the profile a 'Try again' button follows.")
         case .earlierPaymentConfirming:
             return String(
-                localized: "An earlier payment from Shielded is still being confirmed. Nothing was sent. Try again when it has settled.",
-                comment: "Send › Enter amount and Send failed sheet: why a contact cannot be paid privately while an earlier payment from the private Shielded balance is not confirmed. 'it' = the earlier payment.")
+                localized: "An earlier payment from Shielded is still being confirmed, so this one can't be sent yet. The earlier one may be the same payment. Check History before you pay again.",
+                comment: "Send › Enter amount and Send failed sheet: why a contact cannot be paid privately while an earlier payment from the private Shielded balance is not confirmed, and a warning against paying twice. 'one' = payment. 'History' = the list of transactions on the home screen; use the same word as its title.")
         }
         // swiftlint:enable line_length
     }

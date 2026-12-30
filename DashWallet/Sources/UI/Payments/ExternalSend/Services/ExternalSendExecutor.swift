@@ -169,8 +169,9 @@ struct PlannedShieldedSpend: Equatable, Sendable {
     }
 }
 
-/// Whether an earlier outgoing Shielded spend of the active wallet still confirms, as the app's own records say:
-/// none, one confirming (the published Shielded balance), or not known (the records could not be read).
+/// Whether an earlier outgoing Shielded spend of the active wallet still confirms, as the app's own records and the
+/// credits the SDK holds say: none, one confirming (the published Shielded balance), or not known (the records could
+/// not be read).
 enum ShieldedSpendWaiting: Equatable {
     case clear
     case waiting(UInt64)

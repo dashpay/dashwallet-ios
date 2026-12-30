@@ -1,3 +1,4 @@
+import Combine
 import SwiftDashSDK
 import XCTest
 @testable import dashpay
@@ -6,8 +7,14 @@ import XCTest
 final class ContactPrivatePaymentsModelTests: XCTestCase {
     private let sdk = FakeIdentityShieldedReader()
     private lazy var store = ReceivedPrivatePayments(sdk: sdk, busyRetryDelay: .milliseconds(1))
+    private let requestReads = CurrentValueSubject<KeyExchangeRead?, Never>(.complete)
+    private let requestReadFailures = CurrentValueSubject<Bool, Never>(false)
+    /// Runs in place of a read of the contact requests that the user asked for.
+    private var onReadRequests: () -> Void = {}
     private lazy var model = ContactPrivatePaymentsModel(
-        contactId: alice, payments: store, readSent: { [unowned self] in sent })
+        contactId: alice, payments: store, requestReads: requestReads.eraseToAnyPublisher(),
+        requestReadFailures: requestReadFailures.eraseToAnyPublisher(), readSent: { [unowned self] in sent },
+        readRequests: { [unowned self] in onReadRequests() })
     /// What the wallet's own history says was sent to the contact's address; nil when it cannot be read.
     private var sent: [ContactPrivatePaymentsModel.SentPayment]? = []
     private let alice = Data(repeating: 7, count: 32)
@@ -36,15 +43,63 @@ final class ContactPrivatePaymentsModelTests: XCTestCase {
         XCTAssertEqual(model.received.map(\.needsOthersToSpend), [true, false, false])
     }
 
-    /// Until then an empty list does not mean that the contact paid nothing.
-    func testTheListIsCompleteOnlyOnceTheAccountWasReadAndEveryContactIsKnown() async {
-        XCTAssertFalse(model.isComplete, "nothing was read")
+    // MARK: What the list can be missing
+
+    /// Until nothing can be missing an empty list does not mean that the contact paid nothing.
+    func testNothingIsMissingOnlyOnceTheAccountWasReadAndEveryContactIsKnown() async {
+        XCTAssertEqual(model.gap, .stillReading, "nothing was read")
         await read(.stub(isEstablished: false))
-        XCTAssertFalse(model.isComplete)
+        XCTAssertEqual(model.gap, .stillReading)
         await read(.stub(isEveryContactKnown: false))
-        XCTAssertFalse(model.isComplete)
+        XCTAssertEqual(model.gap, .contactNotKnown)
         await read(.stub())
-        XCTAssertTrue(model.isComplete)
+        XCTAssertNil(model.gap)
+    }
+
+    /// Only a read of the requests to the end shows that none of them tells whose address was paid.
+    func testAnUnknownContactIsStillBeingReadUntilTheRequestsWereReadToTheEnd() async {
+        await read(.stub(isEveryContactKnown: false))
+        for unread: KeyExchangeRead? in [nil, .unsettled(.readAgain), .keyUnavailable] {
+            requestReads.send(unread)
+            XCTAssertEqual(model.gap, .stillReading, "\(String(describing: unread))")
+        }
+        for whole: KeyExchangeRead in [.complete, .notActive] {
+            requestReads.send(whole)
+            XCTAssertEqual(model.gap, .contactNotKnown, "\(whole)")
+        }
+    }
+
+    func testAFailedReadOfTheRequestsIsSaidUntilOneSucceeds() async {
+        await read(.stub())
+        requestReadFailures.send(true)
+        XCTAssertEqual(model.gap, .readFailed)
+        requestReadFailures.send(false)
+        XCTAssertNil(model.gap)
+    }
+
+    func testReadingAgainAfterAFailureReadsTheListTheRequestsAndTheSentPayments() async {
+        _ = model
+        sdk.lists = [.failure(PlatformWalletError.walletOperation("")), .success(.stub())]
+        sent = nil
+        store.setScope(.stub())
+        await waitForState { self.model.gap == .readFailed && self.store.isReadFailed }
+
+        var requestsRead = 0
+        onReadRequests = { [unowned self] in
+            requestsRead += 1
+            sent = []
+        }
+        await model.readAgain()
+        await waitForState { self.model.gap == nil }
+        XCTAssertEqual(requestsRead, 1)
+        XCTAssertFalse(model.isReading)
+        XCTAssertEqual(sdk.listReads, 2)
+    }
+
+    /// One text for all of them told a user whose read had failed to wait.
+    func testEachGapHasItsOwnWords() {
+        let gaps: [ContactPrivatePaymentsModel.Gap] = [.stillReading, .readFailed, .contactNotKnown]
+        XCTAssertEqual(Set(gaps.map(\.message)).count, gaps.count)
     }
 
     // MARK: Sent payments
@@ -62,11 +117,12 @@ final class ContactPrivatePaymentsModelTests: XCTestCase {
 
     func testAListWhoseSentPaymentsCannotBeReadIsNotComplete() async {
         sent = nil
+        XCTAssertEqual(model.gap, .stillReading, "before the wallet is loaded nothing can be read")
         await read(.stub())
-        XCTAssertFalse(model.isComplete)
+        XCTAssertEqual(model.gap, .readFailed)
         sent = []
         model.reloadSent()
-        XCTAssertTrue(model.isComplete)
+        XCTAssertNil(model.gap)
     }
 
     /// Only the payments to the address the contact gives now: one to an address they replaced is not told apart from

@@ -226,6 +226,25 @@ final class SendOutcomeRouterTests: XCTestCase {
         XCTAssertEqual(failed(.failed, request(.shieldedToContact))?.offersRetry, true, "another failure of the same payment")
     }
 
+    /// The sheet's own line says it below the reason.
+    func testARefusedContactPaymentSaysOnceThatNothingWasSent() throws {
+        for reason in contactReasons {
+            let content = try XCTUnwrap(failed(reason, request(.shieldedToContact)))
+            let shown = "\(content.reason) \(content.info)"
+            XCTAssertEqual(shown.components(separatedBy: "Nothing was sent").count, 2, shown)
+        }
+    }
+
+    /// The earlier payment can be the very one the user is trying again.
+    func testAnEarlierPaymentNeverInvitesASecondOne() {
+        for reason in [NotSentReason.earlierPaymentPending, .contact(.earlierPaymentConfirming)] {
+            let message = reason.localizedMessage
+            XCTAssertFalse(message.localizedCaseInsensitiveContains("try again"), message)
+            XCTAssertTrue(message.contains("may be the same payment"), message)
+            XCTAssertTrue(message.contains("Check History before you pay again"), message)
+        }
+    }
+
     func testNotSentNamesTheSourceTheMoneyIsStillIn() {
         let expected: [(SendRoute, String)] = [
             (.coreToShielded, "Core"), (.shieldedToCore, "Shielded"),

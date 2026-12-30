@@ -521,9 +521,12 @@ enum NotSentReason: Equatable {
                 localized: "The network rejected the payment. Your funds were not sent.",
                 comment: "Send › Send failed sheet: message when the network rejected the payment.")
         case .earlierPaymentPending:
+            // The earlier payment can be the one the user is trying again, so this never says to try again.
+            // swiftlint:disable line_length
             return String(
-                localized: "An earlier payment is still being processed. Try again in a moment.",
-                comment: "Send › Send failed sheet: message when an earlier payment blocks this one.")
+                localized: "An earlier payment is still being processed, so this one can't be sent yet. The earlier one may be the same payment. Check History before you pay again.",
+                comment: "Send › Enter amount and Send failed sheet, identity top-up and transfer: message when an earlier payment blocks this one, and a warning against paying twice. 'one' = payment. 'History' = the list of transactions on the home screen; use the same word as its title.")
+            // swiftlint:enable line_length
         case .earlierPaymentUnfinished:
             return String(
                 localized: "An earlier payment for the same is unfinished, so this one was not sent. You can finish it from your transaction history.",

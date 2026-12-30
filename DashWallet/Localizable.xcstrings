@@ -47081,6 +47081,12 @@
     "A private contact request is paid from your Shielded balance, which has not loaded yet. Try again in a moment." : {
       "comment" : "DashPay › Contacts: error when a private contact request cannot be paid for yet. Shielded = the wallet's private balance."
     },
+    "A private payment came to an address you gave a contact earlier, and the wallet can't tell which contact. Some payments may be missing here." : {
+      "comment" : "DashPay › Contact profile › Activity: note under the list of payments when the wallet received a private payment at an address from an older contact request that a newer one replaced. The address was given to one of the user's contacts, maybe not to this one."
+    },
+    "A private payment you sent to an earlier address of this contact is only in History on the home screen." : {
+      "comment" : "DashPay › Contact profile › Activity: standing note under the payments of a contact who is paid privately. A contact can replace their private address with a new one. 'History' = the list of transactions on the home screen; use the same word as its title."
+    },
     "A refund is on its way" : {
       "comment" : "DashSpend › Gift card details: heading of the order state while CardsRelay is sending the Dash payment back."
     },
@@ -69675,14 +69681,14 @@
     "An earlier payment for the same is unfinished, so this one was not sent. You can finish it from your transaction history." : {
       "comment" : "Send › Send failed sheet, identity top-up and username registration: message when an earlier top-up or registration payment from Core was paid but did not finish, so the wallet refused to pay a second time. 'finish it' = finish the earlier payment."
     },
-    "An earlier payment from Shielded is still being confirmed. Nothing was sent. Try again when it has settled." : {
-      "comment" : "Send › Enter amount and Send failed sheet: why a contact cannot be paid privately while an earlier payment from the private Shielded balance is not confirmed. 'it' = the earlier payment."
+    "An earlier payment from Shielded is still being confirmed, so this one can't be sent yet. The earlier one may be the same payment. Check History before you pay again." : {
+      "comment" : "Send › Enter amount and Send failed sheet: why a contact cannot be paid privately while an earlier payment from the private Shielded balance is not confirmed, and a warning against paying twice. 'one' = payment. 'History' = the list of transactions on the home screen; use the same word as its title."
     },
     "An earlier payment is no longer unfinished and may have gone through. Check your identity before you pay again." : {
       "comment" : "Unfinished earlier payment warning: message after 'Pay anyway' when the earlier payment changed meanwhile, so nothing was paid. Identity = the user's identity on Dash Platform."
     },
-    "An earlier payment is still being processed. Try again in a moment." : {
-      "comment" : "Send › Send failed sheet: message when an earlier payment blocks this one."
+    "An earlier payment is still being processed, so this one can't be sent yet. The earlier one may be the same payment. Check History before you pay again." : {
+      "comment" : "Send › Enter amount and Send failed sheet, identity top-up and transfer: message when an earlier payment blocks this one, and a warning against paying twice. 'one' = payment. 'History' = the list of transactions on the home screen; use the same word as its title."
     },
     "An earlier registration payment is unfinished" : {
       "comment" : "Unfinished earlier payment warning: title, one earlier payment for registering an identity was made but the registration has not finished."
@@ -378395,6 +378401,9 @@
         }
       }
     },
+    "Paying people who aren't contacts yet." : {
+      "comment" : "DashPay › Contacts › DashPay intro: text under 'Coming soon': a feature the app does not have yet, sending a payment to a user who is not in the contacts."
+    },
     "Paying privately takes at least %@ Dash in your shielded balance. Funds move there in seconds, then rest a few hours before they can pay for a username." : {
       "comment" : "Make your username private: message. %@ = the minimum amount of Dash, no currency sign (e.g. 0.03). Rest = wait until usable.",
       "localizations" : {
@@ -408218,8 +408227,11 @@
         }
       }
     },
-    "Private payments are still being read." : {
-      "comment" : "DashPay › Contact profile › Activity: in place of 'No payments with this contact yet' while the wallet has not finished reading private payments."
+    "Private payments are still being read. More may appear here." : {
+      "comment" : "DashPay › Contact profile › Activity: note under the list of payments while the wallet has not finished reading private payments. 'More' = more payments."
+    },
+    "Private payments could not be read to the end. Some may be missing here." : {
+      "comment" : "DashPay › Contact profile › Activity: note under the list of payments after reading private payments failed; a 'Try again' button follows. 'Some' = some payments."
     },
     "Private payments from your contacts arrive here." : {
       "comment" : "More › Identity Shielded card: one line saying what this balance is for. Private = through the Shielded pool."
@@ -484810,9 +484822,6 @@
     },
     "Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are both coming soon." : {
       "comment" : "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance."
-    },
-    "Shielded DashPay, and paying people who aren't contacts yet." : {
-      "comment" : "DashPay › Contacts › DashPay intro: text under 'Coming soon'. Shielded = the app's private balance; Shielded DashPay is a feature name."
     },
     "Shielded received" : {
       "comment" : "Home › Filter transactions sheet: option that shows payments received into the private Shielded balance.",
@@ -574520,6 +574529,9 @@
         }
       }
     },
+    "This balance can't be moved now: the fee would take all of it. Moving it costs at least %@, and more when it is made of many small payments." : {
+      "comment" : "More › Identity Shielded card: why there is no Move button. %@ = the lowest network fee of a move with its currency sign, e.g. 0.0002 DASH. 'it' = the balance."
+    },
     "This balance is made of too many separate payments to move with Max in one transfer. Enter a smaller amount instead." : {
       "comment" : "Core drain input limit preview",
       "localizations" : {
@@ -574782,9 +574794,6 @@
           }
         }
       }
-    },
-    "This balance is smaller than the fee to move it (%@). It can be moved once more has arrived." : {
-      "comment" : "More › Identity Shielded card: why there is no Move button. %@ = the network fee with its currency sign, e.g. 0.0002 DASH."
     },
     "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
       "comment" : "SDK identity profile sheet — explains the identity credit balance",
@@ -576743,7 +576752,7 @@
         }
       }
     },
-    "This contact's private address changed. Nothing was sent. Open the payment again to pay the new address." : {
+    "This contact's private address changed. Open the payment again to pay the new address." : {
       "comment" : "Send › Send failed sheet: message when the contact replaced their private address while the payment to them was open."
     },
     "This DashConnect QR is for %@, but this wallet currently supports %@ only." : {
@@ -622636,7 +622645,7 @@
       }
     },
     "Try again" : {
-      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nDashPay › Contact profile: button, a verb: read the contact requests again.\nMasternodes › Tracked section: button, a verb: read the list of watched masternodes again after it failed.\nSend › Address step: button, a verb: repeat the check of the entered address or Identity ID that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.",
+      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nDashPay › Contact profile › Activity: button, a verb: read the private payments again after reading them failed.\nDashPay › Contact profile: button, a verb: read the contact requests again.\nMasternodes › Tracked section: button, a verb: read the list of watched masternodes again after it failed.\nSend › Address step: button, a verb: repeat the check of the entered address or Identity ID that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

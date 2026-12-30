@@ -40,6 +40,18 @@ final class IdentityShieldedCardModelTests: XCTestCase {
             "never less than what is paid")
     }
 
+    /// The least fee alone would be wrong for a balance above it that the fee still takes whole.
+    func testABalanceTheFeeTakesWholeNamesTheLeastFeeOnly() {
+        for credits: UInt64 in [1_000_000, 20_000_000, 90_000_000] {
+            XCTAssertEqual(
+                model(.available(credits: credits), received: .stub(loneTransferFee: 20_000_000))?.move,
+                .belowFee(duffs: 20_000), "\(credits)")
+        }
+        let text = IdentityShieldedCardModel.belowFeeText(leastFeeDuffs: 20_000)
+        XCTAssertTrue(text.contains("at least \(UInt64(20_000).formattedDashAmountWithoutCurrencySymbol) DASH"), text)
+        XCTAssertFalse(text.contains("smaller than"), text)
+    }
+
     func testNothingIsCalledTooSmallBeforeTheAccountWasRead() {
         let balance = IdentityShieldedState.available(credits: 9_000_000)
         XCTAssertEqual(model(balance, received: .stub(isEstablished: false))?.move, .syncing)

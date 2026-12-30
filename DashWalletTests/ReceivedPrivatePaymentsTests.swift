@@ -40,8 +40,12 @@ final class ReceivedPrivatePaymentsTests: XCTestCase {
         store.refresh()
         await waitForState { self.store.received == second }
         XCTAssertEqual(sdk.listReads, 3)
+        XCTAssertFalse(store.isReadFailed)
         store.refresh()
         await waitForState { self.store.received == nil }
+        XCTAssertTrue(store.isReadFailed, "told apart from a list that was not read yet")
+        store.setScope(.stub(wallet: 9))
+        XCTAssertFalse(store.isReadFailed)
     }
 
     func testAnotherScopeEmptiesTheList() async {

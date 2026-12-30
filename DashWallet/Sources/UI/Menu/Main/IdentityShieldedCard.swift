@@ -38,7 +38,7 @@ struct IdentityShieldedCardModel: Equatable {
         case offered
         /// The wallet has not looked through the whole account yet.
         case syncing
-        /// The fee takes all of it.
+        /// The fee takes all of it. `duffs` is the least a move costs; one of many small payments costs more.
         case belowFee(duffs: UInt64)
     }
 
@@ -74,6 +74,12 @@ struct IdentityShieldedCardModel: Equatable {
         guard received.isAccountProved, received.isEstablished else { return .syncing }
         guard received.movableCredits == 0 else { return .offered }
         return .belowFee(duffs: PlatformWithdrawalAmountPolicy.minimumDuffs(received.loneTransferFee))
+    }
+
+    static func belowFeeText(leastFeeDuffs: UInt64) -> String {
+        let fee = "\(leastFeeDuffs.formattedDashAmountWithoutCurrencySymbol) DASH"
+        return String(localized: "This balance can't be moved now: the fee would take all of it. Moving it costs at least \(fee), and more when it is made of many small payments.",
+            comment: "More › Identity Shielded card: why there is no Move button. %@ = the lowest network fee of a move with its currency sign, e.g. 0.0002 DASH. 'it' = the balance.")
     }
 }
 
@@ -126,9 +132,7 @@ struct IdentityShieldedCard: View {
         case .syncing:
             note(Self.syncingText)
         case .belowFee(let duffs):
-            let fee = "\(duffs.formattedDashAmountWithoutCurrencySymbol) DASH"
-            note(String(localized: "This balance is smaller than the fee to move it (\(fee)). It can be moved once more has arrived.",
-                comment: "More › Identity Shielded card: why there is no Move button. %@ = the network fee with its currency sign, e.g. 0.0002 DASH."))
+            note(IdentityShieldedCardModel.belowFeeText(leastFeeDuffs: duffs))
         }
     }
 

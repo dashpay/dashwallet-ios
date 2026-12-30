@@ -806,8 +806,8 @@ private struct DashPayIntroView: View {
                             icon: "sparkles",
                             title: String(localized: "Coming soon",
                                 comment: "DashPay › Contacts › DashPay intro: title of the list item about features that are not available yet."),
-                            body: String(localized: "Shielded DashPay, and paying people who aren't contacts yet.",
-                                comment: "DashPay › Contacts › DashPay intro: text under 'Coming soon'. Shielded = the app's private balance; Shielded DashPay is a feature name."))
+                            body: String(localized: "Paying people who aren't contacts yet.",
+                                comment: "DashPay › Contacts › DashPay intro: text under 'Coming soon': a feature the app does not have yet, sending a payment to a user who is not in the contacts."))
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 20)

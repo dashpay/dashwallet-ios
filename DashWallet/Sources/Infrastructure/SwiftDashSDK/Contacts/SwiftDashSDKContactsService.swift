@@ -208,6 +208,13 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
     @Published private var keyExchangeReadRecord: KeyExchangeReadRecord?
 
+    /// The wallet object whose last read of those requests failed; `nil` after one that ended.
+    private struct FailedKeyExchangeRead {
+        weak var wallet: ManagedPlatformWallet?
+    }
+
+    @Published private var failedKeyExchangeRead: FailedKeyExchangeRead?
+
     /// The background read under way, so two callers share one.
     private var keyExchangeReadTask: Task<KeyExchangeRead?, Never>?
 
@@ -502,6 +509,13 @@ final class SwiftDashSDKContactsService: ObservableObject {
         $keyExchangeReadRecord.map { Self.read(in: $0) }.eraseToAnyPublisher()
     }
 
+    /// Whether the active wallet's last read failed, which `keyExchangeReads` does not tell; now and after every read.
+    var keyExchangeReadFailures: AnyPublisher<Bool, Never> {
+        $failedKeyExchangeRead
+            .map { failed in failed?.wallet.map { $0 === SwiftDashSDKHost.shared.wallet } ?? false }
+            .eraseToAnyPublisher()
+    }
+
     private static func read(in record: KeyExchangeReadRecord?) -> KeyExchangeRead? {
         guard let record, let wallet = record.wallet, wallet === SwiftDashSDKHost.shared.wallet else { return nil }
         return record.read
@@ -519,10 +533,15 @@ final class SwiftDashSDKContactsService: ObservableObject {
             read = KeyExchangeRead(
                 disposition: result.disposition, wrappingKeyUnavailable: result.wrappingKeyUnavailable)
             keyExchangeReadRecord = KeyExchangeReadRecord(wallet: wallet, read: read)
+            failedKeyExchangeRead = nil
             Self.logger.info("👥 CONTACTS :: key exchange requests read — \(result.requests.count, privacy: .public) new, \(String(describing: read), privacy: .public)")
         } catch PlatformWalletError.protocolVersionNotActive(let message, let payment) {
             keyExchangeReadRecord = KeyExchangeReadRecord(wallet: wallet, read: .notActive)
+            failedKeyExchangeRead = nil
             throw PlatformWalletError.protocolVersionNotActive(message, payment: payment)
+        } catch {
+            failedKeyExchangeRead = FailedKeyExchangeRead(wallet: wallet)
+            throw error
         }
         // What the read settled is not all in the stored rows.
         lastRequestStatesRead = .distantPast
