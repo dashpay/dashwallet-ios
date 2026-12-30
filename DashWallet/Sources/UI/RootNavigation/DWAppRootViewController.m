@@ -621,8 +621,8 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
                     }
                 }
                 [[DWDashConnectInbox shared] openHeldUnlessPaying:opensPayment
-                                                           afterRequest:opensRequest
-                                                              scansOnly:showsInvitation];
+                                                     afterRequest:opensRequest
+                                                        scansOnly:showsInvitation];
                 [self presentMissedRequestNoticeOnceSettled];
             };
 #if DASHPAY
