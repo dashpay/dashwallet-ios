@@ -310,13 +310,17 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(platform.calls, ["review"])
     }
 
-    func testGivingUpAfterAFailureTellsTheAppItFailed() async {
-        let failures: [(FakeAppSignPlatform) -> Void] = [
-            { $0.signError = AppTransitionError.signingFailed(message: "") },
-            { $0.signError = AppTransitionError.readFailed(message: "") },
-            { $0.authorization = { throw DashConnectPlatformError.authorizationFailed } },
+    /// The user declines, whatever stopped the approval, unless the key signed.
+    func testGivingUpAfterAFailureDeclinesUnlessTheKeySigned() async {
+        let failures: [((FakeAppSignPlatform) -> Void, String)] = [
+            ({ $0.signError = AppTransitionError.signingFailed(message: "") }, "declined"),
+            ({ $0.signError = AppTransitionError.readFailed(message: "") }, "declined"),
+            ({ $0.authorization = { throw DashConnectPlatformError.authorizationFailed } }, "declined"),
+            ({ platform in
+                platform.whileSigning = { platform.contextError = AppTransitionError.readFailed(message: "") }
+            }, "failed"),
         ]
-        for fail in failures {
+        for (fail, status) in failures {
             try? await setUp()
             fail(platform)
             let viewModel = viewModel()
@@ -327,7 +331,7 @@ final class AppSignViewModelTests: XCTestCase {
             XCTAssertNotNil(viewModel.note)
             viewModel.decline()
             viewModel.returnToApp()
-            XCTAssertEqual(opened.first?.query, "contract=social&ac=failed")
+            XCTAssertEqual(opened.first?.query, "contract=social&ac=\(status)")
         }
     }
 
@@ -964,21 +968,36 @@ final class AppSignViewModelTests: XCTestCase {
         let shown = await waitForApproval(viewModel)
         viewModel.receive("dashpay://sign?v=3", carrier: .link)
         XCTAssertEqual(viewModel.phase, shown.map(AppSignViewModel.Phase.approval))
-        XCTAssertEqual(viewModel.note, ConnectionsViewModel.anotherRequestArrivedText)
+        XCTAssertEqual(viewModel.shownNote, ConnectionsViewModel.anotherRequestArrivedText)
 
         let declined = self.viewModel()
         declined.receive(AppSignVector.uri, carrier: .link)
         _ = await waitForApproval(declined)
         declined.receive("dashpay://sign?v=3", carrier: .link)
         declined.decline()
-        XCTAssertNil(declined.note, "the refusal of the newcomer goes with the decision")
+        XCTAssertNil(declined.shownNote, "the refusal of the newcomer goes with the decision")
 
-        viewModel.note = nil
+        viewModel.dismissNote()
+        XCTAssertNil(viewModel.shownNote)
         viewModel.approve()
         _ = await waitForResult(viewModel)
         viewModel.receive("dashpay://sign?v=3", carrier: .link)
         XCTAssertEqual(viewModel.phase, .finished(.confirmed), "also once the first has its answer")
-        XCTAssertEqual(viewModel.note, ConnectionsViewModel.anotherRequestArrivedText)
+        XCTAssertEqual(viewModel.shownNote, ConnectionsViewModel.anotherRequestArrivedText)
+    }
+
+    /// Two links after one unlock: the second comes before the first is read.
+    func testARefusalThatComesWhileTheRequestIsReadIsStillSaidOnceItShows() async {
+        platform.balance = 60_000_000
+        AppSignRecordStore(defaults: defaults, refusals: refusals).setEarlierTopUp(
+            .unconfirmed, for: AppSignRecord.hash(of: AppSignVector.transition), scope: platform.scope(on: .testnet)!)
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        XCTAssertEqual(viewModel.phase, .checking)
+        _ = await waitForApproval(viewModel)
+        XCTAssertNotNil(viewModel.note)
+        XCTAssertEqual(viewModel.shownNote, ConnectionsViewModel.anotherRequestArrivedText + "\n" + (viewModel.note ?? ""))
     }
 
     func testTheExpiryInWords() {

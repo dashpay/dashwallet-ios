@@ -110,12 +110,16 @@ signed bytes before it sends them and only ever sends those again.
   with a request is recorded where every identity top-up is.
 - **The sheet is its own**, over the tab bar on any tab, and not part of the Connections page: signing
   needs no username and leaves no connection. One request is on screen at a time across both, and an open
-  sheet takes no other, whatever became of its own.
+  sheet takes no other, whatever became of its own. The first keeps its place also while it is still read
+  or waits for the unlock, and its sheet says that another one came. Only a sign-in still being read gives
+  way to a newer sign-in opened in the unlocked wallet, as before
+  ([ADR-0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md)).
 - **Every scanner opens a request**, and so does a code pasted into an address field; fields for a private
   key or a masternode never do. One read behind the lock screen waits for the unlock. A
   payment that waited for the same unlock keeps the screen, and the wallet says that a request did not open.
 - **Going back to the app** follows [ADR-0056](0056-know-no-app-and-ask-before-returning-to-one.md): only
-  for a request that came as a link, and only when the user taps the button that names the host.
+  for a request that came as a link, and only when the user taps the button that names the host. Deny
+  answers `declined`, also after a failed try, but never once the key has signed.
 
 ## Consequences
 

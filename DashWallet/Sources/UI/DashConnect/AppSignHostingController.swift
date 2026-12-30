@@ -24,6 +24,9 @@ import UIKit
 /// it the requests that come while it is up.
 final class AppSignHostingController: UIHostingController<AppSignSheet>, UIAdaptivePresentationControllerDelegate {
     private let viewModel: AppSignViewModel
+    /// The sheet that waits for what covers the tab bar to close. Held by that
+    /// dismissal alone, so that one that never ends blocks no later request.
+    private static weak var waitingForCover: AppSignHostingController?
 
     init(viewModel: AppSignViewModel) {
         self.viewModel = viewModel
@@ -49,41 +52,39 @@ final class AppSignHostingController: UIHostingController<AppSignSheet>, UIAdapt
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// Shows `uri` on the sheet that is up, or on a new one (`makeScreen`).
-    /// Anything else that covers the tab bar is closed first, as for a
-    /// `dashpay://connect` request; a sheet of the Connections page stays and
-    /// refuses the newcomer.
+    /// Shows `uri` on a new sheet (`makeScreen`), when no other request has the
+    /// screen. What covers the tab bar is closed first, as for a
+    /// `dashpay://connect` request.
     static func route(
         _ uri: String,
         carrier: AppSignCarrier,
         tabBar: UITabBarController,
-        connections: DashConnectHostingController?,
-        makeScreen: @escaping () -> AppSignHostingController
+        makeScreen: () -> AppSignHostingController
     ) {
-        if let open = tabBar.presentedViewController as? AppSignHostingController, !open.isBeingDismissed {
-            open.viewModel.receive(uri, carrier: carrier)
+        let screen = makeScreen()
+        screen.viewModel.receive(uri, carrier: carrier)
+        guard tabBar.presentedViewController != nil else {
+            tabBar.present(screen, animated: true)
             return
         }
-        guard connections?.makesWayForSignRequest() ?? true else { return }
-
-        let present = {
-            let screen = makeScreen()
-            screen.viewModel.receive(uri, carrier: carrier)
+        waitingForCover = screen
+        tabBar.dismiss(animated: false) {
+            waitingForCover = nil
             tabBar.present(screen, animated: true)
-        }
-        if tabBar.presentedViewController == nil {
-            present()
-        } else {
-            tabBar.dismiss(animated: false, completion: present)
         }
     }
 
+    /// The sheet of a request over `tabBar`, also one that is about to come up;
+    /// `nil` without one, or when it is closing.
+    static func open(on tabBar: UITabBarController) -> AppSignHostingController? {
+        if let waitingForCover { return waitingForCover }
+        guard let sheet = tabBar.presentedViewController as? AppSignHostingController, !sheet.isBeingDismissed else { return nil }
+        return sheet
+    }
+
     /// Says on the sheet that another request is not taken while it is open.
-    /// False when it is closing already.
-    func refusesAnotherRequest() -> Bool {
-        guard !isBeingDismissed else { return false }
+    func refuseAnotherRequest() {
         viewModel.refuseAnotherRequest()
-        return true
     }
 
     /// Swiped away: a request that was not decided is declined, and the sheet

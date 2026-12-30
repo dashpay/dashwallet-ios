@@ -32,11 +32,11 @@ struct AppSignSheet: View {
     var body: some View {
         if viewModel.phase == .returning {
             DashConnectReturnStep(
-                host: viewModel.returnHost ?? "", note: viewModel.note,
+                host: viewModel.returnHost ?? "", note: viewModel.shownNote,
                 onOpen: viewModel.returnToApp, onStay: viewModel.close)
         } else if case .notInWallet(let request) = viewModel.phase {
             AppSignNotInWalletView(
-                request: request, returnHost: viewModel.returnHost, note: viewModel.note,
+                request: request, returnHost: viewModel.returnHost, note: viewModel.shownNote,
                 onReturn: viewModel.returnToApp, onClose: viewModel.close)
         } else {
             // No title in the bar: the content below names the request. A
@@ -50,7 +50,7 @@ struct AppSignSheet: View {
                 background: Color.dash.secondaryBackground
             ) {
                 content
-                    .dashConnectErrorToast(noteOverContent, onDismiss: { viewModel.note = nil })
+                    .dashConnectErrorToast(noteOverContent, onDismiss: viewModel.dismissNote)
             }
         }
     }
@@ -62,7 +62,7 @@ struct AppSignSheet: View {
     /// The approval shows the note over its own buttons.
     private var noteOverContent: String? {
         if case .approval = viewModel.phase { return nil }
-        return viewModel.note
+        return viewModel.shownNote
     }
 
     @ViewBuilder private var content: some View {
@@ -326,8 +326,8 @@ private struct AppSignApproval: View {
                     .padding(.horizontal, 20)
                 }
                 // Room under the content for the toast, so nothing stays under it.
-                .contentMargins(.bottom, viewModel.note == nil ? 0 : 72, for: .scrollContent)
-                .dashConnectErrorToast(viewModel.note, onDismiss: { viewModel.note = nil })
+                .contentMargins(.bottom, viewModel.shownNote == nil ? 0 : 72, for: .scrollContent)
+                .dashConnectErrorToast(viewModel.shownNote, onDismiss: viewModel.dismissNote)
 
                 footer(scroll)
             }

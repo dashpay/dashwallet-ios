@@ -6635,26 +6635,52 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         XCTAssertEqual(viewModel.message?.text, ConnectionsViewModel.usernameUnreadText)
     }
 
-    /// A request to sign shows on a sheet of its own: a login still waiting
-    /// would come up over it.
-    func testARequestToSignDropsALoginThatWaitsForTheNames() async {
+    /// A request to sign does not take a login's place, which its sheet says.
+    func testALoginThatWaitsForTheNamesKeepsItsPlaceBeforeARequestToSign() async {
         let spy = LoginApprovalSpy(shown: [Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)])
         var username = ConnectionsViewModel.UsernameState.unknown
         let viewModel = ConnectionsViewModel(
             dataSource: spy, featureUnavailable: false, usernameState: { username }, now: { Self.phone })
+        XCTAssertFalse(viewModel.refusesAnotherRequest(), "nothing has the screen")
         viewModel.onURIReceived("login")
         XCTAssertTrue(viewModel.isWaitingForUsername)
-        XCTAssertFalse(viewModel.refusesSignRequest())
+        XCTAssertTrue(viewModel.refusesAnotherRequest())
+        XCTAssertNil(viewModel.message, "an alert would keep the login's sheet from coming up")
 
-        viewModel.dropWaitingRequest()
         username = .present
         viewModel.refreshUsername()
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        await waitUntil { viewModel.anotherRequestNote != nil }
+        XCTAssertNotNil(viewModel.pendingRequest)
+        XCTAssertEqual(viewModel.anotherRequestNote, ConnectionsViewModel.anotherRequestArrivedText)
+        XCTAssertFalse(viewModel.leavesARefusalUnsaid())
+    }
 
-        XCTAssertFalse(viewModel.isWaitingForUsername)
-        XCTAssertEqual(spy.resolvedCount, 0)
-        XCTAssertNil(viewModel.pendingRequest)
-        XCTAssertNil(viewModel.message)
+    /// The login ends without a sheet: what ended it and the refusal are both told.
+    func testARefusalIsToldWhenTheLoginBeforeItDoesNotRead() async {
+        let spy = ResolvingRequestSpy()
+        spy.parseFailure = DashConnectPlatformError.unsupportedRequestNetwork(expected: .testnet, actual: .mainnet)
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+        viewModel.onURIReceived("login")
+        await waitUntil { spy.isParseSuspended }
+        XCTAssertTrue(viewModel.refusesAnotherRequest())
+        spy.releaseParse()
+        await waitUntil { viewModel.message != nil && !viewModel.isResolvingRequest }
+        let text = viewModel.message?.text ?? ""
+        XCTAssertTrue(text.hasSuffix("\n\n" + ConnectionsViewModel.anotherRequestArrivedText), text)
+        XCTAssertGreaterThan(text.count, ConnectionsViewModel.anotherRequestArrivedText.count + 2)
+    }
+
+    /// Closing the page ends the login: the caller tells the user of the other one.
+    func testARefusalIsLeftForThePagesEnd() async {
+        let spy = ResolvingRequestSpy()
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+        viewModel.onURIReceived("login")
+        await waitUntil { spy.isResolutionSuspended }
+        XCTAssertTrue(viewModel.refusesAnotherRequest())
+        viewModel.cancelPendingResolution()
+        XCTAssertTrue(viewModel.leavesARefusalUnsaid())
+        XCTAssertFalse(viewModel.leavesARefusalUnsaid())
+        spy.releaseResolution()
     }
 
     func testALinkThatColdStartsTheWalletIsTakenOnceTheNamesAreRead() async {
@@ -7714,6 +7740,38 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         spy.releaseResolution()
         await waitUntil { viewModel.pendingRequest != nil && !viewModel.isResolvingRequest }
         XCTAssertNotNil(viewModel.pendingRequest)
+    }
+
+    /// A link opened from the lock screen: the page is pushed, and the login
+    /// waits for it, when a request to sign comes.
+    func testALoginThatWaitsForThePageKeepsItsPlace() async {
+        let spy = ResolvingRequestSpy()
+        var currentState: ConnectionsViewModel.UsernameState = .unknown
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy, featureUnavailable: false, usernameState: { currentState }, now: { Self.phone })
+        let controller = DashConnectHostingController(
+            navigationController: UINavigationController(), viewModel: viewModel, uri: "dashpay://connect?first=1", scanned: false)
+        var pagesShown = 0
+        XCTAssertTrue(controller.refusesAnotherRequest(showsPage: { pagesShown += 1 }))
+        XCTAssertEqual(pagesShown, 1)
+
+        currentState = .present
+        controller.viewDidAppear(false)
+        await waitUntil { spy.isResolutionSuspended }
+        XCTAssertEqual(spy.lastParsedContent, "dashpay://connect?first=1")
+        XCTAssertTrue(controller.refusesAnotherRequest(showsPage: { pagesShown += 1 }), "still being read")
+        spy.releaseResolution()
+        await waitUntil { viewModel.anotherRequestNote != nil }
+        XCTAssertNotNil(viewModel.pendingRequest)
+
+        // Another tab has the window: the login's sheet, and the note on it, cannot be up.
+        pagesShown = 0
+        XCTAssertTrue(controller.refusesAnotherRequest(showsPage: { pagesShown += 1 }))
+        XCTAssertEqual(pagesShown, 1)
+
+        viewModel.pendingRequest = nil
+        XCTAssertFalse(controller.refusesAnotherRequest(showsPage: { pagesShown += 1 }))
+        XCTAssertEqual(pagesShown, 1)
     }
 
     func testCancelPendingResolutionDropsTheLookupsResult() async {

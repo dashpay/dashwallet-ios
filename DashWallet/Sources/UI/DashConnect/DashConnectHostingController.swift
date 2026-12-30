@@ -200,6 +200,7 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
         if isMovingFromParent || isBeingDismissed {
             deferredInitialRequest = nil
             viewModel.cancelPendingResolution()
+            if viewModel.leavesARefusalUnsaid() { DashConnectInbox.shared.noteMissedOne() }
         }
     }
 
@@ -265,14 +266,22 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
         }
     }
 
-    /// Makes way for a `dashpay://sign` request, which shows on a sheet of its
-    /// own over the tab bar. False when a sheet of this page is up: that sheet
-    /// says the newcomer was not taken.
-    func makesWayForSignRequest() -> Bool {
-        guard !viewModel.refusesSignRequest() else { return false }
-        deferredInitialRequest = nil
-        requestAfterCover = nil
-        viewModel.dropWaitingRequest()
+    /// Refuses another request while this page has one: on its sheet, or on the
+    /// one that comes up once the request is read, for which the page comes
+    /// forward (`showsPage`). False when the page has none.
+    func refusesAnotherRequest(showsPage: () -> Void) -> Bool {
+        let isWaiting = deferredInitialRequest != nil || requestAfterCover != nil
+        guard viewModel.refusesAnotherRequest(whileOneWaits: isWaiting) else { return false }
+        // While another tab or a full-screen flow has the window, a sheet of
+        // this page is not up either, whatever the view model holds.
+        let isOnScreen = viewIfLoaded?.window != nil
+        if !isOnScreen || !viewModel.showsOwnSheet, !closingCover {
+            showsPage()
+            // Not an alert of the page's own, which the user has not read yet.
+            if viewModel.message == nil, let cover = tabBarController?.presentedViewController, !cover.isBeingDismissed {
+                tabBarController?.dismiss(animated: false)
+            }
+        }
         return true
     }
 

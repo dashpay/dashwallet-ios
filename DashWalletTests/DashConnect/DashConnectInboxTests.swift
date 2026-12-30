@@ -6,9 +6,17 @@ import XCTest
 final class DashConnectInboxTests: XCTestCase {
     private var isLocked = false
     private var opened: [String] = []
+    /// Whether a request has the screen, and how often it was told of another.
+    private var hasOne = true
+    private var refused = 0
 
     private func inbox() -> DashConnectInbox {
-        DashConnectInbox(isLocked: { [unowned self] in isLocked }, openNow: { [unowned self] in opened.append("\($1 ? "scan" : "link") \($0)") })
+        DashConnectInbox(
+            isLocked: { [unowned self] in isLocked }, openNow: { [unowned self] in opened.append("\($1 ? "scan" : "link") \($0)") },
+            refuse: { [unowned self] in
+                refused += 1
+                return hasOne
+            })
     }
 
     func testAScanBehindTheLockScreenOpensAfterTheUnlock() {
@@ -24,13 +32,87 @@ final class DashConnectInboxTests: XCTestCase {
         XCTAssertEqual(opened.last, "scan dashpay://connect?v=2")
     }
 
-    /// The first link's sheet tells the user about the second.
-    func testALaterLinkFollowsTheFirstOne() {
+    func testOnlyADashConnectLinkWaitsHere() {
         let inbox = inbox()
         inbox.hold(link: URL(string: AppSignVector.uri)!)
         inbox.hold(link: URL(string: "dash:yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr")!)
         inbox.openHeld()
         XCTAssertEqual(opened, ["link \(AppSignVector.uri)"])
+        XCTAssertEqual(refused, 0)
+    }
+
+    /// Opened in turn, the last sign-in would replace the ones before it, which
+    /// are not read yet.
+    func testOfSeveralRequestsTheFirstOpensAndTheUserIsToldOfTheOthers() {
+        let inbox = inbox()
+        func hold() { for number in 1...3 { inbox.hold(link: URL(string: "dashpay://connect?v=\(number)")!) } }
+        hold()
+        inbox.openHeld()
+        XCTAssertEqual(opened, ["link dashpay://connect?v=1"])
+        XCTAssertEqual(refused, 1)
+        XCTAssertFalse(inbox.hasMissedOne, "the first one says so")
+
+        // The first link is held elsewhere and opened just before these.
+        hold()
+        inbox.openHeld(after: true)
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertEqual(refused, 2)
+
+        // An invitation shows: a link does not open over it, a scan does.
+        hold()
+        isLocked = true
+        inbox.openScanned("dashpay://connect?v=4", from: nil)
+        isLocked = false
+        inbox.openHeld(scansOnly: true)
+        XCTAssertEqual(opened.last, "scan dashpay://connect?v=4")
+        XCTAssertEqual(opened.count, 2)
+        XCTAssertEqual(refused, 3)
+
+        // The first is over already, such as one that did not read.
+        hasOne = false
+        hold()
+        inbox.openHeld()
+        XCTAssertEqual(opened.count, 3)
+        XCTAssertTrue(inbox.hasMissedOne, "a notice says so")
+    }
+
+    // MARK: - A request to sign over the tab bar
+
+    private func window() throws -> (UIWindow, UITabBarController) {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let tabBar = UITabBarController()
+        tabBar.viewControllers = [UIViewController()]
+        window.rootViewController = tabBar
+        window.makeKeyAndVisible()
+        return (window, tabBar)
+    }
+
+    private func route(on tabBar: UITabBarController) -> AppSignViewModel {
+        let viewModel = AppSignViewModel(platform: FakeAppSignPlatform(), now: { AppSignVector.now })
+        AppSignHostingController.route(
+            AppSignVector.uri, carrier: .link, tabBar: tabBar, makeScreen: { AppSignHostingController(viewModel: viewModel) })
+        return viewModel
+    }
+
+    /// Also while what covered the tab bar still closes: a sign-in that comes
+    /// then would open its page under the sheet.
+    func testARequestToSignHasTheScreenFromTheMomentItIsRouted() async throws {
+        let (window, tabBar) = try window()
+        defer { window.isHidden = true }
+        XCTAssertNil(AppSignHostingController.open(on: tabBar))
+        let cover = UIViewController()
+        await withCheckedContinuation { shown in tabBar.present(cover, animated: false) { shown.resume() } }
+
+        let viewModel = route(on: tabBar)
+        let sheet = try XCTUnwrap(AppSignHostingController.open(on: tabBar))
+        sheet.refuseAnotherRequest()
+        let shown = expectation(for: NSPredicate { _, _ in tabBar.presentedViewController === sheet }, evaluatedWith: nil)
+        await fulfillment(of: [shown], timeout: 5)
+        XCTAssertTrue(AppSignHostingController.open(on: tabBar) === sheet)
+        XCTAssertEqual(viewModel.anotherRequestNote, ConnectionsViewModel.anotherRequestArrivedText)
+        await withCheckedContinuation { gone in tabBar.dismiss(animated: false) { gone.resume() } }
+        XCTAssertNil(AppSignHostingController.open(on: tabBar))
     }
 
     /// A payment that waited too keeps the screen; the request is not opened over it later either.

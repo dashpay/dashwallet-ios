@@ -216,6 +216,8 @@ final class AppSignService {
         var topUp: AppSignTopUp?
         /// The identity got the top-up.
         var onToppedUp: () -> Void = {}
+        /// The key signed. What comes after can still stop the approval.
+        var onSigned: () -> Void = {}
         /// The signed bytes are stored: from then on the result can be found
         /// without the call that approved it.
         var onStored: () -> Void = {}
@@ -287,6 +289,7 @@ final class AppSignService {
         } catch let error as AppTransitionError {
             throw refusal(of: error)
         }
+        approval.onSigned()
         // A wipe does not wait for the signature: nothing is stored for a
         // wallet that is gone. The SDK reads Platform before it signs, which
         // can outlast the request: its bytes are then dropped.

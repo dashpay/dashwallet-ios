@@ -12,11 +12,13 @@ final class DashConnectInbox: NSObject {
     /// Posted when a request's sheet is gone.
     static let requestDidCloseNotification = Notification.Name("DWDashConnectRequestDidClose")
 
+    /// Posted for the root controller to tell the user about a missed request.
+    @objc static let requestWasMissedNotification = Notification.Name("DWDashConnectRequestWasMissed")
+
     /// Whether a request is on screen, or may open once the wallet is unlocked.
     var hasRequestWaitingOrOpen: Bool {
-        if isLocked() || !held.isEmpty { return true }
-        let presented = QRScanResultRouter.mainTabbar()?.presentedViewController
-        return presented is AppSignHostingController || isConnecting
+        if isLocked() || !held.isEmpty || isConnecting { return true }
+        return QRScanResultRouter.mainTabbar().flatMap(AppSignHostingController.open(on:)) != nil
     }
 
     /// The Connections page asks about a sign-in.
@@ -33,16 +35,23 @@ final class DashConnectInbox: NSObject {
     @objc private(set) var hasMissedOne = false
     private let isLocked: @MainActor () -> Bool
     private let openNow: @MainActor (_ uri: String, _ scanned: Bool) -> Void
+    private let refuse: @MainActor () -> Bool
 
-    /// The closures are for tests.
+    /// The closures are for tests. `refuse` tells the user, where the request
+    /// that has the screen shows, that another one was not taken; false when no
+    /// request has it.
     init(
         isLocked: @escaping @MainActor () -> Bool = QRScanResultRouter.isWalletLocked,
         openNow: @escaping @MainActor (String, Bool) -> Void = { uri, scanned in
             QRScanResultRouter.mainTabbar()?.openDashConnect(uri, scanned: scanned)
+        },
+        refuse: @escaping @MainActor () -> Bool = {
+            QRScanResultRouter.mainTabbar()?.refusesAnotherDashConnectRequest() ?? false
         }
     ) {
         self.isLocked = isLocked
         self.openNow = openNow
+        self.refuse = refuse
     }
 
     /// Opens a code one of the wallet's scanners read, or that was pasted into
@@ -58,7 +67,7 @@ final class DashConnectInbox: NSObject {
         (presenter?.view.window ?? Self.keyWindow)?.rootViewController?.dismiss(animated: true)
     }
 
-    /// Keeps a link that came while another one already waits for the unlock.
+    /// Keeps a link that came while another entry already waits for the unlock.
     @objc(holdLink:)
     func hold(link: URL) {
         guard let uri = DashConnectDeepLink.uri(from: link) else { return }
@@ -67,19 +76,25 @@ final class DashConnectInbox: NSObject {
 
     @objc var isHolding: Bool { !held.isEmpty }
 
-    /// Opens what waited for the unlock. The first gets the sheet, which tells
-    /// the user about any other. With `isPaying` a payment that waited too
-    /// opens now and keeps the screen: the user is told that these did not
-    /// open (`presentMissedNotice`).
-    @objc(openHeldUnlessPaying:)
-    func openHeld(unlessPaying isPaying: Bool = false) {
+    /// Opens the request that waited for the unlock first, and tells the user
+    /// that any other was not taken. With `hasOpenedOne` a request that came
+    /// before these opens now, so none of them does. With `isPaying` a payment
+    /// that waited too opens now and keeps the screen: the user is told that
+    /// these did not open (`presentMissedNotice`). With `scansOnly` an
+    /// invitation shows now, over which a link does not open.
+    @objc(openHeldUnlessPaying:afterRequest:scansOnly:)
+    func openHeld(unlessPaying isPaying: Bool = false, after hasOpenedOne: Bool = false, scansOnly: Bool = false) {
         let requests = held
         held = []
         guard !isPaying, !SendInFlight.isActive else {
             hasMissedOne = hasMissedOne || !requests.isEmpty
             return
         }
-        for request in requests { openNow(request.uri, request.scanned) }
+        let first = hasOpenedOne ? nil : requests.first { $0.scanned || !scansOnly }
+        if let first { openNow(first.uri, first.scanned) }
+        // Not opened in turn: the first one has no sheet yet that would refuse them.
+        guard requests.count > (first == nil ? 0 : 1), !refuse() else { return }
+        hasMissedOne = true
     }
 
     /// Remembers that a link was not taken because a payment was being sent.
@@ -87,6 +102,13 @@ final class DashConnectInbox: NSObject {
     func noteMissed(link: URL) {
         guard DashConnectDeepLink.canHandle(link) else { return }
         hasMissedOne = true
+    }
+
+    /// Remembers that a request was not taken, and has the user told once the
+    /// screen has settled.
+    func noteMissedOne() {
+        hasMissedOne = true
+        NotificationCenter.default.post(name: Self.requestWasMissedNotification, object: nil)
     }
 
     /// Says so, over what is on screen. While that still comes or goes nothing

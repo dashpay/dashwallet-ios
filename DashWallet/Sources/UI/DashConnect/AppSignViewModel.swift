@@ -96,9 +96,13 @@ final class AppSignViewModel: ObservableObject {
     @Published private(set) var phase: Phase = .checking
     /// From the tap on Approve until the request is signed and stored.
     @Published private(set) var isApproving = false
-    /// Why the last approval did not go on, or why another request was not
-    /// taken: shown on the sheet.
-    @Published var note: String?
+    /// Why the last approval did not go on: shown on the sheet.
+    @Published private(set) var note: String?
+    /// Another request came and was not taken. Kept apart from `note`, which
+    /// reading the request sets anew, until the user acts or closes it.
+    @Published private(set) var anotherRequestNote: String?
+    /// Both, as the sheet shows them.
+    var shownNote: String? { ConnectionsViewModel.sheetNote(anotherRequest: anotherRequestNote, own: note) }
     /// The decoded fields have been on screen. Approve waits for it when the
     /// sheet's words do not say everything.
     @Published private(set) var hasSeenDecodedFields = false
@@ -121,9 +125,9 @@ final class AppSignViewModel: ObservableObject {
     private var request: AppSignUri?
     private var carrier: AppSignCarrier?
     private var opening: (review: AppTransitionReview, context: AppSignContext)?
-    /// The last try failed, which giving up now reports. Cancelling the PIN
-    /// is no failure.
-    private var hasFailed = false
+    /// The key signed the request in an approval that then stopped. The app is
+    /// not told that the user declined it, although nothing was sent.
+    private var hasSigned = false
     /// The return link of a request that came as a link; `nil` for a scanned
     /// one, whose app is on another screen.
     private var callback: URL?
@@ -172,7 +176,12 @@ final class AppSignViewModel: ObservableObject {
 
     func refuseAnotherRequest() {
         DWLogger.log("🔗 DASHCONNECT :: sign request not taken: another one is on screen")
-        note = ConnectionsViewModel.anotherRequestArrivedText
+        anotherRequestNote = ConnectionsViewModel.anotherRequestArrivedText
+    }
+
+    func dismissNote() {
+        note = nil
+        anotherRequestNote = nil
     }
 
     /// Reads the request again, after Platform could not be read or another
@@ -181,7 +190,6 @@ final class AppSignViewModel: ObservableObject {
         guard let request else { return }
         phase = .checking
         self.note = nil
-        hasFailed = false
         hasSeenDecodedFields = false
         task = Task {
             do {
@@ -350,8 +358,7 @@ final class AppSignViewModel: ObservableObject {
         // The names still being looked up do not matter any more.
         task?.cancel()
         isApproving = true
-        hasFailed = false
-        note = nil
+        dismissNote()
         task = Task {
             defer {
                 isApproving = false
@@ -367,6 +374,7 @@ final class AppSignViewModel: ObservableObject {
                             toppedUp = true
                             self.hasToppedUp = true
                         },
+                        onSigned: { self.hasSigned = true },
                         onStored: {
                             self.phase = .sending
                             self.isApproving = false
@@ -394,9 +402,7 @@ final class AppSignViewModel: ObservableObject {
                 // offered once more.
                 isApproving = false
                 check(note: Self.text(ofFailure: error) + " " + Self.toppedUpText)
-                hasFailed = true
             } catch {
-                hasFailed = true
                 note = Self.text(ofFailure: error)
             }
         }
@@ -432,7 +438,7 @@ final class AppSignViewModel: ObservableObject {
         guard !isApproving else { return }
         stopReading()
         // What it said was about the decision that was just made.
-        note = nil
+        dismissNote()
         if asksToReturn, callback != nil {
             phase = .returning
         } else {
@@ -445,6 +451,7 @@ final class AppSignViewModel: ObservableObject {
     /// request is read again: the choice was not about that one.
     func switchIdentity() {
         guard case .otherIdentity(let id, _, let scope) = phase else { return }
+        dismissNote()
         platform.activate(identity: id, scope: scope)
         check()
     }
@@ -455,6 +462,7 @@ final class AppSignViewModel: ObservableObject {
     /// something to find out or to do.
     func sendAgain() {
         guard case .finished(let result) = phase, Self.canSendAgain(result), let request else { return }
+        dismissNote()
         phase = .sending
         task = Task {
             do {
@@ -559,7 +567,6 @@ final class AppSignViewModel: ObservableObject {
         fundingRefresh?.cancel()
         guard let refusal = error as? AppConnect.Refusal else {
             DWLogger.log("🔗 DASHCONNECT :: sign request not read: \(AppConnectWriteExecutor.logDescription(of: error))")
-            hasFailed = true
             phase = .unreadable
             return
         }
@@ -583,7 +590,7 @@ final class AppSignViewModel: ObservableObject {
         guard let callback else { return }
         let status: AppConnect.CallbackStatus
         switch phase {
-        case .returning: status = hasFailed ? .failed : .declined
+        case .returning: status = hasSigned ? .failed : .declined
         case .finished(let result): status = result.status
         case .otherIdentity, .notInWallet: status = .failed
         // A request the wallet could not check is not answered yet.

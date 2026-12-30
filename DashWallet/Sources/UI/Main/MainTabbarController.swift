@@ -655,15 +655,15 @@ extension MainTabbarController {
         }
 
         guard !DashConnectUri.isSignUri(uri) else {
+            guard !refusesAnotherDashConnectRequest() else { return }
             AppSignHostingController.route(
                 uri, carrier: scanned ? .scanned : .link, tabBar: self,
-                connections: menuNav.topViewController as? DashConnectHostingController,
                 makeScreen: { AppSignHostingController(viewModel: AppSignViewModel(platform: SwiftDashSDKAppSignPlatform())) })
             return
         }
-        // A request being signed stays on screen and says why this one is
-        // not taken; any other sign sheet is closed by the route below.
-        if let sign = presentedViewController as? AppSignHostingController, sign.refusesAnotherRequest() {
+        // The Connections page answers by itself while it has a request.
+        if let sign = AppSignHostingController.open(on: self) {
+            sign.refuseAnotherRequest()
             return
         }
 
@@ -674,6 +674,17 @@ extension MainTabbarController {
                     navigationController: menuNav, uri: uri, scanned: scanned,
                     dashPayModel: homeModel?.dashPayModel)
             })
+    }
+
+    /// Refuses a request while another one has the screen, on that one's sheet
+    /// or as soon as it is read. False when none has it.
+    func refusesAnotherDashConnectRequest() -> Bool {
+        if let sign = AppSignHostingController.open(on: self) {
+            sign.refuseAnotherRequest()
+            return true
+        }
+        let connections = menuNavigationController?.navigationController?.topViewController as? DashConnectHostingController
+        return connections?.refusesAnotherRequest(showsPage: { showMore() }) ?? false
     }
 
     @objc

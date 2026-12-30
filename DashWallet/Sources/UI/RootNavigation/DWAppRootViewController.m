@@ -232,9 +232,10 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 
 /// Holds `entry` for the unlock when nothing is held: a link opened while locked, or an entry the router hands back
 /// because the app locked while it cleared the modals. Only a code scanned on the lock screen replaces what is held
-/// (`didHoldScannedInputForUnlock:`). A DashConnect link that is not the first waits in `DWDashConnectInbox`.
+/// (`didHoldScannedInputForUnlock:`). A DashConnect link that is not the first waits in `DWDashConnectInbox`, also when
+/// what came first is a code scanned for DashConnect, which waits there.
 - (void)holdForUnlock:(id)entry {
-    if (self.heldPaymentEntry != nil) {
+    if (self.heldPaymentEntry != nil || ([DWDashConnectInbox shared].isHolding && [self opensDashConnect:entry])) {
         DWLog(@"Entry not first, another one is already waiting for unlock");
         if ([entry isKindOfClass:[NSURL class]]) {
             [[DWDashConnectInbox shared] holdLink:entry];
@@ -353,6 +354,10 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     [notificationCenter addObserver:self
                            selector:@selector(sendInFlightDidEndNotification)
                                name:DWSendInFlight.didEndNotification
+                             object:nil];
+    [notificationCenter addObserver:self
+                           selector:@selector(presentMissedRequestNoticeOnceSettled)
+                               name:DWDashConnectInbox.requestWasMissedNotification
                              object:nil];
 
     __weak typeof(self) weakSelf = self;
@@ -587,8 +592,8 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
             // A scan opens even when an invitation brought Home forward (its card stays there); a link does not
             // then, as before. Both are routed: every modal is cleared first, then Send opens; the router holds the
             // entry again if the app locked meanwhile.
-            // Codes scanned for DashConnect on the lock screen, and DashConnect links after the first, open after it,
-            // but not over a payment that opens now: the user is told about those.
+            // Of the DashConnect requests that waited (codes scanned on the lock screen, links) the first opens, but
+            // not over a payment that opens now: the user is told about every one that does not open.
             void (^openHeldEntry)(void) = ^{
                 if ([self.model shouldShowLockScreen]) {
                     return;
@@ -596,6 +601,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
                 id heldEntry = self.heldPaymentEntry;
                 self.heldPaymentEntry = nil;
                 BOOL opensPayment = !showsInvitation && [self opensPayment:heldEntry];
+                BOOL opensRequest = !showsInvitation && [self opensDashConnect:heldEntry];
                 if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
                     opensPayment = YES;
                     [DWExternalSendLauncher routeScanned:heldEntry
@@ -614,7 +620,9 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
                         [self processURL:heldEntry];
                     }
                 }
-                [[DWDashConnectInbox shared] openHeldUnlessPaying:opensPayment];
+                [[DWDashConnectInbox shared] openHeldUnlessPaying:opensPayment
+                                                           afterRequest:opensRequest
+                                                              scansOnly:showsInvitation];
                 [self presentMissedRequestNoticeOnceSettled];
             };
 #if DASHPAY
@@ -664,6 +672,12 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     }
     DWURLAction *action = [DWURLParser actionForURL:entry];
     return [action isKindOfClass:DWURLPayAction.class] || [action isKindOfClass:DWURLScanQRAction.class];
+}
+
+/// Whether the held link `entry` is a DashConnect request.
+- (BOOL)opensDashConnect:(nullable id)entry {
+    return [entry isKindOfClass:[NSURL class]] &&
+           [[DWURLParser actionForURL:entry] isKindOfClass:DWURLDashConnectAction.class];
 }
 
 /// Tells the user about a DashConnect request that did not open, once the screen has settled: not while an entry clears
