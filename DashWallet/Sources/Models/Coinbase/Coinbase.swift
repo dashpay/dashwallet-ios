@@ -130,6 +130,15 @@ extension Coinbase {
         }
     }
 
+    /// The first launch after an update, or a failed fetch, leaves a linked user
+    /// with no Dash account; screens that show it ask for it again.
+    func restoreDashAccountIfMissing() {
+        Task { @MainActor in
+            guard isAuthorized else { return }
+            await accountService.restoreDashAccountIfMissing()
+        }
+    }
+
     var lastKnownBalance: UInt64? {
         dashAccount?.balance
     }
@@ -159,38 +168,32 @@ extension Coinbase {
     }
 
     public func createNewCoinbaseDashAddress() async throws -> String {
-        try await endingSessionIfRevoked {
-            let address = try await accountService.retrieveAddress(for: kDashAccount)
-            Taxes.shared.mark(address: address, with: .transferOut)
-            return address
-        }
+        let address = try await accountService.retrieveAddress(for: kDashAccount)
+        Taxes.shared.mark(address: address, with: .transferOut)
+        return address
     }
 
     public func getDashExchangeRate() async throws -> CoinbaseExchangeRate? {
-        try await endingSessionIfRevoked {
-            try await coinbaseService.getCoinbaseExchangeRates(currency: kDashCurrency)
-        }
+        try await coinbaseService.getCoinbaseExchangeRates(currency: kDashCurrency)
     }
 
     public func transferFromCoinbaseToDashWallet(amount: UInt64,
                                                  verificationCode: String?,
                                                  idem: UUID?) async throws -> CoinbaseTransaction {
-        try await endingSessionIfRevoked {
-            let (tx, walletId) = try await accountService.send(
-                from: kDashAccount,
-                amount: amount,
-                verificationCode: verificationCode,
-                idem: idem)
+        let (tx, walletId) = try await accountService.send(
+            from: kDashAccount,
+            amount: amount,
+            verificationCode: verificationCode,
+            idem: idem)
 
-            CoinbaseTransactionMetadataTagger.shared.track(
-                receivedTransfer: tx,
-                walletId: walletId)
+        CoinbaseTransactionMetadataTagger.shared.track(
+            receivedTransfer: tx,
+            walletId: walletId)
 
-            if let address = tx.to?.address {
-                Taxes.shared.mark(address: address, with: .transferIn)
-            }
-            return tx
+        if let address = tx.to?.address {
+            Taxes.shared.mark(address: address, with: .transferIn)
         }
+        return tx
     }
 
     /// Place Buy Order
@@ -203,9 +206,7 @@ extension Coinbase {
     /// - Throws: Coinbase.Error
     ///
     func placeCoinbaseBuyOrder(amount: UInt64) async throws -> CoinbasePlaceBuyOrder {
-        try await endingSessionIfRevoked {
-            try await accountService.placeBuyOrder(for: kDashAccount, amount: amount)
-        }
+        try await accountService.placeBuyOrder(for: kDashAccount, amount: amount)
     }
     
     /// Deposit to the fiat account
@@ -217,24 +218,11 @@ extension Coinbase {
     /// - Throws: Coinbase.Error
     ///
     func depositToFiatAccount(from paymentMethodId: String, amount: UInt64) async throws {
-        try await endingSessionIfRevoked {
-            try await accountService.deposit(to: Coinbase.defaultFiat, from: paymentMethodId, amount: amount)
-        }
+        try await accountService.deposit(to: Coinbase.defaultFiat, from: paymentMethodId, amount: amount)
     }
 
     public func signOut() async throws {
         try await auth.signOut()
-    }
-
-    /// Ends the session the request was made in when Coinbase says it was revoked.
-    private func endingSessionIfRevoked<T>(_ request: () async throws -> T) async throws -> T {
-        let user = auth.currentUser
-        do {
-            return try await request()
-        } catch Coinbase.Error.userSessionRevoked {
-            try await auth.endSession(of: user)
-            throw Coinbase.Error.userSessionRevoked
-        }
     }
 
     /// Returns all crypto accounts regardless of balance.
@@ -573,5 +561,9 @@ extension Coinbase: CoinbaseAPIAccessTokenProvider {
 
     func refreshTokenIfNeeded() async throws {
         try await auth.refreshTokenIfNeeded()
+    }
+
+    func endRevokedSession(answeredFor token: String) async {
+        await auth.endRevokedSession(answeredFor: token)
     }
 }

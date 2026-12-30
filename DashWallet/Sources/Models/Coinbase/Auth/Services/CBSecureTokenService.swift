@@ -63,15 +63,20 @@ class CBSecureTokenService: Codable {
         }
     }
 
+    /// Returns once a refresh already running has stored its tokens.
+    func waitForRefresh() async {
+        await tokenRefreshActor.waitForRunningRefresh()
+    }
+
     /// Revoking an access token also invalidates its refresh token, so this
     /// revokes the newest pair: it waits for a refresh already running, and
     /// refreshes an expired token first.
     func revokeAccessToken() async throws {
         isRevoked = true
 
-        // Waits for a refresh already running. None starts a request after this,
-        // so only the line below can still mint tokens.
-        try? await tokenRefreshActor.refreshToken(label: "Coinbase") {}
+        // None starts a request after this wait, so only the line below can
+        // still mint tokens.
+        await waitForRefresh()
 
         if !hasValidAccessToken {
             do {

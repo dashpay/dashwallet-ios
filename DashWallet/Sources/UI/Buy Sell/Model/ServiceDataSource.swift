@@ -113,6 +113,7 @@ class CoinbaseDataSource: ServiceDataSource {
                 dashBalance = balance
             } else {
                 status = .syncing
+                coinbase.restoreDashAccountIfMissing()
             }
         } else {
             status = .idle

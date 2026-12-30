@@ -47,6 +47,9 @@ class CBAuth {
     /// Grows on every sign-out, which cancels a sign-in still in progress.
     private var signOutCount = 0
 
+    /// The sign-in in progress, and the sign-out count it started under.
+    private var signInAttempt: (task: Task<Void, Swift.Error>, signOuts: Int)?
+
     /// Runs at every session boundary, also with no user, so that whatever an
     /// earlier session left behind is dropped.
     var onSessionEnd: (@MainActor () -> Void)?
@@ -79,9 +82,30 @@ class CBAuth {
         }
     }
 
+    /// One sign-in runs at a time: a second call joins the one in progress, so two
+    /// token exchanges never race for the session.
     @MainActor
     public func signIn(with presentationContext: ASWebAuthenticationPresentationContextProviding) async throws {
-        let signOutsAtStart = signOutCount
+        if let running = signInAttempt, running.signOuts == signOutCount {
+            return try await running.task.value
+        }
+
+        let signOuts = signOutCount
+        let task = Task { @MainActor in
+            try await performSignIn(with: presentationContext, signOutsAtStart: signOuts)
+        }
+        signInAttempt = (task, signOuts)
+        defer {
+            if signInAttempt?.task == task {
+                signInAttempt = nil
+            }
+        }
+        try await task.value
+    }
+
+    @MainActor
+    private func performSignIn(with presentationContext: ASWebAuthenticationPresentationContextProviding,
+                               signOutsAtStart: Int) async throws {
         let request = CBAuthorizationRequest()
 
         let callbackURL = try await webAuthentication(request.url, presentationContext)
@@ -163,13 +187,23 @@ class CBAuth {
         return user
     }
 
-    /// Signs out only if `user` is still the signed-in one: a late "revoked"
-    /// answer for an ended session must not end the next one.
+    /// Ends the session only if `token` is still its access token once a refresh
+    /// in flight has landed. Unlike a sign-out, it leaves a sign-in in progress
+    /// alone.
     @MainActor
-    func endSession(of user: CBUser?) async throws {
-        guard let user, currentUser === user else { return }
+    func endRevokedSession(answeredFor token: String) async {
+        guard let user = currentUser else { return }
+        await user.waitForTokenRefresh()
+        guard currentUser === user, user.accessToken == token else { return }
+        endRevoked()
+    }
+
+    @MainActor
+    private func endRevoked() {
         DWLogger.log("Coinbase: session revoked by Coinbase")
-        try await signOut()
+        if let user = clearSession() {
+            revoke { try await user.revokeAccessToken() }
+        }
     }
 
     /// Not awaited: signing out does not depend on the network.
@@ -223,7 +257,9 @@ extension CBAuth {
             guard currentUser === user, Self.state(of: user) != storedState else { return }
             save(user: user)
         } catch Coinbase.Error.userSessionRevoked {
-            try await endSession(of: user)
+            // The refused refresh speaks for this user's tokens.
+            guard currentUser === user else { return }
+            endRevoked()
         }
     }
 

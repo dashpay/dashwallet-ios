@@ -23,7 +23,27 @@ private let kStoredUserCoderKey = "kStoredUserCoderKey"
 // MARK: - CBUserManager
 
 class CBUserManager {
+    /// Set while the keychain still holds a user whose removal it refused.
+    private static let removalPendingKey = "coinbaseUserRemovalPending"
+
+    private let write: (Data?) -> Bool
+
+    init(write: @escaping (Data?) -> Bool = CBUserManager.writeToKeychain) {
+        self.write = write
+    }
+
+    private static func writeToKeychain(_ data: Data?) -> Bool {
+        KeychainStore.set(data: data,
+                          account: kKeychainUserAccessKey,
+                          accessibility: .afterFirstUnlockThisDeviceOnly)
+    }
+
     var storedUser: CBUser? {
+        if UserDefaults.standard.bool(forKey: Self.removalPendingKey) {
+            removeUser()
+            return nil
+        }
+
         guard let data = KeychainStore.data(account: kKeychainUserAccessKey),
               !data.isEmpty else {
             return nil
@@ -35,9 +55,13 @@ class CBUserManager {
 
     @discardableResult
     func removeUser() -> Bool {
-        KeychainStore.set(data: nil,
-                          account: kKeychainUserAccessKey,
-                          accessibility: .afterFirstUnlockThisDeviceOnly)
+        let removed = write(nil)
+        if removed {
+            UserDefaults.standard.removeObject(forKey: Self.removalPendingKey)
+        } else {
+            UserDefaults.standard.set(true, forKey: Self.removalPendingKey)
+        }
+        return removed
     }
 
     @discardableResult
@@ -45,10 +69,10 @@ class CBUserManager {
         let encoder = JSONEncoder()
         let data = try? encoder.encode(user)
 
-        let result = KeychainStore.set(data: data,
-                                       account: kKeychainUserAccessKey,
-                                       accessibility: .afterFirstUnlockThisDeviceOnly)
-
-        return result
+        let stored = write(data)
+        if stored, data != nil {
+            UserDefaults.standard.removeObject(forKey: Self.removalPendingKey)
+        }
+        return stored
     }
 }

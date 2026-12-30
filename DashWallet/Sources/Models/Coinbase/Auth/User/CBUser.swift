@@ -70,6 +70,10 @@ extension CBUser {
         try await tokenService.refreshAccessToken()
     }
 
+    func waitForTokenRefresh() async {
+        await tokenService.waitForRefresh()
+    }
+
     func revokeAccessToken() async throws {
         try await tokenService.revokeAccessToken()
     }

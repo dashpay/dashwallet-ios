@@ -31,7 +31,7 @@ final class CoinbaseSessionEndTests: XCTestCase {
 
         server = CoinbaseStubServer()
         originalAPI = CoinbaseAPI.shared
-        CoinbaseAPI.shared = CoinbaseAPI(provider: server.makeProvider())
+        CoinbaseAPI.shared = CoinbaseAPI(provider: server.makeProvider { [weak self] in self?.auth?.accessToken })
         auth = CBAuth()
         provider = CoinbaseSessionProvider(auth: auth)
         CoinbaseAPI.initialize(with: provider)
@@ -224,6 +224,93 @@ final class CoinbaseSessionEndTests: XCTestCase {
 
         try await first.value
         XCTAssertNotNil(auth.currentUser)
+        XCTAssertEqual(server.tokenRequests.count, 1)
+        XCTAssertTrue(server.revokes.isEmpty)
+    }
+
+    func testARevokedAnswerToAnyRequestEndsTheSession() async throws {
+        auth.currentUser = makeUser(token: "access-1")
+        let paymentMethods = PaymentMethods(authInterop: auth)
+        server.isRevokedRequest = { if case .activePaymentMethods = $0 { true } else { false } }
+
+        _ = try? await paymentMethods.fetchPaymentMethods()
+
+        XCTAssertNil(auth.currentUser)
+    }
+
+    func testARevokedAnswerStillEndsTheSessionWhenTheCallerRewritesTheError() async throws {
+        auth.currentUser = makeUser(token: "access-1")
+        let account = try await AccountService(authInterop: auth).account(by: kDashAccount)
+        server.isRevokedRequest = { if case .createCoinbaseAccountAddress = $0 { true } else { false } }
+
+        _ = try? await account.retrieveAddress()
+
+        XCTAssertNil(auth.currentUser)
+    }
+
+    func testALateRevokedAnswerKeepsTheNewSession() async throws {
+        auth.currentUser = makeUser(token: "access-1")
+        let paymentMethods = PaymentMethods(authInterop: auth)
+        server.isRevokedRequest = { if case .activePaymentMethods = $0 { true } else { false } }
+        server.paymentMethodsDelay = 1
+
+        let request = _Concurrency.Task { _ = try? await paymentMethods.fetchPaymentMethods() }
+        try await waitUntil { !self.server.paths.filter { $0.hasSuffix("payment_methods") }.isEmpty }
+        try await auth.signOut()
+        let newUser = makeUser(token: "access-new")
+        auth.currentUser = newUser
+        await request.value
+
+        XCTAssertTrue(auth.currentUser === newUser)
+    }
+
+    func testARevokedAnswerForARefreshedTokenKeepsTheSession() async throws {
+        // Just over the 300 s refresh threshold: the request goes out unrefreshed.
+        auth.currentUser = makeUser(token: "access-1", expiresIn: 302)
+        let paymentMethods = PaymentMethods(authInterop: auth)
+        server.isRevokedRequest = { if case .activePaymentMethods = $0 { true } else { false } }
+        server.paymentMethodsDelay = 4
+
+        let request = _Concurrency.Task { _ = try? await paymentMethods.fetchPaymentMethods() }
+        try await waitUntil { !self.server.paths.filter { $0.hasSuffix("payment_methods") }.isEmpty }
+        try await _Concurrency.Task.sleep(nanoseconds: 2_500_000_000)
+        // Still running when the answer for the old token arrives.
+        server.tokenDelay = 3
+        let auth = auth!
+        let refresh = _Concurrency.Task { try? await auth.refreshUserToken() }
+        await request.value
+        _ = await refresh.value
+
+        XCTAssertEqual(auth.currentUser?.accessToken, "access-issued")
+
+        XCTAssertNotNil(auth.currentUser)
+    }
+
+    func testAMissingDashAccountIsFetchedAgain() async throws {
+        auth.currentUser = makeUser(token: "access-1")
+        let service = AccountService(authInterop: auth)
+        server.accountFails = true
+        await service.restoreDashAccountIfMissing()
+        XCTAssertNil(service.dashAccount)
+
+        server.accountFails = false
+        var seenByAScreen = false
+        let observer = NotificationCenter.default.addObserver(forName: .accountDidChangeNotification, object: nil, queue: nil) { _ in
+            seenByAScreen = seenByAScreen || service.dashAccount != nil
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        await service.restoreDashAccountIfMissing()
+        XCTAssertTrue(seenByAScreen)
+
+        XCTAssertEqual(service.dashAccount?.accountId, "account-a")
+    }
+
+    func testAUserTheKeychainRefusedToRemoveDoesNotComeBack() async throws {
+        try await signIn()
+        XCTAssertFalse(CBUserManager(write: { _ in false }).removeUser())
+
+        XCTAssertNil(CBUserManager().storedUser)
+        XCTAssertNil(KeychainStore.data(account: Self.userAccount))
     }
 
     func testTheSendLimitReachesTheKeychainWithoutATokenChange() async throws {
@@ -257,6 +344,23 @@ final class CoinbaseSessionEndTests: XCTestCase {
         XCTAssertFalse(Self.coinbaseDefaults().values.contains { $0 as? String == "address-a" })
     }
 
+    func testARevokedSessionDoesNotCancelTheSignInReplacingIt() async throws {
+        auth.currentUser = makeUser(token: "access-old")
+        let paymentMethods = PaymentMethods(authInterop: auth)
+        server.isRevokedRequest = { if case .activePaymentMethods = $0 { true } else { false } }
+        server.tokenDelay = 1
+        auth.webAuthentication = { url, _ in Self.callback(code: "code-1", state: Self.query(url)["state"]) }
+
+        let auth = auth!
+        let signIn = _Concurrency.Task { try await auth.signIn(with: CoinbaseStubPresentation()) }
+        try await waitUntil { !self.server.tokenRequests.isEmpty }
+        _ = try? await paymentMethods.fetchPaymentMethods()
+        XCTAssertNil(auth.currentUser)
+
+        try await signIn.value
+        XCTAssertEqual(auth.currentUser?.accessToken, "access-issued")
+    }
+
     // MARK: Late answers
 
     func testRefreshLandingAfterSignOutIsRevokedAndNotStored() async throws {
@@ -284,6 +388,7 @@ final class CoinbaseSessionEndTests: XCTestCase {
         let auth = auth!
         let refresh = _Concurrency.Task { try? await auth.refreshUserToken() }
         try await waitUntil { !self.server.tokenRequests.isEmpty }
+        try await auth.signOut()
         let newUser = makeUser(token: "access-new")
         auth.currentUser = newUser
         _ = await refresh.value
@@ -312,8 +417,12 @@ final class CoinbaseSessionEndTests: XCTestCase {
     }
 
     func testCallbackWithoutTheAttemptStateIsRejected() async throws {
+        var attempts = 0
         for state in [nil, "another-attempt"] {
-            auth.webAuthentication = { _, _ in Self.callback(code: "code-1", state: state) }
+            auth.webAuthentication = { _, _ in
+                attempts += 1
+                return Self.callback(code: "code-1", state: state)
+            }
 
             do {
                 try await auth.signIn(with: CoinbaseStubPresentation())
@@ -321,6 +430,7 @@ final class CoinbaseSessionEndTests: XCTestCase {
             } catch {}
         }
 
+        XCTAssertEqual(attempts, 2)
         XCTAssertTrue(server.tokenRequests.isEmpty)
         XCTAssertNil(auth.currentUser)
     }
@@ -351,6 +461,76 @@ final class CoinbaseSessionEndTests: XCTestCase {
     func testPKCEChallengeMatchesTheRFCExample() {
         XCTAssertEqual(CBAuthorizationRequest.codeChallenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
                        "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+    }
+
+    // MARK: Sign-in screen
+
+    func testTheLinkButtonWorksAgainAfterASignInEnds() {
+        let screen = ServiceOverviewViewController.controller()
+        screen.loadViewIfNeeded()
+        let outcomes: [() -> Void] = [
+            { screen.didSignIn() },
+            { screen.signInDidFail(error: Coinbase.Error.authFailed(.failedToRetrieveCode)) },
+        ]
+
+        for finish in outcomes {
+            screen.showActivityIndicator()
+            finish()
+            XCTAssertEqual((screen.actionButton as? UIView)?.isUserInteractionEnabled, true)
+        }
+    }
+
+    func testASignInStartedAfterASignOutDoesNotJoinTheCancelledOne() async throws {
+        auth.webAuthentication = { url, _ in Self.callback(code: "code-1", state: Self.query(url)["state"]) }
+        server.tokenDelay = 1
+
+        let auth = auth!
+        let cancelled = _Concurrency.Task { try await auth.signIn(with: CoinbaseStubPresentation()) }
+        try await waitUntil { !self.server.tokenRequests.isEmpty }
+        try await auth.signOut()
+        try await auth.signIn(with: CoinbaseStubPresentation())
+
+        let result = await cancelled.result
+        XCTAssertThrowsError(try result.get())
+        XCTAssertNotNil(auth.currentUser)
+        XCTAssertEqual(server.tokenRequests.count, 2)
+    }
+
+    func testARevokeIsStillSentWhenTheRefreshBeforeItFails() async throws {
+        let tokens = CBSecureTokenService(accessToken: "access-1", refreshToken: "refresh-access-1",
+                                          accessTokenExpirationDate: Date(timeIntervalSinceNow: -60))
+        server.tokenFails = true
+
+        try await tokens.revokeAccessToken()
+
+        XCTAssertEqual(server.revokes.map { $0.form["token"] }, ["access-1"])
+    }
+
+    func testAUserStoredAfterARefusedRemovalIsKept() {
+        XCTAssertFalse(CBUserManager(write: { _ in false }).removeUser())
+
+        CBUserManager().store(user: makeUser(token: "access-2"))
+
+        XCTAssertEqual(CBUserManager().storedUser?.accessToken, "access-2")
+    }
+
+    func testOneRestoreOfTheDashAccountRunsPerSession() async throws {
+        auth.currentUser = makeUser(token: "access-1")
+        let service = AccountService(authInterop: auth)
+        server.accountDelay = 1
+
+        let first = _Concurrency.Task { await service.restoreDashAccountIfMissing() }
+        try await waitUntil { !self.server.accountPaths.isEmpty }
+        await service.restoreDashAccountIfMissing()
+        XCTAssertEqual(server.accountPaths.count, 1)
+
+        // The ended session's fetch is still running and must not block this one.
+        try await auth.signOut()
+        auth.currentUser = makeUser(token: "access-2")
+        await service.restoreDashAccountIfMissing()
+        await first.value
+
+        XCTAssertEqual(server.accountPaths.count, 2)
     }
 
     // MARK: Cached accounts
@@ -450,6 +630,9 @@ private final class CoinbaseSessionProvider: CoinbaseAPIAccessTokenProvider {
     }
 
     var accessToken: String? { auth.accessToken }
+    func endRevokedSession(answeredFor token: String) async {
+        await auth.endRevokedSession(answeredFor: token)
+    }
 
     func refreshTokenIfNeeded() async throws {
         try await auth.refreshTokenIfNeeded()
@@ -468,7 +651,12 @@ private final class CoinbaseStubServer: PluginType {
 
     var issuedToken = "access-issued"
     var tokenIsRevoked = false
+    var tokenFails = false
     var revokeFails = false
+    /// The requests answered "revoked". Never all of them: a new `CBUser` asks
+    /// for its own info.
+    var isRevokedRequest: (CoinbaseEndpoint) -> Bool = { _ in false }
+    var accountFails = false
     var paymentMethodId = "method-a"
     var revokeDelay: TimeInterval = 0
     var paymentMethodsDelay: TimeInterval = 0
@@ -507,7 +695,8 @@ private final class CoinbaseStubServer: PluginType {
                          authorization: urlRequest.value(forHTTPHeaderField: "Authorization")))
     }
 
-    func makeProvider() -> MoyaProvider<CoinbaseEndpoint> {
+    /// `accessToken` is what the app's provider puts into a bearer request.
+    func makeProvider(accessToken: @escaping () -> String?) -> MoyaProvider<CoinbaseEndpoint> {
         MoyaProvider<CoinbaseEndpoint>(
             endpointClosure: { [unowned self] target in
                 let (status, body) = answer(to: target)
@@ -528,12 +717,21 @@ private final class CoinbaseStubServer: PluginType {
                 }
                 return delay > 0 ? .delayed(seconds: delay) : .immediate
             },
-            plugins: [self])
+            plugins: [AccessTokenPlugin { _ in accessToken() ?? "" }, self])
     }
 
     private func answer(to target: CoinbaseEndpoint) -> (Int, String) {
+        if isRevokedRequest(target) {
+            return (401, #"{"errors":[{"id":"revoked_token","message":"revoked"}]}"#)
+        }
+        if accountFails, case .account = target {
+            return (500, "{}")
+        }
         switch target {
         case .getToken, .refreshToken:
+            if tokenFails {
+                return (500, "{}")
+            }
             if tokenIsRevoked {
                 return (401, #"{"errors":[{"id":"revoked_token","message":"revoked"}]}"#)
             }
