@@ -177,15 +177,15 @@ final class LockScreenViewController: DWBasePayViewController, NavigationFullscr
         let sheet = UIAlertController(title: nil, message: nil,
                                       preferredStyle: UIDevice.current.userInterfaceIdiom == .pad ? .alert : .actionSheet)
         sheet.addAction(UIAlertAction(title: String(localized: "Reset PIN",
- comment: "Lock screen menu item and recovery phrase screen title, a verb phrase: set a new app PIN using the recovery phrase."), style: .default) { [weak self] _ in
+                                                    comment: "Lock screen menu item and recovery phrase screen title, a verb phrase: set a new app PIN using the recovery phrase."), style: .default) { [weak self] _ in
             self?.presentRecovery(action: .resetPin)
         })
         sheet.addAction(UIAlertAction(title: String(localized: "Wipe All Wallets",
- comment: "Lock screen menu item and screen title, a verb phrase: delete every wallet stored on this device."), style: .destructive) { [weak self] _ in
+                                                    comment: "Lock screen menu item and screen title, a verb phrase: delete every wallet stored on this device."), style: .destructive) { [weak self] _ in
             self?.confirmWipe()
         })
         sheet.addAction(UIAlertAction(title: String(localized: "Cancel",
- comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel) { [weak self] _ in
+                                                    comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel) { [weak self] _ in
             self?.viewModel.startCheckingAuthState()
         })
         present(sheet, animated: true)
@@ -263,8 +263,7 @@ extension LockScreenViewController: RecoverWalletViewControllerDelegate {
 extension LockScreenViewController: SetPinViewControllerDelegate {
     func setPinViewControllerDidSetPin(_ controller: SetPinViewController) {
         dismiss(animated: true) { [weak self] in
-            guard let self else { return }
-            self.delegate?.lockScreenViewControllerDidUnlock(self)
+            self?.viewModel.unlock()
         }
     }
 

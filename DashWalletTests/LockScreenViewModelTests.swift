@@ -232,6 +232,13 @@ final class LockScreenViewModelTests: XCTestCase {
         XCTAssertTrue(LockScreenViewController.instancesRespond(to: selector))
     }
 
+    func testAnUnlockWithoutAPinLeavesTheBoxesEmpty() {
+        model.unlock()
+        XCTAssertEqual(model.filledBoxes, 0)
+        type([1])
+        XCTAssertEqual(model.pin, "")
+    }
+
     func testNoDigitsAreKeptAfterTheUnlock() {
         auth.verification = .authenticated
         type([1, 2, 3, 4])

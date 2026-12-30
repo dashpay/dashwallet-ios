@@ -151,6 +151,9 @@ struct PinKeypad: View {
     var followsFinger = false
     /// A finger landed on a key. Only called with `followsFinger`.
     var onTouchDown: () -> Void = { }
+    /// Whether holding Delete still has something to delete. Read on every
+    /// repeat, only with `followsFinger`.
+    var canDelete: () -> Bool = { true }
     var leftKeyTitle: String?
     var onLeftKey: () -> Void = { }
     let onDigit: (Int) -> Void
@@ -229,7 +232,7 @@ struct PinKeypad: View {
         .task(id: holdsDelete) {
             guard holdsDelete else { return }
             var pause = Duration.milliseconds(500)
-            while (try? await Task.sleep(for: pause)) != nil {
+            while (try? await Task.sleep(for: pause)) != nil, canDelete() {
                 // Clicks once more as the repeat starts.
                 if !didRepeatDelete { onTouchDown() }
                 didRepeatDelete = true
@@ -307,6 +310,14 @@ private struct PinKeypadKeyStyle: ButtonStyle {
             .contentShape(Rectangle())
     }
 }
+
+#if DEBUG
+#Preview("Keypad") { PinKeypad(onDigit: { _ in }, onDelete: { }) }
+#Preview("Keypad, follows the finger") { PinKeypad(followsFinger: true, onDigit: { _ in }, onDelete: { }) }
+#Preview("Keypad, disabled with Cancel") {
+    PinKeypad(isEnabled: false, leftKeyTitle: "Cancel", onDigit: { _ in }, onDelete: { })
+}
+#endif
 
 // MARK: - Hosting
 

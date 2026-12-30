@@ -63,8 +63,10 @@ final class LockScreenViewModel: ObservableObject {
 
     /// Unlocked, and only fading out: no more digits are taken.
     @Published private(set) var isUnlocked = false
-    /// The boxes stay full while the screen fades out.
-    var filledBoxes: Int { isUnlocked ? pinLength : pin.count }
+    /// The boxes keep what they showed while the screen fades out: full after
+    /// a PIN, as typed after biometrics.
+    var filledBoxes: Int { isUnlocked ? filledAtUnlock : pin.count }
+    private var filledAtUnlock = 0
 
     /// Called once the wallet is unlocked, by PIN or biometrics.
     var onUnlock: (() -> Void)?
@@ -144,10 +146,10 @@ final class LockScreenViewModel: ObservableObject {
             isKeypadEnabled = false
             isScanEnabled = false
             title = String(localized: "PIN Not Set",
- comment: "Lock screen: title above the keypad when the app has no PIN yet.")
+                           comment: "Lock screen: title above the keypad when the app has no PIN yet.")
             attemptsText = nil
             errorText = String(localized: "Verify your recovery phrase to set a new PIN.",
- comment: "Lock screen: error text when the PIN can no longer be used and the user must enter the recovery phrase.")
+                               comment: "Lock screen: error text when the PIN can no longer be used and the user must enter the recovery phrase.")
             return
         }
 
@@ -158,7 +160,7 @@ final class LockScreenViewModel: ObservableObject {
 
         if canEnterPin {
             title = String(localized: "Enter PIN",
- comment: "PIN prompt and lock screen: title above the PIN keypad, a verb phrase: type the app PIN.")
+                           comment: "PIN prompt and lock screen: title above the PIN keypad, a verb phrase: type the app PIN.")
             attemptsText = precheck.attemptsMessage
             errorText = nil
         } else {
@@ -174,7 +176,7 @@ final class LockScreenViewModel: ObservableObject {
             errorText = isLockedOut
                 ? service.lockoutErrorMessage
                 : String(localized: "Authentication is unvailable",
- comment: "Lock screen: error under the PIN field when the stored PIN could not be read from the device.")
+                         comment: "Lock screen: error under the PIN field when the stored PIN could not be read from the device.")
         }
 
         if !isKeypadEnabled, !isRejecting {
@@ -233,7 +235,9 @@ final class LockScreenViewModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: reset)
     }
 
-    private func unlock() {
+    /// Every way out of the lock ends here.
+    func unlock() {
+        filledAtUnlock = pin.count
         isUnlocked = true
         // The hidden keyboard field may outlive the screen: keep no digits.
         pin = ""

@@ -46,6 +46,7 @@ struct LockScreenView: View {
                 followsFinger: true,
                 // Silent unless the hidden keyboard field below is in use.
                 onTouchDown: { UIDevice.current.playInputClick() },
+                canDelete: { !viewModel.pin.isEmpty },
                 onDigit: viewModel.enter(digit:),
                 onDelete: viewModel.deleteBackward
             )
@@ -116,7 +117,8 @@ struct LockScreenView: View {
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .frame(width: 109)
+            // The height the old image view had, which centres the art in it.
+            .frame(width: 109, height: 33)
             .foregroundColor(.white)
             // Less room above the logo on a 4.7" screen.
             .padding(.top, topInset + (UIScreen.main.bounds.height <= 667 ? 16 : 42))
@@ -129,9 +131,9 @@ struct LockScreenView: View {
             Button(action: onForgotPin) {
                 Text(viewModel.hasPinSet
                     ? String(localized: "Forgot PIN?",
- comment: "Lock screen: button under the PIN keypad that starts resetting the PIN with the recovery phrase.")
+                             comment: "Lock screen: button under the PIN keypad that starts resetting the PIN with the recovery phrase.")
                     : String(localized: "Set PIN",
- comment: "Lock screen: button when the app has no PIN, a verb phrase: set an app PIN using the recovery phrase."))
+                             comment: "Lock screen: button when the app has no PIN, a verb phrase: set an app PIN using the recovery phrase."))
                     .font(.system(.body))
                     .foregroundColor(.white)
                     .frame(minHeight: 54)
@@ -144,7 +146,7 @@ struct LockScreenView: View {
         HStack(spacing: 4) {
             LockScreenActionButton(
                 title: String(localized: "Quick Receive",
- comment: "Lock screen: button that shows a receiving address QR code without unlocking the app."),
+                              comment: "Lock screen: button that shows a receiving address QR code without unlocking the app."),
                 image: "icon_lock_receive",
                 action: onQuickReceive
             )
@@ -159,7 +161,7 @@ struct LockScreenView: View {
             }
             LockScreenActionButton(
                 title: String(localized: "Scan to Send",
- comment: "Lock screen: button that opens the QR scanner to pay, a verb phrase."),
+                              comment: "Lock screen: button that opens the QR scanner to pay, a verb phrase."),
                 image: "icon_lock_scan_to_pay",
                 action: onScanToSend
             )
@@ -174,10 +176,10 @@ struct LockScreenView: View {
         switch viewModel.biometryType {
         case .faceID:
             return (String(localized: "Login with Face ID",
- comment: "Lock screen button and the biometric login setup screen title: unlock the app with Face ID. Face ID is an Apple name, keep as is."), "icon_lock_faceid")
+                           comment: "Lock screen button and the biometric login setup screen title: unlock the app with Face ID. Face ID is an Apple name, keep as is."), "icon_lock_faceid")
         case .touchID:
             return (String(localized: "Login with Touch ID",
- comment: "Lock screen button and the biometric login setup screen title: unlock the app with Touch ID. Touch ID is an Apple name, keep as is."), "icon_lock_touchid")
+                           comment: "Lock screen button and the biometric login setup screen title: unlock the app with Touch ID. Touch ID is an Apple name, keep as is."), "icon_lock_touchid")
         default:
             return nil
         }
