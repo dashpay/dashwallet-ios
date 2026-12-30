@@ -40,21 +40,34 @@ class AccountRepository {
     }
 
     func account(by name: String) async throws -> CBAccount {
-        guard let acc = cachedAccounts[name] else {
+        let (cached, generation) = await MainActor.run { (cachedAccounts[name], authInterop.sessionGeneration) }
+        guard let cached else {
             let account = CBAccount(accountName: name, authInterop: authInterop)
             try await account.refreshAccount()
-            if kDashAccount == name {
-                accountManager.store(account: account)
+            // Checked and kept on the actor that signs out, so no sign-out fits between.
+            try await MainActor.run {
+                guard generation == authInterop.sessionGeneration else {
+                    DWLogger.log("Coinbase: account answer dropped, its session ended")
+                    throw Coinbase.Error.userSessionRevoked
+                }
+                if kDashAccount == name {
+                    accountManager.store(account: account)
+                }
+                cachedAccounts[name] = account
             }
-            cachedAccounts[name] = account
             return account
         }
 
-        return acc
+        return cached
     }
 
     func store(account: CBAccount) {
         accountManager.store(account: account)
+    }
+
+    func removeAll() {
+        cachedAccounts = [:]
+        accountManager.removeAccount()
     }
 
     /// Fetch all crypto accounts regardless of balance.

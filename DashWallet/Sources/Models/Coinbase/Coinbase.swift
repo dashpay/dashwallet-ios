@@ -60,13 +60,34 @@ class Coinbase {
 
     func initialize() {
         CoinbaseAPI.initialize(with: self)
+        Coinbase.dropDataStoredByOlderVersions(UserDefaults.standard)
 
         auth = CBAuth()
         accountService = AccountService(authInterop: auth)
         paymentMethodsService = PaymentMethods(authInterop: auth)
 
+        Coinbase.dropSessionData(atEverySessionEndOf: auth, accounts: accountService)
+
         currencyExchanger.startExchangeRateFetching()
         prefetchData()
+    }
+
+    /// Versions before the session cleanup could keep one account's data next to
+    /// another account's user. Drops it once; the app fetches it again.
+    static func dropDataStoredByOlderVersions(_ defaults: UserDefaults) {
+        let key = "coinbaseSessionDataChecked"
+        guard !defaults.bool(forKey: key) else { return }
+
+        CBAccountManager.shared.removeAccount()
+        ExchangeAddressProvider.clearPersistedCoinbaseAddresses()
+        defaults.set(true, forKey: key)
+    }
+
+    static func dropSessionData(atEverySessionEndOf auth: CBAuth, accounts: AccountService) {
+        auth.onSessionEnd = { [weak accounts] in
+            accounts?.removeStoredAccount()
+            ExchangeAddressProvider.clearCoinbaseCache()
+        }
     }
 
     func reset() {
@@ -91,6 +112,8 @@ class Coinbase {
 
 extension Coinbase {
     var isAuthorized: Bool { auth.currentUser != nil }
+
+    var sessionGeneration: Int { auth?.sessionGeneration ?? 0 }
 
     var currentUserAddressCacheScope: String? {
         guard let accountId = accountService?.dashAccount?.accountId.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -136,33 +159,23 @@ extension Coinbase {
     }
 
     public func createNewCoinbaseDashAddress() async throws -> String {
-        do {
+        try await endingSessionIfRevoked {
             let address = try await accountService.retrieveAddress(for: kDashAccount)
             Taxes.shared.mark(address: address, with: .transferOut)
             return address
-        } catch Coinbase.Error.userSessionRevoked {
-            try await signOut()
-            throw Coinbase.Error.userSessionRevoked
-        } catch {
-            throw error
         }
     }
 
     public func getDashExchangeRate() async throws -> CoinbaseExchangeRate? {
-        do {
-            return try await coinbaseService.getCoinbaseExchangeRates(currency: kDashCurrency)
-        } catch Coinbase.Error.userSessionRevoked {
-            try await signOut()
-            throw Coinbase.Error.userSessionRevoked
-        } catch {
-            throw error
+        try await endingSessionIfRevoked {
+            try await coinbaseService.getCoinbaseExchangeRates(currency: kDashCurrency)
         }
     }
 
     public func transferFromCoinbaseToDashWallet(amount: UInt64,
                                                  verificationCode: String?,
                                                  idem: UUID?) async throws -> CoinbaseTransaction {
-        do {
+        try await endingSessionIfRevoked {
             let (tx, walletId) = try await accountService.send(
                 from: kDashAccount,
                 amount: amount,
@@ -177,11 +190,6 @@ extension Coinbase {
                 Taxes.shared.mark(address: address, with: .transferIn)
             }
             return tx
-        } catch Coinbase.Error.userSessionRevoked {
-            try await signOut()
-            throw Coinbase.Error.userSessionRevoked
-        } catch {
-            throw error
         }
     }
 
@@ -195,11 +203,8 @@ extension Coinbase {
     /// - Throws: Coinbase.Error
     ///
     func placeCoinbaseBuyOrder(amount: UInt64) async throws -> CoinbasePlaceBuyOrder {
-        do {
-            return try await accountService.placeBuyOrder(for: kDashAccount, amount: amount)
-        } catch Coinbase.Error.userSessionRevoked {
-            try await signOut()
-            throw Coinbase.Error.userSessionRevoked
+        try await endingSessionIfRevoked {
+            try await accountService.placeBuyOrder(for: kDashAccount, amount: amount)
         }
     }
     
@@ -212,23 +217,23 @@ extension Coinbase {
     /// - Throws: Coinbase.Error
     ///
     func depositToFiatAccount(from paymentMethodId: String, amount: UInt64) async throws {
-        do {
+        try await endingSessionIfRevoked {
             try await accountService.deposit(to: Coinbase.defaultFiat, from: paymentMethodId, amount: amount)
-        } catch Coinbase.Error.userSessionRevoked {
-            try await signOut()
-            throw Coinbase.Error.userSessionRevoked
         }
     }
 
     public func signOut() async throws {
-        guard isAuthorized else {
-            return
-        }
-
         try await auth.signOut()
-        accountService.removeStoredAccount()
-        await MainActor.run {
-            ExchangeAddressProvider.clearCoinbaseCache()
+    }
+
+    /// Ends the session the request was made in when Coinbase says it was revoked.
+    private func endingSessionIfRevoked<T>(_ request: () async throws -> T) async throws -> T {
+        let user = auth.currentUser
+        do {
+            return try await request()
+        } catch Coinbase.Error.userSessionRevoked {
+            try await auth.endSession(of: user)
+            throw Coinbase.Error.userSessionRevoked
         }
     }
 

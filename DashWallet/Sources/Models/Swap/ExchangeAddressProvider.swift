@@ -446,8 +446,8 @@ class ExchangeAddressProvider {
     /// In-memory session cache for Coinbase addresses, keyed by currency + destination network.
     /// Persistent storage is handled separately so validated addresses survive app restarts.
     private static var coinbaseAddressCache: [String: String] = [:]
-    private static let coinbaseAddressPersistenceVersion = "v1"
-    private static let coinbaseAddressPersistenceKeyPrefix = "maya.coinbase.depositAddress"
+    nonisolated private static let coinbaseAddressPersistenceVersion = "v1"
+    nonisolated private static let coinbaseAddressPersistenceKeyPrefix = "maya.coinbase.depositAddress"
 
     /// A stable Coinbase user id is not currently exposed by the auth layer, so we scope the
     /// persisted addresses to the logged-in user's Dash account id when available.
@@ -476,12 +476,20 @@ class ExchangeAddressProvider {
         UserDefaults.standard.set(normalizedAddress, forKey: storageKey)
     }
 
-    private static func cacheCoinbaseAddress(_ address: String, for cacheKey: String) {
+    /// Caches an address only for the session that asked for it, and returns it.
+    /// An answer that arrives after that session ended is dropped.
+    static func cacheCoinbaseAddress(_ address: String, for cacheKey: String, requestedIn generation: Int) -> String? {
+        guard generation == Coinbase.shared.sessionGeneration else {
+            DWLogger.log("Maya Coinbase: address dropped, the session that asked for it ended")
+            return nil
+        }
+
         coinbaseAddressCache[cacheKey] = address
         persistCoinbaseAddress(address, for: cacheKey)
+        return address
     }
 
-    private static func clearPersistedCoinbaseAddresses() {
+    nonisolated static func clearPersistedCoinbaseAddresses() {
         let defaults = UserDefaults.standard
         let prefix = "\(coinbaseAddressPersistenceKeyPrefix).\(coinbaseAddressPersistenceVersion)."
 
@@ -540,20 +548,18 @@ class ExchangeAddressProvider {
         guard isCoinbaseAuthorized else { return nil }
 
         let context = ExchangeAddressLookupContext(coin: coin)
+        let generation = Coinbase.shared.sessionGeneration
 
         // Prefer the account list for multi-network symbols so ETH.USDC and ARB.USDC
         // do not silently collapse onto the same default Coinbase account.
         if context.usesAmbiguousCurrencyCode {
             if let address = await fetchCoinbaseAddressViaAccountList(context: context, origin: origin) {
-                Self.cacheCoinbaseAddress(address, for: context.cacheKey)
-                return address
+                return Self.cacheCoinbaseAddress(address, for: context.cacheKey, requestedIn: generation)
             }
         } else if let address = await fetchCoinbaseAddressViaDirectLookup(context: context, origin: origin) {
-            Self.cacheCoinbaseAddress(address, for: context.cacheKey)
-            return address
+            return Self.cacheCoinbaseAddress(address, for: context.cacheKey, requestedIn: generation)
         } else if let address = await fetchCoinbaseAddressViaAccountList(context: context, origin: origin) {
-            Self.cacheCoinbaseAddress(address, for: context.cacheKey)
-            return address
+            return Self.cacheCoinbaseAddress(address, for: context.cacheKey, requestedIn: generation)
         }
 
         DWLogger.log("Maya Coinbase: Currency \(context.currencyCode) on \(context.normalizedNetworkKey) not available on Coinbase")

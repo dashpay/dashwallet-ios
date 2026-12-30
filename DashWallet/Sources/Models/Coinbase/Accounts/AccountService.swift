@@ -34,8 +34,15 @@ class AccountService {
     }
 
     public func refresh(account: CBAccount) async throws {
+        let generation = await MainActor.run { authInterop?.sessionGeneration }
         try await account.refreshAccount()
-        CBAccountManager.shared.store(account: account)
+        await MainActor.run {
+            guard generation == authInterop?.sessionGeneration else {
+                DWLogger.log("Coinbase: account answer dropped, its session ended")
+                return
+            }
+            accountRepository.store(account: account)
+        }
     }
 
     public func account(by name: String) async throws -> CBAccount {
@@ -77,7 +84,7 @@ class AccountService {
     }
 
     func removeStoredAccount() {
-        CBAccountManager.shared.removeAccount()
+        accountRepository.removeAll()
     }
 }
 

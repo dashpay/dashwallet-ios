@@ -21,6 +21,8 @@ import Foundation
 
 protocol CBAuthInterop: AnyObject {
     func refreshTokenIfNeeded() async throws
+
+    var sessionGeneration: Int { get }
 }
 
 // MARK: - CBAuth + CBAuthInterop
