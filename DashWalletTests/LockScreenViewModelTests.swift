@@ -239,6 +239,16 @@ final class LockScreenViewModelTests: XCTestCase {
         XCTAssertEqual(model.pin, "")
     }
 
+    func testALateSecondUnlockChangesNothing() {
+        var unlocks = 0
+        model.onUnlock = { unlocks += 1 }
+        auth.verification = .authenticated
+        type([1, 2, 3, 4])
+        model.unlock()
+        XCTAssertEqual(model.filledBoxes, model.pinLength)
+        XCTAssertEqual(unlocks, 1)
+    }
+
     func testNoDigitsAreKeptAfterTheUnlock() {
         auth.verification = .authenticated
         type([1, 2, 3, 4])

@@ -237,6 +237,7 @@ final class LockScreenViewModel: ObservableObject {
 
     /// Every way out of the lock ends here.
     func unlock() {
+        guard !isUnlocked else { return }
         filledAtUnlock = pin.count
         isUnlocked = true
         // The hidden keyboard field may outlive the screen: keep no digits.
