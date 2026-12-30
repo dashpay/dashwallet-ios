@@ -144,6 +144,19 @@ final class IdentityShieldedMoveTests: XCTestCase {
         XCTAssertTrue(pool.ran.isEmpty)
     }
 
+    /// The SDK broadcasts a spend also when the store refused its pending row, so the credits it holds count alone.
+    func testAnyOneSignOfAnUnsettledSpendMakesTheNextOneWait() {
+        func waiting(row: Bool = false, held: UInt64 = 0, reconciling: Bool = false) -> ShieldedSpendWaiting {
+            ShieldedTransferCoordinator.spendWaiting(
+                hasPendingRow: row, heldCredits: held, isReconciling: reconciling, balance: 5)
+        }
+        XCTAssertEqual(waiting(), .clear)
+        XCTAssertEqual(waiting(held: 1), .waiting(5), "held credits and no row")
+        XCTAssertEqual(waiting(row: true), .waiting(5), "a row before the first balance read of a launch")
+        XCTAssertEqual(waiting(reconciling: true), .waiting(5))
+        XCTAssertEqual(waiting(row: true, held: 1, reconciling: true), .waiting(5))
+    }
+
     func testWithoutThePINNothingIsSent() async {
         let pool = RecordingPool(fee: 1_000)
         let cancelled = await move(plan(), on: pool) { throw DWIdentityAuthorizer.AuthError.cancelled }

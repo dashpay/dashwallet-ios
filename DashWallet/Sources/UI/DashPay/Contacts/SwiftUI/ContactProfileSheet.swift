@@ -72,9 +72,8 @@ struct ContactProfileSheet: View {
 
     init(contact: ContactItem) {
         _contact = State(initialValue: contact)
-        _privatePayments = StateObject(wrappedValue: ContactPrivatePaymentsModel(
-            contactId: contact.contactIdentityId,
-            payments: PlatformAddressSyncCoordinator.shared.receivedPrivatePayments))
+        _privatePayments = StateObject(
+            wrappedValue: ContactPrivatePaymentsModel(contactId: contact.contactIdentityId))
         _privatePay = StateObject(wrappedValue: ContactPrivatePayModel(contactId: contact.contactIdentityId))
     }
 
@@ -612,28 +611,44 @@ struct ContactProfileSheet: View {
                 comment: "DashPay › Contact profile: note under 'Activity'; only payments sent through the contact appear in this list."))
                 .font(.system(size: 12))
                 .foregroundColor(.dash.tertiaryText)
-            if activityEntries.isEmpty {
-                Text(privatePayments.isComplete
-                    ? String(localized: "No payments with this contact yet",
-                        comment: "DashPay › Contact profile: text in the Activity section when there are no payments with this contact.")
-                    : String(localized: "Private payments are still being read.",
-                        comment: "DashPay › Contact profile › Activity: in place of 'No payments with this contact yet' while the wallet has not finished reading private payments."))
+            ForEach(activityEntries) { entry in
+                switch entry {
+                case .payment(let payment):
+                    paymentRow(payment)
+                case .receivedPrivately(let payment):
+                    receivedPrivatelyRow(payment)
+                case .sentPrivately(let payment):
+                    sentPrivatelyRow(payment)
+                case .request(let request):
+                    requestRow(request)
+                }
+            }
+            // Said only of a list that has nothing left out: a contact paid privately can always have payments
+            // the wallet no longer ties to them (`earlierAddressNote`).
+            if activityEntries.isEmpty, privatePayments.gap == nil, !isPaidPrivately {
+                Text(String(localized: "No payments with this contact yet",
+                    comment: "DashPay › Contact profile: text in the Activity section when there are no payments with this contact."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
                     .padding(.top, 2)
-            } else {
-                ForEach(activityEntries) { entry in
-                    switch entry {
-                    case .payment(let payment):
-                        paymentRow(payment)
-                    case .receivedPrivately(let payment):
-                        receivedPrivatelyRow(payment)
-                    case .sentPrivately(let payment):
-                        sentPrivatelyRow(payment)
-                    case .request(let request):
-                        requestRow(request)
-                    }
+            }
+            if let gap = privatePayments.gap {
+                activityNote(gap.message)
+                if gap == .readFailed {
+                    DashUIKit.DashButton(
+                        text: String(localized: "Try again",
+                            comment: "DashPay › Contact profile › Activity: button, a verb: read the private payments again after reading them failed."),
+                        isEnabled: !privatePayments.isReading,
+                        isLoading: privatePayments.isReading,
+                        size: .small,
+                        style: .tintedBlue,
+                        action: { Task { await privatePayments.readAgain() } })
+                        .fixedSize()
+                        .accessibilityIdentifier("contact_private_payments_read_again")
                 }
+            }
+            if isPaidPrivately {
+                activityNote(earlierAddressNote)
             }
         }
         .padding(16)
@@ -642,6 +657,22 @@ struct ContactProfileSheet: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.dash.secondaryBackground))
         .padding(.horizontal, 15)
+    }
+
+    private var isPaidPrivately: Bool { contact.payability == .privateOnly }
+
+    /// The wallet keeps only the address the contact gives now, so a payment to an earlier one is not in their list.
+    private var earlierAddressNote: String {
+        String(localized: "A private payment you sent to an earlier address of this contact is only in History on the home screen.",
+            comment: "DashPay › Contact profile › Activity: standing note under the payments of a contact who is paid privately. A contact can replace their private address with a new one. 'History' = the list of transactions on the home screen; use the same word as its title.")
+    }
+
+    private func activityNote(_ text: String) -> some View {
+        Text(text)
+            .scaledSystemFont(size: 12, relativeTo: .caption)
+            .foregroundColor(.dash.tertiaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 2)
     }
 
     // MARK: - Activity

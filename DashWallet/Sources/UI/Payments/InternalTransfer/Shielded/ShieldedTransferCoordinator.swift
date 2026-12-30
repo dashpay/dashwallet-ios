@@ -811,10 +811,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
             feeForActions: feeForActions(feeKind: .identityTopUpFromPool))
     }
 
-    /// Whether an earlier outgoing spend of the active wallet's `account` is still pending or, for account 0, the
-    /// balance is reconciling (`.waiting` with that account's published balance): the persisted notes may then include
-    /// inputs Rust has reserved in memory. `.unknown` when the records cannot be read (no wallet or store open, a
-    /// failed fetch).
+    /// Whether an earlier outgoing spend of the active wallet's `account` has not settled (`.waiting` with that
+    /// account's published balance): the persisted notes may then include inputs Rust has reserved in memory.
+    /// `.unknown` when the records cannot be read (no wallet or store open, a failed fetch).
     static func spendWaitingForConfirmation(account: UInt32 = 0) -> ShieldedSpendWaiting {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer
@@ -828,10 +827,24 @@ final class ShieldedTransferCoordinator: ObservableObject {
         let hasPendingSpend = pending.contains { !$0.spentNullifiers.isEmpty }
         let balanceCoordinator = PlatformAddressSyncCoordinator.shared
         guard account == 0 else {
-            return hasPendingSpend ? .waiting(balanceCoordinator.identityShielded.state.credits ?? 0) : .clear
+            let identityShielded = balanceCoordinator.identityShielded
+            return spendWaiting(
+                hasPendingRow: hasPendingSpend,
+                heldCredits: identityShielded.account == account ? identityShielded.heldCredits : 0,
+                isReconciling: false, balance: identityShielded.state.credits ?? 0)
         }
-        guard hasPendingSpend || balanceCoordinator.isShieldedBalanceReconciling else { return .clear }
-        return .waiting(balanceCoordinator.shieldedBalance)
+        return spendWaiting(
+            hasPendingRow: hasPendingSpend, heldCredits: balanceCoordinator.shieldedHeldCredits,
+            isReconciling: balanceCoordinator.isShieldedBalanceReconciling, balance: balanceCoordinator.shieldedBalance)
+    }
+
+    /// Any one sign of an unsettled spend is enough. The SDK broadcasts a spend also when the store refused its
+    /// pending row, and then only the credits it holds tell of it. Those are 0 until the first balance read of a
+    /// launch, when only the row does.
+    static func spendWaiting(
+        hasPendingRow: Bool, heldCredits: UInt64, isReconciling: Bool, balance: UInt64
+    ) -> ShieldedSpendWaiting {
+        hasPendingRow || heldCredits > 0 || isReconciling ? .waiting(balance) : .clear
     }
 
     /// Largest amount the pool can fund inside ONE transition now

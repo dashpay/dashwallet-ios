@@ -31,6 +31,8 @@ import SwiftDashSDK
 final class ReceivedPrivatePayments: ObservableObject {
     /// nil until the list was read, and after a read failed.
     @Published private(set) var received: ReceivedShieldedPayments?
+    /// Whether the last read failed. False while the first one is awaited.
+    @Published private(set) var isReadFailed = false
 
     private static let logger = AppLogger(category: "swift-sdk-migration.identity-shielded")
 
@@ -48,6 +50,7 @@ final class ReceivedPrivatePayments: ObservableObject {
         scope = newScope
         read.cancel()
         received = nil
+        isReadFailed = false
         refresh()
     }
 
@@ -59,9 +62,11 @@ final class ReceivedPrivatePayments: ObservableObject {
             case .success(let received):
                 // Every sync reads the list; most find nothing new.
                 if received != self.received { self.received = received }
+                if self.isReadFailed { self.isReadFailed = false }
             case .failure(let error):
                 Self.logger.error("received payments not read: \(AppLogMessage.errorSummary(error), privacy: .public)")
                 self.received = nil
+                self.isReadFailed = true
             }
         })
     }

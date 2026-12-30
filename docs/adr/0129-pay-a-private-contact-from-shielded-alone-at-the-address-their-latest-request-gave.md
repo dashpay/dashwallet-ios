@@ -49,13 +49,20 @@ while other notes cover it, so a second try can pay twice.
 - The address and the state of the read are checked at Continue, before the PIN and after it. An address other than the
   one Send opened with refuses the payment. So does an earlier spend from Shielded that has not settled, to whomever it
   went, and one the wallet cannot tell about.
+- An earlier spend counts as unsettled while the wallet's own record of it is pending, or while the SDK holds credits
+  for it. The SDK broadcasts a spend also when its pending record could not be stored, so the record alone would miss
+  that one. The held credits are not known until the first balance read of a launch, so they alone would miss others.
 - Such a refusal sent nothing and offers no Retry: the payment is opened anew from the contact, which reads the address
-  again.
+  again. When an earlier spend is the reason, the text says that it may be the same payment and points to History. It
+  never says to try again.
 - The fee and the total are those of the SDK's plan
   ([ADR-0104](0104-price-a-spend-from-the-shielded-pool-with-its-plan-before-the-confirmation.md)).
 - An amount up to the fee of one transfer is sent, with a warning: the contact cannot use it alone.
 - The profile lists the payments sent to the address the contact gives now. The wallet does not keep whose address an
-  earlier one was.
+  earlier one was. So the profile of a private contact never says that there are no payments, and always says where the
+  payments to an earlier address are.
+- While payments can be missing from the list, the profile says why: they are still being read, a read failed (with Try
+  again), or one came to an address of an older request and no request says whose it was.
 
 ## Consequences
 
