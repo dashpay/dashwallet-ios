@@ -143,6 +143,12 @@ final class SendOutcomeMappingTests: XCTestCase {
         assertInFlight(PlatformWalletError.masternodeWithdrawalUnconfirmed(Self.rawSdkText))
     }
 
+    func testAnUnconfirmedResultIsInFlightWithOrWithoutAReceipt() {
+        let receipt = VerifiedTransactionReceipt(blockHeight: 14_000, code: 40_105, gasUsed: 5_000_000)
+        assertInFlight(SDKError.stateTransitionResultUnconfirmed(Self.rawSdkText))
+        assertInFlight(SDKError.stateTransitionResultUnconfirmed(Self.rawSdkText, receipt: receipt))
+    }
+
     func testAssetLockAlreadyConsumedIsInFlight() {
         // The SDK documents it as not proving the operation did not complete.
         assertInFlight(PlatformWalletError.assetLockAlreadyConsumed(Self.rawSdkText))

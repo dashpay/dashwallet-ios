@@ -2064,10 +2064,9 @@ final class AppConnectProjectionTests: XCTestCase {
         XCTAssertEqual(PlatformDashConnectDataSource.keysFoundAfter(plan: plan, remaining: remaining, fenceIds: []), 1)
     }
 
-    /// From protocol version 16 Platform adds an ECDSA_SECP256K1
-    /// authentication key only with an expiry, so a fence has one. Platform
-    /// refuses an expiry that is not ahead of its block time, so it is counted
-    /// from that time, whatever the device's clock says.
+    /// The wallet gives every fence an expiry (ADR-0091). Platform refuses one
+    /// that is not ahead of its block time, so it is counted from that time,
+    /// whatever the device's clock says.
     func testAFenceKeyCanSpendOneCreditAndExpiresWellAfterItIsAdded() {
         let blockTime: UInt64 = 1_800_000_000_000
         let lifetime = UInt64(AppConnect.fenceLifetime * 1000)
@@ -2078,9 +2077,8 @@ final class AppConnectProjectionTests: XCTestCase {
             AppConnect.fenceExpiry(platformTime: nil, deviceTime: Date(timeIntervalSince1970: 1_800_000_000)),
             blockTime + lifetime, "a read with no block time: the device's clock stands in")
         XCTAssertGreaterThanOrEqual(AppConnect.fenceLifetime, 24 * 60 * 60, "covers a device clock that is off")
-        // Platform refuses, and charges for, a fence that expires more than
-        // 14 days after the block that adds it. Half of that covers a device
-        // clock a week ahead when it stands in for the block time.
+        // Half of the wallet's 14-day cap covers a device clock a week ahead
+        // when it stands in for the block time.
         XCTAssertEqual(AppConnect.fenceLifetime, 7 * 24 * 60 * 60)
         let key = AppConnect.fenceKey(
             keyId: 7, publicKey: Data([0x02]) + Data(repeating: 1, count: 32), expiresAt: expiry)

@@ -153,8 +153,8 @@ struct ContactProfileSheet: View {
                 noteText = contact.note ?? ""
                 isHidden = contact.isHidden
                 if contact.relationship == .established {
-                    // Pull the Rust-side history into SwiftData first —
-                    // the projection is app-driven (no persister push).
+                    // Have the SDK store its history again first, so a
+                    // missing row is there when the list loads.
                     service.refreshPaymentsProjection()
                     loadPayments()
                 }

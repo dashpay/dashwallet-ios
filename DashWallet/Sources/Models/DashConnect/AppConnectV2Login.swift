@@ -10,11 +10,13 @@ import SwiftDashSDK
 extension AppConnect {
     // MARK: Limits (profile wallet rule 5)
 
-    /// What the network holds a temporary classical key to, read from the SDK
+    /// The bounds the wallet holds a session key to, taken from the SDK
     /// (`ManagedPlatformWallet.temporaryClassicalKeyBounds()`) at the protocol
-    /// version the network proves. An ECDSA_SECP256K1 authentication key with
-    /// an expiry is such a key, so every session key is one. `nil` is a bound
-    /// the network does not have.
+    /// version the network proves. The network itself holds only a temporary
+    /// classical key to them, which is an ECDSA_P384 key above MEDIUM with an
+    /// expiry. A session key is ECDSA_SECP256K1, which protocol version 16 takes
+    /// with or without an expiry, so for it they are the wallet's own cap
+    /// (ADR-0091). `nil` is a bound the network does not have.
     struct TemporaryKeyBounds: Equatable {
         /// The longest such a key may live, counted from the time of the
         /// block that adds it.

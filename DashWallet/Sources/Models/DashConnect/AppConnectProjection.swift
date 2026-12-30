@@ -1086,10 +1086,10 @@ extension AppConnect {
     /// A key of the wallet's own under `keyId`, which an intent may still
     /// land on. Platform refuses an update that adds an id the identity
     /// holds, so once this key is there that intent's update never lands.
-    /// It can spend one credit. From protocol version 16 on Platform adds an
-    /// ECDSA_SECP256K1 authentication key only with an expiry, so it has one.
-    /// The key holds its id after it expires, so the expiry takes nothing
-    /// from the fence.
+    /// It can spend one credit, and has an expiry by the wallet's own choice
+    /// (ADR-0091): Platform takes an ECDSA_SECP256K1 authentication key without
+    /// one too. The key holds its id after it expires, so the expiry takes
+    /// nothing from the fence.
     static func fenceKey(keyId: UInt32, publicKey: Data, expiresAt: UInt64) -> ManagedPlatformWallet.IdentityPubkey {
         ManagedPlatformWallet.IdentityPubkey(
             keyId: keyId,

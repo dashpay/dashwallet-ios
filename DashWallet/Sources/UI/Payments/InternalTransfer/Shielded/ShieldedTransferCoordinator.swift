@@ -1184,9 +1184,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
             lastAssetLockOutPoint = .init(txidWire: outpoint.txidWire, vout: outpoint.vout)
         }
         // Not marked consumed in `ShieldedTxLookup`, unlike a fresh
-        // `performAssetLock`: a drain's `.completed` may rest on an
-        // unauthenticated "already consumed" report, and a consumed mark would
-        // hide the lock from every recovery surface for the session.
+        // `performAssetLock`: a drain's `.completed` says that Platform proved
+        // the lock used up in full, not that the recipient was paid, and a
+        // consumed mark would hide the lock from every recovery surface for
+        // the session.
         if case .completed = result.drainVerdict { completed = true }
         do {
             try service.settle(operation, outcome: result)
@@ -1697,9 +1698,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `performShield`). A lock without a Max operation is marked consumed
     /// on a verified success only (as in `performAssetLock`). A Max lock
     /// (`drainOperation`, whose claim the resume holds) is never marked: its
-    /// success may rest on an unauthenticated "already consumed" report, and
-    /// its row ends at DrainCompleted, which never retires the mark. Its
-    /// claim is released as a new Max's is (`releaseDrainClaim`).
+    /// success says that Platform proved the lock used up in full, not that the
+    /// recipient was paid, and its row ends at DrainCompleted, which never
+    /// retires the mark. Its claim is released as a new Max's is
+    /// (`releaseDrainClaim`).
     func finishResumedAssetLock(_ terminalPhase: Phase, drainOperation: UUID?, lookup: ShieldedTxLookup = .shared) {
         phase = .broadcasting
         if let drainOperation {

@@ -39,9 +39,9 @@ enum AssetLockStatus: Int {
     /// Recovered from chain after a restore: final on Core, but whether it
     /// completed on Platform cannot be authenticated.
     case recoveredFromChain = 5
-    /// A Core → Shielded Max drain the SDK recorded as completed. It is
-    /// terminal like `consumed`; a generic resume would only be rejected as
-    /// already consumed.
+    /// A Core → Shielded Max drain whose lock Platform proved used up in full,
+    /// which does not prove that the recipient was paid. It is terminal like
+    /// `consumed`; a generic resume would only be rejected as already consumed.
     case drainCompleted = 6
 
     /// The transfer is finished; there is nothing left to resume.

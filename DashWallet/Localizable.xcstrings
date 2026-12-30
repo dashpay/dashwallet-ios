@@ -8314,7 +8314,7 @@
       }
     },
     "%@ already has your contact request. Nothing was sent and nothing was paid." : {
-      "comment" : "DashPay › Add contact: message when the user sends a private contact request to someone who has one from them. %@ = the other person's username."
+      "comment" : "DashPay › Add contact: message when the user sends a contact request to someone who has one from them. %@ = the other person's username."
     },
     "%@ at %@" : {
       "comment" : "Date and time shown together, e.g. a voting deadline: 'Dec 26, 2026 at 3:40 PM'. First %@ = the date, second %@ = the time of day.",

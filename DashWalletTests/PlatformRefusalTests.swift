@@ -294,6 +294,24 @@ final class PlatformRefusalTests: XCTestCase {
             AppConnect.ConsensusRefusal(code: 10_830, at: date))
     }
 
+    /// A verified receipt says that Platform refused the transition and charged for it. The SDK still
+    /// leaves the outcome open, so the app does too.
+    func testAReceiptOnAnUnconfirmedResultSettlesNothing() {
+        let receipt = VerifiedTransactionReceipt(blockHeight: 14_000, code: 40_105, gasUsed: 5_000_000)
+        let errors = [
+            SDKError.stateTransitionResultUnconfirmed("duplicate unique", receipt: receipt),
+            SDKError.stateTransitionResultUnconfirmed(
+                "duplicate unique", receipt: receipt,
+                stateAroundBlock: RefusalStateAroundBlock(before: .notReadable, after: .notReadable))
+        ]
+        for error in errors {
+            XCTAssertTrue(PlatformRefusal.isUnconfirmedOutcome(error), "\(error)")
+            XCTAssertFalse(PlatformRefusal.textMayNameRefusal(error), "\(error)")
+            XCTAssertNil(PlatformRefusal.consensusError(in: error), "\(error)")
+            XCTAssertNil(PlatformRefusal.of(error), "\(error)")
+        }
+    }
+
     func testTheTextOfAnUnconfirmedResultOrOfACodedErrorNamesNoRefusal() {
         let unconfirmed: [Error] = [
             SDKError.stateTransitionResultUnconfirmed("duplicate unique"),

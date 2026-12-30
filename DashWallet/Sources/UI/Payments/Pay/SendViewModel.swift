@@ -1339,10 +1339,9 @@ final class SendViewModel: ObservableObject {
                     return self.contactRecipient?.contactIdentityId == prepared.contactIdentityId
                         && self.contactPaymentCanGoOut
                 })
-            // Project the freshly recorded Sent entry to SwiftData right away
-            // — the entry lives only in Rust memory until a projection runs,
-            // and an app kill before one would lose it permanently (the SDK
-            // cannot re-derive sent history).
+            // Have the SDK store the payment history again right away: it
+            // cannot re-derive a Sent entry, so one that was not stored when
+            // it was recorded would be lost with the process.
             SwiftDashSDKContactsService.shared.refreshPaymentsProjection()
             // The rate at send time, so the details shown next carry the
             // payment's fiat value; Home would stamp it only once it lists
