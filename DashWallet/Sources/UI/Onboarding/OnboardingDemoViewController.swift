@@ -78,22 +78,13 @@ final class OnboardingDemoViewController: UIViewController {
         miniWalletView.center = CGPoint(x: width / 2, y: height / 2)
         miniWalletView.transform = CGAffineTransform(scaleX: Self.scale, y: Self.scale).translatedBy(x: 0, y: -offset)
 
-        bezelImageView.transform = .identity
         bezelImageView.frame = miniWalletView.frame.insetBy(dx: -14, dy: -10)
-        bezelImageView.transform = Self.transform(for: UIDevice.current.orientation)
 
         // Scaled, the mini wallet loses the safe area its children lay out
         // by: give it the screen's back, a little lower at the top.
         var insets = view.safeAreaInsets
         insets.top += insets.bottom > 0 ? 10 : 30
         demoNavigationController.additionalSafeAreaInsets = insets
-    }
-
-    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
-        super.viewWillTransition(to: size, with: coordinator)
-        coordinator.animate { [weak self] _ in
-            self?.bezelImageView.transform = Self.transform(for: UIDevice.current.orientation)
-        }
     }
 
     // MARK: Pages
@@ -175,15 +166,6 @@ final class OnboardingDemoViewController: UIViewController {
         case 1194: return UIImage(named: "ipad_pro_11_bezel")
         case 1366: return UIImage(named: "ipad_pro_12_bezel")
         default: return UIImage(named: "ipad_regular_bezel")
-        }
-    }
-
-    private static func transform(for orientation: UIDeviceOrientation) -> CGAffineTransform {
-        switch orientation {
-        case .portraitUpsideDown: return CGAffineTransform(rotationAngle: .pi)
-        case .landscapeLeft: return CGAffineTransform(rotationAngle: .pi * 3 / 2)
-        case .landscapeRight: return CGAffineTransform(rotationAngle: .pi / 2)
-        default: return .identity
         }
     }
 }
