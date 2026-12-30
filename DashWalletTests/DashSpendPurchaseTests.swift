@@ -1443,6 +1443,21 @@ final class DashSpendPurchaseTests: XCTestCase {
         }
     }
 
+    /// The rates are watched only by a CTX screen, which sells in the card currency, and only while it is subscribed.
+    func testOnlyACTXScreenWatchesTheRatesWhileItIsSubscribed() {
+        let ctxScreen = viewModelOnTheStubs(provider: .ctx)
+        XCTAssertFalse(ctxScreen.observesRates)
+        ctxScreen.subscribeToUpdates()
+        XCTAssertTrue(ctxScreen.observesRates)
+        ctxScreen.unsubscribeFromAll()
+        XCTAssertFalse(ctxScreen.observesRates)
+
+        let cardsRelayScreen = viewModelOnTheStubs(provider: .cardsRelay)
+        cardsRelayScreen.subscribeToUpdates()
+        XCTAssertFalse(cardsRelayScreen.observesRates)
+        cardsRelayScreen.unsubscribeFromAll()
+    }
+
     // MARK: CardsRelay sign-in state
 
     func testCardsRelayScreenShowsTheSignInStateOfTheCardsRelaySession() async {

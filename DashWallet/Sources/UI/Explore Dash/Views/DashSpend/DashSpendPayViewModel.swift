@@ -285,6 +285,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// The currency of the purchase the sheet is about, set when the Confirm sheet opens.
     private(set) var purchaseCurrency = GiftCardCurrency.usd
     private var rateObserver: CurrencyExchangerObserver?
+    /// Whether the screen re-judges the form when the wallet's rates change: only while it is subscribed, and only for
+    /// a provider that sells in the card currency.
+    var observesRates: Bool { rateObserver != nil }
 
     /// What the CTX merchant sells, from the answer that confirmed its currency.
     private var ctxTerms: CTXMerchantTerms?

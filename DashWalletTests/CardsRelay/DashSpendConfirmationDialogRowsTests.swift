@@ -87,4 +87,24 @@ final class DashSpendConfirmationDialogRowsTests: XCTestCase {
         let rows = dialog(price: 25, discount: Decimal(string: "0.035") ?? 0, youPay: Decimal(string: "24.13") ?? 0)
         XCTAssertEqual(rows.formattedYouPay, "$24.13")
     }
+
+    /// The lines per card value are written in the card currency, the smallest value first.
+    func testTheCardLinesAreWrittenInTheCardCurrency() {
+        let rows = DashSpendConfirmationDialog(
+            merchantName: "Merchant", merchantIconUrl: "", originalPrice: 25, discount: 0, youPay: 25,
+            currency: "GBP", dashAmount: 50_000_000, quantities: [20: 1, 5: 1], isWaiting: false,
+            onConfirm: {}, onCancel: {})
+        let pounds = { GiftCardCurrency.string($0, currency: "GBP") }
+        XCTAssertEqual(rows.quantityLines, ["1 x \(pounds(5))", "1 x \(pounds(20))"])
+    }
+
+    /// The "Price updated" sheet writes the new price in the currency the buyer confirmed it in.
+    func testThePriceUpdatedSheetWritesTheNewPriceInTheCardCurrency() {
+        let change = GiftCardPaymentGuard.PriceChange(confirmedAmount: 100_000_000, confirmedFiat: 5000,
+                                                      requestedAmount: 110_000_000, requestedFiat: 5500,
+                                                      needsWarning: true)
+        let sheet = DashSpendPriceUpdatedDialog(change: change, currency: "JPY", onPay: {}, onCancel: {})
+        XCTAssertEqual(sheet.approximateRequestedFiat, "≈ " + GiftCardCurrency.string(5500, currency: "JPY"))
+        XCTAssertNotEqual(sheet.approximateRequestedFiat, "≈ " + GiftCardCurrency.string(5500, currency: "USD"))
+    }
 }

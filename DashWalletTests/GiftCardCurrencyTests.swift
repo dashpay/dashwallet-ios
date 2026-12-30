@@ -621,4 +621,28 @@ final class GiftCardCurrencyTests: XCTestCase {
         }
         XCTAssertEqual(GiftCardCurrency.number(decimal("1234.5"), locale: enUS), "1,234.5")
     }
+
+    /// A polled card saved without a currency gets the card currency CTX names, and nothing else.
+    func testAPolledCardGetsOnlyTheCardCurrencyCTXNames() {
+        XCTAssertEqual(GiftCardDetailsViewModel.currencyToBackfill(stored: nil, cardCurrency: " gbp "), "GBP")
+        XCTAssertNil(GiftCardDetailsViewModel.currencyToBackfill(stored: "EUR", cardCurrency: "GBP"))
+        XCTAssertNil(GiftCardDetailsViewModel.currencyToBackfill(stored: nil, cardCurrency: nil))
+        XCTAssertNil(GiftCardDetailsViewModel.currencyToBackfill(stored: nil, cardCurrency: "pounds"))
+    }
+
+    /// A US dollar amount reads as develop wrote it (`NumberFormatter.fiatFormatter` in the device's locale), so
+    /// PiggyCards, CardsRelay and a USD CTX merchant look as before.
+    func testUSDIsWrittenAsDevelopWroteItInEveryLocale() {
+        let amounts: [Decimal] = [0, decimal("9.7"), 25, decimal("1234.5"), 1_000_000]
+        for identifier in ["en_US", "en_GB", "uk_UA", "de_DE", "fr_FR", "ja_JP", "ar_SA", "hi_IN", "es_MX", "pt_BR"] {
+            let locale = Locale(identifier: identifier)
+            let develop = NumberFormatter.fiatFormatter(currencyCode: "USD")
+            develop.locale = locale
+            develop.currencyCode = "USD"
+            for amount in amounts {
+                XCTAssertEqual(GiftCardCurrency.string(amount, currency: "USD", locale: locale),
+                               develop.string(from: NSDecimalNumber(decimal: amount)), "\(identifier) \(amount)")
+            }
+        }
+    }
 }
