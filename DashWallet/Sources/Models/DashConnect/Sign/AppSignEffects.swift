@@ -11,7 +11,9 @@ struct AppSignRisk: Equatable {
 
     enum Reason: Equatable {
         case addsMasterKey
-        /// A transfer or CRITICAL key bound to no contract and with no budget.
+        /// A transfer or CRITICAL key bound to no contract. A budget or an expiry
+        /// does not change that: a budget counts credits only, not tokens, and it
+        /// can be set to a number that limits nothing.
         case addsUnlimitedKey
         case turnsOffMasterKey
         /// The transition holds the recipient encrypted, so the wallet cannot
@@ -48,6 +50,8 @@ struct AppSignEffects: Equatable {
     let spentCredits: UInt64?
     /// What Platform is expected to charge on top.
     let estimatedFeeCredits: UInt64
+    /// The app asks to pay more than the usual processing fee.
+    let raisesFee: Bool
     let risk: AppSignRisk
     /// It adds a MASTER key, turns one off, or is signed with one.
     let involvesMasterKey: Bool
@@ -58,12 +62,14 @@ struct AppSignEffects: Equatable {
         spentCredits.map { $0.addingClamped(estimatedFeeCredits) }
     }
 
-    /// How the user has to authenticate. What a request spends counts as a
-    /// payment of that amount, with `topUpDuffs` for one that comes with it.
+    /// How the user has to authenticate: as for a payment of what the request
+    /// spends, its fee, and `topUpDuffs` for a top-up that comes with it. One
+    /// that spends nothing at the usual fee counts as no payment.
     func authorization(topUpDuffs: UInt64) -> AppSignAuthorization {
-        guard risk.level == .normal, let spentCredits else { return .pin }
+        guard risk.level == .normal, let spentCredits, let neededCredits else { return .pin }
+        let credits = spentCredits == 0 && !raisesFee ? 0 : neededCredits
         let creditsPerDuff = PlatformCreditsFormatter.creditsPerDuff
-        let duffs = spentCredits / creditsPerDuff + (spentCredits % creditsPerDuff == 0 ? 0 : 1)
+        let duffs = credits / creditsPerDuff + (credits % creditsPerDuff == 0 ? 0 : 1)
         return .payment(duffs: duffs.addingClamped(topUpDuffs))
     }
 
@@ -90,7 +96,7 @@ struct AppSignEffects: Equatable {
                     masterKeyChanges = true
                     add(.addsMasterKey)
                 } else if key.purpose == .transfer || key.securityLevel == .critical,
-                          key.contractBounds == nil, key.totalBudget == nil {
+                          key.contractBounds == nil {
                     add(.addsUnlimitedKey)
                 }
             }
@@ -127,9 +133,10 @@ struct AppSignEffects: Equatable {
             moves = []
             spentCredits = 0
             changesKeys = false
-        case .dataContractUpdate:
+        case .dataContractUpdate(let contract):
             add(.changesContract)
-            fee.addContract(documentTypes: 0)
+            // Platform charges the whole registration again.
+            fee.addContract(documentTypes: contract.documentTypeNames.count)
             moves = []
             spentCredits = 0
             changesKeys = false
@@ -155,6 +162,7 @@ struct AppSignEffects: Equatable {
             if variant == .creditTransferToAddresses { fee.addAddressOutputs(moves.count) }
         }
         estimatedFeeCredits = fee.credits
+        raisesFee = summary.userFeeIncrease > 0
         risk = AppSignRisk(reasons: reasons)
         involvesMasterKey = masterKeyChanges || review.signingKey.securityLevel == .master
     }

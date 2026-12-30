@@ -491,7 +491,7 @@ final class AppSignViewModelTests: XCTestCase {
         _ = await waitForApproval(transfer)
         transfer.approve()
         _ = await waitForResult(transfer)
-        XCTAssertEqual(platform.authorized, [.payment(duffs: 100_000)])
+        XCTAssertEqual(platform.authorized, [.payment(duffs: 100_000 + 20_000)], "with its estimated fee")
 
         try? await setUp()
         platform.summary = FakeAppSignPlatform.summary(.dataContractUpdate(.init(
@@ -527,7 +527,7 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(result, .confirmed)
         XCTAssertEqual(platform.calls, ["review", "authorize", "topUp", "sign 3", "submit"])
         XCTAssertEqual(platform.topUps.map(\.source), [.shielded])
-        XCTAssertEqual(platform.authorized, [.payment(duffs: 100_000 + platform.topUps[0].amountDuffs)])
+        XCTAssertEqual(platform.authorized, [.payment(duffs: 100_000 + 20_000 + platform.topUps[0].amountDuffs)])
         XCTAssertTrue(viewModel.hasToppedUp)
     }
 

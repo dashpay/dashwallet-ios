@@ -111,8 +111,8 @@ struct AppSignRiskCard: View {
                 comment: "DashConnect sign: a risk of approving the request")
         case .addsUnlimitedKey:
             return String(
-                localized: "It adds a key with no limits. Whoever holds it can spend your identity's credits or tokens and act as you.",
-                comment: "DashConnect sign: a risk of approving the request")
+                localized: "It adds a key that works with every contract. Whoever holds it can spend your identity's credits or tokens and act as you.",
+                comment: "DashConnect › Sign a request: a risk of approving it, on a red warning card. It = the request, key = a public key added to the identity, contract = a data contract on Dash Platform")
         case .turnsOffMasterKey:
             return String(
                 localized: "It turns off a master key. Without another one that you hold, nobody can change your identity's keys again.",

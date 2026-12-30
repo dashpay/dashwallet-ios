@@ -118,6 +118,30 @@ final class DashConnectInboxTests: XCTestCase {
         }
     }
 
+    // MARK: - The PIN
+
+    private final class Prompt: SendAuthenticationPrompting {
+        var didAuthenticate = false
+        var asked: [String] = []
+        func authenticate(usingBiometrics: Bool, spendAmount: UInt64?) async -> AuthenticationService.AuthOutcome {
+            asked.append("\(usingBiometrics ? "biometrics" : "PIN") \(spendAmount.map(String.init) ?? "-")")
+            return .authenticated(usedBiometrics: usingBiometrics)
+        }
+    }
+
+    /// Where biometrics are on, a risky request still takes the PIN.
+    func testARiskyRequestAsksForThePinAlone() async throws {
+        let options = DWGlobalOptions.sharedInstance()
+        let saved = options.biometricAuthEnabled
+        defer { options.biometricAuthEnabled = saved }
+        options.biometricAuthEnabled = true
+        let prompt = Prompt()
+        let authorizer = DWIdentityAuthorizer(prompt: prompt)
+        try await authorizer.authorizeForDashConnect(.pin)
+        try await authorizer.authorizeForDashConnect(.payment(duffs: 7))
+        XCTAssertEqual(prompt.asked, ["PIN -", "biometrics 7"])
+    }
+
     func testWithoutTheMasterKeyNothingCanBeAdded() {
         XCTAssertEqual(Upgrader.missingKeys(in: [critical], lastId: 1), .cannotAdd)
         var elsewhere = master

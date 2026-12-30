@@ -80,11 +80,14 @@ signed bytes before it sends them and only ever sends those again.
 - **Another identity of the wallet** is named, and the user switches to it with a button. Nothing
   switches by itself, and the wallet stays on that identity afterwards. A request for an identity that
   is not in the wallet names both and sends the user back to the app.
-- **Approving counts as a payment** under Advanced Security, of what the request spends and the top-up
-  that comes with it; one that spends nothing is below any limit. A High or Critical request takes the
+- **Approving counts as a payment** under Advanced Security, of what the request spends, its estimated
+  fee and the top-up that comes with it. One that spends nothing at the usual fee counts as 0; a fee the
+  app raised counts, since it can be 656 times the usual one. A top-up covers part of the same fee, which
+  is then counted twice, on the safe side. A High or Critical request takes the
   PIN whatever the settings say, and so does one whose amount the wallet cannot tell. What makes it so
-  is what the request does, never the key that signs. A key is "without limits" when it has neither a
-  contract bound nor a budget: an expiry alone limits nothing it can do. A shield from the identity
+  is what the request does, never the key that signs. A new transfer or CRITICAL key without a contract
+  bound is Critical, whatever its budget or expiry: a budget counts credits only, so the key can still
+  move tokens, and it can be set to a number that limits nothing. A shield from the identity
   always counts as High, since its recipient is encrypted and the wallet cannot tell its own address.
 - **Amounts of three kinds are read in the app.** The SDK gives a withdrawal, a transfer to Platform
   addresses and a shield only as decoded text. A small strict reader takes their amounts and recipients

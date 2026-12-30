@@ -105,7 +105,7 @@ final class AppSignEffectsTests: XCTestCase {
             (adding(key(.authentication, .critical)), .critical, "critical"),
             (adding(key(.authentication, .critical, expiresAt: 1)), .critical, "an expiry limits nothing it can do"),
             (adding(key(.authentication, .critical, bounds: bounds)), .normal, "bound"),
-            (adding(key(.transfer, .critical, budget: 1)), .normal, "budget"),
+            (adding(key(.transfer, .critical, bounds: bounds, budget: 1)), .normal, "bound, with a budget"),
             (adding(key(.authentication, .high)), .normal, "high key"),
             (document("Transfer"), .high, "gift"), (document("UpdatePrice", amount: 5), .high, "sale"),
             (document("Create"), .normal, "create"), (document("Purchase", amount: 5), .normal, "purchase"),
@@ -133,6 +133,17 @@ final class AppSignEffectsTests: XCTestCase {
         XCTAssertEqual(shield.spentCredits, 100)
     }
 
+    /// A budget counts credits, not tokens, and may be set to a number that limits nothing.
+    func testNeitherABudgetNorAnExpiryLimitsAKeyForEveryContract() {
+        for purpose in [KeyPurpose.authentication, .transfer] {
+            for budget in [1, UInt64.max] {
+                let added = effects(adding(key(purpose, .critical, budget: budget, expiresAt: 1)))
+                XCTAssertEqual(added.risk, AppSignRisk(reasons: [.addsUnlimitedKey]), "\(purpose), \(budget)")
+                XCTAssertEqual(added.authorization(topUpDuffs: 0), .pin)
+            }
+        }
+    }
+
     func testAMasterKeyIsInvolvedWhenItSignsToo() {
         let kind = adding(key(.encryption, .medium))
         XCTAssertTrue(effects(kind, signedBy: .master).involvesMasterKey)
@@ -143,13 +154,25 @@ final class AppSignEffectsTests: XCTestCase {
     // MARK: - What it spends
 
     func testWhatARequestSpendsCountsAsAPayment() {
-        XCTAssertEqual(effects(document("Purchase", amount: 1_500)).authorization(topUpDuffs: 0), .payment(duffs: 2), "rounded up")
-        XCTAssertEqual(effects(document("Purchase", amount: 2_000)).authorization(topUpDuffs: 7), .payment(duffs: 9))
+        let fee = effects(document("Purchase", amount: 0)).estimatedFeeCredits / 1_000
+        XCTAssertEqual(effects(document("Purchase", amount: 1_500)).authorization(topUpDuffs: 0), .payment(duffs: 2 + fee), "rounded up")
+        XCTAssertEqual(effects(document("Purchase", amount: 2_000)).authorization(topUpDuffs: 7), .payment(duffs: 9 + fee))
         XCTAssertEqual(effects(token("DirectPurchase", amount: 3_000)).spentCredits, 3_000)
         XCTAssertEqual(effects(token("Transfer", amount: 3_000)).spentCredits, 0, "tokens are not credits")
         XCTAssertEqual(effects(document("Create")).authorization(topUpDuffs: 0), .payment(duffs: 0))
         XCTAssertEqual(effects(.other, transition: Bytes.toAddresses).spentCredits, 100_070_000)
         XCTAssertEqual(effects(.other, transition: Data([8, 0]) + Self.someone).spentCredits, 0, "a vote")
+    }
+
+    /// The app can raise the fee to 656 times the usual one.
+    func testAFeeTheAppRaisedCountsAsAPayment() {
+        XCTAssertEqual(effects(document("Create")).authorization(topUpDuffs: 5), .payment(duffs: 5), "the usual fee does not")
+        for feeIncrease in [1, UInt16.max] {
+            let raised = effects(document("Create"), feeIncrease: feeIncrease)
+            let fee = raised.estimatedFeeCredits
+            XCTAssertEqual(raised.authorization(topUpDuffs: 5), .payment(duffs: fee / 1_000 + (fee % 1_000 == 0 ? 0 : 1) + 5))
+        }
+        XCTAssertGreaterThan(effects(document("Create"), feeIncrease: .max).estimatedFeeCredits, 13_000_000_000, "0.13 DASH")
     }
 
     func testAContestedNameSpendsItsVotingFund() {
@@ -166,6 +189,8 @@ final class AppSignEffectsTests: XCTestCase {
         let fee = effects(transfer).estimatedFeeCredits
         XCTAssertEqual(effects(transfer, feeIncrease: 100).estimatedFeeCredits, fee * 2)
         XCTAssertGreaterThanOrEqual(effects(.other, transition: Bytes.withdrawal).estimatedFeeCredits, 400_000_000)
+        let contract = Wallet.ParsedDataContractTransition(contractId: Self.contract, ownerId: Self.someone, documentTypeNames: ["a", "b"])
+        XCTAssertGreaterThanOrEqual(effects(.dataContractUpdate(contract)).estimatedFeeCredits, 14_000_000_000, "registered again")
     }
 
     func testAShieldsFeeIsTheSdksForItsActions() {
