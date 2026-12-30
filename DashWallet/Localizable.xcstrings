@@ -90147,7 +90147,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Za małe saldo"
+            "value" : "Niewystarczające saldo"
           }
         },
         "pt" : {
@@ -174189,7 +174189,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dash. Ваши деньги — по-вашему."
+            "value" : "Dash. Ваши деньги — ваши правила."
           }
         },
         "uk" : {
@@ -232991,13 +232991,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desde Blindado el destinatario recibiría menos de lo solicitado."
+            "value" : "Desde el saldo blindado, el destinatario recibiría menos de lo solicitado."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Depuis Blindé, le destinataire recevrait moins que le montant demandé."
+            "value" : "Depuis le solde blindé, le destinataire recevrait moins que le montant demandé."
           }
         },
         "it" : {
@@ -233015,7 +233015,7 @@
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Com o Blindado, o destinatário receberia menos do que o solicitado."
+            "value" : "Com o saldo blindado, o destinatário receberia menos do que o solicitado."
           }
         },
         "ru" : {
@@ -302183,7 +302183,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uscita non completata"
+            "value" : "Disconnessione non completata"
           }
         },
         "pl" : {
@@ -315770,7 +315770,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nota"
+            "value" : "Memo"
           }
         },
         "ja" : {
@@ -315812,13 +315812,13 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notatka"
+            "value" : "Memo"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Observação"
+            "value" : "Memo"
           }
         },
         "ro" : {
@@ -323168,13 +323168,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mover todo tu saldo de Core a Blindado con Máx no está disponible en esta red. Introduce un monto."
+            "value" : "Mover todo tu saldo de Core al saldo blindado con Máx no está disponible en esta red. Introduce un monto."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le transfert de tout votre solde Core vers Blindé avec « Max » n'est pas disponible sur ce réseau. Saisissez plutôt un montant."
+            "value" : "Le transfert de tout votre solde Core vers le solde blindé avec « Max » n'est pas disponible sur ce réseau. Saisissez plutôt un montant."
           }
         },
         "it" : {
@@ -323192,7 +323192,7 @@
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mover todo o seu saldo do Core para o Blindado com o Máx não está disponível nesta rede. Digite um valor."
+            "value" : "Mover todo o seu saldo do Core para o saldo blindado com o Máx não está disponível nesta rede. Digite um valor."
           }
         },
         "ru" : {
@@ -367048,7 +367048,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un retiro puede llevar como máximo %@ DASH. Introduce un monto hasta ese límite."
+            "value" : "Un retiro puede incluir como máximo %@ DASH. Introduce un monto hasta ese límite."
           }
         },
         "fr" : {
@@ -369558,7 +369558,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Відкрити відправку"
+            "value" : "Перейти до відправки"
           }
         }
       }
@@ -479525,13 +479525,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enviar desde Blindado a una dirección que no es blindada hace públicos el monto y el destino."
+            "value" : "Enviar desde el saldo blindado a una dirección que no es blindada hace públicos el monto y el destino."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Envoyer depuis Blindé vers une adresse non blindée rend publics le montant et la destination."
+            "value" : "Envoyer depuis le solde blindé vers une adresse non blindée rend publics le montant et la destination."
           }
         },
         "it" : {
@@ -479549,7 +479549,7 @@
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enviar do Blindado para um endereço que não é blindado torna públicos o valor e o destino."
+            "value" : "Enviar do saldo blindado para um endereço que não é blindado torna públicos o valor e o destino."
           }
         },
         "ru" : {
@@ -489320,13 +489320,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Blindado no puede enviar hasta que termine su recuperación. Sincroniza de nuevo o restaura la billetera si sigue así."
+            "value" : "El saldo blindado no puede enviar hasta que termine su recuperación. Sincroniza de nuevo o restaura la billetera si sigue así."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Blindé ne peut pas envoyer tant que sa récupération n'est pas terminée. Synchronisez à nouveau, ou restaurez le portefeuille si cela persiste."
+            "value" : "Le solde blindé ne peut pas envoyer tant que sa récupération n'est pas terminée. Synchronisez à nouveau, ou restaurez le portefeuille si cela persiste."
           }
         },
         "it" : {
@@ -489344,7 +489344,7 @@
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Blindado não pode enviar até que sua recuperação seja concluída. Sincronize novamente ou restaure a carteira se continuar assim."
+            "value" : "O saldo blindado não pode enviar até que sua recuperação seja concluída. Sincronize novamente ou restaure a carteira se continuar assim."
           }
         },
         "ru" : {
@@ -494863,7 +494863,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zaloguj się adresem e-mail, którego użyto przy zakupie."
+            "value" : "Zaloguj się adresem e-mail podanym przy zakupie."
           }
         },
         "pt" : {
@@ -523463,13 +523463,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca Canjear tarjeta de regalo para abrir la página donde se reclama la tarjeta."
+            "value" : "Toca Canjear tarjeta de regalo para abrir la página donde se canjea la tarjeta."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Touchez Utiliser la carte-cadeau pour ouvrir la page où la carte est récupérée."
+            "value" : "Touchez Utiliser la carte-cadeau pour ouvrir la page où la carte est utilisée."
           }
         },
         "it" : {
@@ -523481,7 +523481,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stuknij „Zrealizuj kartę”, aby otworzyć stronę, na której odbierasz kartę."
+            "value" : "Stuknij „Zrealizuj kartę”, aby otworzyć stronę, na której realizujesz kartę."
           }
         },
         "pt" : {
@@ -559256,7 +559256,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Екранований баланс розподілено між більшою кількістю екранованих монет, ніж може вмістити один платіж."
+            "value" : "Екранований баланс розподілено між більшою кількістю нот, ніж може вмістити один платіж."
           }
         }
       }
@@ -576331,37 +576331,37 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieses Konto hat diesen Kauf nicht"
+            "value" : "Dieser Kauf gehört nicht zu diesem Konto"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta cuenta no tiene esta compra"
+            "value" : "Esta compra no pertenece a esta cuenta"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce compte ne contient pas cet achat"
+            "value" : "Cet achat n'appartient pas à ce compte"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo account non ha questo acquisto"
+            "value" : "Questo acquisto non è associato a questo account"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To konto nie ma tego zakupu"
+            "value" : "Ten zakup nie należy do tego konta"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta conta não tem esta compra"
+            "value" : "Esta compra não pertence a esta conta"
           }
         },
         "ru" : {
@@ -578907,7 +578907,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для цієї суми потрібно більше екранованих монет, ніж може вмістити один платіж. Відправте менше."
+            "value" : "Для цієї суми потрібно більше нот, ніж може вмістити один платіж. Відправте менше."
           }
         }
       }
@@ -593516,13 +593516,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este pago no se puede enviar desde Blindado ahora. Actualiza la app e inténtalo de nuevo."
+            "value" : "Este pago no se puede enviar desde el saldo blindado ahora. Actualiza la app e inténtalo de nuevo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce paiement ne peut pas être envoyé depuis Blindé pour le moment. Mettez à jour l'application et réessayez."
+            "value" : "Ce paiement ne peut pas être envoyé depuis le solde blindé pour le moment. Mettez à jour l'application et réessayez."
           }
         },
         "it" : {
@@ -593540,7 +593540,7 @@
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este pagamento não pode ser enviado do Blindado agora. Atualize o app e tente novamente."
+            "value" : "Este pagamento não pode ser enviado do saldo blindado agora. Atualize o app e tente novamente."
           }
         },
         "ru" : {
@@ -594600,7 +594600,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Этот платёж был отправлен на чужой адрес Platform, но его блокировка больше не указывает чей. Он не был завершён, и ничего не отправлено."
+            "value" : "Этот платёж был отправлен на чужой адрес Platform, но его блокировка больше не указывает, чей. Он не был завершён, и ничего не отправлено."
           }
         },
         "uk" : {
@@ -687098,7 +687098,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beim Senden aus dem abgeschirmten Guthaben ist die Transaktion nicht sofort und dauert etwas"
+            "value" : "Beim Senden aus dem abgeschirmten Guthaben ist die Transaktion nicht sofort abgeschlossen und dauert etwas"
           }
         },
         "es" : {
@@ -696365,7 +696365,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Du kaufst eine %1$@-Geschenkkarte für %2$@ (%3$@ %% Aufschlag)"
+            "value" : "Du kaufst eine %1$@-Geschenkkarte für %2$@ (%3$@%% Aufschlag)"
           }
         },
         "en" : {
