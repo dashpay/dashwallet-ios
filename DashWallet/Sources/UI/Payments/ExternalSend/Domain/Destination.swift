@@ -105,13 +105,11 @@ struct ContactTarget: Equatable {
     /// that only repeats the username (letter case, surrounding spaces, a leading «@» and «.dash» aside); nil when
     /// neither is left, so the username is never shown twice (SCR-04, SCR-07, QA Q1).
     let ownName: String?
-    /// Whether the contact has a name of its own to be titled by (`ownName`).
-    var hasOwnName: Bool { ownName != nil }
 
-    /// The username as a contact payment shows it under the contact's title: the label without its «.dash», after
-    /// «@» when the title is the contact's own name; alone when the title is the account it is paid on (SCR-04,
-    /// SCR-07).
-    var shownUsername: String { hasOwnName ? "@" + username.withoutDashSuffix : username.withoutDashSuffix }
+    /// The username as every contact-payment surface shows it under the contact's title (Send's To card, Confirm's To
+    /// row, the success screen and their VoiceOver values): the label without its «.dash» and without «@»
+    /// (SCR-04, SCR-07, MO-1239 AC-3).
+    var shownUsername: String { username.withoutDashSuffix }
 
     #if DASHPAY
     /// The target of a payment to `contact`; nil when no username is held for the contact, since the recipient is

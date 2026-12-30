@@ -46,7 +46,7 @@ struct ExternalSendFlowScreen: View {
         if let send = flow.sendViewModel {
             SendAmountScreen(
                 viewModel: send, onBack: flow.backFromSend,
-                onSelectSource: { Task { await flow.showSelectSource() } })
+                onSelectSource: flow.selectSourceTapped)
                 .toolbar(.hidden, for: .navigationBar)
         }
     }

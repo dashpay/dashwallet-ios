@@ -102,7 +102,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
         let vm = try makeVM()
         await vm.start()
         XCTAssertEqual(vm.fromText, "Identity Shielded")
-        XCTAssertEqual(vm.toText, "Alice Smith\n@alice", "the username on a line of its own: neither breaks mid-word")
+        XCTAssertEqual(vm.toText, "Alice Smith\nalice", "the username on a line of its own: neither breaks mid-word")
         XCTAssertTrue(vm.isFeeExact)
         XCTAssertEqual(vm.feeText, PlatformCreditsFormatter.dashString(114_140_001), "the plan's exact credits")
         XCTAssertEqual(vm.warnings, ["This contact won't see who sent the payment"])
@@ -114,7 +114,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
         let vm = try makeVM(route: .shieldedToContact)
         await vm.start()
         XCTAssertEqual(vm.fromText, "Shielded")
-        XCTAssertEqual(vm.toAccessibilityValue, "Alice Smith, @alice")
+        XCTAssertEqual(vm.toAccessibilityValue, "Alice Smith, alice")
     }
 
     /// A username held with its «.dash» is shown without it, on the row and to VoiceOver (SCR-07); the payment is
@@ -122,8 +122,8 @@ final class ConfirmViewModelContactTests: XCTestCase {
     func testTheUsernameIsShownWithoutItsDashSuffix() async throws {
         let vm = try makeVM(username: "alice.dash")
         await vm.start()
-        XCTAssertEqual(vm.toText, "Alice Smith\n@alice")
-        XCTAssertEqual(vm.toAccessibilityValue, "Alice Smith, @alice")
+        XCTAssertEqual(vm.toText, "Alice Smith\nalice")
+        XCTAssertEqual(vm.toAccessibilityValue, "Alice Smith, alice")
         guard case .dashPayContact(let target) = try XCTUnwrap(executor.preparedDestinations.last).type else {
             return XCTFail("not prepared for a contact")
         }
@@ -140,13 +140,36 @@ final class ConfirmViewModelContactTests: XCTestCase {
 
         let profileNamed = try makeVM(username: "ross11123", alias: nil, profileDisplayName: "Ross")
         await profileNamed.start()
-        XCTAssertEqual(profileNamed.toText, "Ross\n@ross11123")
-        XCTAssertEqual(profileNamed.toAccessibilityValue, "Ross, @ross11123")
+        XCTAssertEqual(profileNamed.toText, "Ross\nross11123")
+        XCTAssertEqual(profileNamed.toAccessibilityValue, "Ross, ross11123")
 
         let repeatsUsername = try makeVM(username: "ross11123.dash", alias: nil, profileDisplayName: "Ross11123")
         await repeatsUsername.start()
         XCTAssertEqual(repeatsUsername.toText, "Identity Shielded\nross11123")
         XCTAssertEqual(repeatsUsername.toAccessibilityValue, "Identity Shielded, ross11123")
+    }
+
+    /// MO-1239 AC-3: every contact-payment surface shows the username without «@», named or not — Send's To card,
+    /// Confirm's To row, the success screen, and what VoiceOver reads for each.
+    func testNoContactPaymentSurfaceShowsTheUsernameAfterAnAt() async throws {
+        let contacts: [(alias: String?, profileDisplayName: String?)] = [
+            ("Alice Smith", nil), (nil, "asdtest"), (nil, nil), (nil, "@ads2"),
+        ]
+        for (alias, profileDisplayName) in contacts {
+            let vm = try makeVM(username: "ads2.dash", alias: alias, profileDisplayName: profileDisplayName)
+            await vm.start()
+            let target = try XCTUnwrap(ContactTarget(contact: ContactItem.fixture(
+                idByte: 0xC1, relationship: .established, username: "ads2.dash", profileDisplayName: profileDisplayName,
+                alias: alias, createdAt: Date(timeIntervalSince1970: 1))))
+            let surfaces = [
+                SendAmountViewModel.shortAddress(of: Destination(contact: target)), vm.toText, vm.toAccessibilityValue,
+                vm.sentDetails(at: Date(timeIntervalSince1970: 1)).toText,
+            ]
+            for shown in surfaces {
+                XCTAssertFalse(shown.contains("@"), "\(String(describing: alias)), \(String(describing: profileDisplayName)): \(shown)")
+                XCTAssertTrue(shown.contains("ads2"), shown)
+            }
+        }
     }
 
     /// After a Max, Confirm names what stays on the source, in exact credits, before the payer taps Confirm (AC-06,

@@ -96,9 +96,9 @@ struct SendAmountScreen: View {
             currencyCodes: showsUnitPicker ? ["DASH", viewModel.fiatCurrencyCode] : nil,
             selectedCurrencyCode: viewModel.unit == .dash ? "DASH" : viewModel.fiatCurrencyCode,
             // Max stays in place while it is disabled; `tapMax` does nothing then. DashUIKit has no disabled Max.
-            onMax: viewModel.isMaxVisible ? { Task { await viewModel.tapMax() } } : nil,
+            onMax: viewModel.isMaxVisible ? { viewModel.perform(.max) } : nil,
             onSwap: showsUnitPicker ? toggleUnit : nil,
-            onSelectInputType: showsUnitPicker ? { viewModel.setUnit($0 == "DASH" ? .dash : .fiat) } : nil)
+            onSelectInputType: showsUnitPicker ? { viewModel.perform(.unit($0 == "DASH" ? .dash : .fiat)) } : nil)
             .accessibilityIdentifier("send_amount_field")
     }
 
@@ -118,7 +118,7 @@ struct SendAmountScreen: View {
                 text: String(localized: "Try again", comment: "Send › Enter amount: button, a verb: repeat the check that failed."),
                 size: .small,
                 style: .tintedBlue,
-                action: { Task { await viewModel.retryFee() } })
+                action: { viewModel.perform(.tryAgain) })
                 .fixedSize()
                 .accessibilityIdentifier("send_fee_retry")
                 .padding(.top, 8)
@@ -130,7 +130,7 @@ struct SendAmountScreen: View {
                     comment: "Send › paying a contact: button under the refusal that the contact has not published a shielded address; opens a regular Core payment to the same contact with the amount entered. A verb phrase; Core is the wallet's regular, non-shielded balance."),
                 size: .small,
                 style: .tintedBlue,
-                action: { viewModel.payViaCore() })
+                action: { viewModel.perform(.payViaCore) })
                 .fixedSize()
                 .accessibilityIdentifier("send_pay_via_core")
                 .padding(.top, 8)
@@ -142,7 +142,7 @@ struct SendAmountScreen: View {
     }
 
     private func toggleUnit() {
-        viewModel.setUnit(viewModel.unit == .dash ? .fiat : .dash)
+        viewModel.perform(.unit(viewModel.unit == .dash ? .fiat : .dash))
     }
 
     // MARK: - Notices
@@ -179,10 +179,10 @@ struct SendAmountScreen: View {
                 heading: SendAmountViewModel.feeFailureHeading,
                 paragraphs: [SendAmountViewModel.feeFailureText],
                 primaryAction: .init(title: String(localized: "Try again", comment: "Send › Enter amount › fee error dialog: button, a verb: calculate the network fee again.")) {
-                    Task { await viewModel.retryFee() }
+                    viewModel.perform(.tryAgain)
                 },
                 secondaryAction: .init(title: String(localized: "Close", comment: "Send › Enter amount › fee error dialog: button, a verb: closes the dialog.")) {
-                    viewModel.dismissFeeFailureDialog()
+                    viewModel.perform(.closeFeeDialog)
                 })
                 .padding(.horizontal, 20)
                 .accessibilityIdentifier("send_fee_failure_dialog")
@@ -196,12 +196,12 @@ struct SendAmountScreen: View {
         if viewModel.isKeypadVisible {
             DashUIKit.NumericKeyboardView(
                 value: Binding(get: { viewModel.amountText },
-                               set: { text in Task { await viewModel.keypadInput(text) } }),
+                               set: { text in viewModel.perform(.keypad(text)) }),
                 showDecimalSeparator: true,
                 actionButtonText: String(localized: "Continue", comment: "Send › Enter amount: button, a verb: go on to Confirm with the entered amount."),
                 actionEnabled: viewModel.isContinueEnabled,
                 inProgress: viewModel.isKeypadLocked,
-                actionHandler: { Task { await viewModel.proceed() } })
+                actionHandler: { viewModel.perform(.continuing) })
                 .accessibilityIdentifier("send_amount_keypad")
         } else {
             DashUIKit.DashButton(
@@ -211,7 +211,7 @@ struct SendAmountScreen: View {
                 fillsWidth: true,
                 size: .large,
                 style: .filledBlue,
-                action: { Task { await viewModel.proceed() } })
+                action: { viewModel.perform(.continuing) })
                 .accessibilityIdentifier("send_amount_continue")
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
@@ -292,7 +292,7 @@ private func previewScreen(
 #Preview("Amount empty") { previewScreen() }
 
 #if DASHPAY
-/// A contact payment (pay-contact-shielded SCR-04): the contact's name and @username on the To card.
+/// A contact payment (pay-contact-shielded SCR-04): the contact's name and username on the To card.
 private func previewContact(name: String? = "Alice Smith", username: String = "alice") -> Destination {
     guard let target = ContactTarget(contact: previewContactItem(name: name, username: username)) else {
         return Destination(type: .coreAddress, text: "")
