@@ -111,6 +111,20 @@ final class GiftCardCurrencyStorageTests: XCTestCase {
         XCTAssertEqual(saved?.currency, "GBP")
     }
 
+    /// The cards list (`observeAll`) shows the currency the row kept, not the currency-less write.
+    func testTheCardsListShowsTheCurrencyAWriteWithoutOneKept() async throws {
+        let connection = try makeConnection()
+        let dao = GiftCardsDAOImpl(connection: { connection })
+        await dao.create(dto: card(currency: "GBP"))
+
+        await dao.update(dto: card(currency: nil))
+
+        var shown: [GiftCard] = []
+        let observation = dao.observeAll().sink { shown = $0 }
+        observation.cancel()
+        XCTAssertEqual(shown.first { $0.txId == txId }?.currency, "GBP")
+    }
+
     func testAWriteWithoutACurrencyLeavesALegacyCardWithoutOne() async throws {
         let connection = try makeConnection()
         try insertLegacyCard(into: connection)

@@ -32,22 +32,27 @@ struct CTXMerchantTerms: Equatable {
     /// Nil when the answer cannot be used to buy a card: it names no usable currency, one of
     /// its amounts is not a plain number the currency can hold, or the amounts do not make
     /// the terms of its type: at least one card value above zero for `fixed`; for `min-max` and
-    /// `min-max-major` a maximum above zero and a minimum not above it (zero allowed), read from the first two
-    /// values, every value whole for the latter.
+    /// `min-max-major` a maximum above zero and a minimum not above it (zero allowed), both whole for the
+    /// latter. A range's amounts are its first two values, as develop and Android read them; a value after
+    /// them is not a term and is not read.
     init?(currency: String?, denominationsType: String, denominations: [String]) {
         guard let currency = GiftCardCurrency.normalize(currency) else { return nil }
 
-        var amounts: [Decimal] = []
-        for text in denominations {
-            guard let amount = GiftCardCurrency.plainDecimal(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-                  GiftCardCurrency.isRepresentable(amount, in: currency) else {
-                return nil
+        func parsed(_ texts: [String]) -> [Decimal]? {
+            var amounts: [Decimal] = []
+            for text in texts {
+                guard let amount = GiftCardCurrency.plainDecimal(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+                      GiftCardCurrency.isRepresentable(amount, in: currency) else {
+                    return nil
+                }
+                amounts.append(amount)
             }
-            amounts.append(amount)
+            return amounts
         }
 
         switch denominationsType {
         case "fixed":
+            guard let amounts = parsed(denominations) else { return nil }
             let values = amounts.filter { $0 > 0 }
             guard !values.isEmpty else { return nil }
             isFixed = true
@@ -56,8 +61,8 @@ struct CTXMerchantTerms: Equatable {
             maximum = nil
             wholeAmountsOnly = false
         case "min-max", "min-max-major":
-            // The limits are the first two values, as develop and Android read them; a value after them is not a limit.
-            guard amounts.count >= 2, amounts[1] > 0, amounts[0] <= amounts[1] else { return nil }
+            guard denominations.count >= 2, let amounts = parsed(Array(denominations.prefix(2))),
+                  amounts[1] > 0, amounts[0] <= amounts[1] else { return nil }
             let isMajor = denominationsType == "min-max-major"
             guard !isMajor || amounts.allSatisfy(GiftCardCurrency.isWhole) else { return nil }
             isFixed = false

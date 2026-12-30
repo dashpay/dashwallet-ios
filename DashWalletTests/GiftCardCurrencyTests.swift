@@ -260,7 +260,18 @@ final class GiftCardCurrencyTests: XCTestCase {
         let major = CTXMerchantTerms(currency: "USD", denominationsType: "min-max-major", denominations: ["5", "500", "1"])
         XCTAssertEqual(major?.minimum, 5)
         XCTAssertEqual(major?.maximum, 500)
-        XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "min-max-major", denominations: ["5", "500", "1.5"]))
+        // A value after the two limits is not a term: develop and Android sell such a merchant.
+        let ignored: [(String, String, [String], Decimal, Decimal)] = [
+            ("USD", "min-max-major", ["5", "500", "1.5"], 5, 500),
+            ("USD", "min-max", ["5", "500", "n/a"], 5, 500),
+            ("JPY", "min-max", ["500", "5000", "0.5"], 500, 5000),
+        ]
+        for (currency, type, values, minimum, maximum) in ignored {
+            let terms = CTXMerchantTerms(currency: currency, denominationsType: type, denominations: values)
+            XCTAssertEqual(terms?.minimum, minimum, "\(values)")
+            XCTAssertEqual(terms?.maximum, maximum, "\(values)")
+        }
+        XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["5", "n/a", "500"]))
         XCTAssertEqual(CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["5", "50", "500"])?
             .maximum, 50)
         XCTAssertNil(CTXMerchantTerms(currency: "USD", denominationsType: "min-max-major", denominations: ["1"]))
