@@ -1772,7 +1772,8 @@ final class DashSpendPurchaseTests: XCTestCase {
     }
 
     /// Only the purchase's own amount is exempt from the funds check: an amount edited while the CTX payment runs is
-    /// judged at its edit, and stays judged after a payment CTX did not acknowledge.
+    /// judged at its edit, and stays judged after a payment CTX did not acknowledge. The form left the purchase's
+    /// amount, so going back to it after the payment is judged too.
     func testAnAmountEditedDuringAPurchaseIsJudgedOnTheBalance() async throws {
         guard let (viewModel, purchase) = try await heldPurchase() else { return }
         viewModel.sendableDuffs = 0
@@ -1784,6 +1785,8 @@ final class DashSpendPurchaseTests: XCTestCase {
         _ = try? await finish(purchase, on: viewModel)
         XCTAssertFalse(viewModel.isProcessingPayment)
         viewModel.checkAmountForErrors()
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+        viewModel.updateTotalAmount(25)
         XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
     }
 
