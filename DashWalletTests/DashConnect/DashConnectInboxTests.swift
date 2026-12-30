@@ -200,6 +200,36 @@ final class DashConnectInboxTests: XCTestCase {
         }
     }
 
+    /// The app built its request on the identity as it is. It may have come, or
+    /// been approved, while Platform was read.
+    func testKeysAreNotAddedOnceARequestRestsOnTheIdentity() async throws {
+        typealias Maintenance = DWIdentityKeyMaintenance
+        let missing = Upgrader.missingKeys(in: [master], lastId: 0)
+        var isInUse = false
+        var added = 0
+        func run(_ missing: Upgrader.MissingKeys, credits: UInt64 = 1_000_000_000) async throws -> Maintenance.Outcome {
+            try await Maintenance.add(
+                missing,
+                balance: {
+                    isInUse = isInUse || credits == 2_000_000_000
+                    return credits
+                },
+                mayAdd: { !isInUse }, add: { added += $0.count })
+        }
+        var outcome = try await run(missing, credits: 2_000_000_000)
+        XCTAssertEqual(added, 0, "it came during the last read")
+        XCTAssertEqual(outcome, .unfinished, "no failure, and looked at again")
+        isInUse = false
+        outcome = try await run(missing)
+        XCTAssertEqual(added, 4)
+        XCTAssertEqual(outcome, .unfinished, "the next look confirms them")
+        outcome = try await run(missing, credits: 0)
+        XCTAssertEqual(added, 4)
+        XCTAssertEqual(outcome, .unfinished)
+        outcome = try await run(.none)
+        XCTAssertEqual(outcome, .settled)
+    }
+
     // MARK: - The PIN
 
     private final class Prompt: SendAuthenticationPrompting {

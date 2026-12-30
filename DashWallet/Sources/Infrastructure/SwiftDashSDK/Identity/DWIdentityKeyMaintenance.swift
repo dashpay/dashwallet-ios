@@ -51,25 +51,36 @@ final class DWIdentityKeyMaintenance: SyncingActivityMonitorObserver {
         Task { @MainActor in self.run() }
     }
 
+    /// Whether an app's request rests on the identity as it is: one that is open
+    /// or may still open, or an approved one whose result is not known, also
+    /// when its sheet is closed (`AppSignRecordStore.openLifetime` ends that).
+    private static func isInUse(_ identityId: Data, by scope: AppSignScope?) -> Bool {
+        DashConnectInbox.shared.hasRequestWaitingOrOpen
+            || scope.map { AppSignRecordStore().hasOpenRequest(ofIdentity: identityId, scope: $0, now: Date()) } == true
+    }
+
     private func run() {
         guard task == nil, SyncingActivityMonitor.shared.state == .syncDone,
               let wallet = SwiftDashSDKHost.shared.wallet, let network = SwiftDashSDKHost.shared.runningNetwork,
               let identityId = DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId else { return }
         let key = "\(wallet.walletId.hexEncodedString()) \(network.persistenceScope) \(identityId.hexEncodedString())"
         guard !settled.contains(key), failures[key, default: 0] < Self.maxFailures else { return }
+        let platform = SwiftDashSDKAppSignPlatform()
+        let scope = platform.scope(on: platform.network)
         task = Task {
             defer { task = nil }
             // An app built its request on the identity as it is: an update of
-            // the wallet's own would make it out of date. Closing it asks again.
+            // the wallet's own would make it out of date. Closing it asks
+            // again, and so does the next sync.
             try? await Task.sleep(for: Self.quietTime)
-            guard !DashConnectInbox.shared.hasRequestWaitingOrOpen else { return }
+            guard !Self.isInUse(identityId, by: scope) else { return }
             do {
                 // One turn with the DashConnect writes: each update names the
                 // identity's next revision.
-                let isSettled = try await DashConnectOperationGate.shared.run(for: wallet.walletId.hexEncodedString()) {
-                    try await addMissingKeys(to: identityId, wallet: wallet, network: network)
+                let outcome = try await DashConnectOperationGate.shared.run(for: wallet.walletId.hexEncodedString()) {
+                    try await addMissingKeys(to: identityId, wallet: wallet, network: network, isInUse: { Self.isInUse(identityId, by: scope) })
                 }
-                if isSettled { settled.insert(key) }
+                if outcome == .settled { settled.insert(key) }
             } catch {
                 failures[key, default: 0] += 1
                 Self.logger.warning("🪪 KEYS :: not checked or added, waits for the next sync: \(AppLogMessage.errorSummary(error), privacy: .public)")
@@ -77,35 +88,62 @@ final class DWIdentityKeyMaintenance: SyncingActivityMonitorObserver {
         }
     }
 
-    /// False when there is something left to do once the identity has credits.
-    private func addMissingKeys(to identityId: Data, wallet: ManagedPlatformWallet, network: Network) async throws -> Bool {
+    enum Outcome {
+        /// The identity needs nothing more in this run of the app.
+        case settled
+        /// Something is left to do: the next signal looks again.
+        case unfinished
+    }
+
+    private func addMissingKeys(
+        to identityId: Data, wallet: ManagedPlatformWallet, network: Network, isInUse: @escaping @MainActor () -> Bool
+    ) async throws -> Outcome {
         // Keys may have been added or turned off on another device.
         try await wallet.refreshIdentity(identityId: identityId)
         guard let container = SwiftDashSDKHost.shared.modelContainer,
               SwiftDashSDKHost.shared.wallet?.walletId == wallet.walletId,
               let signer = SwiftDashSDKHost.shared.keychainSigner(over: container),
               let identity = DWIdentityKeyUpgrader.fetchIdentityRow(ownerId: identityId, modelContainer: container),
-              identity.wallet?.walletId == wallet.walletId else { return false }
-        guard let (keys, lastId) = Self.keys(of: identityId, in: container, signer: signer) else { return false }
-        switch DWIdentityKeyUpgrader.missingKeys(in: keys, lastId: lastId) {
+              identity.wallet?.walletId == wallet.walletId,
+              let (keys, lastId) = Self.keys(of: identityId, in: container, signer: signer) else { return .unfinished }
+        return try await Self.add(
+            DWIdentityKeyUpgrader.missingKeys(in: keys, lastId: lastId),
+            balance: { try await wallet.refreshIdentityBalance(identityId: identityId) },
+            mayAdd: { SwiftDashSDKHost.shared.wallet?.walletId == wallet.walletId && !isInUse() },
+            add: {
+                try await DWIdentityKeyUpgrader.add($0, to: identity, wallet: wallet, signer: signer, network: network)
+                AppConnectIdentityChange.announce()
+            })
+    }
+
+    /// Adds what is `missing` when the identity can pay for it. `mayAdd` is
+    /// asked last, right before the update is sent: a request may have come
+    /// while Platform was read. Giving way to one is no failure.
+    static func add(
+        _ missing: DWIdentityKeyUpgrader.MissingKeys, balance: () async throws -> UInt64, mayAdd: () -> Bool,
+        add: ([DWDashPayIdentityKeys.KeySpecification]) async throws -> Void
+    ) async throws -> Outcome {
+        switch missing {
         case .none:
-            return true
+            return .settled
         case .cannotAdd:
-            Self.logger.info("🪪 KEYS :: the wallet holds no master key of this identity, nothing added")
-            return true
-        case .add(let missing):
+            logger.info("🪪 KEYS :: the wallet holds no master key of this identity, nothing added")
+            return .settled
+        case .add(let keys):
             var fee = AppSignFeeEstimate(transitionBytes: 0, feeIncrease: 0)
-            fee.addKeys(missing.count)
-            guard try await wallet.refreshIdentityBalance(identityId: identityId) >= fee.credits else {
-                Self.logger.info("🪪 KEYS :: \(missing.count, privacy: .public) missing, not enough credits")
-                return false
+            fee.addKeys(keys.count)
+            guard try await balance() >= fee.credits else {
+                logger.info("🪪 KEYS :: \(keys.count, privacy: .public) missing, not enough credits")
+                return .unfinished
             }
-            guard SwiftDashSDKHost.shared.wallet?.walletId == wallet.walletId else { return false }
-            try await DWIdentityKeyUpgrader.add(missing, to: identity, wallet: wallet, signer: signer, network: network)
-            Self.logger.info("🪪 KEYS :: \(missing.count, privacy: .public) added")
-            AppConnectIdentityChange.announce()
+            guard mayAdd() else {
+                logger.info("🪪 KEYS :: \(keys.count, privacy: .public) missing, waits for an app's request to end")
+                return .unfinished
+            }
+            try await add(keys)
+            logger.info("🪪 KEYS :: \(keys.count, privacy: .public) added")
             // The next look confirms them.
-            return false
+            return .unfinished
         }
     }
 

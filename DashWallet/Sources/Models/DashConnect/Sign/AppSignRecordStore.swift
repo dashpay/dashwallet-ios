@@ -31,6 +31,8 @@ struct AppSignRecord: Codable, Equatable {
     var neverSentIn: UUID?
     /// Platform refused the last copy because the balance was too low.
     var lacksCredits: Bool?
+    /// When it was last sent.
+    var sentAt: Date?
     /// Counts the times it was sent. An answer to an earlier attempt that
     /// comes after a later one started decides nothing but a confirmation.
     var attempt = 0
@@ -183,6 +185,29 @@ struct AppSignRecordStore {
         }
     }
 
+    /// How long a request without a result keeps the wallet from changing the
+    /// identity by itself. An app asks for an hour at most, so by then it has
+    /// given up on the request too.
+    static let openLifetime: TimeInterval = 60 * 60
+
+    /// Whether a request of `identityId` was approved, and its result is not
+    /// known, within `openLifetime` of the last time it was sent.
+    func hasOpenRequest(ofIdentity identityId: Data, scope: AppSignScope, now: Date) -> Bool {
+        records(scope: scope).values.contains { record in
+            record.identityId == identityId && record.state != .confirmed
+                && abs(now.timeIntervalSince(record.sentAt ?? record.signedAt)) < Self.openLifetime
+        }
+    }
+
+    /// The records of the wallet and network of `scope` that read, by key.
+    private func records(scope: AppSignScope) -> [String: AppSignRecord] {
+        let prefix = scope.storeKey + "."
+        return defaults.dictionaryRepresentation().reduce(into: [:]) { records, entry in
+            guard entry.key.hasPrefix(prefix), entry.key.hasSuffix(Self.keySuffix), let stored = entry.value as? Data else { return }
+            records[entry.key] = try? PropertyListDecoder().decode(AppSignRecord.self, from: stored)
+        }
+    }
+
     /// The top-up made for a request that was not signed after it.
     func earlierTopUp(for transitionHash: Data, scope: AppSignScope) -> AppSignEarlierTopUp? {
         defaults.string(forKey: Self.key(transitionHash, scope, suffix: Self.topUpKeySuffix))
@@ -213,12 +238,8 @@ struct AppSignRecordStore {
     }
 
     private func removeExpired(scope: AppSignScope, now: Date) {
-        let prefix = scope.storeKey + "."
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) && key.hasSuffix(Self.keySuffix) {
-            guard let stored = defaults.data(forKey: key),
-                  let record = try? PropertyListDecoder().decode(AppSignRecord.self, from: stored),
-                  record.state == .confirmed, now.timeIntervalSince(record.signedAt) > Self.confirmedLifetime
-            else { continue }
+        for (key, record) in records(scope: scope)
+            where record.state == .confirmed && now.timeIntervalSince(record.signedAt) > Self.confirmedLifetime {
             defaults.removeObject(forKey: key)
         }
     }

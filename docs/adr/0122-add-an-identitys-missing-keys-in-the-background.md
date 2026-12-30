@@ -40,7 +40,11 @@ signed with the MASTER key.
   landed is not added again. An identity that lacks nothing is not read again until the app restarts.
   Three failed tries end it for that run of the app.
 - It waits while a DashConnect request is open or may still open: the app built it on the identity as it
-  is, and an update of the wallet's own would make it out of date.
+  is, and an update of the wallet's own would make it out of date. An approved `dashpay://sign` request
+  counts as open until its result is known, also with its sheet closed, but for an hour after it was last
+  sent at most: an app asks for no longer than that, and a request can stay without a result for good. This
+  is checked again right before the update is sent. Giving way is no failed try; the next sync, or the
+  closing of the sheet, looks again.
 - Without the MASTER key in the wallet nothing can be added, and nothing is tried.
 
 ## Consequences

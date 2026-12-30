@@ -722,6 +722,29 @@ final class AppSignServiceTests: XCTestCase {
         }
     }
 
+    /// While its result is not known, the wallet does not change the identity
+    /// by itself, but not for good: a request can stay pending for ever.
+    func testAnApprovedRequestIsOpenUntilItsResultIsKnownForAnHourAtMost() async throws {
+        let scope = platform.scope(on: .testnet)!
+        func isOpen(_ identityId: Data = FakeAppSignPlatform.active) -> Bool {
+            store.hasOpenRequest(ofIdentity: identityId, scope: scope, now: now)
+        }
+        platform.whileSubmitting = { XCTAssertTrue(isOpen(), "while it is sent") }
+        platform.outcomes = [.pending, .pending, .confirmed]
+        _ = try await approve(service())
+        XCTAssertTrue(isOpen())
+        XCTAssertFalse(isOpen(FakeAppSignPlatform.other))
+        now += 59 * 60
+        XCTAssertTrue(isOpen())
+        _ = try await service().resume(try await reopen().1, scope: scope)
+        now += 59 * 60
+        XCTAssertTrue(isOpen(), "counted from the last time it was sent")
+        now += 2 * 60
+        XCTAssertFalse(isOpen())
+        _ = try await service().resume(try await reopen().1, scope: scope)
+        XCTAssertFalse(isOpen(), "confirmed")
+    }
+
     func testNotSentSaysNothingAboutAnEarlierCopy() async throws {
         platform.outcomes = [.pending, .notSent]
         _ = try await approve(service())

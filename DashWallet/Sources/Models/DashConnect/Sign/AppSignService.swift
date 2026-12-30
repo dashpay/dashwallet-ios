@@ -328,7 +328,7 @@ final class AppSignService {
     /// Sends the stored bytes of `record`, for the first time or again, and
     /// keeps what came of it. Never signs.
     func send(_ record: AppSignRecord, scope: AppSignScope) async -> AppTransitionOutcome {
-        let launch = launch
+        let (launch, sentAt) = (launch, now())
         var mayHaveBeenSent = false
         // Before the bytes are handed over: a kill in between must leave a
         // record that says a copy may be out.
@@ -339,6 +339,7 @@ final class AppSignService {
             stored.state = .sent
             stored.neverSentIn = nil
             stored.lacksCredits = nil
+            stored.sentAt = sentAt
             stored.attempt += 1
             return stored
         }
