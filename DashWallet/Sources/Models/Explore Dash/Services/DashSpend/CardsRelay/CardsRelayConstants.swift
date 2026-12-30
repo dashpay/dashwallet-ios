@@ -29,6 +29,17 @@ enum CardsRelayConstants {
     /// CardsRelay's terms and conditions: a fixed address in the app, never one taken from the explore data.
     static let termsUrl = "https://cardsrelay.com/terms"
 
+    /// CardsRelay's help page of one order.
+    static func orderHelpUrl(orderId: String) -> URL? {
+        guard !orderId.isEmpty else { return nil }
+        var parts = URLComponents(string: "https://cardsrelay.com/order-help")
+        parts?.queryItems = [URLQueryItem(name: "orderId", value: orderId)]
+        // A server reads a bare «+» as a space.
+        let query = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        parts?.percentEncodedQuery = query
+        return parts?.url
+    }
+
     /// Time limit for every call except a renewal send.
     static let ordinaryTimeout: TimeInterval = 60
 
@@ -42,7 +53,9 @@ enum CardsRelayConstants {
         switch network {
         case .testnet:
             return URL(string: "https://api-staging1.cardsrelay.com")
-        case .mainnet, .devnet:
+        case .mainnet:
+            return URL(string: "https://api.cardsrelay.com")
+        case .devnet:
             return nil
         }
     }

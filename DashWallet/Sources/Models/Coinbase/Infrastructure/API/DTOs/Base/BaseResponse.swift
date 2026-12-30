@@ -48,10 +48,3 @@ struct BasePaginationResponse<T: Codable>: Codable {
 struct BaseDataResponse<T: Codable>: Codable {
     let data: T
 }
-
-// MARK: - BaseDataCollectionResponse
-
-struct BaseDataCollectionResponse<T: Codable>: Codable {
-    let data: [T]
-}
-

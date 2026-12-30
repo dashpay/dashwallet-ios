@@ -26,8 +26,9 @@ unpaid order, so paying again would send Dash twice.
   transaction. An order that never got a transaction id is removed after 24 hours, the next time its wallet and network are active, and is never shown as a purchase.
 - **Cancelled PIN:** nothing is sent, no error is shown and the choice stays.
 - **Refusals:** each kind has the wallet's own text and either Close or Contact Support, which opens a draft to
-  support@dash.org. The draft names the CardsRelay sign-in email, visible and editable, and holds no payment or refund address and no
-  credentials.
+  dash@support.cardsrelay.com and support@dash.org. The draft names the CardsRelay sign-in email, visible and editable,
+  and holds no payment or refund address and no credentials. A pause for unpaid orders says how long is left when
+  CardsRelay gives it.
 - **Session ended before the PIN:** the screen closes to the merchant details, which say that nothing was sent.
 - **Gift card details and history:** a bought card reads «Your gift card is on its way». Nothing is asked of CTX or
   PiggyCards for it. Showing the card itself is MO-1191.
@@ -53,8 +54,7 @@ unpaid order, so paying again would send Dash twice.
 
 ## Open
 
-- Is CardsRelay's pause for unpaid orders live, and how long is it? The text names no duration.
-- CardsRelay's support address is not known; the draft goes to support@dash.org.
+- The app orders one card at a time, so several cards per order and a partial refund are not shown.
 
 ## Operational notes
 
@@ -63,4 +63,4 @@ unpaid order, so paying again would send Dash twice.
 - **Database:** the migration `AddCardsRelayOrdersTable` (20261221120000) adds the table `cardsrelay_orders` at launch and
   changes no existing row.
 - **Rollback:** revert the PRs. The table stays on devices that ran the migration and nothing reads it.
-- Orders work on testnet only, against CardsRelay's staging server. No feature flag.
+- Orders go to CardsRelay's staging server on testnet and to its production server on mainnet. No feature flag.

@@ -21,7 +21,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
     private var restricted = false
     private var network: WalletEnvironment.NetworkKind = .testnet
 
-    // The differences AC-11 allows. AC-10's is asserted below (mainnet); AC-02's on testnet.
+    // The differences AC-11 allows. AC-10's is asserted below (devnet); AC-02's on testnet and mainnet.
 
     /// AC-02: with «Pay with Dash» and «CardsRelay gift card» both unchecked, a CardsRelay-only merchant is hidden.
     /// Today it still shows for the CTX + PiggyCards filter, which applies no provider restriction.
@@ -39,12 +39,11 @@ final class MerchantQueryGoldenTests: XCTestCase {
     /// naming it reads as the same filter without it. Develop kept a hidden, always-checked PiggyCards option, so the
     /// recorded restricted lists are develop's for that state; where the new rule gives another list, the list is
     /// named here, keyed «network/segment/combination», and asserted instead of the recording.
-    /// On mainnet CTX is the only option there, so checking it checks every option and lists every gift card merchant,
+    /// On devnet CTX is the only option there, so checking it checks every option and lists every gift card merchant,
     /// a merchant with no provider row or an unknown provider text included (AC-02's «all provider options»).
     static let adr0109RestrictedOfferedOnly: [String: [String]] = [
-        "mainnet/onlineOnly/ctx": ["ctx-only", "no-provider", "unknown-provider"],
-        "mainnet/onlineAndBoth/ctx": ["ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "no-provider", "unknown-provider"],
-        "mainnet/all/ctx": ["ctx-only", "no-provider", "unknown-provider", "ctx-cr", "ctx-disabled", "ctx-piggy"],
+        "devnet/online/ctx": ["ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "no-provider", "unknown-provider"],
+        "devnet/all/ctx": ["ctx-only", "no-provider", "unknown-provider", "ctx-cr", "ctx-disabled", "ctx-piggy"],
     ]
 
     /// ADR-0109 «Filter», AC-02: where PiggyCards is restricted, a filter naming it lists the merchants of the same
@@ -60,14 +59,14 @@ final class MerchantQueryGoldenTests: XCTestCase {
         "dash+ctx+piggy+cr": "dash+ctx+cr",
     ]
 
-    /// AC-10 (ADR-0109 «Visibility»): mainnet hides a gift card merchant whose provider rows all name a known
+    /// AC-10 (ADR-0109 «Visibility»): devnet hides a gift card merchant whose provider rows all name a known
     /// provider that is not offered. No provider row and an unknown provider text stay as today; a disabled entry is
     /// `mo1183HiddenWithoutAnActiveEntry`.
-    static let ac10HiddenOnMainnet: Set<String> = ["cr-only"]
+    static let ac10HiddenOnDevnet: Set<String> = ["cr-only"]
 
     /// AC-10 with PiggyCards restricted: PiggyCards is not offered either, so PiggyCards + CardsRelay is hidden too
     /// (`piggy-only` is already hidden there today).
-    static let ac10HiddenOnMainnetRestricted: Set<String> = ["cr-only", "piggy-cr"]
+    static let ac10HiddenOnDevnetRestricted: Set<String> = ["cr-only", "piggy-cr"]
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -93,7 +92,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
         restricted = true
         for network in [WalletEnvironment.NetworkKind.testnet, .mainnet] {
             self.network = network
-            for segment in [Segment.onlineAndBoth, .all] {
+            for segment in [Segment.online, .all] {
                 XCTAssertEqual(try merchantIds(segment: segment, filter: [.piggyCards]),
                                try merchantIds(segment: segment, filter: [.dash]), "\(network)/\(segment)")
                 XCTAssertEqual(try merchantIds(segment: segment, filter: [.piggyCards]), ["dash-only"])
@@ -101,20 +100,12 @@ final class MerchantQueryGoldenTests: XCTestCase {
         }
     }
 
-    func testOnlineOnlyWithPiggyCardsAllowed() throws {
-        try assertGolden(segment: .onlineOnly, restricted: false)
+    func testOnlineWithPiggyCardsAllowed() throws {
+        try assertGolden(segment: .online, restricted: false)
     }
 
-    func testOnlineOnlyWithPiggyCardsRestricted() throws {
-        try assertGolden(segment: .onlineOnly, restricted: true)
-    }
-
-    func testOnlineAndBothWithPiggyCardsAllowed() throws {
-        try assertGolden(segment: .onlineAndBoth, restricted: false)
-    }
-
-    func testOnlineAndBothWithPiggyCardsRestricted() throws {
-        try assertGolden(segment: .onlineAndBoth, restricted: true)
+    func testOnlineWithPiggyCardsRestricted() throws {
+        try assertGolden(segment: .online, restricted: true)
     }
 
     func testNearbyWithPiggyCardsAllowed() throws {
@@ -183,7 +174,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
     // MARK: Driving the DAO
 
     private enum Segment: String {
-        case onlineOnly, onlineAndBoth, nearby, all
+        case online, nearby, all
     }
 
     private typealias Option = PointOfUseListFilters.SpendingOptions
@@ -219,11 +210,8 @@ final class MerchantQueryGoldenTests: XCTestCase {
         }
 
         switch segment {
-        case .onlineOnly:
-            dao.onlineMerchants(query: nil, onlineOnly: true, userPoint: nil, sortBy: nil, paymentMethods: filter,
-                                denominationType: nil, completion: completion)
-        case .onlineAndBoth:
-            dao.onlineMerchants(query: nil, onlineOnly: false, userPoint: nil, sortBy: nil, paymentMethods: filter,
+        case .online:
+            dao.onlineMerchants(query: nil, sortBy: nil, paymentMethods: filter,
                                 denominationType: nil, completion: completion)
         case .nearby:
             dao.nearbyMerchants(by: nil, in: Self.nearbyBounds, userPoint: nil, paymentMethods: filter, sortBy: nil,
@@ -238,19 +226,19 @@ final class MerchantQueryGoldenTests: XCTestCase {
         return page.items.compactMap { $0.merchant?.merchantId }
     }
 
-    /// Testnet: every recorded literal as is (develop's rules; CardsRelay is offered there). Mainnet: the recorded
-    /// list minus AC-10's hidden ids, order otherwise preserved.
+    /// Testnet and mainnet: every recorded literal as is (develop's rules; CardsRelay is offered there). Devnet: the
+    /// recorded list minus AC-10's hidden ids, order otherwise preserved.
     private func assertGolden(segment: Segment, restricted: Bool) throws {
         self.restricted = restricted
 
-        for network in [WalletEnvironment.NetworkKind.testnet, .mainnet] {
+        for network in [WalletEnvironment.NetworkKind.testnet, .mainnet, .devnet] {
             self.network = network
             let hidden: Set<String>
             switch network {
-            case .testnet, .devnet:
+            case .testnet, .mainnet:
                 hidden = []
-            case .mainnet:
-                hidden = restricted ? Self.ac10HiddenOnMainnetRestricted : Self.ac10HiddenOnMainnet
+            case .devnet:
+                hidden = restricted ? Self.ac10HiddenOnDevnetRestricted : Self.ac10HiddenOnDevnet
             }
 
             var expectedHere: [String: [String]] = [:]
@@ -258,7 +246,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
                 let key = "\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/\(name)"
                 let recorded = try XCTUnwrap(Self.expected[key], key)
                 var hiddenHere = hidden
-                if network == .testnet, name == "ctx+piggy" {
+                if network != .devnet, name == "ctx+piggy" {
                     // «Pay with Dash» and CardsRelay unchecked: a subset of the three provider options.
                     hiddenHere.formUnion(Self.ac02HiddenWhenDashAndCardsRelayUnchecked)
                     hiddenHere.formUnion(Self.adr0109HiddenWhenNoCheckedProviderListed)
@@ -286,27 +274,29 @@ final class MerchantQueryGoldenTests: XCTestCase {
             }
         }
 
-        // Testnet combinations that include CardsRelay: not recorded on develop. Each list is the recorded
+        // Testnet and mainnet combinations that include CardsRelay: not recorded on develop. Each list is the recorded
         // «nil» list (develop's order) narrowed to the merchants that list a checked provider.
-        self.network = .testnet
-        let everything = try XCTUnwrap(Self.expected["\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/nil"])
-        let idsByName = Dictionary(uniqueKeysWithValues: Self.cardsRelayCombinations.map { ($0.0, $0.2) })
-        for (name, filter, _) in Self.cardsRelayCombinations {
-            let key = "\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/\(name)"
-            let readsAs = restricted ? Self.readsAsWhenRestricted[name] ?? name : name
-            let ids = try XCTUnwrap(idsByName[readsAs], "testnet/\(key) reads as \(readsAs)")
-            // Restricted: CTX + CardsRelay is every option on testnet, so every gift card merchant (ADR-0109).
-            var matching = ids
-            if restricted && readsAs == "ctx+cr" { matching = Self.everyGiftCardMerchant }
-            if restricted && readsAs == "dash+ctx+cr" { matching = Self.everyGiftCardMerchant.union(["dash-only"]) }
-            matching.subtract(Self.mo1183HiddenWithoutAnActiveEntry)
-            XCTAssertEqual(try merchantIds(segment: segment, filter: filter), everything.filter { matching.contains($0) },
-                           "testnet/\(key) (reads as \(readsAs))")
+        for network in [WalletEnvironment.NetworkKind.testnet, .mainnet] {
+            self.network = network
+            let everything = try XCTUnwrap(Self.expected["\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/nil"])
+            let idsByName = Dictionary(uniqueKeysWithValues: Self.cardsRelayCombinations.map { ($0.0, $0.2) })
+            for (name, filter, _) in Self.cardsRelayCombinations {
+                let key = "\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/\(name)"
+                let readsAs = restricted ? Self.readsAsWhenRestricted[name] ?? name : name
+                let ids = try XCTUnwrap(idsByName[readsAs], "\(network)/\(key) reads as \(readsAs)")
+                // Restricted: CTX + CardsRelay is every option there, so every gift card merchant (ADR-0109).
+                var matching = ids
+                if restricted && readsAs == "ctx+cr" { matching = Self.everyGiftCardMerchant }
+                if restricted && readsAs == "dash+ctx+cr" { matching = Self.everyGiftCardMerchant.union(["dash-only"]) }
+                matching.subtract(Self.mo1183HiddenWithoutAnActiveEntry)
+                XCTAssertEqual(try merchantIds(segment: segment, filter: filter), everything.filter { matching.contains($0) },
+                               "\(network)/\(key) (reads as \(readsAs))")
+            }
         }
     }
 
-    /// Testnet, with CardsRelay checked. Ids are the merchants that may appear; the order and the segment come
-    /// from the «nil» list, and PiggyCards-restricted merchants are already absent from it.
+    /// Testnet and mainnet, with CardsRelay checked. Ids are the merchants that may appear; the order and the segment
+    /// come from the «nil» list, and PiggyCards-restricted merchants are already absent from it.
     private static let everyGiftCardMerchant: Set<String> = [
         "ctx-only", "piggy-only", "ctx-piggy", "cr-only", "ctx-cr", "piggy-cr", "no-provider", "unknown-provider",
         "ctx-disabled",
@@ -330,36 +320,27 @@ final class MerchantQueryGoldenTests: XCTestCase {
     // MARK: Recorded results (develop's rules)
 
     private static let expected: [String: [String]] = [
-        "allowed/onlineOnly/nil": ["cr-only", "ctx-only", "no-provider", "piggy-only", "unknown-provider"],
-        "allowed/onlineOnly/none": [],
-        "allowed/onlineOnly/dash": [],
-        "allowed/onlineOnly/ctx": ["ctx-only"],
-        "allowed/onlineOnly/piggy": ["piggy-only"],
-        "allowed/onlineOnly/dash+ctx": ["cr-only", "ctx-only", "no-provider", "piggy-only", "unknown-provider"],
-        "allowed/onlineOnly/dash+piggy": ["cr-only", "ctx-only", "no-provider", "piggy-only", "unknown-provider"],
-        "allowed/onlineOnly/ctx+piggy": ["cr-only", "ctx-only", "no-provider", "piggy-only", "unknown-provider"],
-        "allowed/onlineOnly/dash+ctx+piggy": ["cr-only", "ctx-only", "no-provider", "piggy-only", "unknown-provider"],
-        "allowed/onlineAndBoth/nil": [
+        "allowed/online/nil": [
             "cr-only", "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "dash-only", "no-provider", "piggy-only",
             "unknown-provider",
         ],
-        "allowed/onlineAndBoth/none": [],
-        "allowed/onlineAndBoth/dash": ["dash-only"],
-        "allowed/onlineAndBoth/ctx": ["ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy"],
-        "allowed/onlineAndBoth/piggy": ["ctx-piggy", "piggy-only"],
-        "allowed/onlineAndBoth/dash+ctx": [
+        "allowed/online/none": [],
+        "allowed/online/dash": ["dash-only"],
+        "allowed/online/ctx": ["ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy"],
+        "allowed/online/piggy": ["ctx-piggy", "piggy-only"],
+        "allowed/online/dash+ctx": [
             "cr-only", "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "dash-only", "no-provider", "piggy-only",
             "unknown-provider",
         ],
-        "allowed/onlineAndBoth/dash+piggy": [
+        "allowed/online/dash+piggy": [
             "cr-only", "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "dash-only", "no-provider", "piggy-only",
             "unknown-provider",
         ],
-        "allowed/onlineAndBoth/ctx+piggy": [
+        "allowed/online/ctx+piggy": [
             "cr-only", "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "no-provider", "piggy-only",
             "unknown-provider",
         ],
-        "allowed/onlineAndBoth/dash+ctx+piggy": [
+        "allowed/online/dash+ctx+piggy": [
             "cr-only", "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "dash-only", "no-provider", "piggy-only",
             "unknown-provider",
         ],
@@ -396,35 +377,26 @@ final class MerchantQueryGoldenTests: XCTestCase {
             "cr-only", "ctx-only", "no-provider", "piggy-only", "unknown-provider", "ctx-cr", "ctx-disabled",
             "ctx-piggy", "dash-only", "piggy-cr",
         ],
-        "restricted/onlineOnly/nil": ["cr-only", "ctx-only", "no-provider", "unknown-provider"],
-        "restricted/onlineOnly/none": [],
-        "restricted/onlineOnly/dash": [],
-        "restricted/onlineOnly/ctx": ["ctx-only"],
-        "restricted/onlineOnly/piggy": [],
-        "restricted/onlineOnly/dash+ctx": ["cr-only", "ctx-only", "no-provider", "unknown-provider"],
-        "restricted/onlineOnly/dash+piggy": ["cr-only", "ctx-only", "no-provider", "unknown-provider"],
-        "restricted/onlineOnly/ctx+piggy": ["cr-only", "ctx-only", "no-provider", "unknown-provider"],
-        "restricted/onlineOnly/dash+ctx+piggy": ["cr-only", "ctx-only", "no-provider", "unknown-provider"],
-        "restricted/onlineAndBoth/nil": [
+        "restricted/online/nil": [
             "cr-only", "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "dash-only", "no-provider",
             "unknown-provider",
         ],
-        "restricted/onlineAndBoth/none": [],
-        "restricted/onlineAndBoth/dash": ["dash-only"],
-        "restricted/onlineAndBoth/ctx": ["ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy"],
-        "restricted/onlineAndBoth/piggy": ["ctx-piggy"],
-        "restricted/onlineAndBoth/dash+ctx": [
+        "restricted/online/none": [],
+        "restricted/online/dash": ["dash-only"],
+        "restricted/online/ctx": ["ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy"],
+        "restricted/online/piggy": ["ctx-piggy"],
+        "restricted/online/dash+ctx": [
             "cr-only", "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "dash-only", "no-provider",
             "unknown-provider",
         ],
-        "restricted/onlineAndBoth/dash+piggy": [
+        "restricted/online/dash+piggy": [
             "cr-only", "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "dash-only", "no-provider",
             "unknown-provider",
         ],
-        "restricted/onlineAndBoth/ctx+piggy": [
+        "restricted/online/ctx+piggy": [
             "cr-only", "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "no-provider", "unknown-provider",
         ],
-        "restricted/onlineAndBoth/dash+ctx+piggy": [
+        "restricted/online/dash+ctx+piggy": [
             "cr-only", "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "dash-only", "no-provider",
             "unknown-provider",
         ],

@@ -146,7 +146,9 @@ final class CardsRelayErrorTests: XCTestCase {
     func testOrderRefused() { assertError(403, Fixtures.errorOrderRefused, .orderRefused, .refusal) }
 
     func testUnpaidOrdersBlock() {
-        assertError(403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused, .refusal)
+        assertError(403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused(retryAfter: nil), .refusal)
+        assertError(403, #"{"code": "UNPAID_ORDERS_BLOCK", "retryAfter": 3600}"#,
+                    .unpaidOrdersPaused(retryAfter: 3600), .refusal)
     }
 
     func testIdempotencyConflict() {

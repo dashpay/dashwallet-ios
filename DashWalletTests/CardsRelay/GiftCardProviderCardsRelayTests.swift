@@ -2,7 +2,7 @@
 //  GiftCardProviderCardsRelayTests.swift
 //  DashWalletTests
 //
-//  CardsRelay is a gift card provider the app always compiles and offers on testnet only
+//  CardsRelay is a gift card provider the app always compiles and offers on testnet and mainnet
 //  (AC-14), without changing CTX or PiggyCards (AC-15). These tests pin the explore
 //  mapping (the same on every network; the offered snapshot decides what is shown), the provider's facts, the factory's single repository and that a
 //  purchase for CardsRelay never succeeds before its ordering exists.
@@ -139,20 +139,20 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         }
     }
 
-    func testCardsRelayIsNotOfferedOnMainnet() {
-        XCTAssertFalse(OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false).contains(.cardsRelay))
+    func testCardsRelayIsOfferedOnMainnet() {
+        XCTAssertTrue(OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false).contains(.cardsRelay))
     }
 
     func testCardsRelayIsNotOfferedOnDevnet() {
         XCTAssertFalse(OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: false).contains(.cardsRelay))
     }
 
-    func testMainnetMerchantListingCardsRelayAndCTXOffersOnlyCTX() {
-        XCTAssertEqual(offeredProviders(["cardsrelay", "ctx"], on: .mainnet), [.ctx])
+    func testDevnetMerchantListingCardsRelayAndCTXOffersOnlyCTX() {
+        XCTAssertEqual(offeredProviders(["cardsrelay", "ctx"], on: .devnet), [.ctx])
     }
 
-    func testMainnetMerchantListingOnlyCardsRelayOffersNoProvider() {
-        XCTAssertEqual(offeredProviders(["cardsrelay"], on: .mainnet), [])
+    func testDevnetMerchantListingOnlyCardsRelayOffersNoProvider() {
+        XCTAssertEqual(offeredProviders(["cardsrelay"], on: .devnet), [])
     }
 
     func testTestnetMerchantListingCardsRelayAndCTXMapsBoth() {

@@ -313,7 +313,7 @@ class MerchantDAO: PointOfUseDAO {
         }
 
         // Hide a gift card merchant that nothing can be bought from here: its rows name known providers, and none
-        // of them is an active entry of an offered one (CardsRelay on mainnet, PiggyCards in a restricted region or
+        // of them is an active entry of an offered one (CardsRelay on devnet, PiggyCards in a restricted region or
         // in a build without it, a disabled entry). A merchant with no provider row, or with a row of unknown text,
         // stays. The ids are app constants, quoted as literals.
         let offeredList = Self.sqlList(offered.offeredExploreIds)
@@ -547,14 +547,12 @@ extension MerchantDAO {
         return nil
     }
 
-    func onlineMerchants(query: String?, onlineOnly: Bool, userPoint: CLLocationCoordinate2D?, sortBy: PointOfUseListFilters.SortBy?,
+    func onlineMerchants(query: String?, sortBy: PointOfUseListFilters.SortBy?,
                          paymentMethods: [PointOfUseListFilters.SpendingOptions]?, denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
                          completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
-        // When onlineOnly is true, only include pure online merchants
-        // When onlineOnly is false, include both online and onlineAndPhysical merchants
-        let types: [ExplorePointOfUse.Merchant.`Type`] = onlineOnly ? [.online] : [.online, .onlineAndPhysical]
-
-        items(query: query, bounds: nil, userLocation: userPoint, types: types,
+        // Everything that sells online, a merchant with stores too. No user location: the rows show no distance and
+        // do not change when the user moves.
+        items(query: query, bounds: nil, userLocation: nil, types: [.online, .onlineAndPhysical],
               paymentMethods: paymentMethods, sortBy: sortBy, territory: nil, denominationType: denominationType, offset: offset, completion: completion)
     }
 

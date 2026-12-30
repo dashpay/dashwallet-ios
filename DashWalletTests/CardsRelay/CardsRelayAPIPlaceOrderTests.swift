@@ -462,7 +462,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
     }
 
     func testUnpaidOrdersBlockIsARefusalOfItsOwn() async throws {
-        try await assertRefusal(403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused,
+        try await assertRefusal(403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused(retryAfter: nil),
                                 ["outcome=unpaidOrdersPaused", "kind=refusal", "code=UNPAID_ORDERS_BLOCK"])
     }
 
@@ -700,7 +700,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
             (422, Fixtures.errorCryptoUnavailable, .cryptoUnavailable),
             (422, Fixtures.errorMerchantDisabled, .merchantDisabled),
             (403, Fixtures.errorOrderRefused, .orderRefused),
-            (403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused),
+            (403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused(retryAfter: nil)),
         ]
         for (status, body, expected) in refusals {
             try await startAgain()
@@ -750,7 +750,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
             .amountAboveLimit(inputs: [], min: nil, max: nil), .denominationNotOffered(inputs: []),
             .outOfStock(inputs: [], available: nil), .quantityAboveLimit(inputs: [], maxQuantity: nil),
             .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable, .merchantDisabled, .orderRefused,
-            .unpaidOrdersPaused,
+            .unpaidOrdersPaused(retryAfter: nil),
         ]
         for error in refusals {
             XCTAssertTrue(error.isRefusalOfTheOrder, "\(error)")
