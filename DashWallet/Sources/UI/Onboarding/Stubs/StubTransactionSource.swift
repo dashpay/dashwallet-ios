@@ -34,7 +34,7 @@ enum OnboardingDemoFixtures {
     /// The Pay with Ease page: 2.5 DASH typed on the Send screen, to a
     /// shielded address. The address is display-only: the demo never parses
     /// or pays it.
-    static var sendAmountText: String { "2\(Locale.current.decimalSeparator ?? ".")5" }
+    @MainActor static var sendAmountText: String { SendViewModel.editorText(duffs: 250_000_000) }
     static let sendShieldedAddress =
         "dash1z8qf3hd2v0m6kx4w7n9c5yt2lr8gj6ue3pa4s0d7k9mh2xq5vw3nf6rc8tz4yb2lj7e"
 
