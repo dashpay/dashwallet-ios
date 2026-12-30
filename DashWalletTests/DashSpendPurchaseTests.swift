@@ -189,6 +189,11 @@ private final class OnlineDashSpendPayViewModel: DashSpendPayViewModel {
     }
 }
 
+/// What the wallet refuses at a later Confirm, which a test sets after the view model is made.
+private final class LaterRefusal {
+    var value: SendAmountError?
+}
+
 /// The wallet's rates, which a test changes while a view model reads them.
 private final class Rates {
     var prices: [String: Decimal]
@@ -247,6 +252,7 @@ private final class StubCardsRelaySession: GiftCardProviderSession {
 
 @MainActor
 final class DashSpendPurchaseTests: XCTestCase {
+    private let laterWalletRefusal = LaterRefusal()
 
     /// A $25 card with no discount at $40 per Dash: 0.625 Dash.
     private static let confirmedDuffs: UInt64 = 62_500_000
@@ -304,7 +310,7 @@ final class DashSpendPurchaseTests: XCTestCase {
             ctx: ctx, piggyCards: piggyCards, cardsRelay: cardsRelay, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
             payments: payments, purchases: recorder,
             makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") },
-            walletRefusal: { _ in walletRefusal })
+            walletRefusal: { [laterWalletRefusal] _ in walletRefusal ?? laterWalletRefusal.value })
         let terms = CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["1", "1000"])
         let viewModel = online
             ? OnlineDashSpendPayViewModel(merchant: merchant, provider: provider, confirmedTerms: terms,
@@ -1614,9 +1620,57 @@ final class DashSpendPurchaseTests: XCTestCase {
         return (online, purchase)
     }
 
-    /// A notice that was up when the purchase began is judged again when it ends: the network that came back while
-    /// it ran clears it.
-    func testANoticeUpWhenAPurchaseBeganIsJudgedAgainWhenItEnds() async throws {
+    /// A CTX form after a purchase of the $25 card that ended with `failure` (`nil`: paid and accepted), on a wallet
+    /// that could send it.
+    private func formAfterPurchase(endingWith failure: Error?) async throws -> OnlineDashSpendPayViewModel? {
+        let online = try XCTUnwrap(viewModelOnTheStubs(provider: .ctx, online: true) as? OnlineDashSpendPayViewModel)
+        online.sendableDuffs = Self.confirmedDuffs
+        online.updateTotalAmount(25)
+        try online.beginPurchase(price: 25)
+        guard case .confirm(let snapshot)? = online.purchaseSheet else {
+            XCTFail("the Confirm sheet did not open")
+            return nil
+        }
+        payments.requestedByURL = Self.confirmedDuffs
+        payments.failure = failure
+        _ = try? await finish(startPurchase(snapshot, on: online), on: online)
+        XCTAssertFalse(online.isProcessingPayment)
+        return online
+    }
+
+    /// Fails when an event during a purchase judges the amount being paid against the balance its payment lowers,
+    /// or when a purchase that paid nothing keeps the funds unjudged after it.
+    func testTheAmountBeingPaidIsNotJudgedAgainstTheBalanceDuringAPurchase() async throws {
+        guard let (viewModel, purchase) = try await heldPurchase() else { return }
+        viewModel.sendableDuffs = 0
+        // What a network status, a balance, a sync event and two rate ticks run.
+        viewModel.checkAmountForErrors()
+        viewModel.exchangeRatesDidChange()
+        viewModel.exchangeRatesDidChange()
+        XCTAssertNil(viewModel.error)
+
+        viewModel.resolvePriceChange(pay: false)
+        await assertCancelled(purchase, on: viewModel)
+        XCTAssertNil(viewModel.error, "the end of a purchase judges nothing")
+        // Nothing was paid: the next event judges the balance as it is.
+        viewModel.checkAmountForErrors()
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+    }
+
+    /// A network lost while the purchase runs is shown at once, and stays after it.
+    func testANetworkLostDuringAPurchaseIsShownAtOnce() async throws {
+        guard let (viewModel, purchase) = try await heldPurchase() else { return }
+        viewModel.networkAvailable = false
+        viewModel.checkAmountForErrors()
+        XCTAssertEqual(viewModel.error as? SendAmountError, .networkUnavailable)
+
+        viewModel.resolvePriceChange(pay: false)
+        await assertCancelled(purchase, on: viewModel)
+        XCTAssertEqual(viewModel.error as? SendAmountError, .networkUnavailable)
+    }
+
+    /// A notice up when the purchase began is cleared by the event that clears it, during the purchase.
+    func testANoticeUpWhenAPurchaseBeganClearsAtItsEvent() async throws {
         guard let (viewModel, purchase) = try await heldPurchase(beforeConfirm: { form in
             form.networkAvailable = false
             form.checkAmountForErrors()
@@ -1624,50 +1678,78 @@ final class DashSpendPurchaseTests: XCTestCase {
         }) else { return }
         viewModel.networkAvailable = true
         viewModel.checkAmountForErrors()
-        XCTAssertEqual(viewModel.error as? SendAmountError, .networkUnavailable)
-
-        viewModel.resolvePriceChange(pay: false)
-        await assertCancelled(purchase, on: viewModel)
-        XCTAssertNil(viewModel.error)
-    }
-
-    /// Fails when an event during a purchase judges the form, or the purchase's end does: the payment lowers the
-    /// balance, so the amount being paid would read as unaffordable.
-    func testTheLoweredBalanceDoesNotFlagTheAmountDuringOrAfterAPurchase() async throws {
-        guard let (viewModel, purchase) = try await heldPurchase() else { return }
-        viewModel.sendableDuffs = 0
-        // What a network status, a balance or a sync event runs.
-        viewModel.checkAmountForErrors()
         XCTAssertNil(viewModel.error)
 
         viewModel.resolvePriceChange(pay: false)
         await assertCancelled(purchase, on: viewModel)
         XCTAssertNil(viewModel.error)
-    }
-
-    /// A network lost while the purchase ran is shown when it ends.
-    func testANetworkLostDuringAPurchaseIsShownWhenItEnds() async throws {
-        guard let (viewModel, purchase) = try await heldPurchase() else { return }
-        viewModel.networkAvailable = false
-        viewModel.checkAmountForErrors()
-        XCTAssertNil(viewModel.error)
-
-        viewModel.resolvePriceChange(pay: false)
-        await assertCancelled(purchase, on: viewModel)
-        XCTAssertEqual(viewModel.error as? SendAmountError, .networkUnavailable)
     }
 
     /// An error another path set while the purchase ran (merchant details that failed to load) stays after it, also
-    /// with the network lost.
+    /// when a notice was up when it began.
     func testAnErrorSetElsewhereDuringAPurchaseStaysWhenItEnds() async throws {
-        guard let (viewModel, purchase) = try await heldPurchase() else { return }
+        guard let (viewModel, purchase) = try await heldPurchase(beforeConfirm: { form in
+            form.networkAvailable = false
+            form.checkAmountForErrors()
+        }) else { return }
         viewModel.error = DashSpendError.customError("Unable to load merchant details. Please try again.")
-        viewModel.networkAvailable = false
 
         viewModel.resolvePriceChange(pay: false)
         await assertCancelled(purchase, on: viewModel)
         XCTAssertEqual((viewModel.error as? DashSpendError)?.errorDescription,
                        "Unable to load merchant details. Please try again.")
+    }
+
+    /// Every outcome that paid keeps the paid amount unjudged against the lowered balance; one that paid nothing
+    /// does not.
+    func testOnlyAPaidOutcomeKeepsItsAmountUnjudged() async throws {
+        let outcomes: [(Error?, Bool)] = [
+            (nil, true),
+            (DashSpendError.paymentStatusUnknown(txIdWire: Self.unknownTxid, reason: "timeout"), true),
+            (DashSpendError.paymentNotAcknowledged(txIdWire: Self.unknownTxid, reason: "connection lost"), true),
+            (DashSpendError.transactionRejected, false),
+        ]
+        for (failure, paid) in outcomes {
+            guard let form = try await formAfterPurchase(endingWith: failure) else { return }
+            form.sendableDuffs = 0
+            form.checkAmountForErrors()
+            if paid {
+                XCTAssertNil(form.error, "\(String(describing: failure))")
+            } else {
+                XCTAssertEqual(form.error as? SendAmountError, .insufficientFunds, "\(String(describing: failure))")
+            }
+        }
+    }
+
+    /// After a payment CTX did not acknowledge the screen stays: the paid amount is not flagged, even by later
+    /// events, until the form holds another amount; going back to it does not restore that.
+    func testAnUnacknowledgedPaymentIsNotFlaggedUntilTheAmountChanges() async throws {
+        guard let form = try await formAfterPurchase(endingWith: DashSpendError.paymentNotAcknowledged(
+            txIdWire: Self.unknownTxid, reason: "connection lost")) else { return }
+        form.sendableDuffs = 0
+        form.checkAmountForErrors()
+        form.exchangeRatesDidChange()
+        XCTAssertNil(form.error)
+
+        form.updateTotalAmount(30)
+        XCTAssertEqual(form.error as? SendAmountError, .insufficientFunds)
+        form.updateTotalAmount(25)
+        XCTAssertEqual(form.error as? SendAmountError, .insufficientFunds)
+    }
+
+    /// A new Confirm for the amount just paid is judged on the balance as it is: the wallet's refusal stays through
+    /// the events that follow.
+    func testAConfirmAfterAPaidPurchaseIsJudgedOnTheBalance() async throws {
+        guard let form = try await formAfterPurchase(endingWith: nil) else { return }
+        form.sendableDuffs = 0
+        laterWalletRefusal.value = .insufficientFunds
+        try form.beginPurchase(price: 25)
+        guard case .confirm(let snapshot)? = form.purchaseSheet else { return XCTFail("the Confirm sheet did not open") }
+        await assertCancelled(startPurchase(snapshot, on: form), on: form)
+        XCTAssertEqual(form.error as? SendAmountError, .insufficientFunds)
+
+        form.checkAmountForErrors()
+        XCTAssertEqual(form.error as? SendAmountError, .insufficientFunds)
     }
 
     /// The network fee counts toward the price: a fee that takes the total past the silent

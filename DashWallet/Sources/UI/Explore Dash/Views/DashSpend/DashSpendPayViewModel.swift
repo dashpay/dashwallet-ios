@@ -220,7 +220,13 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     private var merchantUrl: String? = nil
     private(set) var sourceId: String?
     private let providerConfiguredIsFixed: Bool?
-    private(set) var amount: Decimal = 0
+    private(set) var amount: Decimal = 0 {
+        didSet { if let paid = paidAmount, paid != amount { paidAmount = nil } }
+    }
+    /// The amount a purchase from this form paid, while the form still holds it: its funds are not judged, as the
+    /// payment lowered the balance (CTX may broadcast an unacknowledged payment later). Dropped when the form holds
+    /// another amount or Confirm is tapped again.
+    private var paidAmount: Decimal?
     private(set) var savingsFraction: Decimal = 0.0
     @Published private(set) var isLoading = false
     @Published private(set) var isProcessingPayment = false
@@ -881,9 +887,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         guard Self.sellsInCardCurrency(provider) else { return }
         let ownsError = error == nil || error is GiftCardPurchaseBlock
             || (error as? SendAmountError)?.isFundsVerdict == true
-        // Not while a purchase runs: a block raised by one tick would let the next judge the funds again, and
-        // flag the amount just paid. Not once the screen is gone: nobody reads the form.
-        guard ownsError, !Self.isResyncingWallet, !isScreenGone, !isProcessingPayment else { return }
+        // Not once the screen is gone: nobody reads the form. During a purchase the funds stage is held
+        // (`checkAmountForErrors`), so a second tick cannot flag the amount being paid.
+        guard ownsError, !Self.isResyncingWallet, !isScreenGone else { return }
         if error == nil {
             error = purchaseBlock
         } else {
@@ -1110,6 +1116,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             DWLogger.log("Gift card purchase not started: not the confirmation on screen, or one is already running")
             throw DashSpendError.purchaseCancelled
         }
+        // A new purchase is judged on the balance as it is: an earlier one of the same amount no longer holds it.
+        paidAmount = nil
         guard confirmSecondsLeft == nil else {
             DWLogger.log("\(CardsRelayLog.prefix)purchase not started: the wait between orders is not over")
             throw DashSpendError.purchaseCancelled
@@ -1156,27 +1164,44 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             throw DashSpendError.purchaseCancelled
         }
 
-        // A notice of the form's own check that is up now may be cleared by an event the purchase skips.
-        let noticeAtStart = Self.formNotice(error)
         isProcessingPayment = true
         purchaseSheet = .waitingForProvider(snapshot)
-        defer {
-            isProcessingPayment = false
-            purchaseSheet = nil
-            // The events skipped while it ran are judged now: a network lost meanwhile is shown when nothing else is
-            // on the form, and a notice that was up when it began (offline, syncing, a purchase block) is checked
-            // again, as the event that clears it may have come meanwhile. Nothing else is: with no verdict up the
-            // lowered balance would flag the amount just paid, and an error the purchase or another path set (a
-            // CardsRelay refusal, merchant details that failed to load) stays.
-            let skippedNetworkLoss = error == nil && !isNetworkAvailable
-            let noticeStillUp = noticeAtStart != nil && Self.formNotice(error) == noticeAtStart
-            if skippedNetworkLoss || noticeStillUp { checkAmountForErrors() }
-            if rereadsAfterPurchase {
-                rereadsAfterPurchase = false
-                startCardsRelayReread()
-            }
+        let outcome: Result<Data, Error>
+        do {
+            outcome = .success(try await payAfterStart(snapshot, approval: approval, confirmedPrice: confirmedPrice))
+        } catch {
+            outcome = .failure(error)
         }
+        // Set before the purchase ends, so no event judges the paid amount in between.
+        if Self.paid(outcome) { paidAmount = amount }
+        isProcessingPayment = false
+        purchaseSheet = nil
+        if rereadsAfterPurchase {
+            rereadsAfterPurchase = false
+            startCardsRelayReread()
+        }
+        return try outcome.get()
+    }
 
+    /// Whether a purchase's outcome paid: a transaction left the wallet. Every other outcome left the balance as it was.
+    private static func paid(_ outcome: Result<Data, Error>) -> Bool {
+        guard case .failure(let error) = outcome else { return true }
+        guard let spendError = error as? DashSpendError else { return false }
+        switch spendError {
+        case .paymentStatusUnknown, .paymentNotAcknowledged:
+            return true
+        case .networkError, .parsingError, .invalidCode, .invalidCredentials, .unauthorized, .tokenRefreshFailed,
+             .insufficientFunds, .invalidMerchant, .invalidAmount, .merchantUnavailable, .transactionRejected,
+             .purchaseLimitExceeded, .serverError, .customError, .unknown, .paymentProcessingError,
+             .previousSwapPending, .swapAwaitingInstantLock, .authenticationCancelled, .purchaseCancelled,
+             .cardsRelaySessionEnded, .cardsRelayPurchaseFailed:
+            return false
+        }
+    }
+
+    /// The purchase from the provider's order to the payment, once it has started.
+    private func payAfterStart(_ snapshot: GiftCardPurchaseSnapshot, approval: GiftCardPaymentGuard.Approval,
+                               confirmedPrice: Decimal) async throws -> Data {
         // Wire-order txid (`Transaction.txHashData` convention) — the gift-card
         // metadata key.
         let txidWire: Data
@@ -1530,11 +1555,6 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     var isNetworkAvailable: Bool { networkStatus == .online }
 
     func checkAmountForErrors() {
-        // Not while a purchase runs: its payment lowers the balance, so the funds check would flag the amount just
-        // paid. Every event leads here (an edit, the network, the wallet, the sync); a network lost meanwhile is
-        // shown when the purchase ends.
-        guard !isProcessingPayment else { return }
-
         guard isNetworkAvailable else {
             error = SendAmountError.networkUnavailable
             return
@@ -1561,7 +1581,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
         #endif
 
-        if let refusal = fundsRefusal(requestedDuffs: requestedDashDuffs) {
+        // The amount a purchase is paying, or paid, is not judged against the balance its payment lowers.
+        let holdsFunds = isProcessingPayment || paidAmount == amount
+        if !holdsFunds, let refusal = fundsRefusal(requestedDuffs: requestedDashDuffs) {
             // Re-checked on every balance event while it is up: re-setting the
             // same refusal would only re-render both panels.
             if (error as? SendAmountError) != refusal { error = refusal }
@@ -1611,21 +1633,6 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
     }
 
-
-    /// A notice the form's own check shows that is not a funds verdict, compared by value: offline, syncing, or a
-    /// purchase block. `nil` for anything else.
-    private enum FormNotice: Equatable {
-        case amount(SendAmountError)
-        case block(GiftCardPurchaseBlock)
-    }
-
-    private static func formNotice(_ error: Error?) -> FormNotice? {
-        if let block = error as? GiftCardPurchaseBlock { return .block(block) }
-        if let shown = error as? SendAmountError, shown == .networkUnavailable || shown == .syncingChain {
-            return .amount(shown)
-        }
-        return nil
-    }
 
     /// Whether a wallet or sync event may re-check the error on screen: a purchase block,
     /// which a rate change during a resync leaves up, the
