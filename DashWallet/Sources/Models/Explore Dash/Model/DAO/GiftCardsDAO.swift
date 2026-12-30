@@ -108,6 +108,7 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
                 // A failed migration is logged and the app goes on; the paid card must still be saved. Only the
                 // missing column itself leads here: a write that failed for another reason is not retried
                 // without the currency, as that would put a stored one back to NULL.
+                logger.warning("GiftCardsDAO: create without the currency: the currency column is missing")
                 try await execute(GiftCard.table.insert(or: .replace, setters))
             }
             // The written row is visible at once, as on develop; a row that kept a currency the DTO does not
