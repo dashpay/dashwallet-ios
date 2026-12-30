@@ -232,7 +232,8 @@ final class AppSignViewModel: ObservableObject {
         let effects = AppSignEffects(
             review, transition: request.transition, isMainnet: request.network == .mainnet, identityKeys: keys,
             shieldFee: platform.shieldFee)
-        let description = AppSignDescription(review.summary, identityKeys: keys, moves: effects.moves)
+        let description = AppSignDescription(
+            review.summary, identityKeys: keys, moves: effects.moves, keyLimits: effects.keyLimits)
         guard description.canBeShown else {
             finish(refusedBy: AppSignService.unsupported)
             return

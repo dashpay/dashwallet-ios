@@ -45,6 +45,8 @@ struct AppSignRisk: Equatable {
 struct AppSignEffects: Equatable {
     /// Credits sent to someone, in the request's order.
     let moves: [AppSignMove]
+    /// The limits it gives to a key of the identity.
+    let keyLimits: AppSignKeyLimits?
     /// Everything the request spends besides fees; `nil` when the wallet
     /// cannot tell.
     let spentCredits: UInt64?
@@ -163,6 +165,7 @@ struct AppSignEffects: Equatable {
         }
         estimatedFeeCredits = fee.credits
         raisesFee = summary.userFeeIncrease > 0
+        keyLimits = AppSignTransitionReader.keyLimits(in: transition)
         risk = AppSignRisk(reasons: reasons)
         involvesMasterKey = masterKeyChanges || review.signingKey.securityLevel == .master
     }

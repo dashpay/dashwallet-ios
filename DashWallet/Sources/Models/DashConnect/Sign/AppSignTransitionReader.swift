@@ -22,12 +22,22 @@ struct AppSignMove: Equatable {
     var coreFeeDuffs: UInt64 = 0
 }
 
+/// The new limits a request gives to a key of the identity. Platform only ever
+/// raises them; `nil` leaves one as it is.
+struct AppSignKeyLimits: Equatable {
+    let keyId: UInt32
+    let totalBudget: UInt64?
+    /// Milliseconds since 1970.
+    let expiresAt: UInt64?
+}
+
 /// Reads the credits a transition of an identity sends away, unsigned as the app
-/// gave it or signed as the wallet stored it. Three of these kinds the SDK hands
-/// over only as decoded text: a withdrawal, a transfer to Platform addresses and
-/// a shield from the identity. It runs on bytes the SDK has decoded, checked and
-/// found canonical, and decides nothing about them: what it cannot read is an
-/// unknown amount, never zero.
+/// gave it or signed as the wallet stored it, and the limits it gives to a key.
+/// Four of these kinds the SDK hands over only as decoded text: a withdrawal, a
+/// transfer to Platform addresses, a shield from the identity and a change of a
+/// key's limits. It runs on bytes the SDK has decoded, checked and found
+/// canonical, and decides nothing about them: what it cannot read is unknown,
+/// never zero.
 ///
 /// TODO(platform-summary-kinds): describe a request without this once the SDK's
 /// `ParsedStateTransition` has typed fields for these kinds.
@@ -71,6 +81,18 @@ enum AppSignTransitionReader {
         case .masternodeVote, .keyLimitsUpdate, .contractUserModeration, .contractFeeClaim:
             return nil
         }
+    }
+
+    /// The limits `transition` gives to a key; `nil` when it is of another kind
+    /// or does not read.
+    static func keyLimits(in transition: Data) -> AppSignKeyLimits? {
+        var reader = Reader(transition)
+        // The number after the identity is the nonce.
+        guard reader.integer() == UInt64(Variant.keyLimitsUpdate.rawValue), reader.integer() == 0,
+              reader.bytes(32) != nil, reader.integer() != nil, let keyId = reader.integer(max: UInt64(UInt32.max)),
+              let totalBudget = reader.optionalInteger(), let expiresAt = reader.optionalInteger(),
+              reader.endsAfterTheFee() else { return nil }
+        return AppSignKeyLimits(keyId: UInt32(keyId), totalBudget: totalBudget, expiresAt: expiresAt)
     }
 
     /// How many actions a shield from the identity has, which its fee grows with.
@@ -144,6 +166,15 @@ enum AppSignTransitionReader {
             return value <= max ? value : nil
         }
 
+        /// An integer that may be left out; `nil` when neither reads.
+        mutating func optionalInteger() -> UInt64?? {
+            switch integer(max: 1) {
+            case 0: return .some(nil)
+            case 1: return integer().map(Optional.some)
+            default: return nil
+            }
+        }
+
         mutating func sizedBytes() -> Data? {
             integer(max: UInt64(rest.count)).flatMap { bytes(Int($0)) }
         }
@@ -151,7 +182,12 @@ enum AppSignTransitionReader {
         /// The nonce, the fee increase, the key id and the signature, empty
         /// before it is signed, that end these transitions.
         mutating func endsAfterTheTail() -> Bool {
-            integer() != nil && integer(max: UInt64(UInt16.max)) != nil && integer(max: UInt64(UInt32.max)) != nil
+            integer() != nil && endsAfterTheFee()
+        }
+
+        /// The same without the nonce, for a kind that has it further up.
+        mutating func endsAfterTheFee() -> Bool {
+            integer(max: UInt64(UInt16.max)) != nil && integer(max: UInt64(UInt32.max)) != nil
                 && sizedBytes() != nil && rest.isEmpty
         }
     }

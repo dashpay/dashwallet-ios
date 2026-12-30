@@ -111938,6 +111938,9 @@
         }
       }
     },
+    "Change the limits of key %@" : {
+      "comment" : "DashConnect › Sign a request: title of an action, a verb: a key of the identity may spend more, or works for longer. %@ = the key's number"
+    },
     "Change when the connection expires" : {
       "comment" : "DashConnect › approval sheet: VoiceOver label of the Change button next to the date the connection ends.",
       "localizations" : {
@@ -163956,6 +163959,9 @@
         }
       }
     },
+    "Current expiry" : {
+      "comment" : "DashConnect › Sign a request: label of the date on which a key stops working until now, under the later one that the request gives it"
+    },
     "Current location" : {
       "comment" : "Explore › Where to Spend › Filters: option to search around the user's current location instead of a chosen region.",
       "localizations" : {
@@ -164744,6 +164750,9 @@
           }
         }
       }
+    },
+    "Current spending limit" : {
+      "comment" : "DashConnect › Sign a request: label of the amount a key may spend in total until now, under the higher one that the request gives it"
     },
     "Current user: %@" : {
       "comment" : "Settings › About › technical info: the DashPay user of this wallet. %@ = the username.",
@@ -501253,6 +501262,9 @@
     },
     "Stay in wallet" : {
       "comment" : "DashConnect sign: do not return to the app"
+    },
+    "Stays as it is" : {
+      "comment" : "DashConnect › Sign a request: in place of a new spending limit or expiry of a key that the request does not change"
     },
     "Step %ld" : {
       "extractionState" : "stale",

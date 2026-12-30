@@ -358,6 +358,28 @@ final class AppSignServiceTests: XCTestCase {
         }
     }
 
+    /// Limits only ever rise: an old copy hides no change.
+    func testAKeyThatGetsNewLimitsIsDescribedWithoutAnotherRead() async throws {
+        let limits = Data(hex: "170012da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3e0907010100000000")!
+        platform.summary = FakeAppSignPlatform.summary(.other, name: "IdentityKeyLimitsUpdate", complete: false, details: "x")
+        platform.identityKeys = [7: Self.transferKey]
+        let request = AppSignUri(
+            network: .testnet, expiresAt: AppSignVector.expiresAt, transition: limits, appId: nil, callback: nil)
+        guard case .review(_, _, let known) = try await service().open(request) else { return XCTFail("not open") }
+        XCTAssertEqual(known, [7: Self.transferKey])
+        XCTAssertEqual(platform.refreshed, [])
+
+        platform.identityKeys = [:]
+        platform.keysAfterRefresh = [7: Self.transferKey]
+        guard case .review(_, _, let read) = try await service().open(request) else { return XCTFail("not open") }
+        XCTAssertEqual(read, [7: Self.transferKey], "added on another device")
+
+        platform.identityKeys = [:]
+        platform.refreshError = AppTransitionError.readFailed(message: "")
+        guard case .review(_, _, let unknown) = try await service().open(request) else { return XCTFail("still offered") }
+        XCTAssertEqual(unknown, [:])
+    }
+
     func testNothingIsReadAgainForAnotherRequest() async throws {
         let service = service()
         guard case .review = try await service.open(try request(service)) else { return XCTFail("not open") }

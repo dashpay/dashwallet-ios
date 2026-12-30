@@ -126,6 +126,45 @@ final class AppSignDescriptionTests: XCTestCase {
         XCTAssertFalse(description.isComplete)
     }
 
+    // MARK: - New limits of a key
+
+    private func limits(_ limits: AppSignKeyLimits?, keys: [UInt32: AppSignIdentityKey] = [:]) -> AppSignDescription {
+        AppSignDescription(
+            summary(.other, name: "IdentityKeyLimitsUpdate", complete: false, details: "V0(IdentityKeyLimitsUpdateTransitionV0 { key_id: 7 })"),
+            identityKeys: keys, keyLimits: limits)
+    }
+
+    func testNewLimitsAreShownNextToTheOldOnes() {
+        let key = AppSignIdentityKey(
+            purpose: .authentication, securityLevel: .high, bounds: .singleContract(id: contract), totalBudget: 100_000_000_000, expiresAt: 1_790_000_000_000)
+        let both = limits(.init(keyId: 7, totalBudget: 500_000_000_000, expiresAt: 1_830_199_986_935), keys: [7: key])
+        XCTAssertEqual(both.actions.map(\.title), [both.title])
+        XCTAssertTrue(both.title.contains("7"))
+        XCTAssertTrue(both.actions[0].lines.contains { $0.value.contains(contract.toBase58String()) })
+        XCTAssertEqual(both.actions[0].lines.compactMap(\.credits), [500_000_000_000, 100_000_000_000], "new, then current")
+        XCTAssertEqual(
+            both.actions[0].lines.suffix(2).map(\.value),
+            [AppSignDescription.dateAndTime(1_830_199_986_935), AppSignDescription.dateAndTime(1_790_000_000_000)])
+        XCTAssertFalse(both.isComplete, "its decoded fields still have to be read")
+        XCTAssertEqual(both.decodedFields.count, 1)
+        XCTAssertTrue(both.canBeShown)
+    }
+
+    func testALimitThatStaysIsSaidToStay() {
+        let unchanged = String(localized: "Stays as it is", comment: "")
+        let budget = limits(.init(keyId: 7, totalBudget: 500_000_000_000, expiresAt: nil))
+        XCTAssertEqual(budget.actions[0].lines.map(\.value), [PlatformCreditsFormatter.dashString(500_000_000_000), unchanged], "the key is not known")
+        let expiry = limits(.init(keyId: 7, totalBudget: nil, expiresAt: 1_830_199_986_935))
+        XCTAssertEqual(expiry.actions[0].lines.map(\.value), [unchanged, AppSignDescription.dateAndTime(1_830_199_986_935)])
+    }
+
+    /// Bytes the wallet does not read keep the words for an unknown kind.
+    func testLimitsThatDoNotReadLeaveTheFieldsToSayIt() {
+        let unknown = limits(nil)
+        XCTAssertEqual(unknown.actions[0].lines.map(\.value), ["IdentityKeyLimitsUpdate"])
+        XCTAssertEqual(unknown.decodedFields.count, 1)
+    }
+
     // MARK: - Laying out decoded fields
 
     func testLayingOutFieldsBreaksLinesAndChangesNothingElse() {

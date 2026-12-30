@@ -13,6 +13,10 @@ final class AppSignEffectsTests: XCTestCase {
     private enum Bytes {
         static let withdrawal = Data(hex: "050112da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3efc1dcd65009000011976a914111111111111111111111111111111111111111188ac07000000")!
         static let withdrawalToPayout = Data(hex: "050112da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3efd0000048c27395000010000fb012cfb012c0000")!
+        /// Of key 300: a budget of 0.2 DASH and an expiry, or one of them.
+        static let keyLimits = Data(hex: "170012da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3e09fb012c01fd00000004a817c80001fd000001a2ce8bd400000000")!
+        static let keyBudget = Data(hex: "170012da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3e09fb012c01fd00000004a817c80000000000")!
+        static let keyExpiry = Data(hex: "170012da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3e09fb012c0001fd000001a2ce8bd400000000")!
         static let toAddresses = Data(hex: "090012da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3e02002222222222222222222222222222222222222222fc05f5e100013333333333333333333333333333333333333333fc0001117007000000")!
     }
 
@@ -92,6 +96,37 @@ final class AppSignEffectsTests: XCTestCase {
         XCTAssertNil(unknown.spentCredits)
         XCTAssertNil(unknown.neededCredits)
         XCTAssertEqual(unknown.authorization(topUpDuffs: 0), .pin)
+    }
+
+    func testTheNewLimitsOfAKeyReadAsPlatformDecodesThem() throws {
+        let (budget, expiry): (UInt64, UInt64) = (20_000_000_000, 1_798_761_600_000)
+        for (bytes, limits) in [
+            (Bytes.keyLimits, AppSignKeyLimits(keyId: 300, totalBudget: budget, expiresAt: expiry)),
+            (Bytes.keyBudget, .init(keyId: 300, totalBudget: budget, expiresAt: nil)),
+            (Bytes.keyExpiry, .init(keyId: 300, totalBudget: nil, expiresAt: expiry)),
+        ] {
+            XCTAssertEqual(AppSignTransitionReader.keyLimits(in: bytes), limits)
+            XCTAssertEqual(effects(.other, transition: bytes).keyLimits, limits)
+            let parsed = try Wallet.parseStateTransition(bytes)
+            XCTAssertEqual(parsed.kindName, "IdentityKeyLimitsUpdate")
+            let fields = try XCTUnwrap(parsed.details)
+            XCTAssertTrue(fields.contains("key_id: 300"), fields)
+            XCTAssertTrue(fields.contains("total_budget: \(limits.totalBudget.map { "Some(\($0))" } ?? "None")"), fields)
+            XCTAssertTrue(fields.contains("expires_at: \(limits.expiresAt.map { "Some(\($0))" } ?? "None")"), fields)
+        }
+    }
+
+    func testLimitsThatDoNotReadAreNotGuessed() {
+        var optionOfTwo = Bytes.keyLimits
+        optionOfTwo[38] = 2
+        var newerVersion = Bytes.keyLimits
+        newerVersion[1] = 1
+        for bytes in [
+            Data(), Data(Bytes.keyLimits.dropLast()), Bytes.keyLimits + [0], Data(Bytes.keyLimits.prefix(45)), optionOfTwo, newerVersion,
+            Bytes.withdrawal, Bytes.toAddresses,
+        ] {
+            XCTAssertNil(AppSignTransitionReader.keyLimits(in: bytes))
+        }
     }
 
     // MARK: - Risk

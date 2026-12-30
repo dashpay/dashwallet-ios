@@ -92,10 +92,11 @@ signed bytes before it sends them and only ever sends those again.
   bound is Critical, whatever its budget or expiry: a budget counts credits only, so the key can still
   move tokens, and it can be set to a number that limits nothing. A shield from the identity
   always counts as High, since its recipient is encrypted and the wallet cannot tell its own address.
-- **Amounts of three kinds are read in the app.** The SDK gives a withdrawal, a transfer to Platform
-  addresses and a shield only as decoded text. A small strict reader takes their amounts and recipients
-  from the bytes the SDK has checked. It decides nothing about the request, the decoded fields stay on
-  the sheet, and it goes once the SDK has typed fields for them (`TODO(platform-summary-kinds)`).
+- **Four kinds are read in the app.** The SDK gives a withdrawal, a transfer to Platform addresses, a
+  shield and a change of a key's limits only as decoded text. A small strict reader takes their amounts
+  and recipients, and the new limits, from the bytes the SDK has checked. The limits a key has now come
+  from the wallet's own copy: Platform only raises them, so an old copy never hides a change. The reader
+  decides nothing about the request, the decoded fields stay on the sheet, and it goes once the SDK has typed fields for them (`TODO(platform-summary-kinds)`).
 - **A balance too low is topped up with the same approval.** The sheet compares the balance with the
   amounts and an estimated fee, and offers only the balances that can pay the whole top-up. After one
   prompt the wallet tops the identity up, checks the request again, and signs it unchanged. A top-up

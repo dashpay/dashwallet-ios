@@ -9,7 +9,7 @@ final class AppSignService {
     /// What a request turned out to be.
     enum Opening: Equatable {
         /// May be approved, for the context, with the identity's keys that
-        /// describe the ones it turns off.
+        /// describe the ones it turns off or gives new limits.
         case review(AppTransitionReview, AppSignContext, [UInt32: AppSignIdentityKey])
         /// Another identity of the wallet in the scope has to sign it.
         case otherIdentity(Data, AppSignScope)
@@ -134,7 +134,24 @@ final class AppSignService {
         }
         guard review.transitionHash == hash else { throw Self.invalid }
         guard review.ownerId == context.identityId else { return .otherIdentity(review.ownerId, context.scope) }
+        if let limits = AppSignTransitionReader.keyLimits(in: request.transition) {
+            return .review(review, context, await keysWithNewLimits(limits, ofIdentity: review.ownerId, scope: context.scope))
+        }
         return .review(review, context, try await keysTurnedOff(by: review, scope: context.scope))
+    }
+
+    /// The identity's keys, to describe the one that gets `limits`. The wallet's
+    /// own copy is enough: Platform only raises limits, so an old one shows no
+    /// smaller change than there is. Platform is read only when the key is not
+    /// in it, and the request is offered without its description if it stays
+    /// unknown.
+    private func keysWithNewLimits(
+        _ limits: AppSignKeyLimits, ofIdentity identityId: Data, scope: AppSignScope
+    ) async -> [UInt32: AppSignIdentityKey] {
+        let keys = platform.keys(ofIdentity: identityId)
+        guard keys[limits.keyId] == nil else { return keys }
+        try? await platform.refresh(identity: identityId, scope: scope)
+        return platform.keys(ofIdentity: identityId)
     }
 
     /// The identity's keys, when `review` turns some of them off. They are read

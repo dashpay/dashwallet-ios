@@ -61,11 +61,12 @@ struct AppSignDescription: Equatable {
     let feeIncrease: UInt16
 
     /// `identityKeys` are the keys of the identity that signs, to describe
-    /// the ones the request turns off. `moves` are the credits it sends away,
-    /// for the kinds the SDK only decodes.
+    /// the ones the request turns off or gives new limits. `moves` are the
+    /// credits it sends away and `keyLimits` the limits it gives, for the kinds
+    /// the SDK only decodes.
     init(
         _ summary: ManagedPlatformWallet.ParsedStateTransition,
-        identityKeys: [UInt32: AppSignIdentityKey] = [:], moves: [AppSignMove] = []
+        identityKeys: [UInt32: AppSignIdentityKey] = [:], moves: [AppSignMove] = [], keyLimits: AppSignKeyLimits? = nil
     ) {
         var fields: [Fields] = []
         switch summary.kind {
@@ -110,14 +111,20 @@ struct AppSignDescription: Equatable {
             title = Self.title(of: moves)
             actions = moves.map(Self.action)
         case .other:
-            title = String(localized: "Sign a request", comment: "DashConnect sign: the sheet's title for a request the wallet has no words for")
-            actions = [Action(
-                title: String(
-                    localized: "This wallet has no description for this kind of request. Read its decoded fields before you approve.",
-                    comment: "DashConnect › Sign a request: warning in place of a description. Decoded fields = the raw content shown below"),
-                lines: [Line(
-                    title: String(localized: "Kind", comment: "DashConnect sign: the technical name of a request's kind"),
-                    value: AppSignText.escaped(summary.kindName))])]
+            if let keyLimits {
+                let change = Self.limited(keyLimits, key: identityKeys[keyLimits.keyId])
+                title = change.title
+                actions = [change]
+            } else {
+                title = String(localized: "Sign a request", comment: "DashConnect sign: the sheet's title for a request the wallet has no words for")
+                actions = [Action(
+                    title: String(
+                        localized: "This wallet has no description for this kind of request. Read its decoded fields before you approve.",
+                        comment: "DashConnect › Sign a request: warning in place of a description. Decoded fields = the raw content shown below"),
+                    lines: [Line(
+                        title: String(localized: "Kind", comment: "DashConnect sign: the technical name of a request's kind"),
+                        value: AppSignText.escaped(summary.kindName))])]
+            }
         }
         if let details = summary.details {
             fields.append(Fields(title: nil, lines: AppSignDecodedText.lines(details)))
@@ -234,9 +241,65 @@ struct AppSignDescription: Equatable {
             } ?? [])
     }
 
+    /// New limits, each with the one it replaces when the wallet knows that.
+    private static func limited(_ limits: AppSignKeyLimits, key: AppSignIdentityKey?) -> Action {
+        let unchanged = String(
+            localized: "Stays as it is",
+            comment: "DashConnect › Sign a request: in place of a new spending limit or expiry of a key that the request does not change")
+        var lines = key.map { scopeLines(purpose: $0.purpose, level: $0.securityLevel, bounds: $0.bounds) } ?? []
+        lines.append(budgetLine(limits.totalBudget, none: unchanged))
+        if limits.totalBudget != nil, let current = key?.totalBudget {
+            lines.append(amountLine(String(
+                localized: "Current spending limit",
+                comment: "DashConnect › Sign a request: label of the amount a key may spend in total until now, under the higher one that the request gives it"), current))
+        }
+        lines.append(expiryLine(limits.expiresAt.map(dateAndTime) ?? unchanged))
+        if limits.expiresAt != nil, let current = key?.expiresAt {
+            lines.append(Line(
+                title: String(
+                    localized: "Current expiry",
+                    comment: "DashConnect › Sign a request: label of the date on which a key stops working until now, under the later one that the request gives it"),
+                value: dateAndTime(current)))
+        }
+        return Action(
+            title: String(
+                localized: "Change the limits of key \(String(limits.keyId))",
+                comment: "DashConnect › Sign a request: title of an action, a verb: a key of the identity may spend more, or works for longer. %@ = the key's number"),
+            lines: lines)
+    }
+
     private static func keyLines(
         purpose: KeyPurpose, level: SecurityLevel, bounds: ManagedPlatformWallet.ContractBounds?,
         totalBudget: UInt64?, expiresAt: UInt64?
+    ) -> [Line] {
+        scopeLines(purpose: purpose, level: level, bounds: bounds) + [
+            budgetLine(totalBudget, none: String(
+                localized: "No limit", comment: "DashConnect connection sheet: a key with no spending limit")),
+            expiryLine(expiresAt.map { DashConnectPermissionText.expiryFormatter.string(from: date($0)) }
+                ?? String(localized: "Never", comment: "DashConnect sign: a key without an expiry")),
+        ]
+    }
+
+    private static func budgetLine(_ credits: UInt64?, none: String) -> Line {
+        Line(
+            title: String(localized: "Spending limit", comment: "DashConnect sign: a key's budget"),
+            value: credits.map(PlatformCreditsFormatter.dashString) ?? none, credits: credits)
+    }
+
+    private static func expiryLine(_ value: String) -> Line {
+        Line(title: String(localized: "Expires", comment: "DashConnect sign: when a key stops working"), value: value)
+    }
+
+    private static func date(_ milliseconds: UInt64) -> Date {
+        Date(timeIntervalSince1970: TimeInterval(milliseconds) / 1000)
+    }
+
+    static func dateAndTime(_ milliseconds: UInt64) -> String {
+        date(milliseconds).formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private static func scopeLines(
+        purpose: KeyPurpose, level: SecurityLevel, bounds: ManagedPlatformWallet.ContractBounds?
     ) -> [Line] {
         [
             Line(title: String(localized: "Key use", comment: "DashConnect sign: a key's purpose"), value: name(of: purpose)),
@@ -244,15 +307,6 @@ struct AppSignDescription: Equatable {
                 localized: "Security level",
                 comment: "DashConnect › Sign a request: label of a key's security level, e.g. Critical or High"), value: name(of: level)),
             Line(title: String(localized: "Works for", comment: "DashConnect sign: what a key is limited to"), value: text(of: bounds)),
-            Line(
-                title: String(localized: "Spending limit", comment: "DashConnect sign: a key's budget"),
-                value: totalBudget.map(PlatformCreditsFormatter.dashString)
-                    ?? String(localized: "No limit", comment: "DashConnect connection sheet: a key with no spending limit"),
-                credits: totalBudget),
-            Line(
-                title: String(localized: "Expires", comment: "DashConnect sign: when a key stops working"),
-                value: expiresAt.map { DashConnectPermissionText.expiryFormatter.string(from: Date(timeIntervalSince1970: TimeInterval($0) / 1000)) }
-                    ?? String(localized: "Never", comment: "DashConnect sign: a key without an expiry")),
         ]
     }
 
