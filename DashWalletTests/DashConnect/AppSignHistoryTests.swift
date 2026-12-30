@@ -102,10 +102,12 @@ final class AppSignHistoryTests: XCTestCase {
         return try XCTUnwrap(records.first)
     }
 
-    private func receipt(_ id: UInt8, _ duffs: Int64, after seconds: TimeInterval = 60) -> Transaction {
+    private func receipt(
+        _ id: UInt8, _ duffs: Int64, after seconds: TimeInterval = 60, kind: UInt8 = TransactionTypeKind.assetUnlock.rawValue
+    ) -> Transaction {
         Transaction(
             syntheticTxid: Data(repeating: id, count: 32), directionRaw: 0, netAmount: duffs, fee: nil, contextRaw: 3,
-            date: sentAt.addingTimeInterval(seconds), outputAddresses: [Self.ownAddress])
+            date: sentAt.addingTimeInterval(seconds), outputAddresses: [Self.ownAddress], typeKind: kind)
     }
 
     func testAPayoutIsTheWithdrawnAmountLessTheCoreFeeAtMost() throws {
@@ -116,23 +118,47 @@ final class AppSignHistoryTests: XCTestCase {
         XCTAssertFalse(AppSignArrivals.isPayout(addresses: ["yXd"], duffs: 22_640, of: send))
     }
 
-    /// A smaller payment to the same address that comes first is someone's: it
-    /// does not end the pending row, and it is announced.
+    /// A payment to the same address that comes first is someone's, whatever
+    /// its amount: it does not end the pending row, and it is announced.
     func testAnotherPaymentIsNotTakenForThePayout() throws {
         let sends = [try withdraw()]
         defer { _ = AppSignArrivals.withoutPaidOut([], coreTransactions: []) }
-        let (other, payout) = (receipt(1, 10_000), receipt(2, 22_640, after: 600))
-
-        XCTAssertEqual(AppSignArrivals.withoutPaidOut(sends, coreTransactions: [other]).count, 1, "still on its way")
-        XCTAssertFalse(other.isIdentityWithdrawalReceipt)
-        XCTAssertFalse(AppSignArrivals.paysOut(other, anyOf: sends))
-        XCTAssertEqual(HomeViewModel.categories(of: other, giftCardTxIds: []), [.received])
+        let payout = receipt(2, 22_640, after: 600)
+        let others = [
+            receipt(1, 10_000), receipt(4, 30_000, kind: TransactionTypeKind.standard.rawValue), receipt(5, 30_000, kind: 0xFF),
+        ]
+        for other in others {
+            XCTAssertEqual(AppSignArrivals.withoutPaidOut(sends, coreTransactions: [other]).count, 1, "still on its way")
+            XCTAssertFalse(other.isIdentityWithdrawalReceipt)
+            XCTAssertFalse(AppSignArrivals.paysOut(other, anyOf: sends))
+            XCTAssertEqual(HomeViewModel.categories(of: other, giftCardTxIds: []), [.received])
+        }
 
         XCTAssertTrue(AppSignArrivals.paysOut(payout, anyOf: sends), "a notification does not wait for Home")
-        XCTAssertEqual(AppSignArrivals.withoutPaidOut(sends, coreTransactions: [other, payout]).count, 0)
+        XCTAssertEqual(AppSignArrivals.withoutPaidOut(sends, coreTransactions: others + [payout]).count, 0)
+        XCTAssertFalse(others.contains(where: \.isIdentityWithdrawalReceipt))
         XCTAssertTrue(payout.isIdentityWithdrawalReceipt)
         XCTAssertFalse(HomeViewModel.categories(of: payout, giftCardTxIds: []).contains(.received))
         XCTAssertFalse(AppSignArrivals.paysOut(receipt(3, 22_640, after: 900), anyOf: sends), "one payout for each withdrawal")
+    }
+
+    func testTheLedgerKeepsItsRowsWhenItGetsTheCoreFee() throws {
+        let connection = try Connection(.inMemory)
+        try AddCreditSendActivityTable().migrateDatabase(connection)
+        dao = CreditSendActivityDAO(connection: { connection }, postWrite: {})
+        record([AppSignMove(destination: .identity(identity), credits: 2_000)])
+        let before = records
+        XCTAssertEqual(before.count, 1)
+
+        try AddCoreFeeToCreditSendActivity().migrateDatabase(connection)
+        XCTAssertEqual(records, before)
+        XCTAssertNil(records.first?.coreFeeDuffs)
+        AppSignHistory.record(
+            [AppSignMove(destination: .coreAddress(Self.ownAddress), credits: 50_000_000, coreFeeDuffs: 27_360)],
+            transactionId: Data(repeating: 8, count: 32), walletId: walletId, scope: "testnet", isOwn: { _, _ in true }, dao: dao,
+            now: sentAt.addingTimeInterval(1))
+        XCTAssertEqual(records.map(\.coreFeeDuffs), [27_360, nil])
+        XCTAssertEqual(records.last, before.first)
     }
 
     func testACoreTopUpIsRememberedForItsWallet() throws {

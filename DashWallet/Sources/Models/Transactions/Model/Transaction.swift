@@ -110,7 +110,7 @@ class Transaction: TransactionDataItem, Identifiable {
         /// persister writes the row asynchronously). Display-only; never
         /// persisted.
         init(syntheticTxid: Data, direction: UInt32, netAmount: Int64,
-             fee: UInt64?, context: UInt32, externalSentAddresses: [String], outputAddresses: [String]) {
+             fee: UInt64?, context: UInt32, externalSentAddresses: [String], outputAddresses: [String], typeKind: UInt8) {
             walletId = nil
             txid = syntheticTxid
             self.direction = direction
@@ -119,8 +119,7 @@ class Transaction: TransactionDataItem, Identifiable {
             self.context = context
             // Synthetics have no mined block yet (demo rows / just-broadcast sends).
             blockHeight = 0
-            // Synthetics are only ever demo rows or our own standard sends.
-            typeKind = TransactionTypeKind.standard.rawValue
+            self.typeKind = typeKind
             self.outputAddresses = outputAddresses
             inputAddresses = []
             inputCount = 0
@@ -435,6 +434,12 @@ class Transaction: TransactionDataItem, Identifiable {
     var isShieldedWithdrawalReceipt: Bool {
         direction == .received
             && snapshot.outputAddresses.contains { ShieldedWithdrawalStore.shared.contains($0) }
+    }
+
+    /// An asset unlock: the transaction in which Platform pays a withdrawal out
+    /// on Core. A row whose kind is not known is none.
+    var isAssetUnlock: Bool {
+        TransactionTypeKind(rawValue: snapshot.typeKind) == .assetUnlock
     }
 
     /// True when this incoming tx is the L1 payout of a withdrawal from the
@@ -854,7 +859,8 @@ class Transaction: TransactionDataItem, Identifiable {
     ///   - contextRaw: 0=mempool, 1=instantSend, 2=inBlock, 3=chainLocked.
     init(syntheticTxid txid: Data, directionRaw: UInt32, netAmount: Int64,
          fee: UInt64?, contextRaw: UInt32, date: Date,
-         externalSentAddresses: [String] = [], outputAddresses: [String] = []) {
+         externalSentAddresses: [String] = [], outputAddresses: [String] = [],
+         typeKind: UInt8 = TransactionTypeKind.standard.rawValue) {
         self.snapshot = SDKSnapshot(
             syntheticTxid: txid,
             direction: directionRaw,
@@ -862,7 +868,8 @@ class Transaction: TransactionDataItem, Identifiable {
             fee: fee,
             context: contextRaw,
             externalSentAddresses: externalSentAddresses,
-            outputAddresses: outputAddresses)
+            outputAddresses: outputAddresses,
+            typeKind: typeKind)
         self.date = date
         self.firstStored = nil
     }

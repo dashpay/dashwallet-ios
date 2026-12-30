@@ -171,8 +171,13 @@ enum AppSignArrivals {
         }
     }
 
+    /// Only an asset unlock pays a withdrawal out: an ordinary payment can have
+    /// a fitting amount, since the app chooses the rate of Core's fee. The kind
+    /// is stored before the direction, so a received row that lacks it is an old
+    /// one and stays a payment. An asset unlock has one output, which makes the
+    /// wallet's net amount what the address received.
     private static func isPayout(_ transaction: Transaction, of send: CreditSendRecord) -> Bool {
-        transaction.direction == .received && send.sentAt <= transaction.date
+        transaction.isAssetUnlock && transaction.direction == .received && send.sentAt <= transaction.date
             && isPayout(addresses: transaction.outputAddresses, duffs: transaction.sdkNetAmount ?? 0, of: send)
     }
 
