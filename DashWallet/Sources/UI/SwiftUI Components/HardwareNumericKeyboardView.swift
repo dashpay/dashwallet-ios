@@ -242,9 +242,9 @@ final class HardwareNumericKeyboardTextField: UITextField, UITextFieldDelegate {
         // `ownsHardwareKeyboard` decide whether the reclaim is appropriate:
         // end-editing covers `UITextField`-based overlays (currency-picker
         // search, the SwiftUI PIN prompt), keyboard-did-hide covers responders
-        // that post no end-editing notification (a bare
-        // `UIView<UITextInput>`), and the window/app notifications cover the
-        // separate lock window and backgrounding.
+        // that post no end-editing notification, and
+        // the window/app notifications cover the separate lock window and
+        // backgrounding.
         let names: [Notification.Name] = [
             UITextField.textDidEndEditingNotification,
             UITextView.textDidEndEditingNotification,

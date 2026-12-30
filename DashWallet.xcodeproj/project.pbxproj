@@ -4745,7 +4745,6 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 			children = (
 				2D4C4EEC31AAA2FEDF008DC3 /* SetPinViewController.swift */,
 				06363C84C583CD27370ADA0A /* SetPinView.swift */,
-				2A44312F22CD37E6009BAF7F /* Views */,
 			);
 			path = SetPin;
 			sourceTree = "<group>";
@@ -4771,13 +4770,6 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				757514E12B15DB510026AD8E /* ShadowView.swift */,
 			);
 			path = SharedViews;
-			sourceTree = "<group>";
-		};
-		2A44312F22CD37E6009BAF7F /* Views */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Views;
 			sourceTree = "<group>";
 		};
 		2A44313B22CF62FC009BAF7F /* Sources */ = {
