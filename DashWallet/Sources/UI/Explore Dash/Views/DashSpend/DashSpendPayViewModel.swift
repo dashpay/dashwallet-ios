@@ -1200,7 +1200,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
              .insufficientFunds, .invalidMerchant, .invalidAmount, .merchantUnavailable, .transactionRejected,
              .purchaseLimitExceeded, .serverError, .customError, .unknown, .paymentProcessingError,
              .previousSwapPending, .swapAwaitingInstantLock, .authenticationCancelled, .purchaseCancelled,
-             .cardsRelaySessionEnded, .cardsRelayPurchaseFailed:
+             .cardsRelaySessionEnded, .cardsRelayPurchaseFailed, .purchaseAllowanceExceeded, .discountChanged,
+             .tooManyRequests:
             return false
         }
     }
