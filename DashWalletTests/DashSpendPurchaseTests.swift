@@ -1595,7 +1595,9 @@ final class DashSpendPurchaseTests: XCTestCase {
 
     /// A CTX purchase held at the "Price updated" sheet, on a view model with the network taken as reachable and a
     /// wallet that can send the $25 card.
-    private func heldPurchase() async throws -> (OnlineDashSpendPayViewModel, Task<Data, Error>)? {
+    /// `beforeConfirm` runs with the Confirm sheet open, before Confirm is tapped.
+    private func heldPurchase(beforeConfirm: (OnlineDashSpendPayViewModel) -> Void = { _ in })
+        async throws -> (OnlineDashSpendPayViewModel, Task<Data, Error>)? {
         let online = try XCTUnwrap(viewModelOnTheStubs(provider: .ctx, online: true) as? OnlineDashSpendPayViewModel)
         online.sendableDuffs = Self.confirmedDuffs
         online.updateTotalAmount(25)
@@ -1605,10 +1607,28 @@ final class DashSpendPurchaseTests: XCTestCase {
             XCTFail("the Confirm sheet did not open")
             return nil
         }
+        beforeConfirm(online)
         payments.requestedByURL = Self.higherDuffs
         let purchase = startPurchase(snapshot, on: online)
         guard await priceChange(on: online) != nil else { return nil }
         return (online, purchase)
+    }
+
+    /// A notice that was up when the purchase began is judged again when it ends: the network that came back while
+    /// it ran clears it.
+    func testANoticeUpWhenAPurchaseBeganIsJudgedAgainWhenItEnds() async throws {
+        guard let (viewModel, purchase) = try await heldPurchase(beforeConfirm: { form in
+            form.networkAvailable = false
+            form.checkAmountForErrors()
+            XCTAssertEqual(form.error as? SendAmountError, .networkUnavailable)
+        }) else { return }
+        viewModel.networkAvailable = true
+        viewModel.checkAmountForErrors()
+        XCTAssertEqual(viewModel.error as? SendAmountError, .networkUnavailable)
+
+        viewModel.resolvePriceChange(pay: false)
+        await assertCancelled(purchase, on: viewModel)
+        XCTAssertNil(viewModel.error)
     }
 
     /// Fails when an event during a purchase judges the form, or the purchase's end does: the payment lowers the

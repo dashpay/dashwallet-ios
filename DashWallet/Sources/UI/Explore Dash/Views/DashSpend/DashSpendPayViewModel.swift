@@ -1156,16 +1156,21 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             throw DashSpendError.purchaseCancelled
         }
 
+        // A notice of the form's own check that is up now may be cleared by an event the purchase skips.
+        let noticeAtStart = Self.formNotice(error)
         isProcessingPayment = true
         purchaseSheet = .waitingForProvider(snapshot)
         defer {
             isProcessingPayment = false
             purchaseSheet = nil
-            // A network lost while it ran was not shown then; it is, unless something else is on the form. Nothing
-            // else is judged again: as after a wallet event, with no verdict up the lowered balance would flag the
-            // amount just paid, and an error the purchase or another path set (a CardsRelay refusal, merchant details
-            // that failed to load) stays.
-            if error == nil, !isNetworkAvailable { checkAmountForErrors() }
+            // The events skipped while it ran are judged now: a network lost meanwhile is shown when nothing else is
+            // on the form, and a notice that was up when it began (offline, syncing, a purchase block) is checked
+            // again, as the event that clears it may have come meanwhile. Nothing else is: with no verdict up the
+            // lowered balance would flag the amount just paid, and an error the purchase or another path set (a
+            // CardsRelay refusal, merchant details that failed to load) stays.
+            let skippedNetworkLoss = error == nil && !isNetworkAvailable
+            let noticeStillUp = noticeAtStart != nil && Self.formNotice(error) == noticeAtStart
+            if skippedNetworkLoss || noticeStillUp { checkAmountForErrors() }
             if rereadsAfterPurchase {
                 rereadsAfterPurchase = false
                 startCardsRelayReread()
@@ -1606,6 +1611,21 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
     }
 
+
+    /// A notice the form's own check shows that is not a funds verdict, compared by value: offline, syncing, or a
+    /// purchase block. `nil` for anything else.
+    private enum FormNotice: Equatable {
+        case amount(SendAmountError)
+        case block(GiftCardPurchaseBlock)
+    }
+
+    private static func formNotice(_ error: Error?) -> FormNotice? {
+        if let block = error as? GiftCardPurchaseBlock { return .block(block) }
+        if let shown = error as? SendAmountError, shown == .networkUnavailable || shown == .syncingChain {
+            return .amount(shown)
+        }
+        return nil
+    }
 
     /// Whether a wallet or sync event may re-check the error on screen: a purchase block,
     /// which a rate change during a resync leaves up, the
