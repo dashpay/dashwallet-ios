@@ -1161,8 +1161,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         defer {
             isProcessingPayment = false
             purchaseSheet = nil
-            // What changed while it ran (the network, the balance, the rates) was not judged then.
-            checkAmountForErrors()
+            // A network lost while it ran was not shown then; it is, unless something else is on the form. Nothing
+            // else is judged again: as after a wallet event, with no verdict up the lowered balance would flag the
+            // amount just paid, and an error the purchase or another path set (a CardsRelay refusal, merchant details
+            // that failed to load) stays.
+            if error == nil, !isNetworkAvailable { checkAmountForErrors() }
             if rereadsAfterPurchase {
                 rereadsAfterPurchase = false
                 startCardsRelayReread()
@@ -1523,8 +1526,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
     func checkAmountForErrors() {
         // Not while a purchase runs: its payment lowers the balance, so the funds check would flag the amount just
-        // paid. Every event leads here (an edit, the network, the wallet, the sync); the purchase re-checks the form
-        // when it ends.
+        // paid. Every event leads here (an edit, the network, the wallet, the sync); a network lost meanwhile is
+        // shown when the purchase ends.
         guard !isProcessingPayment else { return }
 
         guard isNetworkAvailable else {

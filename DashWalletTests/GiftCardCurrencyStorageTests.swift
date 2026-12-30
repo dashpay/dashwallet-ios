@@ -77,10 +77,11 @@ final class GiftCardCurrencyStorageTests: XCTestCase {
         let connection = try makeConnection()
         let dao = GiftCardsDAOImpl(connection: { connection })
         await dao.create(dto: card(currency: "GBP"))
-        // A failure that a write carrying a currency meets, and a write without one would not.
+        // A failure that a write carrying a currency meets, and a write without one would not: SQLite's generic
+        // error (as for the missing column), for another reason.
         try connection.run("""
             CREATE TRIGGER refuse_a_currency BEFORE INSERT ON gift_cards WHEN NEW.currency IS NOT NULL
-            BEGIN SELECT RAISE(ABORT, 'refused'); END
+            BEGIN SELECT abs(-9223372036854775808); END
             """)
 
         await dao.update(dto: card(price: 30, currency: nil))

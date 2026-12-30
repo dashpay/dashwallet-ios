@@ -92,10 +92,11 @@ final class DashSpendConfirmationDialogRowsTests: XCTestCase {
     func testTheCardLinesAreWrittenInTheCardCurrency() {
         let rows = DashSpendConfirmationDialog(
             merchantName: "Merchant", merchantIconUrl: "", originalPrice: 25, discount: 0, youPay: 25,
-            currency: "GBP", dashAmount: 50_000_000, quantities: [20: 1, 5: 1], isWaiting: false,
+            currency: "GBP", dashAmount: 50_000_000, quantities: [50: 1, 5: 2, 20: 1, 10: 3], isWaiting: false,
             onConfirm: {}, onCancel: {})
         let pounds = { GiftCardCurrency.string($0, currency: "GBP") }
-        XCTAssertEqual(rows.quantityLines, ["1 x \(pounds(5))", "1 x \(pounds(20))"])
+        XCTAssertEqual(rows.quantityLines,
+                       ["2 x \(pounds(5))", "3 x \(pounds(10))", "1 x \(pounds(20))", "1 x \(pounds(50))"])
     }
 
     /// The "Price updated" sheet writes the new price in the currency the buyer confirmed it in.

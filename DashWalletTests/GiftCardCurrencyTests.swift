@@ -633,7 +633,8 @@ final class GiftCardCurrencyTests: XCTestCase {
     /// A US dollar amount reads as develop wrote it (`NumberFormatter.fiatFormatter` in the device's locale), so
     /// PiggyCards, CardsRelay and a USD CTX merchant look as before.
     func testUSDIsWrittenAsDevelopWroteItInEveryLocale() {
-        let amounts: [Decimal] = [0, decimal("9.7"), 25, decimal("1234.5"), 1_000_000]
+        let amounts: [Decimal] = [0, decimal("9.7"), 25, decimal("1234.5"), 1_000_000, decimal("0.005"),
+                                  decimal("2.675"), decimal("19.995")]
         for identifier in ["en_US", "en_GB", "uk_UA", "de_DE", "fr_FR", "ja_JP", "ar_SA", "hi_IN", "es_MX", "pt_BR"] {
             let locale = Locale(identifier: identifier)
             let develop = NumberFormatter.fiatFormatter(currencyCode: "USD")

@@ -178,7 +178,10 @@ private final class OnlineDashSpendPayViewModel: DashSpendPayViewModel {
     /// The most the wallet can send; `nil` to ask the wallet.
     var sendableDuffs: UInt64?
 
-    override var isNetworkAvailable: Bool { true }
+    /// Whether the network is taken as reachable.
+    var networkAvailable = true
+
+    override var isNetworkAvailable: Bool { networkAvailable }
 
     override func fundsRefusal(requestedDuffs: UInt64) -> SendAmountError? {
         guard let sendableDuffs else { return super.fundsRefusal(requestedDuffs: requestedDuffs) }
@@ -1590,30 +1593,61 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertTrue(recorder.records.isEmpty)
     }
 
-    /// Fails when an event during a purchase re-judges the form (the payment lowers the balance, so the amount being
-    /// paid reads as unaffordable), or when the form is left unjudged after the purchase ends.
-    func testTheFormIsNotJudgedWhileAPurchaseRunsAndIsJudgedWhenItEnds() async throws {
+    /// A CTX purchase held at the "Price updated" sheet, on a view model with the network taken as reachable and a
+    /// wallet that can send the $25 card.
+    private func heldPurchase() async throws -> (OnlineDashSpendPayViewModel, Task<Data, Error>)? {
         let online = try XCTUnwrap(viewModelOnTheStubs(provider: .ctx, online: true) as? OnlineDashSpendPayViewModel)
-        let viewModel: DashSpendPayViewModel = online
         online.sendableDuffs = Self.confirmedDuffs
-        viewModel.updateTotalAmount(25)
-        XCTAssertNil(viewModel.error)
-        try viewModel.beginPurchase(price: 25)
-        guard case .confirm(let snapshot)? = viewModel.purchaseSheet else {
-            return XCTFail("the Confirm sheet did not open")
+        online.updateTotalAmount(25)
+        XCTAssertNil(online.error)
+        try online.beginPurchase(price: 25)
+        guard case .confirm(let snapshot)? = online.purchaseSheet else {
+            XCTFail("the Confirm sheet did not open")
+            return nil
         }
         payments.requestedByURL = Self.higherDuffs
+        let purchase = startPurchase(snapshot, on: online)
+        guard await priceChange(on: online) != nil else { return nil }
+        return (online, purchase)
+    }
 
-        let purchase = startPurchase(snapshot, on: viewModel)
-        guard await priceChange(on: viewModel) != nil else { return }
-        online.sendableDuffs = 0
+    /// Fails when an event during a purchase judges the form, or the purchase's end does: the payment lowers the
+    /// balance, so the amount being paid would read as unaffordable.
+    func testTheLoweredBalanceDoesNotFlagTheAmountDuringOrAfterAPurchase() async throws {
+        guard let (viewModel, purchase) = try await heldPurchase() else { return }
+        viewModel.sendableDuffs = 0
         // What a network status, a balance or a sync event runs.
         viewModel.checkAmountForErrors()
         XCTAssertNil(viewModel.error)
 
         viewModel.resolvePriceChange(pay: false)
         await assertCancelled(purchase, on: viewModel)
-        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+        XCTAssertNil(viewModel.error)
+    }
+
+    /// A network lost while the purchase ran is shown when it ends.
+    func testANetworkLostDuringAPurchaseIsShownWhenItEnds() async throws {
+        guard let (viewModel, purchase) = try await heldPurchase() else { return }
+        viewModel.networkAvailable = false
+        viewModel.checkAmountForErrors()
+        XCTAssertNil(viewModel.error)
+
+        viewModel.resolvePriceChange(pay: false)
+        await assertCancelled(purchase, on: viewModel)
+        XCTAssertEqual(viewModel.error as? SendAmountError, .networkUnavailable)
+    }
+
+    /// An error another path set while the purchase ran (merchant details that failed to load) stays after it, also
+    /// with the network lost.
+    func testAnErrorSetElsewhereDuringAPurchaseStaysWhenItEnds() async throws {
+        guard let (viewModel, purchase) = try await heldPurchase() else { return }
+        viewModel.error = DashSpendError.customError("Unable to load merchant details. Please try again.")
+        viewModel.networkAvailable = false
+
+        viewModel.resolvePriceChange(pay: false)
+        await assertCancelled(purchase, on: viewModel)
+        XCTAssertEqual((viewModel.error as? DashSpendError)?.errorDescription,
+                       "Unable to load merchant details. Please try again.")
     }
 
     /// The network fee counts toward the price: a fee that takes the total past the silent
