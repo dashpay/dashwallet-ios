@@ -1000,6 +1000,18 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.shownNote, ConnectionsViewModel.anotherRequestArrivedText + "\n" + (viewModel.note ?? ""))
     }
 
+    /// Whoever wrote the request chose the website, and a name is anyone's.
+    func testNoWebsiteOrNameBecomesALink() {
+        let request = AppSignViewModel.NotInWallet(requested: "www.a.pr", active: "*b*.dash", host: "www.yap.pr")
+        let view = AppSignNotInWalletView(request: request, returnHost: nil, note: nil, onReturn: {}, onClose: {})
+        let shown = AppSignNotInWalletView.emphasized(view.text)
+        XCTAssertTrue(shown.runs.allSatisfy { $0.link == nil })
+        let bold = shown.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.map { String(shown[$0.range].characters) }
+        XCTAssertEqual(Set(bold), ["www.a.pr", "*b*.dash"])
+        XCTAssertTrue(String(shown.characters).contains("www.yap.pr"))
+        XCTAssertFalse(String(shown.characters).contains("\u{E000}"))
+    }
+
     func testTheExpiryInWords() {
         let text = AppSignViewModel.expiryText(now.addingTimeInterval(54 * 60), now: now)
         XCTAssertTrue(text.contains("54"), text)

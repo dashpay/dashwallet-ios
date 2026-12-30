@@ -112,6 +112,19 @@ final class AppSignDescriptionTests: XCTestCase {
         XCTAssertTrue(values(description.actions[0]).contains("40"))
     }
 
+    /// Registering a contested name sets 0.2 DASH aside.
+    func testAContestedNameShowsWhatItSetsAside() {
+        func lines(_ details: String) -> [AppSignDescription.Line] {
+            AppSignDescription(summary(.batch(.init(ownerId: someone, transitions: [.document(.init(
+                dataContractId: contract, documentType: "domain", documentId: someone, action: "Create", amount: nil, recipientId: nil,
+                complete: false, details: details))])), complete: false)).actions[0].lines
+        }
+        let shown = lines("data: {}\nprefunded voting balance: 20000000000 credits for index \"parentNameAndLabel\"")
+        XCTAssertEqual(shown.compactMap(\.credits), [20_000_000_000])
+        XCTAssertEqual(shown.first?.value, PlatformCreditsFormatter.dashString(20_000_000_000))
+        XCTAssertEqual(lines("data: {}").compactMap(\.credits), [])
+    }
+
     func testARowWithoutItsFieldsCannotBeShown() {
         let row = Wallet.ParsedBatchedTransition.document(.init(
             dataContractId: contract, documentType: "a", documentId: someone, action: "Create", amount: nil, recipientId: nil,

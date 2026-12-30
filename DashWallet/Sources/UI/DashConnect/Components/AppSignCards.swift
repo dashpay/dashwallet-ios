@@ -412,7 +412,7 @@ struct AppSignNotInWalletView: View {
                                 comment: "DashConnect sign: the identity that has to sign is not in this wallet"))
                                 .dashFont(.title1)
                                 .accessibilityAddTraits(.isHeader)
-                            Text(Self.markdown(text))
+                            Text(Self.emphasized(text))
                                 .dashFont(.subhead)
                         }
                         .foregroundColor(Color.dash.primaryText)
@@ -445,7 +445,7 @@ struct AppSignNotInWalletView: View {
         }
     }
 
-    private var text: String {
+    var text: String {
         let (requested, active) = (Self.bold(request.requested), Self.bold(request.active))
         guard let host = request.host else {
             return String(
@@ -457,14 +457,18 @@ struct AppSignNotInWalletView: View {
             comment: "DashConnect › Sign a request: message when the identity asked for is not in this wallet. In order: %@ = a website, %@ = the identity asked for, %@ = the wallet's identity, %@ = the website again, %@ = the wallet's identity again")
     }
 
-    /// Names come from Platform: a character that means something in Markdown
-    /// is shown, not applied.
-    private static func bold(_ name: String) -> String {
-        "**" + name.map { $0.isLetter || $0.isNumber ? String($0) : ($0.isASCII ? "\\\($0)" : String($0)) }.joined() + "**"
-    }
+    /// Around a name that is shown bold. Not Markdown: a website or a name that
+    /// reads as a link must not become one. No name holds it, since
+    /// `AppSignText.escaped` writes private characters out.
+    private static let mark: Character = "\u{E000}"
 
-    static func markdown(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
+    private static func bold(_ name: String) -> String { "\(mark)\(name)\(mark)" }
+
+    static func emphasized(_ text: String) -> AttributedString {
+        text.split(separator: mark, omittingEmptySubsequences: false).enumerated().reduce(into: AttributedString()) { shown, part in
+            var run = AttributedString(String(part.element))
+            if part.offset % 2 == 1 { run.inlinePresentationIntent = .stronglyEmphasized }
+            shown += run
+        }
     }
 }

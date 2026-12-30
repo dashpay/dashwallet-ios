@@ -478898,6 +478898,9 @@
         }
       }
     },
+    "Set aside for the vote on the name" : {
+      "comment" : "DashConnect › Sign a request: label of an amount: credits that registering a username puts aside, because others may vote on who gets the name"
+    },
     "Set date" : {
       "comment" : "DashConnect › approval sheet › Connection expiration period: option, a verb, to pick an end date, and the title of the calendar it opens.",
       "localizations" : {

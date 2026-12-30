@@ -137,7 +137,7 @@ struct AppSignDescription: Equatable {
             canBeShown = batch.transitions.allSatisfy { $0.complete || $0.details?.isEmpty == false }
         case .identityUpdate(let update):
             canBeShown = isCovered && update.disablePublicKeyIds.allSatisfy { identityKeys[$0] != nil }
-        default:
+        case .creditTransfer, .dataContractCreate, .dataContractUpdate, .other:
             canBeShown = isCovered
         }
         feeIncrease = summary.userFeeIncrease
@@ -361,6 +361,7 @@ struct AppSignDescription: Equatable {
 
     private static func action(_ document: ManagedPlatformWallet.ParsedBatchedTransition.Document) -> Action {
         let type = AppSignText.escaped(document.documentType)
+        let votingFund = AppSignFeeEstimate.votingFund(in: document.details)
         let title: String
         var recipientTitle = Self.recipientTitle
         switch document.action {
@@ -398,6 +399,9 @@ struct AppSignDescription: Equatable {
             document.amount.map { amountLine(String(
                 localized: "Price",
                 comment: "DashConnect › Sign a request: label of an amount, a noun: what a document costs"), $0) },
+            votingFund == 0 ? nil : amountLine(String(
+                localized: "Set aside for the vote on the name",
+                comment: "DashConnect › Sign a request: label of an amount: credits that registering a username puts aside, because others may vote on who gets the name"), votingFund),
             document.recipientId.map { identityLine(recipientTitle, $0) },
             Line(title: contractTitle, value: document.dataContractId.toBase58String()),
             Line(title: String(localized: "Document", comment: "DashConnect sign: a document's id"), value: document.documentId.toBase58String()),

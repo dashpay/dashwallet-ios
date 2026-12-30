@@ -53,6 +53,7 @@ struct AppUpdateDialog: View {
         .background(Color.dash.secondaryBackground)
         .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
         .padding(20)
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, onDismiss)
     }
