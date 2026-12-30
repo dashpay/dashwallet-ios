@@ -22,9 +22,13 @@ appeared and nothing was said about a payment that was too small, an order that 
   CardsRelay names, or, when it names none, by the one incoming payment that fits the order's refund address, time and amount (what arrived
   at that address is the paid amount less at most a network fee).
 - **Contact Support** is on every state and opens an email draft with the order, payment, merchant, amount, state or code,
-  app version and sign-in email. It never holds a card number or PIN. Without a mail app a dialog gives the address.
+  app version and sign-in email. It goes to dash@support.cardsrelay.com and support@dash.org. It never holds a card
+  number or PIN. Without a mail app a dialog gives the addresses.
+- **Order help** is offered in every state once the order id is known and opens CardsRelay's page of that order
+  (`cardsrelay.com/order-help?orderId=…`) in the browser. A device that cannot open it gets the link copied and a
+  short message.
 - **CTX and PiggyCards** look and behave as before.
 
 Migration `20261222120000` adds the table `cardsrelay_order_reads` and an index on the saved orders' transaction id. Not
-settled: CardsRelay's refund time and support address, orders with several cards, a barcode's scan at a till. The stack
+settled: CardsRelay's refund time, orders with several cards, a barcode's scan at a till. The stack
 reaches develop only as a whole.

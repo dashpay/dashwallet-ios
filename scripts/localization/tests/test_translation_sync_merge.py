@@ -14,7 +14,8 @@ API under test (scripts/localization/pull_merge.py):
       (U+202A-U+202E, U+2066-U+2069) in a text -> refused direction-control; placeholders -> refused placeholder-mismatch;
       a needed plural form missing -> refused plural-form-missing; the words around a substitution still
       the English ones -> refused format-in-english; a format code or plural variable touching a word on a side
-      where the same argument of its English does not -> refused placeholder-touches-word. Otherwise the translation is taken,
+      where the same argument of its English does not -> refused placeholder-touches-word; whitespace at the start or
+      end of a text where its English has none, or none where it has some -> refused whitespace-at-edge. Otherwise the translation is taken,
       respelled as the English spells it, with exactly the needed categories and state "translated":
       added over an English copy or an empty value, replaced over a different translation, same when
       it, as it would be taken (a `zero` form the pull drops left out), shows what the Catalog value shows for every count (a side without `zero` shows its form for 0). `value` is the new localization for added / replaced, else None.
@@ -267,6 +268,55 @@ class TouchingWordTests(unittest.TestCase):  # AC-05
         d = decide(EN_TWO, None, EN_TWO, subst2("%1$#@contacts@ / %2$#@updates@", DE_CONTACTS,
                                                 ("updates", 2, {"one": "%arg Änderung", "other": "%argÄnderungen"})))
         self.assertEqual(d.detail, 'a format code touches a word: "%argÄnderungen"')
+
+    def test_a_form_the_pull_drops_is_not_checked(self):
+        d = decide(EN_WORDS, None, EN_WORDS, plural(one="%lld Wort", other="%lld Wörter", zero="%lld%%Nullen"),
+                   locale="de")
+        self.assertEqual(d.outcome, "added")
+
+    def test_a_percent_sign_written_against_the_count_is_part_of_it(self):
+        en = unit("may differ by up to %lld%% due to price slippage.")
+        d = decide(en, None, en, unit("puede diferir hasta en un %lld%%debido a la fluctuación."), locale="es")
+        self.assertEqual(d.detail, 'a format code touches a word: "%lld%%debido"')
+
+
+class WhitespaceAtEdgeTests(unittest.TestCase):  # AC-05: the code joins a text to what comes before or after it
+    def test_a_lost_trailing_space_is_refused_and_the_catalog_keeps_its_value(self):
+        d = decide(unit("Used at: "), unit("Verwendet am: "), unit("Used at: "), unit("Verwendet am:"), locale="de")
+        self.assertEqual((d.outcome, d.value, d.reason, d.detail),
+                         ("refused", None, "whitespace-at-edge", "no whitespace at its end, English has some"))
+
+    def test_an_added_leading_space_is_refused(self):
+        d = decide(unit("Approve connection to %@?"), None, unit("Approve connection to %@?"),
+                   unit(" Zezwolić na połączenie z %@?"), locale="pl")
+        self.assertEqual((d.reason, d.detail), ("whitespace-at-edge", "whitespace at its start, English has none"))
+
+    def test_an_added_trailing_newline_or_no_break_space_is_refused(self):
+        for text in ("%lld resterende pogingen\n", "%lld resterende pogingen\u00a0"):
+            d = decide(EN_WORDS, None, EN_WORDS, plural(one="%lld resterende poging", other=text), locale="nl")
+            self.assertEqual((d.reason, d.detail), ("whitespace-at-edge", "whitespace at its end, English has none"), text)
+
+    def test_the_same_edges_are_taken_whatever_the_whitespace(self):
+        for text in ("Utilisé à : ", "Utilisé à :\u00a0"):
+            d = decide(unit("Used at: "), None, unit("Used at: "), unit(text), locale="fr")
+            self.assertEqual(d.outcome, "added", text)
+
+    def test_a_substitution_form_is_checked_against_its_english_form(self):
+        d = decide(EN_TWO, None, EN_TWO, subst2("%1$#@contacts@ / %2$#@updates@", DE_CONTACTS,
+                                                ("updates", 2, {"one": "%arg Änderung", "other": "%arg Änderungen "})))
+        self.assertEqual(d.reason, "whitespace-at-edge")
+
+    def test_a_form_the_pull_drops_is_not_checked_and_one_it_keeps_is(self):
+        d = decide(EN_WORDS, None, EN_WORDS, plural(one="%lld Wort", other="%lld Wörter", zero="%lld Nullen "),
+                   locale="de")
+        self.assertEqual((d.outcome, d.value), ("added", plural(one="%lld Wort", other="%lld Wörter")))
+        d = decide(EN_WORDS, None, EN_WORDS, plural(zero="%lld كلمات ", one="%lld كلمة", other="%lld كلمات"),
+                   needed={"one", "other"}, locale="ar")
+        self.assertEqual(d.reason, "whitespace-at-edge")  # ar keeps its `zero`
+
+    def test_a_word_touching_a_code_is_named_first(self):
+        d = decide(unit("%@ fee"), None, unit("%@ fee"), unit("%@tarifa "), locale="es")
+        self.assertEqual(d.reason, "placeholder-touches-word")
 
 
 class PluralTests(unittest.TestCase):  # AC-04, AC-16
@@ -977,7 +1027,7 @@ class OutcomesTests(unittest.TestCase):
         self.assertEqual(pull_merge.OUTCOMES, ("added", "replaced", "same", "kept", "refused"))
         self.assertEqual(pull_merge.REASONS, ("english-changed", "direction-control", "placeholder-mismatch",
                                               "plural-form-missing", "format-in-english",
-                                              "placeholder-touches-word"))
+                                              "placeholder-touches-word", "whitespace-at-edge"))
 
 
 def entry(stale=False, **localizations):
