@@ -115,7 +115,8 @@ def _touches(text, first=1):
     """(argument, side, word) per side of a code or variable of `text` written against a letter or digit, in text
     order: `argument` is its position (as positions() reads it from `first`) or ARG for the count of a form, `side`
     "before" or "after", `word` the code with the word it touches ("%@tarifa", "1%@"). A neighbour that belongs to
-    another code (`%1$lld%2$@`) is none, nor a letter of a script that writes no space between words."""
+    another code (`%1$lld%2$@`) is none, nor a letter of a script that writes no space between words. A literal
+    percent written against the code is part of it: in "%lld%%debido" the argument runs into "debido"."""
     tokens = list(_TOKEN.finditer(text))
     taken = {i for m in tokens for i in range(m.start(), m.end())}
     at = {m.start(): position for m, position in positions(text, first)}
@@ -127,12 +128,17 @@ def _touches(text, first=1):
         if m.group(0) == "%%":
             continue
         argument = ARG if m.group(0) == ARG else at[m.start()]
-        start, end = m.start(), m.end()
+        first_unit, last_unit = m.start(), m.end()
+        while text.startswith("%%", last_unit):
+            last_unit += 2
+        while first_unit >= 2 and text.startswith("%%", first_unit - 2):
+            first_unit -= 2
+        start, end = first_unit, last_unit
         while word_at(start - 1):
             start -= 1
         while word_at(end):
             end += 1
-        for side, touches in (("before", start < m.start()), ("after", end > m.end())):
+        for side, touches in (("before", start < first_unit), ("after", end > last_unit)):
             if touches:
                 yield argument, side, text[start:end]
 

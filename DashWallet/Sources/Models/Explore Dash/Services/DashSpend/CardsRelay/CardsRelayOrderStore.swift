@@ -338,7 +338,8 @@ actor CardsRelayOrderStore {
             try connection.run(ofWallet.delete())
             try connection.run(orders.delete())
         }
-        if deletedReads { signalReadsChange() }
+        // A card screen also holds the id of a saved order nobody read yet, so deleting one is a change too.
+        if deletedReads || !txIds.isEmpty { signalReadsChange() }
         if !txIds.isEmpty { await purchaseRowsDeleted(txIds) }
     }
 

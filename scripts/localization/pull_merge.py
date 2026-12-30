@@ -17,11 +17,12 @@ import zero_loss_check
 ADDED, REPLACED, SAME, KEPT, REFUSED = "added", "replaced", "same", "kept", "refused"
 OUTCOMES = (ADDED, REPLACED, SAME, KEPT, REFUSED)
 
-ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH, PLACEHOLDER_TOUCHES_WORD = \
+ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH, PLACEHOLDER_TOUCHES_WORD, \
+    WHITESPACE_AT_EDGE = \
     "english-changed", "direction-control", "placeholder-mismatch", "plural-form-missing", "format-in-english", \
-    "placeholder-touches-word"
+    "placeholder-touches-word", "whitespace-at-edge"
 REASONS = (ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH,
-           PLACEHOLDER_TOUCHES_WORD)
+           PLACEHOLDER_TOUCHES_WORD, WHITESPACE_AT_EDGE)
 
 # Languages whose CLDR plural rules define a `zero` category. A taken value keeps the service's `zero`
 # form in these languages in addition to the needed categories (apple_lists.needed_categories), which
@@ -50,6 +51,11 @@ def texts(localization):
     for name, sub in localization["substitutions"].items():
         out.update({(name, c): v for c, v in apple_lists.plural_texts(sub["variations"]).items()})
     return out
+
+
+def _taken_texts(localization, kept):
+    """texts() of a translation without the plural forms outside `kept`, which the pull drops (_take)."""
+    return {path: text for path, text in texts(localization).items() if not path or path[-1] in kept}
 
 
 def _reference(english_texts, path):
@@ -178,17 +184,38 @@ def _format_in_english(catalog_en, service_value):
     return bool(words) and placeholders.words(service_value["stringUnit"]["value"]) == words
 
 
-def _touching(locale, catalog_en, service_value):
-    """The first code of a text of the translation written against a word ("%@tarifa") on a side where the same
-    argument of its English reference is not; None otherwise."""
+def _touching(locale, catalog_en, service_value, kept):
+    """The first code of a text the pull takes (a form in `kept`) written against a word ("%@tarifa") on a side
+    where the same argument of its English reference is not; None otherwise."""
     english, language = texts(catalog_en), locale.replace("_", "-").split("-")[0]
-    for path, text in sorted(texts(service_value).items()):
+    for path, text in sorted(_taken_texts(service_value, kept).items()):
         reference = _reference(english, path)
         if reference is None:
             continue
         found = placeholders.touching(reference, text, language, _arg_num(catalog_en, path) or 1)
         if found:
             return found
+    return None
+
+
+def _edges(text):
+    return text[:1].isspace(), text[-1:].isspace()
+
+
+def _whitespace_at_edge(catalog_en, service_value, kept):
+    """The first edge ("start" or "end") of a text the pull takes (a form in `kept`) that holds whitespace where its English
+    reference holds none, or none where the English holds some; None otherwise. The code joins such a text to
+    what comes before or after it ("Used at: " + an address), so a lost space runs the two together and an added
+    one indents the line."""
+    english = texts(catalog_en)
+    for path, text in sorted(_taken_texts(service_value, kept).items()):
+        reference = _reference(english, path)
+        if reference is None or not text:
+            continue
+        for edge, have, want in zip(("start", "end"), _edges(text), _edges(reference)):
+            if have != want:
+                return ("whitespace at its %s, English has none" if have else
+                        "no whitespace at its %s, English has some") % edge
     return None
 
 
@@ -348,10 +375,14 @@ def decide(locale, catalog_en, catalog_value, service_en, service_value, needed,
         return Decision(REFUSED, None, PLURAL_FORM_MISSING, _missing_detail(missing))
     if _format_in_english(catalog_en, service_value):
         return Decision(REFUSED, None, FORMAT_IN_ENGLISH, "the text around the plural variable is English")
-    touched = _touching(locale, catalog_en, service_value)
+    kept = _kept_categories(locale, needed)
+    touched = _touching(locale, catalog_en, service_value, kept)
     if touched:
         return Decision(REFUSED, None, PLACEHOLDER_TOUCHES_WORD, 'a format code touches a word: "%s"' % touched)
-    value = _take(catalog_en, service_value, _kept_categories(locale, needed))
+    edge = _whitespace_at_edge(catalog_en, service_value, kept)
+    if edge:
+        return Decision(REFUSED, None, WHITESPACE_AT_EDGE, edge)
+    value = _take(catalog_en, service_value, kept)
     structure = zero_loss_check.translation_structure
     if catalog_value is not None and (structure(catalog_value) == structure(value)
                                       or _same_wording(_normal(catalog_value, True), value, needed, at_zero)):
