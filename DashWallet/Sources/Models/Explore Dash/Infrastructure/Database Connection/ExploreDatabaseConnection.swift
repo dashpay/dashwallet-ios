@@ -241,16 +241,16 @@ class ExploreDatabaseConnection {
     private func addCTXCountryTestMerchants(db: Connection) {
         guard !WalletEnvironment.isMainnet else { return }
 
-        let rows = ctxCountryTestMerchants.flatMap { c in
+        let seeds = ctxCountryTestMerchants.flatMap { c in
             [(id: c.variableId, name: "Mock \(c.country) Sync Variable Url", template: "Mock Sync Variable Url"),
              (id: c.fixedId, name: "Mock \(c.country) Sync Fixed Url", template: "Mock Sync Fixed Url")]
         }
-        let allIds = rows.map { "'\($0.id)'" }.joined(separator: ", ")
+        let allIds = seeds.map { "'\($0.id)'" }.joined(separator: ", ")
 
         do {
             if let count = try db.scalar(
                 "SELECT COUNT(*) FROM merchant WHERE source = 'CTX' AND merchantId IN (\(allIds))"
-            ) as? Int64, count >= Int64(rows.count) {
+            ) as? Int64, count >= Int64(seeds.count) {
                 return
             }
 
@@ -265,7 +265,7 @@ class ExploreDatabaseConnection {
                 try db.run("DELETE FROM gift_card_providers WHERE provider = 'CTX' AND merchantId IN (\(allIds))")
                 try db.run("DELETE FROM merchant WHERE source = 'CTX' AND merchantId IN (\(allIds))")
 
-                for row in rows {
+                for row in seeds {
                     let template = "(SELECT merchantId FROM merchant WHERE source = 'CTX' AND name = '\(row.template)' LIMIT 1)"
                     try db.run("""
                         INSERT INTO merchant (merchantId, sourceId, name, \(columns))
