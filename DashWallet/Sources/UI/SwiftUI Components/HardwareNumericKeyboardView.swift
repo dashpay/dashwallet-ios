@@ -21,8 +21,8 @@ import UIKit
 /// DashUIKit's numeric keypad is made of buttons and therefore has no text
 /// responder for a connected keyboard. This wrapper keeps the visible keypad
 /// unchanged while installing a hidden text responder for physical-keyboard
-/// input — the same hidden-text-field pattern the PIN (`DWPinField`), 2FA
-/// (`TwoFactorAuthViewController`), and legacy amount screens already use.
+/// input — the same hidden-text-field pattern the 2FA
+/// (`TwoFactorAuthViewController`) and legacy amount screens already use.
 struct HardwareNumericKeyboardView: View {
     @Binding private var value: String
     private let showDecimalSeparator: Bool
@@ -242,9 +242,9 @@ final class HardwareNumericKeyboardTextField: UITextField, UITextFieldDelegate {
         // `ownsHardwareKeyboard` decide whether the reclaim is appropriate:
         // end-editing covers `UITextField`-based overlays (currency-picker
         // search, the SwiftUI PIN prompt), keyboard-did-hide covers responders
-        // that post no end-editing notification (`DWPinField` is a
-        // `UIView<UITextInput>`), and the window/app notifications cover the
-        // separate lock window and backgrounding.
+        // that post no end-editing notification, and
+        // the window/app notifications cover the separate lock window and
+        // backgrounding.
         let names: [Notification.Name] = [
             UITextField.textDidEndEditingNotification,
             UITextView.textDidEndEditingNotification,

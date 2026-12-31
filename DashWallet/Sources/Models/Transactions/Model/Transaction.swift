@@ -628,6 +628,9 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     var fiatAmount: String {
+        if let fixedFiatAmount {
+            return fixedFiatAmount
+        }
         if isAwaitingAccounting { return String(localized: "Not available", comment: "") }
         // The shielded / DashPay-payment amount is read live (see
         // `dashAmount`), so compute its fiat live too; other rows keep the
@@ -731,6 +734,9 @@ class Transaction: TransactionDataItem, Identifiable {
     /// is mined. A row written anew — the wallet restored, the transaction dropped and
     /// seen again — carries the time of that instead.
     let firstStored: Date?
+    /// Fiat text fixed at construction, read before any lookup: only the
+    /// onboarding demo's synthetic rows carry one.
+    private let fixedFiatAmount: String?
 
     var shortDateString: String {
         _shortDateString
@@ -846,6 +852,7 @@ class Transaction: TransactionDataItem, Identifiable {
             ? Date()
             : Date(timeIntervalSince1970: TimeInterval(ts))
         self.firstStored = p.createdAt
+        self.fixedFiatAmount = nil
     }
 
     /// Synthetic wrapper for a transaction that has no persisted row: the
@@ -859,10 +866,14 @@ class Transaction: TransactionDataItem, Identifiable {
     ///     2=internal, 3=coinjoin).
     ///   - contextRaw: 0=mempool, 1=instantSend, 2=inBlock, 3=chainLocked.
     ///   - sendingWalletId: the wallet a just-broadcast send went out from.
+    ///   - fixedFiatAmount: the fiat text to show instead of looking one
+    ///     up — for the onboarding demo, which has no rates or metadata.
     init(syntheticTxid txid: Data, directionRaw: UInt32, netAmount: Int64,
          fee: UInt64?, contextRaw: UInt32, date: Date,
-         externalSentAddresses: [String] = [], sendingWalletId: Data? = nil) {
+         externalSentAddresses: [String] = [], sendingWalletId: Data? = nil,
+         fixedFiatAmount: String? = nil) {
         self.sendingWalletId = sendingWalletId
+        self.fixedFiatAmount = fixedFiatAmount
         self.snapshot = SDKSnapshot(
             syntheticTxid: txid,
             direction: directionRaw,

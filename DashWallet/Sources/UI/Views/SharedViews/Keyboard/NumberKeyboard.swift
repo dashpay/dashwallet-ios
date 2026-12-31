@@ -91,11 +91,6 @@ class NumberKeyboard: UIView {
         functionButton.value = .custom(title)
     }
 
-    @objc
-    public func configureFunctionButtonAsHidden() {
-        functionButton.isHidden = true
-    }
-
     override func layoutSubviews() {
         super.layoutSubviews()
 

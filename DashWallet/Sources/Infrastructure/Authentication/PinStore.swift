@@ -80,7 +80,15 @@ enum KeychainStore {
         }
     }
 
-    static func data(service: String = dashService, account: String) -> Data? {
+    /// What reading one item found: its bytes, no such item, or a read that
+    /// failed (a locked keychain, a damaged record).
+    enum ReadResult {
+        case found(Data)
+        case missing
+        case failed
+    }
+
+    static func read(service: String = dashService, account: String) -> ReadResult {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -90,7 +98,14 @@ enum KeychainStore {
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        if status == errSecItemNotFound { return .missing }
+        guard status == errSecSuccess, let data = result as? Data else { return .failed }
+        return .found(data)
+    }
+
+    /// The item's bytes; a missing item and a failed read both give nil.
+    static func data(service: String = dashService, account: String) -> Data? {
+        guard case .found(let data) = read(service: service, account: account) else { return nil }
         return data
     }
 
@@ -307,6 +322,11 @@ enum PinStore {
 
     static func readData(account: Account) -> Data? {
         readData(service: service, account: account.rawValue)
+    }
+
+    /// Like `readData(account:)`, but tells a missing item from a failed read.
+    static func read(account: Account) -> KeychainStore.ReadResult {
+        KeychainStore.read(service: service, account: account.rawValue)
     }
 
     /// Shared raw read over any `org.dashfoundation.dash`-style item —

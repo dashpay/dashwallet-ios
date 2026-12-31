@@ -21,20 +21,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 @implementation UIView (DWAnimations)
 
-- (void)dw_shakeViewWithCompletion:(void (^)(void))completion {
-    NSParameterAssert(completion);
-    if (!completion) {
-        return;
-    }
-
-    [CATransaction begin];
-    [CATransaction setCompletionBlock:completion];
-
-    [self dw_shakeView];
-
-    [CATransaction commit];
-}
-
 - (void)dw_shakeView {
     CAKeyframeAnimation *shakeAnimation = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
     shakeAnimation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
