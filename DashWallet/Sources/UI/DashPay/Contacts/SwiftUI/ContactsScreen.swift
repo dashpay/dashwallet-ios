@@ -1067,6 +1067,14 @@ private struct EnableDashPayConfirmSheet: View {
 struct ContactRow: View {
     let item: ContactItem
     var showPendingBadge: Bool = false
+    /// Whether the name and username wrap and follow the text size, where they have to be read in full
+    /// (pay-any-username AC-01).
+    var wraps = false
+
+    @ScaledMetric(relativeTo: .body)
+    private var scaledTitleSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .caption)
+    private var scaledSecondarySize: CGFloat = 12
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1077,14 +1085,16 @@ struct ContactRow: View {
                 .padding(.leading, 17)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.displayTitle)
-                    .font(.system(size: 17, weight: .semibold))
+                    // a11y-ignore: A11Y007 size is @ScaledMetric where the row wraps
+                    .font(.system(size: wraps ? scaledTitleSize : 17, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
-                    .lineLimit(1)
+                    .lineLimit(wraps ? nil : 1)
                 if let secondary = secondaryLine {
                     Text(secondary)
-                        .font(.system(size: 12))
+                        // a11y-ignore: A11Y007 size is @ScaledMetric where the row wraps
+                        .font(.system(size: wraps ? scaledSecondarySize : 12))
                         .foregroundColor(.dash.tertiaryText)
-                        .lineLimit(1)
+                        .lineLimit(wraps ? nil : 1)
                 }
             }
             Spacer()
@@ -1096,7 +1106,9 @@ struct ContactRow: View {
                     .padding(.trailing, 12)
             }
         }
-        .frame(height: 70)
+        .padding(.vertical, wraps ? 8 : 0)
+        .frame(minHeight: 70)
+        .frame(height: wraps ? nil : 70)
     }
 
     /// Show the username as the second line when the first line is the

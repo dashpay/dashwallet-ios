@@ -55830,6 +55830,7 @@
     },
     "Add someone as a contact and you can pay them by username instead of an address." : {
       "comment" : "DashPay: contact picker empty state body",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -143029,6 +143030,9 @@
     "Core payments made directly to an address aren't shown here." : {
       "comment" : "DashPay › Contact profile: note under 'Activity'. A regular (Core, non-shielded) payment sent straight to an address instead of through this contact is not listed here; private (shielded) payments to the contact are listed."
     },
+    "Core payments unavailable — ask them to send you a new contact request." : {
+      "comment" : "DashPay: contact whose payment channel could not be built"
+    },
     "Core SPV cannot restart because the wallet runtime is not running" : {
       "comment" : "Core sync (SPV) error: blockchain sync cannot be restarted because the wallet itself is not running.",
       "localizations" : {
@@ -157573,6 +157577,9 @@
           }
         }
       }
+    },
+    "Couldn't search" : {
+      "comment" : "Payments › Send to username: the search of all usernames failed or took too long."
     },
     "Couldn't tell which request came first." : {
       "comment" : "Username voting › Quick voting result: reason a vote was not cast; the app could not tell which request for the username was made first.",
@@ -330590,6 +330597,7 @@
     },
     "No contacts yet" : {
       "comment" : "DashPay: contact picker empty state headline",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -337690,6 +337698,9 @@
         }
       }
     },
+    "No other users found" : {
+      "comment" : "Payments › Send to username: the search found nobody besides the matching contacts."
+    },
     "No payment information received" : {
       "comment" : "DashSpend › PiggyCards: error message when the gift card provider sent no payment details for the order.",
       "localizations" : {
@@ -342423,6 +342434,9 @@
           }
         }
       }
+    },
+    "No username found" : {
+      "comment" : "Payments › Send to username: neither a contact nor another user matches."
     },
     "No usernames are being contested right now. Contests open when two or more people request the same name." : {
       "comment" : "Username voting: message under 'No open contests'.",
@@ -368779,6 +368793,9 @@
         }
       }
     },
+    "Other users" : {
+      "comment" : "Payments › Send to username: heading above the users who are not contacts."
+    },
     "Outgoing transactions" : {
       "comment" : "Reclassify transactions info screen: title of the section about transactions the user sent.",
       "localizations" : {
@@ -381486,6 +381503,7 @@
     },
     "Payments unavailable — ask them to send you a new contact request." : {
       "comment" : "DashPay: contact whose payment channel could not be built",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -458564,7 +458582,7 @@
       }
     },
     "Search by username" : {
-      "comment" : "DashPay › Add contact and Voting › Usernames: placeholder of the search field; the user types a username to find it.",
+      "comment" : "DashPay › Add contact and Voting › Usernames: placeholder of the search field; the user types a username to find it.\nPayments › Send to username: placeholder of the search field, which finds contacts and every other username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -458827,7 +458845,7 @@
       }
     },
     "Search Contacts" : {
-      "comment" : "DashPay › Contacts: placeholder of the search field above the contact list.\nPayments › Send to username: placeholder of the search field above the contact list.",
+      "comment" : "DashPay › Contacts: placeholder of the search field above the contact list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -459090,7 +459108,7 @@
       }
     },
     "Search for a User" : {
-      "comment" : "DashPay › Contacts: button that opens the search for a DashPay user to add as a contact.\nPayments › Send to username: button that opens the search for a DashPay user to add as a contact.",
+      "comment" : "DashPay › Contacts: button that opens the search for a DashPay user to add as a contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -460668,7 +460686,7 @@
       }
     },
     "Searching…" : {
-      "comment" : "Masternodes › Add masternode: label of the search button while the search runs, next to a spinner.",
+      "comment" : "Masternodes › Add masternode: label of the search button while the search runs, next to a spinner.\nPayments › Send to username: the search of all usernames is running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -621704,7 +621722,7 @@
       }
     },
     "Try again" : {
-      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nSend › Address step: button, a verb: repeat the identity lookup that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.",
+      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nPayments › Send to username: button that repeats the failed search.\nSend › Address step: button, a verb: repeat the identity lookup that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -624079,6 +624097,9 @@
         }
       }
     },
+    "Type a username to find who to pay" : {
+      "comment" : "Payments › Send to username: hint under the search field when there is no contact to list."
+    },
     "Type at least 2 characters to search usernames" : {
       "comment" : "DashPay › Add contact and Username marketplace: hint under the search field while fewer than 2 characters are typed.",
       "localizations" : {
@@ -624341,6 +624362,12 @@
           }
         }
       }
+    },
+    "Type at least 3 characters to search everyone" : {
+      "comment" : "Payments › Send to username: note under the contacts while one or two characters are typed."
+    },
+    "Type more to narrow the list" : {
+      "comment" : "Payments › Send to username: note under the found users, there are more than the list shows."
     },
     "Type this wallet's recovery phrase to confirm." : {
       "comment" : "Wallets › Remove Wallet: instruction above the field where the user types this wallet's recovery phrase.",

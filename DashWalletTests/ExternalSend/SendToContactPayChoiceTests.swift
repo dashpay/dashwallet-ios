@@ -19,42 +19,12 @@
 import XCTest
 
 #if DASHPAY
-/// Send to username: an established contact of the active identity opens the pay choice; every other row
-/// does today's Core payment; Shielded opens Send with the contact as the destination.
+/// Send to username: what follows the pay choice; Shielded opens Send with the contact as the destination.
 @MainActor
 final class SendToContactPayChoiceTests: XCTestCase {
-    @MainActor
-    private final class Contacts: EstablishedContactChecking {
-        var established: [ContactItem] = []
-
-        func contact(contactIdentityId: Data) -> ContactItem? {
-            established.first { $0.contactIdentityId == contactIdentityId }
-        }
-    }
-
-    private let contacts = Contacts()
-
     private func contact(_ relationship: ContactRelationship, username: String? = "alice") -> ContactItem {
         ContactItem.fixture(idByte: 0xC1, relationship: relationship, username: username,
                             createdAt: Date(timeIntervalSince1970: 1))
-    }
-
-    func testAnEstablishedContactOpensThePayChoice() {
-        let alice = contact(.established)
-        contacts.established = [alice]
-        XCTAssertEqual(SendToContactEntry.route(for: alice, hasActiveIdentity: true, contacts: contacts), .payChoice)
-    }
-
-    func testEveryOtherRowDoesTodaysCorePayment() {
-        let established = contact(.established)
-        contacts.established = []
-        for row in [contact(.outgoing), contact(.incoming), established] {
-            XCTAssertEqual(SendToContactEntry.route(for: row, hasActiveIdentity: true, contacts: contacts),
-                           .corePayment, "\(row.relationship)")
-        }
-        contacts.established = [established]
-        XCTAssertEqual(SendToContactEntry.route(for: established, hasActiveIdentity: false, contacts: contacts),
-                       .corePayment, "no active identity: no pay choice (AC-09)")
     }
 
     // MARK: - After Send ends (pay-contact-from-profile AC-05, AC-07)

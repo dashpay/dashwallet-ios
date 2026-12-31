@@ -450,6 +450,54 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         XCTAssertEqual(reader.calls, 1)
     }
 
+    /// AC-01, US-05: from the search row through the pay choice to the Core step, a re-read of the contact list
+    /// keeps the name found.
+    func testAFoundUsernameIsKeptFromTheSearchRowToTheCoreStep() async throws {
+        reader.answer = .payable(review)
+        let lookup = StubLookup()
+        lookup.found = [UsernameSearch.Found(identityId: Data(repeating: 0xC1, count: 32), username: "bobby")]
+        let search = UsernameSearch(lookup: lookup, ownIdentityId: { nil }, normalize: { $0 }, sleep: { seconds in
+            if seconds == 30 { try? await Task.sleep(for: .seconds(3600)) }
+        })
+        let picker = SendToContactPickerViewModel(
+            contacts: Just([contact()]).eraseToAnyPublisher(), search: search, normalize: { $0 },
+            payer: { .registered }, identityChanges: Empty().eraseToAnyPublisher())
+        picker.searchText = "bobby"
+        for _ in 0 ..< 500 where picker.others == .searching { await Task.yield() }
+        let row = try XCTUnwrap(picker.visibleContacts.first)
+
+        let vm = ContactPayChoiceViewModel(picked: row, reader: reader, profiles: profiles, contacts: listed,
+                                           payer: .registered, notificationCenter: notifications)
+        var core: PickedContact?
+        var shieldedName: String?
+        await vm.open()
+        listed.held = [contact()]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(reader.usernames, ["bobby"])
+        XCTAssertEqual(chosen(vm)?.username, "bobby")
+
+        // `chosen` spent the first sheet's one choice.
+        let forCore = ContactPayChoiceViewModel(picked: row, reader: reader, profiles: profiles, contacts: listed,
+                                                payer: .registered, notificationCenter: notifications)
+        forCore.onCore = { core = $0 }
+        forCore.chooseCore()
+        let second = ContactPayChoiceViewModel(picked: row, reader: reader, profiles: profiles, contacts: listed,
+                                               payer: .registered, notificationCenter: notifications)
+        second.onShielded = { _, picked in shieldedName = picked?.item.username }
+        await second.open()
+        second.chooseShielded()
+        XCTAssertEqual(shieldedName, "bobby")
+        let listedNow = contact()
+        let send = SendViewModel(contactLookup: { _ in listedNow })
+        send.setContactRecipient(try XCTUnwrap(core))
+        XCTAssertEqual(send.contactRecipient?.username, "bobby", "the immediate re-read")
+        NotificationCenter.default.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        XCTAssertEqual(send.contactRecipient?.username, "bobby")
+    }
+
     /// A contact picked by the list's own name follows the list.
     func testAPickByTheListsNameFollowsTheList() {
         var picked = PickedContact(contact(username: "alice"))
