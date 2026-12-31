@@ -107,7 +107,94 @@ enum DWIdentityKeyUpgrader {
         return missing
     }
 
-    private static func fetchIdentityRow(
+    // MARK: - Keys the wallet needs to sign with
+
+    /// A key every identity of this wallet should have, as registration
+    /// creates it.
+    enum WalletKey: CaseIterable, Equatable {
+        /// Signs token transitions and documents of the CRITICAL level.
+        case criticalAuthentication
+        /// Signs credit transfers and withdrawals.
+        case transfer
+        case encryption
+        case decryption
+
+        var purpose: KeyPurpose {
+            switch self {
+            case .criticalAuthentication: return .authentication
+            case .transfer: return .transfer
+            case .encryption: return .encryption
+            case .decryption: return .decryption
+            }
+        }
+
+        var securityLevel: SecurityLevel {
+            switch self {
+            case .criticalAuthentication, .transfer: return .critical
+            case .encryption, .decryption: return .medium
+            }
+        }
+    }
+
+    /// A key of the identity, as far as `missingKeys` looks at it.
+    struct HeldKey: Equatable {
+        let purpose: KeyPurpose
+        let securityLevel: SecurityLevel
+        let keyType: KeyType
+        var isEnabled = true
+        /// Bound to a contract, or with a budget or an expiry.
+        var isLimited = false
+        /// The wallet can sign with it.
+        var isHeld = true
+    }
+
+    enum MissingKeys: Equatable {
+        case none
+        /// The wallet cannot add keys: it holds no MASTER key of the identity.
+        case cannotAdd
+        case add([DWDashPayIdentityKeys.KeySpecification])
+    }
+
+    /// The keys to add to an identity with `keys`, at the ids after its last
+    /// one. The signing keys count only without limits and in this wallet; a
+    /// messaging key counts wherever it is, since contacts find it on Platform.
+    /// `lastId` counts every key, also one of a kind this version does not know.
+    nonisolated static func missingKeys(in keys: [HeldKey], lastId: UInt32) -> MissingKeys {
+        let missing = WalletKey.allCases.filter { wanted in
+            !keys.contains { key in
+                guard key.isEnabled, key.purpose == wanted.purpose else { return false }
+                switch wanted {
+                case .criticalAuthentication, .transfer:
+                    return key.securityLevel == .critical && !key.isLimited && key.isHeld
+                case .encryption, .decryption:
+                    return key.keyType == .ecdsaSecp256k1
+                }
+            }
+        }
+        guard !missing.isEmpty else { return .none }
+        let canAdd = keys.contains {
+            $0.isEnabled && $0.isHeld && $0.purpose == .authentication && $0.securityLevel == .master
+        }
+        guard canAdd else { return .cannotAdd }
+        return .add(missing.enumerated().map { index, key in
+            .init(keyId: lastId + 1 + UInt32(index), purpose: key.purpose, securityLevel: key.securityLevel)
+        })
+    }
+
+    /// Adds `keys` to the identity, signed with its MASTER key and paid from
+    /// its credits. Asks nothing: the keys are the wallet's own.
+    static func add(
+        _ keys: [DWDashPayIdentityKeys.KeySpecification], to identity: PersistentIdentity,
+        wallet: ManagedPlatformWallet, signer: KeychainSigner, network: Network
+    ) async throws {
+        let identityId = identity.identityId
+        let rows = try DWDashPayIdentityKeys.deriveAndPersist(
+            wallet: wallet, identityIdString: identity.identityIdString, identityIndex: identity.identityIndex,
+            specifications: keys, network: network)
+        try await wallet.updateIdentity(identityId: identityId, addPublicKeys: rows, signer: signer)
+    }
+
+    static func fetchIdentityRow(
         ownerId: Data,
         modelContainer: ModelContainer
     ) -> PersistentIdentity? {

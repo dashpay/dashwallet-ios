@@ -87,12 +87,19 @@ final class AddressViewModel: ObservableObject {
     private let network: WalletEnvironment.NetworkKind
     private let identityLookup: IdentityLooking
     private let pasteboard: ClipboardReading
+    /// Opens a DashConnect code that was put into the field, on its own sheet as one scanned here does; false for any
+    /// other text (`DashConnectInbox.takesPasted`: `previous` is what the field held, nil for the clipboard).
+    private let opensDashConnect: @MainActor (_ text: String, _ previous: String?) -> Bool
 
     init(network: WalletEnvironment.NetworkKind, identityLookup: IdentityLooking,
-         pasteboard: ClipboardReading = LiveClipboard()) {
+         pasteboard: ClipboardReading = LiveClipboard(),
+         opensDashConnect: @escaping @MainActor (_ text: String, _ previous: String?) -> Bool = {
+             DashConnectInbox.takesPasted($0, replacing: $1)
+         }) {
         self.network = network
         self.identityLookup = identityLookup
         self.pasteboard = pasteboard
+        self.opensDashConnect = opensDashConnect
     }
 
     var canContinue: Bool { state == .entered && !isHandedOn }
@@ -134,7 +141,7 @@ final class AddressViewModel: ObservableObject {
             objectWillChange.send()
             return
         }
-        replaceText(with: edited)
+        replaceText(with: opensDashConnect(edited, text) ? "" : edited)
     }
 
     /// Puts `newText` in the field as new contents: any link, check or clipboard row of the old ones is gone.
@@ -184,6 +191,10 @@ final class AddressViewModel: ObservableObject {
             // Content the clipboard holds but the read did not return is a paste the user declined: nothing is said
             // about what the clipboard holds.
             clipboard = pasteboard.hasContent ? .button : .nothing
+            return
+        }
+        guard !opensDashConnect(content, nil) else {
+            clipboard = .button
             return
         }
         let found = DestinationParser.findMatch(in: content, network: network)

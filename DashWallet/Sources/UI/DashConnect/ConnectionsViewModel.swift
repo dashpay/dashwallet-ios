@@ -204,6 +204,7 @@ final class ConnectionsViewModel: ObservableObject {
     private let usernameReadTimeout: Duration
     @Published var pendingRequest: ConnectionRequest? {
         didSet {
+            DashConnectInbox.shared.isConnecting = pendingRequest != nil
             // Terms belong to one request, by its ephemeral key: a sheet for
             // another request starts from its defaults; the same request
             // rebuilt keeps what the user chose, also across a rebuild that
@@ -436,6 +437,11 @@ final class ConnectionsViewModel: ObservableObject {
                 }
                 .store(in: &cancellables)
         }
+        // A request the user signed can turn off or limit the key of a connection.
+        notificationCenter.publisher(for: AppConnectIdentityChange.notification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in Task { await self?.refreshConnections() } }
+            .store(in: &cancellables)
         #if DASHPAY
         notificationCenter.publisher(for: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification)
             .receive(on: DispatchQueue.main)
@@ -758,8 +764,9 @@ final class ConnectionsViewModel: ObservableObject {
         let username = usernameState()
         needsUsername = username == .missing
         usernameUnknown = username == .unknown
-        if !needsUsername {
+        if !needsUsername, pendingNoUsernameAnswer {
             pendingNoUsernameAnswer = false
+            sayUnsaidRefusal()
         }
     }
 
@@ -789,6 +796,7 @@ final class ConnectionsViewModel: ObservableObject {
                 DWLogger.log("🔗 DASHCONNECT :: held request refused: it does not read (\(type(of: error)))")
                 _ = takeHeldRequest()
                 showRequestFailure(error)
+                sayUnsaidRefusal()
                 return
             }
             guard isStillHeld(generation) else { return }
@@ -848,6 +856,7 @@ final class ConnectionsViewModel: ObservableObject {
         usernameReadWait = nil
         guard held.walletScope.admits(walletScope()) else {
             DWLogger.log("🔗 DASHCONNECT :: held request dropped: the wallet or network changed")
+            sayUnsaidRefusal()
             return nil
         }
         return (held.content, held.byLink)
@@ -895,6 +904,11 @@ final class ConnectionsViewModel: ObservableObject {
             anotherRequestNote = Self.anotherRequestArrivedText
             return
         }
+        guard pendingReturn == nil else {
+            DWLogger.log("🔗 DASHCONNECT :: request not taken: the last one still asks about its return")
+            returnStepNote = Self.anotherRequestArrivedText
+            return
+        }
 
         // Without a username a request is not approved
         // (`answerWithoutUsername`), or waits while the names are unread.
@@ -920,6 +934,7 @@ final class ConnectionsViewModel: ObservableObject {
             // A disconnect runs from its connection's sheet, which the
             // page's alert cannot show over.
             answerWhereShown(refusal)
+            sayUnsaidRefusal()
             return
         }
 
@@ -933,6 +948,7 @@ final class ConnectionsViewModel: ObservableObject {
                 if generation == requestGeneration {
                     requestTask = nil
                     isResolvingRequest = false
+                    sayUnsaidRefusal()
                     runDeferredRefreshIfIdle()
                 }
             }
@@ -942,10 +958,6 @@ final class ConnectionsViewModel: ObservableObject {
                 // still resolving from publishing one.
                 let request = try await dataSource.parseQR(content)
                 guard generation == requestGeneration else { return }
-                // A request that reads ends the return step of the one
-                // before: its return is not opened. One that does not read
-                // leaves that choice on screen.
-                pendingReturn = nil
                 // Resolve first, publish second, and publish the pair
                 // together. Between these two lines a newer request may
                 // have arrived; if it has, this one is stale and must
@@ -972,6 +984,26 @@ final class ConnectionsViewModel: ObservableObject {
                 showRequestFailure(error)
             }
         }
+    }
+
+    /// Tells the user about a request that was refused while the one before it
+    /// was being read, now that this one shows or ended.
+    private func sayUnsaidRefusal() {
+        guard hasUnsaidRefusal, !isReadingRequest else { return }
+        hasUnsaidRefusal = false
+        if pendingRequest != nil {
+            anotherRequestNote = Self.anotherRequestArrivedText
+        } else {
+            let text = [message?.text, Self.anotherRequestArrivedText].compactMap { $0 }.joined(separator: "\n\n")
+            answerWhereShown(ConnectionsScreenMessage(kind: .error, text: text))
+        }
+    }
+
+    /// Whether a refusal was still to be told when the page closed. It is
+    /// forgotten here, for the caller to tell.
+    func leavesARefusalUnsaid() -> Bool {
+        defer { hasUnsaidRefusal = false }
+        return hasUnsaidRefusal
     }
 
     private func showRequestFailure(_ error: Error) {
@@ -1016,6 +1048,7 @@ final class ConnectionsViewModel: ObservableObject {
         } else {
             message = note
         }
+        sayUnsaidRefusal()
     }
 
     /// A login request that came while the wallet has no username: only
@@ -1037,6 +1070,7 @@ final class ConnectionsViewModel: ObservableObject {
         if pendingReturn != nil || usernameUnknown || hasConnectedOrHistory {
             answerWhereShown(ConnectionsScreenMessage(kind: .error, text: refusal))
         }
+        sayUnsaidRefusal()
     }
 
     /// An answer to a request goes where the user is looking: the page's
@@ -1050,6 +1084,32 @@ final class ConnectionsViewModel: ObservableObject {
         } else {
             message = note
         }
+    }
+
+    /// Whether a request is being read, or waits for the names.
+    private var isReadingRequest: Bool { isResolvingRequest || heldRequest != nil }
+
+    /// A request was refused while the one before it was being read, and the
+    /// user is not told yet: what says so comes up with that one.
+    private var hasUnsaidRefusal = false
+
+    /// Refuses a request while this page has one: on the sheet that is up, or
+    /// as soon as the one that is being read, or that waits for the page
+    /// (`whileOneWaits`), shows or ends. False when the page has none. A newer
+    /// sign-in replaces one that is being read instead (ADR-0089).
+    func refusesAnotherRequest(whileOneWaits isWaiting: Bool = false) -> Bool {
+        guard showsOwnSheet else {
+            guard isWaiting || isReadingRequest else { return false }
+            DWLogger.log("🔗 DASHCONNECT :: request not taken: another one is being read")
+            hasUnsaidRefusal = true
+            return true
+        }
+        if pendingRequest != nil {
+            anotherRequestNote = Self.anotherRequestArrivedText
+        } else {
+            answerWhereShown(ConnectionsScreenMessage(kind: .error, text: Self.anotherRequestArrivedText))
+        }
+        return true
     }
 
     static var anotherRequestArrivedText: String {

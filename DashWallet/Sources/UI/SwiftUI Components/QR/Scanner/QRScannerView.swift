@@ -21,7 +21,7 @@ struct QRScannerView: View {
     private let torchAvailable = AVCaptureDevice.default(for: .video)?.hasTorch ?? false
 
     init(mode: QRScannerMode,
-         readsDashConnect: Bool = false,
+         readsDashConnect: Bool = true,
          defersPaymentRequests: Bool = false,
          onResult: @escaping (QRScanResult) -> Void,
          onCancel: @escaping () -> Void) {

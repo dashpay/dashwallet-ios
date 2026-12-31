@@ -25,6 +25,7 @@ import Foundation
 /// the wallet to scan, so it opens the same `dashpay://connect` URI as a link
 /// instead. Both hand the same string to `ConnectionsViewModel`. A `dash-key:`
 /// or `dash-st:` URI goes there too, to be answered with why it is refused.
+/// A `dashpay://sign` URI goes to `AppSignViewModel` instead.
 ///
 /// ## What this carrier does not establish
 ///
@@ -63,7 +64,8 @@ final class DashConnectDeepLink: NSObject {
     static func uri(from string: String) -> String? {
         let candidate = string.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        guard DashConnectUri.isConnectUri(candidate) || DashConnectUri.isLegacyUri(candidate) else {
+        guard DashConnectUri.isConnectUri(candidate) || DashConnectUri.isSignUri(candidate)
+            || DashConnectUri.isLegacyUri(candidate) else {
             return nil
         }
 
@@ -76,9 +78,9 @@ final class DashConnectDeepLink: NSObject {
     }
 
     /// Whether `url` is a `dashpay://` link whose verb this wallet does not
-    /// know, such as `sign`. The caller says the link needs a newer wallet
-    /// rather than that it is not a Dash URL. Invitations and `connect` are
-    /// not unsupported.
+    /// know. The caller says the link needs a newer wallet rather than that it
+    /// is not a Dash URL. Invitations, `connect` and `sign` are not
+    /// unsupported.
     @objc(isUnsupportedDashpayVerbURL:)
     static func isUnsupportedDashpayVerb(_ url: URL) -> Bool {
         DashConnectUri.isUnsupportedDashpayVerb(url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines))

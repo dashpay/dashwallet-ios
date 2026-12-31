@@ -64,6 +64,8 @@ final class SendViewModel: ObservableObject {
     @Published var addressText: String = "" {
         didSet { destinationDidChange() }
     }
+    /// What the field held before the edit `destinationDidChange` looks at.
+    private var previousAddressText = ""
     @Published private(set) var destination: DestinationKind? = nil
     /// A confirmed send is waiting for the network (`SendInFlight`): from the broadcast to its
     /// outcome. The amount step's Continue shows progress and the step cannot be left meanwhile,
@@ -831,6 +833,12 @@ final class SendViewModel: ObservableObject {
         if sanitized != addressText {
             addressText = sanitized
             return // didSet re-enters with the sanitized text
+        }
+        let previous = previousAddressText
+        previousAddressText = addressText
+        if DashConnectInbox.takesPasted(addressText, replacing: previous) {
+            addressText = ""
+            return
         }
         let newDestination = Self.classify(addressText)
         guard newDestination != destination else { return }

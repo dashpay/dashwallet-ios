@@ -114,7 +114,7 @@ class Transaction: TransactionDataItem, Identifiable {
         /// persister writes the row asynchronously). Display-only; never
         /// persisted.
         init(syntheticTxid: Data, direction: UInt32, netAmount: Int64,
-             fee: UInt64?, context: UInt32, externalSentAddresses: [String]) {
+             fee: UInt64?, context: UInt32, externalSentAddresses: [String], outputAddresses: [String], typeKind: UInt8) {
             walletId = nil
             txid = syntheticTxid
             self.direction = direction
@@ -123,9 +123,8 @@ class Transaction: TransactionDataItem, Identifiable {
             self.context = context
             // Synthetics have no mined block yet (demo rows / just-broadcast sends).
             blockHeight = 0
-            // Synthetics are only ever demo rows or our own standard sends.
-            typeKind = TransactionTypeKind.standard.rawValue
-            outputAddresses = []
+            self.typeKind = typeKind
+            self.outputAddresses = outputAddresses
             inputAddresses = []
             inputCount = 0
             ownedInputAmount = 0
@@ -445,6 +444,20 @@ class Transaction: TransactionDataItem, Identifiable {
             && snapshot.outputAddresses.contains { ShieldedWithdrawalStore.shared.contains($0) }
     }
 
+    /// An asset unlock: the transaction in which Platform pays a withdrawal out
+    /// on Core. A row whose kind is not known is none.
+    var isAssetUnlock: Bool {
+        TransactionTypeKind(rawValue: snapshot.typeKind) == .assetUnlock
+    }
+
+    /// True when this incoming tx is the L1 payout of a withdrawal from the
+    /// wallet's identity that an app asked for (`AppSignArrivals`).
+    var isIdentityWithdrawalReceipt: Bool {
+        direction == .received && AppSignArrivals.isPayout(txHashData)
+    }
+
+    var outputAddresses: [String] { snapshot.outputAddresses }
+
     /// The balance-to-balance route of an internal transfer, driving the
     /// route-specific icon pair on the tx row (source icon + destination
     /// badge). `nil` for anything that isn't a transfer of own funds.
@@ -461,6 +474,8 @@ class Transaction: TransactionDataItem, Identifiable {
         case coreToPlatform
         /// Identity registration / top-up / invitation asset lock.
         case coreToIdentity
+        /// L1 payout of an identity withdrawal an app asked for (Identity → Core).
+        case identityToCore
         /// Self-send within the transparent wallet.
         case coreToCore
     }
@@ -468,6 +483,7 @@ class Transaction: TransactionDataItem, Identifiable {
     var internalTransferRoute: InternalTransferRoute? {
         if isShieldedTransfer { return shieldedRecipientAddress != nil ? nil : .coreToShielded }
         if isShieldedWithdrawalReceipt { return .shieldedToCore }
+        if isIdentityWithdrawalReceipt { return .identityToCore }
         // A lock paying someone else, settled or not (`isUnsettledExternalLock`), is never an own route.
         if isPlatformFundingTransfer { return assetLockRecipientAddress != nil ? nil : .coreToPlatform }
         if isIdentityFundingTransfer { return assetLockRecipientAddress != nil ? nil : .coreToIdentity }
@@ -752,6 +768,9 @@ class Transaction: TransactionDataItem, Identifiable {
                 return String(localized: "Invitation",
                     comment: "Transaction list and details: name of a transaction that funds a DashPay invitation (an invite for a new user). A noun.")
             default:
+                if AppSignCoreTopUps.shared.contains(txHashData, walletIdHex: WalletEnvironment.activeWalletIdHex as String? ?? "") {
+                    return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
+                }
                 return String(localized: "Identity top-up", comment: "Asset lock topping up a DashPay identity's credits")
             }
         }
@@ -853,11 +872,14 @@ class Transaction: TransactionDataItem, Identifiable {
     ///   - directionRaw: FFI direction encoding (0=incoming, 1=outgoing,
     ///     2=internal, 3=coinjoin).
     ///   - contextRaw: 0=mempool, 1=instantSend, 2=inBlock, 3=chainLocked.
+    ///   - outputAddresses: the wallet's own addresses it pays.
+    ///   - typeKind: a `TransactionTypeKind` raw value; 0xFF = not known.
     ///   - fixedFiatAmount: the fiat text to show instead of looking one
     ///     up — for the onboarding demo, which has no rates or metadata.
     init(syntheticTxid txid: Data, directionRaw: UInt32, netAmount: Int64,
          fee: UInt64?, contextRaw: UInt32, date: Date,
-         externalSentAddresses: [String] = [],
+         externalSentAddresses: [String] = [], outputAddresses: [String] = [],
+         typeKind: UInt8 = TransactionTypeKind.standard.rawValue,
          fixedFiatAmount: String? = nil) {
         self.fixedFiatAmount = fixedFiatAmount
         self.snapshot = SDKSnapshot(
@@ -866,7 +888,9 @@ class Transaction: TransactionDataItem, Identifiable {
             netAmount: netAmount,
             fee: fee,
             context: contextRaw,
-            externalSentAddresses: externalSentAddresses)
+            externalSentAddresses: externalSentAddresses,
+            outputAddresses: outputAddresses,
+            typeKind: typeKind)
         self.date = date
         self.firstStored = nil
     }

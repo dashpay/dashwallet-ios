@@ -58,37 +58,46 @@ enum DashConnectStores {
         legacyGrantsSuffix,
     ]
 
-    /// Removes every key of the wallet, on every network scope. The wallet is
-    /// the segment after the last dot of what follows the prefix: the wallet
-    /// id hex holds no dot, while a devnet name may.
-    static func removeAll(walletIdHex: String, in defaults: UserDefaults) {
+    /// Removes every key of the wallet, on every network scope, and the
+    /// refusals of this run of the app under such keys.
+    static func removeAll(walletIdHex: String, in defaults: UserDefaults, refusals: AppSignRefusals = .shared) {
         wipeLock.lock()
         defer { wipeLock.unlock() }
+        for key in defaults.dictionaryRepresentation().keys where isKey(key, ofWallet: walletIdHex) {
+            defaults.removeObject(forKey: key)
+        }
+        refusals.byKey = refusals.byKey.filter { !isKey($0.key, ofWallet: walletIdHex) }
+    }
+
+    /// The wallet is the segment after the last dot of what follows the
+    /// prefix: the wallet id hex holds no dot, while a devnet name may.
+    private static func isKey(_ key: String, ofWallet walletIdHex: String) -> Bool {
         let prefix = UserDefaultsDashConnectStore.keyPrefix
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
-            let scoped = key.dropFirst(prefix.count)
-            for suffix in scopedSuffixes {
-                let body = scoped.dropLast(suffix.count)
-                guard scoped.hasSuffix(suffix),
-                      let dot = body.lastIndex(of: "."),
-                      dot > body.startIndex,
-                      body[body.index(after: dot)...] == walletIdHex
-                else { continue }
-                defaults.removeObject(forKey: key)
-                break
-            }
+        guard key.hasPrefix(prefix) else { return false }
+        var scoped = key.dropFirst(prefix.count)
+        // The signed requests have one key each, which names the request
+        // after the wallet; what is before it is a key like the others.
+        if let suffix = [AppSignRecordStore.keySuffix, AppSignRecordStore.topUpKeySuffix].first(where: scoped.hasSuffix) {
+            let named = scoped.dropLast(suffix.count)
+            scoped = named[..<(named.lastIndex(of: ".") ?? named.startIndex)]
+        }
+        return scopedSuffixes.contains { suffix in
+            let body = scoped.dropLast(suffix.count)
+            guard scoped.hasSuffix(suffix), let dot = body.lastIndex(of: "."), dot > body.startIndex else { return false }
+            return body[body.index(after: dot)...] == walletIdHex
         }
     }
 
     /// Removes every DashConnect key, whatever wallet id or suffix it carries,
     /// orphans included: the full wipe leaves nothing of the feature behind.
-    static func removeAllWallets(in defaults: UserDefaults) {
+    static func removeAllWallets(in defaults: UserDefaults, refusals: AppSignRefusals = .shared) {
         wipeLock.lock()
         defer { wipeLock.unlock() }
         let prefix = UserDefaultsDashConnectStore.keyPrefix
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
             defaults.removeObject(forKey: key)
         }
+        refusals.byKey = [:]
     }
 }
 

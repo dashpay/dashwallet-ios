@@ -200,6 +200,7 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
         if isMovingFromParent || isBeingDismissed {
             deferredInitialRequest = nil
             viewModel.cancelPendingResolution()
+            if viewModel.leavesARefusalUnsaid() { DashConnectInbox.shared.noteMissedOne() }
         }
     }
 
@@ -207,6 +208,7 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     /// labels, so nothing the code carries reaches the log.
     nonisolated static func logLabel(of uri: String) -> String {
         if DashConnectUri.isConnectUri(uri) { return "dashpay://connect" }
+        if DashConnectUri.isSignUri(uri) { return "dashpay://sign" }
         if DashConnectUri.isLegacyUri(uri) { return "dash-key/dash-st" }
         return "other"
     }
@@ -262,6 +264,25 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
                 tabBar.view.layoutIfNeeded()
             }
         }
+    }
+
+    /// Refuses another request while this page has one: on its sheet, or on the
+    /// one that comes up once the request is read, for which the page comes
+    /// forward (`showsPage`). False when the page has none.
+    func refusesAnotherRequest(showsPage: () -> Void) -> Bool {
+        let isWaiting = deferredInitialRequest != nil || requestAfterCover != nil
+        guard viewModel.refusesAnotherRequest(whileOneWaits: isWaiting) else { return false }
+        // While another tab or a full-screen flow has the window, a sheet of
+        // this page is not up either, whatever the view model holds.
+        let isOnScreen = viewIfLoaded?.window != nil
+        if !isOnScreen || !viewModel.showsOwnSheet, !closingCover {
+            showsPage()
+            // Not an alert of the page's own, which the user has not read yet.
+            if viewModel.message == nil, let cover = tabBarController?.presentedViewController, !cover.isBeingDismissed {
+                tabBarController?.dismiss(animated: false)
+            }
+        }
+        return true
     }
 
     /// Handles a request: a link, or with `scanned` a code another screen's

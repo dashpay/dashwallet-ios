@@ -79,7 +79,6 @@ NS_ASSUME_NONNULL_BEGIN
              self.presentedViewController);
 
     DWQRScannerController *controller = [DWQRScannerController paymentScanner];
-    controller.readsDashConnectCodes = self.readsDashConnectCodes;
     controller.defersPaymentRequests = [self defersPaymentRequests];
     __weak typeof(self) weakSelf = self;
     controller.onPaymentInput = ^(DWPaymentInput *paymentInput) {
@@ -89,10 +88,6 @@ NS_ASSUME_NONNULL_BEGIN
         [weakSelf dismissViewControllerAnimated:YES completion:nil];
     };
     [self presentViewController:controller animated:YES completion:nil];
-}
-
-- (BOOL)readsDashConnectCodes {
-    return NO;
 }
 
 - (void)performPayToPasteboardAction {

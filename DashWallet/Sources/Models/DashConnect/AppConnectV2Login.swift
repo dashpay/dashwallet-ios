@@ -249,6 +249,8 @@ extension AppConnect {
     /// The `ac=` statuses of the profile's callback.
     enum CallbackStatus: String {
         case ok
+        /// `sign` only: sent, and the result is not known yet.
+        case pending
         case declined
         case stale
         case unsupported
@@ -889,7 +891,10 @@ extension AppConnect {
     /// `callback` with `ac=<status>` appended, keeping its query.
     static func callbackURL(_ callback: URL, status: CallbackStatus) -> URL? {
         guard var components = URLComponents(url: callback, resolvingAgainstBaseURL: false) else { return nil }
-        components.queryItems = (components.queryItems ?? []) + [URLQueryItem(name: "ac", value: status.rawValue)]
+        // Added to the query as it stands: `queryItems` would write the app's
+        // own part anew, and an escaped `+` in it would come back as a space.
+        components.percentEncodedQuery = [components.percentEncodedQuery, "ac=\(status.rawValue)"]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "&")
         return components.url
     }
 

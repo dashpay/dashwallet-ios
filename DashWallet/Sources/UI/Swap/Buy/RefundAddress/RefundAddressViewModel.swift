@@ -33,6 +33,8 @@ final class RefundAddressViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     @Published var addressText: String = ""
+    /// What the field held before the edit `onAddressChanged` looks at.
+    private var previousAddressText = ""
     @Published var hasClipboardCandidate: Bool = false
     @Published var clipboardContent: String?
     @Published private(set) var shouldShowAddressValidationError: Bool = false
@@ -119,12 +121,18 @@ final class RefundAddressViewModel: ObservableObject {
             hasRevealedClipboard = true
             refreshClipboardAddress()
         }
-        guard let content = currentClipboardContent() else { return }
+        guard let content = currentClipboardContent(), !DashConnectInbox.takesPasted(content, replacing: nil) else { return }
         addressText = Self.extractAddressFromURI(content)
         clearValidationError()
     }
 
     func onAddressChanged() {
+        let previous = previousAddressText
+        previousAddressText = addressText
+        if DashConnectInbox.takesPasted(addressText, replacing: previous) {
+            addressText = ""
+            return
+        }
         clearValidationError()
         orderError = nil
     }

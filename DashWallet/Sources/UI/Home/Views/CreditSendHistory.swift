@@ -33,8 +33,20 @@ struct CreditSendActivityItem: Identifiable, Equatable {
     /// funds, not a send.
     let isOwnDestination: Bool
     let date: Date
+    /// Who an identity destination is, when the wallet knows.
+    let recipient: Recipient?
+
+    struct Recipient: Equatable {
+        let name: String
+        let isContact: Bool
+    }
 
     init(record: CreditSendRecord) {
+        self.init(record: record, recipient: nil)
+    }
+
+    init(record: CreditSendRecord, recipient: Recipient?) {
+        self.recipient = recipient
         recordId = record.id
         send = record.send
         switch record.status {
@@ -50,15 +62,23 @@ struct CreditSendActivityItem: Identifiable, Equatable {
     var id: String { "credit-send-\(recordId)" }
 
     var title: String {
-        isOwnDestination
-            ? String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
-            : String(localized: "Sent", comment: "")
+        if isOwnDestination {
+            return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
+        }
+        if let recipient, recipient.isContact {
+            return String(
+                localized: "Sent to \(recipient.name)",
+                comment: "Home › transaction list and details: title of a DashPay payment the user sent to a contact. %@ = the contact's name.")
+        }
+        return String(localized: "Sent", comment: "")
     }
 
     /// Row pill: where the money went, shortened, for a send; none for an own transfer, whose icon pair names the
     /// route.
     var detailsText: String? {
-        isOwnDestination ? nil : ShieldedActivityItem.shortAddress(send.destination)
+        guard !isOwnDestination else { return nil }
+        if let recipient, !recipient.isContact { return recipient.name }
+        return ShieldedActivityItem.shortAddress(send.destination)
     }
 
     var trailingStatusText: String? {
@@ -103,7 +123,9 @@ struct CreditSendActivityItem: Identifiable, Equatable {
             return String(
                 localized: "Your Platform balance", comment: "Shielded activity: source/destination of an internal move")
         case .identity:
-            return String(localized: "Your identity", comment: "")
+            return String(
+                localized: "Your identity",
+                comment: "Home › details of a payment: the user's own identity on Dash Platform, as where the money came from or went to")
         }
     }
 
@@ -118,7 +140,9 @@ struct CreditSendActivityItem: Identifiable, Equatable {
             return String(
                 localized: "Your Platform balance", comment: "Shielded activity: source/destination of an internal move")
         case .identity:
-            return String(localized: "Your identity", comment: "")
+            return String(
+                localized: "Your identity",
+                comment: "Home › details of a payment: the user's own identity on Dash Platform, as where the money came from or went to")
         }
     }
 }

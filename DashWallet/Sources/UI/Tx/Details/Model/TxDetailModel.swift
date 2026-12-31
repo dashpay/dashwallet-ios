@@ -760,6 +760,16 @@ extension TxDetailModel {
                     comment: "Transaction details: row title before the balance the transfer went to, a preposition."), plainDetail: transparent),
             ]
         }
+        if transaction.isIdentityWithdrawalReceipt {
+            return [
+                DWTitleDetailCellModel(
+                    style: .default, title: String(localized: "From", comment: ""),
+                    plainDetail: String(
+                        localized: "Your identity",
+                        comment: "Home › details of a payment: the user's own identity on Dash Platform, as where the money came from or went to")),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: transparent),
+            ]
+        }
         if transaction.isPlatformFundingTransfer {
             var rows: [DWTitleDetailItem] = [
                 DWTitleDetailCellModel(style: .default, title: String(localized: "From",

@@ -43,6 +43,13 @@ final class DWIdentityAuthorizer {
     /// for itself, and it cannot be left set by a transfer that died.
     @TaskLocal static var isPreauthorized = false
 
+    private let prompt: (any SendAuthenticationPrompting)?
+
+    /// `prompt` is for tests; without it the app's own prompt asks.
+    init(prompt: (any SendAuthenticationPrompting)? = nil) {
+        self.prompt = prompt
+    }
+
     /// Runs `body` with this gate already satisfied. The caller must have
     /// awaited `authorize()` successfully first — this only suppresses the
     /// SECOND prompt, it never skips authentication.
@@ -61,9 +68,27 @@ final class DWIdentityAuthorizer {
             return
         }
 
-        let biometricEnabled = DWGlobalOptions.sharedInstance().biometricAuthEnabled
-        Self.logger.info("🪪 IDENTITY-AUTH :: authenticating via AuthenticationGate (biometric=\(biometricEnabled, privacy: .public))")
-        let outcome = await AuthenticationGate.authenticate(biometric: biometricEnabled)
+        try await authenticate(biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled, spendAmount: nil)
+    }
+
+    /// Asks as a payment of `duffs` does: biometrics only up to the biometric
+    /// spending limit, which it counts against.
+    @MainActor
+    func authorizeSpending(duffs: UInt64) async throws {
+        try await authenticate(biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled, spendAmount: duffs)
+    }
+
+    /// Asks for the PIN, whatever the settings allow biometrics for.
+    @MainActor
+    func authorizeWithPin() async throws {
+        try await authenticate(biometric: false, spendAmount: nil)
+    }
+
+    @MainActor
+    private func authenticate(biometric: Bool, spendAmount: UInt64?) async throws {
+        Self.logger.info("🪪 IDENTITY-AUTH :: authenticating via AuthenticationGate (biometric=\(biometric, privacy: .public))")
+        let outcome = await AuthenticationGate.authenticate(
+            biometric: biometric, spendAmount: spendAmount, prompt: prompt ?? AuthenticationService.shared)
 
         switch outcome {
         case .ok:

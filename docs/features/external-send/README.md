@@ -202,7 +202,9 @@ Code comments name the screens by these ids.
   tests: `DWAppRootViewController` has no test host. Its rules are in the code: a later link never replaces a held
   entry; a lock-screen scan replaces either kind; a held entry is routed at the unlock and an invitation's notice
   then waits for the next one; a held link is not opened when an invitation brings Home forward at that unlock. A
-  held scan has no
+  DashConnect code scanned on the lock screen, or a DashConnect link that is not the first, waits apart from it
+  (`DashConnectInbox`): of all requests that wait, only the first opens at the unlock, and none when a payment does;
+  the wallet then says that another request came. A held scan has no
   lifetime yet: it opens at the next unlock however late, and keeps a later link out
   ([#1634](https://github.com/dashpay/dashwallet-ios/issues/1634), with one owner of what the unlock shows).
 - The root marks the lock decision pending when the app resigns active, and only a decision made while the app is

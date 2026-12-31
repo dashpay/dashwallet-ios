@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import SwiftDashSDK
 import XCTest
 import UserNotifications
 @testable import dashpay
@@ -181,6 +182,43 @@ final class TransactionNotificationProducerTests: XCTestCase {
 
         XCTAssertTrue(client.addedRequests.isEmpty)
         XCTAssertTrue(watchBodies.isEmpty)
+    }
+
+    /// The same for a withdrawal from the wallet's identity that an app asked
+    /// for, but not for an ordinary payment that comes before it and could be
+    /// the payout by its amount.
+    func testIdentityWithdrawalPayoutDoesNotPost() async {
+        let withdrawal = CreditSendRecord(
+            id: 1, operationId: "withdrawal", walletId: Data(), scope: "testnet",
+            send: CreditSend(source: .identity, destinationKind: .core, destination: "yOwn", amountCredits: 200_000_000),
+            isOwnDestination: true, status: .sent, sentAt: Self.referenceNow.addingTimeInterval(-600), coreFeeDuffs: 100_000)
+        producer = TransactionNotificationProducer(
+            dispatcher: dispatcher,
+            store: store,
+            rowSource: { [weak self] _, _ in self?.rows ?? [] },
+            appState: appState,
+            watchBridge: { [weak self] body in self?.watchBodies.append(body) },
+            catchUpBoundary: { nil },
+            isShieldedWithdrawalPayout: { _ in false },
+            isIdentityWithdrawalPayout: { AppSignArrivals.paysOut($0.wrapped, anyOf: [withdrawal]) },
+            now: { Self.referenceNow })
+        func row(_ id: UInt8, _ kind: TransactionTypeKind) -> ObservedTransaction {
+            let (txid, date) = (Data(repeating: id, count: 32), Self.referenceNow.addingTimeInterval(-60))
+            return ObservedTransaction(
+                txid: txid, txidHexDisplay: String(repeating: String(format: "%02x", id), count: 32), outputs: [], timestamp: date,
+                blockHeight: 0, minedAt: nil, ownOutputAddresses: [], context: 1,
+                wrapped: Transaction(
+                    syntheticTxid: txid, directionRaw: 0, netAmount: 150_000, fee: nil, contextRaw: 1, date: date,
+                    outputAddresses: [withdrawal.send.destination], typeKind: kind.rawValue))
+        }
+        rows = [row(0x0a, .assetUnlock)]
+        await producer.scanAndNotify()
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertTrue(watchBodies.isEmpty)
+
+        rows = [row(0x0b, .standard)]
+        await producer.scanAndNotify()
+        XCTAssertEqual(client.addedRequests.count, 1)
     }
 
     func testZeroAmountReceivedRowDoesNotPost() async {

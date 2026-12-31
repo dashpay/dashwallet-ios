@@ -270,6 +270,9 @@ class MainTabbarController: UITabBarController {
         delegate = self
         tabBar.barTintColor = .dw_background()
         setupRatesErrorHandling()
+        #if DASHPAY
+        DWIdentityKeyMaintenance.shared.start()
+        #endif
     }
 }
 
@@ -631,14 +634,16 @@ extension MainTabbarController {
     }
 
     /// Opens the Connections screen for a `dashpay://connect` link, or for a
-    /// `dash-key:` or `dash-st:` one, which it refuses.
+    /// `dash-key:` or `dash-st:` one, which it refuses; and the sheet of a
+    /// `dashpay://sign` one.
     @objc
     public func openDashConnect(_ uri: String) {
         openDashConnect(uri, scanned: false)
     }
 
-    /// Opens the Connections screen for a DashConnect request: a link, or
-    /// with `scanned` a code the Home scanner read.
+    /// Opens a DashConnect request, a link or with `scanned` a code one of the
+    /// app's scanners read: a `dashpay://sign` one on its own sheet, any other
+    /// on the Connections screen.
     ///
     /// The More tab's index moves with the DashPay layout, so it comes from
     /// `moreTabIndex` rather than from the tab enum.
@@ -649,6 +654,19 @@ extension MainTabbarController {
             return
         }
 
+        guard !DashConnectUri.isSignUri(uri) else {
+            guard !refusesAnotherDashConnectRequest() else { return }
+            AppSignHostingController.route(
+                uri, carrier: scanned ? .scanned : .link, tabBar: self,
+                makeScreen: { AppSignHostingController(viewModel: AppSignViewModel(platform: SwiftDashSDKAppSignPlatform())) })
+            return
+        }
+        // The Connections page answers by itself while it has a request.
+        if let sign = AppSignHostingController.open(on: self) {
+            sign.refuseAnotherRequest()
+            return
+        }
+
         DashConnectHostingController.route(
             uri, scanned: scanned, tabBar: self, menuNav: menuNav, moreTabIndex: moreTabIndex,
             makeScreen: {
@@ -656,6 +674,17 @@ extension MainTabbarController {
                     navigationController: menuNav, uri: uri, scanned: scanned,
                     dashPayModel: homeModel?.dashPayModel)
             })
+    }
+
+    /// Refuses a request while another one has the screen, on that one's sheet
+    /// or as soon as it is read. False when none has it.
+    func refusesAnotherDashConnectRequest() -> Bool {
+        if let sign = AppSignHostingController.open(on: self) {
+            sign.refuseAnotherRequest()
+            return true
+        }
+        let connections = menuNavigationController?.navigationController?.topViewController as? DashConnectHostingController
+        return connections?.refusesAnotherRequest(showsPage: { showMore() }) ?? false
     }
 
     /// The onboarding carousel's Pay with Ease page: the Send amount step

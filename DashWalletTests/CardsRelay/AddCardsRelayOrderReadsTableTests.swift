@@ -100,7 +100,7 @@ final class AddCardsRelayOrderReadsTableTests: XCTestCase {
 
     func testTheAppRunsItAfterTheOrdersMigration() throws {
         let versions = DatabaseConnection.migrations().map(\.version)
-        XCTAssertEqual(versions.last, AddCardsRelayOrderReadsTable().version)
+        XCTAssertTrue(versions.contains(AddCardsRelayOrderReadsTable().version))
         XCTAssertEqual(Set(versions).count, versions.count)
         XCTAssertGreaterThan(AddCardsRelayOrderReadsTable().version, AddCardsRelayOrdersTable().version)
     }

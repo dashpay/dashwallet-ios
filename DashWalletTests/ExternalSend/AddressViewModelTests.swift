@@ -91,9 +91,15 @@ final class AddressViewModelTests: XCTestCase {
     private let pasteboard = FakePasteboard()
     private let lookup = FakeLookup()
     private var handed: [(Destination, IdentityRecipient?)] = []
+    private var openedCodes: [String] = []
 
     private func makeVM(network: Network? = nil) -> AddressViewModel {
-        let vm = AddressViewModel(network: network ?? self.network, identityLookup: lookup, pasteboard: pasteboard)
+        let vm = AddressViewModel(network: network ?? self.network, identityLookup: lookup, pasteboard: pasteboard,
+                                  opensDashConnect: { [unowned self] text, previous in
+                                      guard text.hasPrefix("dashpay://sign?") else { return false }
+                                      openedCodes.append("\(text) over \(previous ?? "nothing")")
+                                      return true
+                                  })
         vm.onResolved = { [unowned self] destination, recipient in handed.append((destination, recipient)) }
         return vm
     }
@@ -128,6 +134,27 @@ final class AddressViewModelTests: XCTestCase {
         vm.setText("")
         vm.clear()
         XCTAssertEqual(pasteboard.readCount, 0)
+    }
+
+    // MARK: - DashConnect codes
+
+    /// A code put into the field opens its own sheet and is no destination: the field stays empty.
+    func testAPastedDashConnectCodeOpensAndLeavesTheFieldEmpty() {
+        let vm = makeVM()
+        vm.setText("abc")
+        vm.setText("dashpay://sign?v=1\n")
+        XCTAssertEqual(openedCodes, ["dashpay://sign?v=1 over abc"])
+        XCTAssertEqual(vm.text, "")
+        XCTAssertEqual(vm.state, .initial)
+    }
+
+    func testShowClipboardOpensADashConnectCode() {
+        pasteboard.content = "dashpay://sign?v=1"
+        let vm = makeVM()
+        vm.setText("abc")
+        vm.showClipboard()
+        XCTAssertEqual(openedCodes, ["dashpay://sign?v=1 over nothing"])
+        XCTAssertEqual(vm.clipboard, .button)
     }
 
     // MARK: - clipboard

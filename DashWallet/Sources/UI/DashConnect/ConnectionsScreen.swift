@@ -202,6 +202,9 @@ struct ConnectionsScreen: View {
         } else if !viewModel.hasConnectionsOrHistory {
             title
             ConnectionsEmptyState(kind: .noApps(onScanQR: showScanner))
+            signingNote
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
         } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
@@ -211,6 +214,7 @@ struct ConnectionsScreen: View {
                         selection: $viewModel.selectedTab,
                         label: Self.tabName)
                     tabContent
+                    signingNote
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -249,6 +253,17 @@ struct ConnectionsScreen: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.top, 20)
+    }
+
+    /// `dashpay://sign` requests leave nothing on this page.
+    private var signingNote: some View {
+        Text(String(
+            localized: "Signing requests never give an app lasting access.",
+            comment: "DashConnect: a help line on the Connections page"))
+            .dashFont(.footnote)
+            .foregroundColor(Color.dash.tertiaryText)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
     }
 
     private static func emptyTabText(_ tab: ConnectionsTab) -> String {
@@ -372,9 +387,39 @@ struct ConnectionsScreen: View {
         // cover it.
         guard viewModel.mayScan() else { return }
         let scanner = QRScannerController.addressScanner(expectsDashAddress: false) { value in
-            viewModel.onQRScanned(value)
+            switch ScannedCode(value) {
+            case .signRequest(let code):
+                QRScanResultRouter.route(.dashConnect(code), from: vc)
+            case .needsNewerApp:
+                QRScanResultRouter.route(.needsNewerApp, from: vc)
+            case .other:
+                viewModel.onQRScanned(value)
+            }
         }
+        // This page tells the codes apart itself, above.
+        scanner.readsDashConnectCodes = false
         vc?.present(scanner, animated: true)
+    }
+
+    /// What this page does with a scanned code.
+    enum ScannedCode: Equatable {
+        /// Has a sheet of its own, over the tab bar.
+        case signRequest(String)
+        /// A `dashpay://` link this version does not know.
+        case needsNewerApp
+        /// A request to connect, or a code its view model says why it refuses.
+        case other
+
+        init(_ value: String) {
+            let code = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if DashConnectUri.isSignUri(code) {
+                self = .signRequest(code)
+            } else if DashConnectUri.isUnsupportedDashpayVerb(code) {
+                self = .needsNewerApp
+            } else {
+                self = .other
+            }
+        }
     }
 }
 
