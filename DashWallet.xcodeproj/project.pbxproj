@@ -91,6 +91,10 @@
 		E5E0D00B0000000000000002 /* ExternalSendExecutorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D00B0000000000000001 /* ExternalSendExecutorTests.swift */; };
 		E5E0D0030000000000000002 /* SendPairPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0030000000000000001 /* SendPairPolicyTests.swift */; };
 		8FFC478EC9AEA3FD5992FDEC /* UsernameRecipientGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CD3C290CBCB3D3522DA7A /* UsernameRecipientGateTests.swift */; };
+		05FEE973C13A4B9341525831 /* UsernameSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACA39B854B17434767E1A7A0 /* UsernameSearchTests.swift */; };
+		8CDD0EEEDB8BD69BFBCEDDDE /* UsernamePaymentFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BEEB0EB19B5BE91F1F59D6F /* UsernamePaymentFlowTests.swift */; };
+		24B2E0B6C0DA02610A0C6614 /* UsernamePayPresenterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05C0BDD09A3CBCFD1A50A4E1 /* UsernamePayPresenterTests.swift */; };
+		1F740B64BE464DF2517F3F04 /* SendToContactSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DCD634D37601FFF69653AE2 /* SendToContactSearchTests.swift */; };
 		49D286FA54BAB0941CD4F034 /* PayerScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9902B8FE53875CBA056DE89 /* PayerScopeTests.swift */; };
 		E5E0D0110000000000000002 /* AddressViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0110000000000000001 /* AddressViewModelTests.swift */; };
 		E5E0D0B70000000000000002 /* SendMaxPlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0B70000000000000001 /* SendMaxPlannerTests.swift */; };
@@ -213,12 +217,16 @@
 		E78E49CC8ED4CC88E6122A1A /* SendToContactViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FA65DCAE38B074599D7BC86 /* SendToContactViewController.swift */; };
 		E932B50D2C8449B6C2A8A6E0 /* SendToContactViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009CAE452A11A372A38C592D /* SendToContactViewModel.swift */; };
 		C4A7E5D10000000000000B02 /* ContactPayChoiceViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000B01 /* ContactPayChoiceViewModel.swift */; };
+		B2C1C193278A69B12B7ECB9D /* UsernamePayPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 272F6E2559082CE75DE04C5C /* UsernamePayPresenter.swift */; };
+		D80A42F98894D37625070D89 /* UsernameSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = A90C7C0C77488F68B737C490 /* UsernameSearch.swift */; };
 		C4A7E5D10000000000000E02 /* SendToContactEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000E01 /* SendToContactEntry.swift */; };
 		C4A7E5D10000000000000C02 /* ContactPayChoiceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000C01 /* ContactPayChoiceSheet.swift */; };
 		C029D3337FF6DAD231B33C4B /* SendToContactScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08E25A4A85971BBF2BED6C3F /* SendToContactScreen.swift */; };
 		1F2E9228002A59F638346E1F /* SendToContactViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FA65DCAE38B074599D7BC86 /* SendToContactViewController.swift */; };
 		7BB23AA04C134011F69256E7 /* SendToContactViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009CAE452A11A372A38C592D /* SendToContactViewModel.swift */; };
 		C4A7E5D10000000000000B03 /* ContactPayChoiceViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000B01 /* ContactPayChoiceViewModel.swift */; };
+		EC967A2A8916FEC64B992462 /* UsernamePayPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 272F6E2559082CE75DE04C5C /* UsernamePayPresenter.swift */; };
+		45721C8CABF03AA70AAC5046 /* UsernameSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = A90C7C0C77488F68B737C490 /* UsernameSearch.swift */; };
 		C4A7E5D10000000000000E03 /* SendToContactEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000E01 /* SendToContactEntry.swift */; };
 		C4A7E5D10000000000000C03 /* ContactPayChoiceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000C01 /* ContactPayChoiceSheet.swift */; };
 		279C16F9AF0575C540E312E5 /* SwapConvertCardRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D99130732DE8F2E95F635F6B /* SwapConvertCardRow.swift */; };
@@ -2429,6 +2437,10 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		E5E0D00B0000000000000001 /* ExternalSendExecutorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalSendExecutorTests.swift; sourceTree = "<group>"; };
 		E5E0D0030000000000000001 /* SendPairPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendPairPolicyTests.swift; sourceTree = "<group>"; };
 		A11CD3C290CBCB3D3522DA7A /* UsernameRecipientGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernameRecipientGateTests.swift; sourceTree = "<group>"; };
+		ACA39B854B17434767E1A7A0 /* UsernameSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernameSearchTests.swift; sourceTree = "<group>"; };
+		3BEEB0EB19B5BE91F1F59D6F /* UsernamePaymentFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernamePaymentFlowTests.swift; sourceTree = "<group>"; };
+		05C0BDD09A3CBCFD1A50A4E1 /* UsernamePayPresenterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernamePayPresenterTests.swift; sourceTree = "<group>"; };
+		2DCD634D37601FFF69653AE2 /* SendToContactSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendToContactSearchTests.swift; sourceTree = "<group>"; };
 		F9902B8FE53875CBA056DE89 /* PayerScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PayerScopeTests.swift; sourceTree = "<group>"; };
 		E5E0D0110000000000000001 /* AddressViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressViewModelTests.swift; sourceTree = "<group>"; };
 		E5E0D0B70000000000000001 /* SendMaxPlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendMaxPlannerTests.swift; sourceTree = "<group>"; };
@@ -3204,6 +3216,8 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		3FA65DCAE38B074599D7BC86 /* SendToContactViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SendToContactViewController.swift; sourceTree = "<group>"; };
 		009CAE452A11A372A38C592D /* SendToContactViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SendToContactViewModel.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000B01 /* ContactPayChoiceViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContactPayChoiceViewModel.swift; sourceTree = "<group>"; };
+		272F6E2559082CE75DE04C5C /* UsernamePayPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernamePayPresenter.swift; sourceTree = "<group>"; };
+		A90C7C0C77488F68B737C490 /* UsernameSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernameSearch.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000E01 /* SendToContactEntry.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SendToContactEntry.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000C01 /* ContactPayChoiceSheet.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContactPayChoiceSheet.swift; sourceTree = "<group>"; };
 		5EAD111130A0000000A1B201 /* MayaAmountFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MayaAmountFormatter.swift; sourceTree = "<group>"; };
@@ -4469,6 +4483,10 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				E5E0D0010000000000000001 /* SendMenuTests.swift */,
 				E5E0D0030000000000000001 /* SendPairPolicyTests.swift */,
 				A11CD3C290CBCB3D3522DA7A /* UsernameRecipientGateTests.swift */,
+				ACA39B854B17434767E1A7A0 /* UsernameSearchTests.swift */,
+				3BEEB0EB19B5BE91F1F59D6F /* UsernamePaymentFlowTests.swift */,
+				05C0BDD09A3CBCFD1A50A4E1 /* UsernamePayPresenterTests.swift */,
+				2DCD634D37601FFF69653AE2 /* SendToContactSearchTests.swift */,
 				F9902B8FE53875CBA056DE89 /* PayerScopeTests.swift */,
 				E5E0D0040000000000000001 /* AmountRulesTests.swift */,
 				E5E0D0090000000000000001 /* ExternalSendFeeEstimatorTests.swift */,
@@ -5572,6 +5590,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				3FA65DCAE38B074599D7BC86 /* SendToContactViewController.swift */,
 				009CAE452A11A372A38C592D /* SendToContactViewModel.swift */,
 				C4A7E5D10000000000000B01 /* ContactPayChoiceViewModel.swift */,
+				272F6E2559082CE75DE04C5C /* UsernamePayPresenter.swift */,
+				A90C7C0C77488F68B737C490 /* UsernameSearch.swift */,
 				C4A7E5D10000000000000E01 /* SendToContactEntry.swift */,
 				C4A7E5D10000000000000C01 /* ContactPayChoiceSheet.swift */,
 			);
@@ -10873,6 +10893,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				1F2E9228002A59F638346E1F /* SendToContactViewController.swift in Sources */,
 				7BB23AA04C134011F69256E7 /* SendToContactViewModel.swift in Sources */,
 				C4A7E5D10000000000000B03 /* ContactPayChoiceViewModel.swift in Sources */,
+				EC967A2A8916FEC64B992462 /* UsernamePayPresenter.swift in Sources */,
+				45721C8CABF03AA70AAC5046 /* UsernameSearch.swift in Sources */,
 				C4A7E5D10000000000000E03 /* SendToContactEntry.swift in Sources */,
 				C4A7E5D10000000000000C03 /* ContactPayChoiceSheet.swift in Sources */,
 				0EB4679BC135B464D90CDC8B /* TransferTimingSheet.swift in Sources */,
@@ -11064,6 +11086,10 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				E5E0D0010000000000000002 /* SendMenuTests.swift in Sources */,
 				E5E0D0030000000000000002 /* SendPairPolicyTests.swift in Sources */,
 				8FFC478EC9AEA3FD5992FDEC /* UsernameRecipientGateTests.swift in Sources */,
+				05FEE973C13A4B9341525831 /* UsernameSearchTests.swift in Sources */,
+				8CDD0EEEDB8BD69BFBCEDDDE /* UsernamePaymentFlowTests.swift in Sources */,
+				24B2E0B6C0DA02610A0C6614 /* UsernamePayPresenterTests.swift in Sources */,
+				1F740B64BE464DF2517F3F04 /* SendToContactSearchTests.swift in Sources */,
 				49D286FA54BAB0941CD4F034 /* PayerScopeTests.swift in Sources */,
 				E5E0D0070000000000000002 /* IdentityLookupServiceTests.swift in Sources */,
 				E5E0D0110000000000000002 /* AddressViewModelTests.swift in Sources */,
@@ -12169,6 +12195,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				E78E49CC8ED4CC88E6122A1A /* SendToContactViewController.swift in Sources */,
 				E932B50D2C8449B6C2A8A6E0 /* SendToContactViewModel.swift in Sources */,
 				C4A7E5D10000000000000B02 /* ContactPayChoiceViewModel.swift in Sources */,
+				B2C1C193278A69B12B7ECB9D /* UsernamePayPresenter.swift in Sources */,
+				D80A42F98894D37625070D89 /* UsernameSearch.swift in Sources */,
 				C4A7E5D10000000000000E02 /* SendToContactEntry.swift in Sources */,
 				C4A7E5D10000000000000C02 /* ContactPayChoiceSheet.swift in Sources */,
 				6D5D6EFD5F40D11B2FB6E8A1 /* PaymentsLandingScreen.swift in Sources */,

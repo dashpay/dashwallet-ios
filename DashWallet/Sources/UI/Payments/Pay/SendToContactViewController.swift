@@ -2,9 +2,10 @@
 //  SendToContactViewController.swift
 //  DashWallet
 //
-//  UIKit host for "Send to username" step one. Step two is the shared
+//  UIKit host for "Send to username" step one. For Core, step two is the shared
 //  `ExternalSendAmountScreen`, pushed by `pushExternalSendAmount` — the same
-//  amount step an address send ends on.
+//  amount step an address send ends on. For Shielded, `UsernamePayPresenter`
+//  presents the standard send flow, whose amount step is `SendAmountScreen`.
 //
 
 #if DASHPAY
@@ -13,7 +14,7 @@ import DashUIKit
 import SwiftUI
 import UIKit
 
-/// The established-contact picker.
+/// The "Send to username" picker.
 ///
 /// A `DWBasePayViewController` because that is where the send-success
 /// presentation and the Close handling behind it live: the amount step this
@@ -24,13 +25,14 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
     var isNavigationBarHidden: Bool { true }
 
     private let viewModel = SendToContactPickerViewModel()
-    private let establishedContacts = LiveEstablishedContacts()
+    private let presenter = UsernamePayPresenter(logName: "Send to username")
 
     private lazy var hostingController: UIHostingController<SendToContactPickerScreen> = {
         let screen = SendToContactPickerScreen(
             viewModel: viewModel,
             onBack: { [weak self] in self?.navigationController?.popViewController(animated: true) },
-            onSelect: { [weak self] contact in self?.select(contact) })
+            onSelect: { [weak self] contact in self?.select(contact) },
+            onSelectUser: { [weak self] user in self?.select(user) })
         return UIHostingController(rootView: screen)
     }()
 
@@ -63,59 +65,51 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
         // runs it, so rebuild the snapshot from SwiftData on the way in —
         // otherwise the picker shows whatever the last visit to that tab left.
         viewModel.refresh()
+        PayerScope.readUsernamesIfUnknown()
     }
 
-    /// An established contact of the active identity gets the pay choice (pay-contact-shielded AC-01); every other
-    /// row goes to today's Core payment.
-    private func select(_ contact: ContactItem) {
-        let hasActiveIdentity = DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId != nil
-        switch SendToContactEntry.route(
-            for: contact, hasActiveIdentity: hasActiveIdentity, contacts: establishedContacts) {
-        case .payChoice: presentPayChoice(for: contact)
-        case .corePayment: pushAmountStep(for: contact)
-        }
+    /// Every contact row opens the pay choice, which alone decides whether Core is offered.
+    private func select(_ contact: PickedContact) {
+        viewModel.logPick(isContact: true)
+        presentPayChoice(for: contact)
+    }
+
+    private func select(_ user: UsernameSearch.Found) {
+        viewModel.logPick(isContact: false)
+        presentPayChoice(for: user)
+    }
+
+    /// Someone who is not a contact gets the pay choice with Shielded only (pay-any-username AC-01, AC-03).
+    private func presentPayChoice(for user: UsernameSearch.Found) {
+        present(ContactPayChoiceViewModel(
+            identityId: user.identityId, username: user.username, reader: ContactRecipientReader(),
+            profiles: ContactProfileRefresher()))
     }
 
     /// SCR-02 as a sheet over the picker: Core continues to today's payment, Shielded opens Send for the contact.
-    private func presentPayChoice(for contact: ContactItem) {
-        let payChoice = ContactPayChoiceViewModel(
-            contact: contact, reader: ContactRecipientReader(), profiles: ContactProfileRefresher())
-        // Each way pays the contact as the sheet shows it, with the profile read fresh on opening (MO-1237 AC-3).
-        payChoice.onCore = { [weak self, unowned payChoice] _ in
-            guard let shown = payChoice.contact else { return }
-            self?.dismiss(animated: true) { self?.pushAmountStep(for: shown) }
-        }
-        payChoice.onShielded = { [weak self, unowned payChoice] _, _ in
-            guard let checked = payChoice.contact else { return }
-            self?.dismiss(animated: true) { self?.openShieldedPayment(to: checked) }
-        }
-        ContactPayChoiceSheetHost.present(payChoice, over: self, onClose: { [weak self] in
-            self?.dismiss(animated: true)
-        })
+    private func presentPayChoice(for contact: PickedContact) {
+        present(ContactPayChoiceViewModel(
+            picked: contact, reader: ContactRecipientReader(), profiles: ContactProfileRefresher()))
     }
 
-    /// #1358's Send flow, opened on Send with the contact as the destination.
-    private func openShieldedPayment(to contact: ContactItem) {
-        guard let destination = SendToContactEntry.shieldedDestination(for: contact) else { return }
-        let flow = ExternalSendFlow()
-        let host = ExternalSendHostController(flow: flow)
-        host.onEnd = { [weak self] finish in
-            switch SendToContactEntry.afterSend(finish, contact: contact) {
-            case .nothing:
-                break
-            case .corePayment(let presetDuffs):
-                // `onEnd` comes once the host is gone, so the Core payment is pushed on the list as the payer left it.
-                self?.pushAmountStep(for: contact, presetDuffs: presetDuffs)
-            }
-        }
-        present(host, animated: true)
-        Task { await flow.start(destination: destination) }
+    /// A payment from here ends over Home (the Send flow's `.root` origin), so the picker never closes under it.
+    private func present(_ choice: ContactPayChoiceViewModel) {
+        guard presenter.tapPay() else { return }
+        presenter.open(
+            choice, over: self, origin: .root,
+            openCore: { [weak self] shown, presetDuffs in
+                guard let self, let shown else { return }
+                // The picker tracks no Core payment: it is a step of this navigation.
+                presenter.coreDismissed()
+                pushAmountStep(for: shown, presetDuffs: presetDuffs)
+            },
+            mayClose: { false }, close: {})
     }
 
     /// Straight to the amount step: the contact IS the destination, and Core is
     /// the only balance that can fund it, so the address step and the From step
     /// have nothing left to ask. Back from there returns here.
-    private func pushAmountStep(for contact: ContactItem, presetDuffs: UInt64? = nil) {
+    private func pushAmountStep(for contact: PickedContact, presetDuffs: UInt64? = nil) {
         let sendViewModel = SendViewModel()
         sendViewModel.setContactRecipient(contact, presetDuffs: presetDuffs)
         pushExternalSendAmount(

@@ -66,7 +66,8 @@ final class SendViewModel: ObservableObject {
     /// Mutually exclusive with `addressText`: a contact payment has no address
     /// to type, so `trimmedAddress` stays empty for this send's whole life and
     /// the recipient is rendered from the contact instead.
-    @Published private(set) var contactRecipient: ContactItem?
+    var contactRecipient: ContactItem? { pickedContact?.item }
+    @Published private var pickedContact: PickedContact?
     /// The contact review's lifecycle; see `ContactPaymentReview`.
     @Published private var contactReview = ContactPaymentReview()
     /// True from the review's Send (`confirmContactReview`) until
@@ -798,7 +799,7 @@ final class SendViewModel: ObservableObject {
         model.destination = contactRecipient == nil ? destination : .core
         model.shieldedSpendCeilingCredits = shieldedSpendCeilingCredits
         // A contact's Core payment, as `setContactRecipient` opens it, without its contacts and wallet reads.
-        model.contactRecipient = contactRecipient
+        model.pickedContact = contactRecipient.map { PickedContact($0) }
         model.coreSendGate = FixedCoreSendGate(spendableDuffs: coreDuffs)
         return model
     }
@@ -948,8 +949,9 @@ final class SendViewModel: ObservableObject {
     /// opens in DASH with it, checked as the same amount typed would be. nil
     /// leaves the amount as the step opens today (after Max on Send, or an
     /// empty field there).
-    func setContactRecipient(_ contact: ContactItem, presetDuffs: UInt64? = nil) {
-        contactRecipient = contact
+    func setContactRecipient(_ picked: PickedContact, presetDuffs: UInt64? = nil) {
+        let contact = picked.item
+        pickedContact = picked
         // Every host of the amount step gets the newer snapshots, not just one:
         // `paymentChannelBroken` can change while the step is open. Only
         // `contactRecipient` is replaced — the destination and source stay as
@@ -976,6 +978,11 @@ final class SendViewModel: ObservableObject {
         }
     }
 
+    /// A contact picked by the list's own name.
+    func setContactRecipient(_ contact: ContactItem, presetDuffs: UInt64? = nil) {
+        setContactRecipient(PickedContact(contact), presetDuffs: presetDuffs)
+    }
+
     /// A carried DASH amount as the amount field shows a typed one: every duff, no grouping, and the locale's decimal
     /// separator, so it reads as Send showed it (pay-contact-from-profile AC-05). The field reads only "," and ".",
     /// so a locale with another separator gets the dot, which reads back to the same duffs.
@@ -995,7 +1002,9 @@ final class SendViewModel: ObservableObject {
         }
         if isContactRecipientGone { isContactRecipientGone = false }
         // Republished on every save and sync; only a change redraws.
-        if contactRecipient != latest { contactRecipient = latest }
+        var followed = pickedContact
+        followed?.follow(latest)
+        if pickedContact != followed { pickedContact = followed }
     }
 
     /// The contact if it is still established, or nil. `contactItem(for:)`
@@ -1035,7 +1044,7 @@ final class SendViewModel: ObservableObject {
     /// Shown both on the picker row and in place of the amount validation, so
     /// the two say the same thing.
     static let contactPaymentsUnavailableMessage = String(
-        localized: "Payments unavailable — ask them to send you a new contact request.",
+        localized: "Core payments unavailable — ask them to send you a new contact request.",
         comment: "DashPay: contact whose payment channel could not be built")
 
     static let contactGoneMessage = String(

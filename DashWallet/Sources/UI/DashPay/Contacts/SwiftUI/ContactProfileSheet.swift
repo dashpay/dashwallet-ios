@@ -823,7 +823,7 @@ struct ContactProfileSheet: View {
     /// profile closes only once the result's Toast has left it too.
     private func openSend(to shown: ContactItem, from presenter: UIViewController,
                           host sendHost: ContactProfilePayViewModel.SendHost) {
-        guard let destination = SendToContactEntry.shieldedDestination(for: shown) else {
+        guard let destination = ContactTarget(contact: shown).map(Destination.init(contact:)) else {
             payViewModel.sendEnded(nil, host: sendHost)
             if payViewModel.sendSettled(host: sendHost, contactListed: isContactListed) { closeProfile() }
             return

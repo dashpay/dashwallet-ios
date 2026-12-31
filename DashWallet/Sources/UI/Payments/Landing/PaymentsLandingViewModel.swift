@@ -189,13 +189,17 @@ final class PaymentsLandingViewModel: ObservableObject {
             isAdvancedMode: isAdvancedMode, identity: receiveIdentity, isQuickReceive: isQuickReceive)
     }
 
-    /// Whether the Send tab offers "Send to username".
-    ///
-    /// Both halves are required: the row opens the contact book, which needs an
-    /// identity to hold contacts, and a wallet that cannot name itself has
-    /// nothing to send *from* in that flow. False everywhere DashPay is not
-    /// built.
-    @Published private(set) var canSendToUsername = false
+    /// Whether the Send tab offers "Send to username": to every payer, with or without an identity or a username,
+    /// since a username can be paid privately by anyone (pay-any-username AC-06). False where DashPay is not built.
+    static var offersSendToUsername: Bool {
+        #if DASHPAY
+        true
+        #else
+        false
+        #endif
+    }
+
+    let canSendToUsername = PaymentsLandingViewModel.offersSendToUsername
 
     /// Whether the Send tab offers "Swap to other crypto".
     ///
@@ -325,7 +329,6 @@ final class PaymentsLandingViewModel: ObservableObject {
             .store(in: &cancellables)
 
         #if DASHPAY
-        refreshCanSendToUsername()
         refreshReceiveIdentity()
 
         // The identity can be adopted while this landing is already up — a
@@ -578,17 +581,7 @@ final class PaymentsLandingViewModel: ObservableObject {
 
     #if DASHPAY
     func registrationStatusDidChange() {
-        refreshCanSendToUsername()
         refreshReceiveIdentity()
-    }
-
-    /// Reads the network-scoped SDK truth, the same source
-    /// `JoinDashPayRegistrationPolicy` treats as authoritative. The legacy
-    /// `DWGlobalOptions` username mirror is global and cleared on every network
-    /// switch, so it would offer the row on a network with no identity.
-    private func refreshCanSendToUsername() {
-        let identity = DWCurrentUserIdentityInfo.shared
-        canSendToUsername = identity.hasIdentity && identity.username?.isEmpty == false
     }
 
     /// The snapshot is empty while the SDK host has not rebound to the selected
@@ -1155,7 +1148,6 @@ final class PaymentsLandingViewModel: ObservableObject {
         #if DASHPAY
         // The identity is network-scoped, so a network switch can invalidate
         // the Send tab's username row exactly as a registration change does.
-        refreshCanSendToUsername()
         refreshReceiveIdentity()
         #endif
         reconcileReceiptWatching()

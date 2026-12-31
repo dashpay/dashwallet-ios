@@ -2,14 +2,16 @@
 //  SendToContactScreen.swift
 //  DashWallet
 //
-//  "Send to username", step one: pick an established DashPay contact. Step
-//  two is the ordinary `ExternalSendAmountScreen` — the picker sets the
-//  contact on a `SendViewModel` and pushes it, so a contact is a destination
-//  of the standard send flow rather than a parallel screen of its own.
+//  "Send to username", step one: pick a DashPay contact, or anyone else the
+//  username search finds. A pick opens the pay choice; the amount step it
+//  leads to is the standard send flow's (`ExternalSendAmountScreen` for Core,
+//  `SendAmountScreen` for Shielded), so a username is a destination of that
+//  flow rather than a parallel screen.
 //
 
 #if DASHPAY
 
+import Combine
 import DashUIKit
 import SwiftUI
 
@@ -17,10 +19,10 @@ struct SendToContactPickerScreen: View {
     @ObservedObject var viewModel: SendToContactPickerViewModel
     /// Pop back to the payments landing.
     var onBack: () -> Void
-    /// A contact was chosen → push the amount step.
-    var onSelect: (ContactItem) -> Void
-
-    @State private var showingAddContact = false
+    /// A contact was chosen → open the pay choice.
+    var onSelect: (PickedContact) -> Void
+    /// Someone who is not a contact was picked from the search.
+    var onSelectUser: (UsernameSearch.Found) -> Void
 
     // The design's point sizes, scaled with Dynamic Type against the text
     // style each one stands in for. `@ScaledMetric` rather than `.font(.caption)`
@@ -28,25 +30,15 @@ struct SendToContactPickerScreen: View {
     // sizes, so they would not scale.
     @ScaledMetric(relativeTo: .caption) private var noteSize: CGFloat = 12
     @ScaledMetric(relativeTo: .subheadline) private var secondarySize: CGFloat = 14
-    @ScaledMetric(relativeTo: .callout) private var bodySize: CGFloat = 16
-    @ScaledMetric(relativeTo: .title3) private var headlineSize: CGFloat = 20
-    @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 72
 
     var body: some View {
         VStack(spacing: 0) {
             SendToContactHeader(onBack: onBack)
 
-            if viewModel.hasNoContacts {
-                emptyState
-            } else {
-                list
-            }
+            list
         }
         .background(Color.dash.primaryBackground)
         .navigationBarHidden(true)
-        .sheet(isPresented: $showingAddContact) {
-            AddContactScreen(initialQuery: "")
-        }
     }
 
     // MARK: - List
@@ -55,19 +47,26 @@ struct SendToContactPickerScreen: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ContactsSearchField(
-                    placeholder: String(localized: "Search Contacts", comment: "Payments › Send to username: placeholder of the search field above the contact list."),
+                    // swiftlint:disable:next line_length
+                    placeholder: String(localized: "Search by username", comment: "Payments › Send to username: placeholder of the search field, which finds contacts and every other username."),
                     text: $viewModel.searchText)
                     .padding(.horizontal, 15)
                     .padding(.top, 12)
                     .padding(.bottom, 8)
 
-                if viewModel.visibleContacts.isEmpty {
-                    noMatchesNote
+                if viewModel.hasNoContacts {
+                    if viewModel.others == .none { searchOnlyHint }
+                } else if viewModel.visibleContacts.isEmpty {
+                    // Once everyone is searched, the group below says what was found.
+                    if viewModel.others == .hint { noMatchesNote }
                 } else {
                     ForEach(viewModel.visibleContacts) { item in
                         contactRow(item)
                     }
                 }
+
+                OtherUsersSection(state: viewModel.others, onSelect: onSelectUser,
+                                  onRetry: viewModel.retrySearch)
 
                 Spacer(minLength: 24)
             }
@@ -75,14 +74,14 @@ struct SendToContactPickerScreen: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    /// A contact whose DIP-15 payment channel is permanently broken is listed
-    /// but not selectable: every send on it would fail, and the flag only
-    /// clears when the CONTACT sends a fresh request. Dropping the row instead
-    /// would read as the person having disappeared from the wallet.
-    private func contactRow(_ item: ContactItem) -> some View {
+    /// A contact whose DIP-15 payment channel is permanently broken keeps the notice, since Core cannot reach it;
+    /// its pay choice offers Shielded only (pay-any-username AC-10).
+    private func contactRow(_ picked: PickedContact) -> some View {
+        let item = picked.item
+        return
         ContactsCard {
             VStack(alignment: .leading, spacing: 0) {
-                ContactRow(item: item)
+                ContactRow(item: item, wraps: true)
                 if item.paymentChannelBroken {
                     // Same sentence the amount step shows if the flag arrives
                     // after a contact is already open.
@@ -97,17 +96,12 @@ struct SendToContactPickerScreen: View {
         }
         .padding(.horizontal, 15)
         .padding(.vertical, 3)
-        .opacity(item.paymentChannelBroken ? 0.6 : 1)
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard !item.paymentChannelBroken else { return }
-            onSelect(item)
-        }
+        .onTapGesture { onSelect(picked) }
         // A stack with a tap gesture is invisible to VoiceOver: it needs the
-        // button trait and one combined label. A broken payment channel loses
-        // the trait along with the tap it already refuses.
+        // button trait and one combined label.
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(item.paymentChannelBroken ? [] : .isButton)
+        .accessibilityAddTraits(.isButton)
     }
 
     private var noMatchesNote: some View {
@@ -121,50 +115,165 @@ struct SendToContactPickerScreen: View {
             .padding(.vertical, 28)
     }
 
-    // MARK: - Empty state
-
-    /// No established contacts at all. Paying a username needs a mutual
-    /// friendship, so the only useful action here is finding someone to ask.
-    private var emptyState: some View {
-        VStack(spacing: 10) {
-            Spacer()
-            Image(systemName: "person.crop.circle.badge.plus")
-                .font(.system(size: emptyStateIconSize, weight: .light)) // a11y-ignore: A11Y007 size is @ScaledMetric
-                .foregroundColor(.dash.blue)
-                .padding(.bottom, 12)
-            Text(String(localized: "No contacts yet", comment: "DashPay: contact picker empty state headline"))
-                .font(.system(size: headlineSize, weight: .bold)) // a11y-ignore: A11Y007 size is @ScaledMetric
-                .foregroundColor(.dash.primaryText)
-            Text(String(
-                localized: "Add someone as a contact and you can pay them by username instead of an address.",
-                comment: "DashPay: contact picker empty state body"))
-                .font(.system(size: bodySize)) // a11y-ignore: A11Y007 size is @ScaledMetric
-                .foregroundColor(.dash.secondaryText)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 32)
-            Button {
-                showingAddContact = true
-            } label: {
-                Label(
-                    String(localized: "Search for a User", comment: "Payments › Send to username: button that opens the search for a DashPay user to add as a contact."),
-                    systemImage: "magnifyingglass")
-                    .font(.system(size: secondarySize, weight: .semibold)) // a11y-ignore: A11Y007 size is @ScaledMetric
-                    .foregroundColor(Color.dash.whiteText)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 46)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.dash.blue))
-            }
-            .buttonStyle(.plain)
+    /// Nothing typed and no contact to list: a payer without a username, or one with no contacts yet.
+    private var searchOnlyHint: some View {
+        Text(String(localized: "Type a username to find who to pay",
+                    comment: "Payments › Send to username: hint under the search field when there is no contact to list."))
+            .font(.system(size: secondarySize)) // a11y-ignore: A11Y007 size is @ScaledMetric
+            .foregroundColor(.dash.secondaryText)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 32)
-            .padding(.top, 18)
-            Spacer()
-            Spacer()
-        }
+            .padding(.vertical, 28)
     }
 }
+
+// MARK: - Other users
+
+// Each localised string and its comment stay on one line, as in the rest of the screen.
+// swiftlint:disable line_length
+
+/// Everyone else the typed text finds, under the contacts, so a contact row never moves when they arrive (AC-02).
+private struct OtherUsersSection: View {
+    let state: SendToContactPickerViewModel.Others
+    let onSelect: (UsernameSearch.Found) -> Void
+    let onRetry: () -> Void
+
+    var body: some View {
+        switch state {
+        case .none:
+            EmptyView()
+        case .hint:
+            note(String(localized: "Type at least 3 characters to search everyone", comment: "Payments › Send to username: note under the contacts while one or two characters are typed."))
+        case .searching:
+            heading
+            HStack(spacing: 8) {
+                SwiftUI.ProgressView()
+                Text(String(localized: "Searching…", comment: "Payments › Send to username: the search of all usernames is running."))
+                    .dashFont(.subhead)
+                    .foregroundColor(Color.dash.secondaryText)
+            }
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+        case let .users(users, hasMore):
+            heading
+            ForEach(users, id: \.self) { user in row(user) }
+            if hasMore {
+                note(String(localized: "Type more to narrow the list", comment: "Payments › Send to username: note under the found users, there are more than the list shows."))
+            }
+        case .noOthers:
+            heading
+            note(String(localized: "No other users found", comment: "Payments › Send to username: the search found nobody besides the matching contacts."))
+        case .nobody:
+            heading
+            note(String(localized: "No username found", comment: "Payments › Send to username: neither a contact nor another user matches."))
+        case .failed:
+            heading
+            note(String(localized: "Couldn't search", comment: "Payments › Send to username: the search of all usernames failed or took too long."))
+            DashUIKit.DashButton(
+                text: String(localized: "Try again", comment: "Payments › Send to username: button that repeats the failed search."),
+                size: .small,
+                style: .tintedBlue,
+                action: onRetry)
+        }
+    }
+
+    private var heading: some View {
+        Text(String(localized: "Other users", comment: "Payments › Send to username: heading above the users who are not contacts."))
+            .dashFont(.footnoteMedium)
+            .foregroundColor(Color.dash.tertiaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 32)
+            .padding(.top, 14)
+            .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .dashFont(.subhead)
+            .foregroundColor(Color.dash.secondaryText)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 32)
+            .padding(.vertical, 12)
+    }
+
+    private func row(_ user: UsernameSearch.Found) -> some View {
+        ContactsCard {
+            HStack(spacing: 10) {
+                ContactAvatarView(title: user.username, avatarURL: nil, identitySeed: user.identityId)
+                    .padding(.leading, 17)
+                // In full: a long name wraps instead of being cut.
+                Text(user.username.withoutDashSuffix)
+                    .dashFont(.subheadMedium)
+                    .foregroundColor(Color.dash.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+            }
+            .frame(minHeight: 70)
+        }
+        .padding(.horizontal, 15)
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+        .onTapGesture { onSelect(user) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+#if DEBUG
+
+@MainActor
+private func previewOthers(_ state: SendToContactPickerViewModel.Others) -> some View {
+    ScrollView {
+        OtherUsersSection(state: state, onSelect: { _ in }, onRetry: {})
+    }
+    .background(Color.dash.primaryBackground)
+}
+
+private func previewContact(_ idByte: UInt8, _ username: String, brokenChannel: Bool = false) -> ContactItem {
+    ContactItem(
+        contactIdentityId: Data(repeating: idByte, count: 32), relationship: .established, username: username,
+        profileDisplayName: nil, alias: nil, note: nil, isHidden: false, paymentChannelBroken: brokenChannel,
+        avatarURL: nil, publicMessage: nil, createdAt: Date(timeIntervalSince1970: 0),
+        incomingCreatedAt: nil, outgoingCreatedAt: nil)
+}
+
+private let previewUsers = [
+    UsernameSearch.Found(identityId: Data(repeating: 1, count: 32), username: "alice.dash"),
+    UsernameSearch.Found(identityId: Data(repeating: 2, count: 32),
+                         username: "alexandria-montgomery-wellington-of-the-shores.dash")
+]
+
+#Preview("Search only, nothing typed") {
+    SendToContactPickerScreen(
+        viewModel: SendToContactPickerViewModel(contacts: Just([]).eraseToAnyPublisher()),
+        onBack: {}, onSelect: { _ in }, onSelectUser: { _ in })
+}
+#Preview("Contacts, one with a broken Core channel") {
+    SendToContactPickerScreen(
+        viewModel: SendToContactPickerViewModel(
+            contacts: Just([previewContact(1, "alice"), previewContact(2, "bob", brokenChannel: true)])
+                .eraseToAnyPublisher(),
+            payer: { .registered }),
+        onBack: {}, onSelect: { _ in }, onSelectUser: { _ in })
+}
+#Preview("Search only, results") { previewOthers(.users(previewUsers, hasMore: false)) }
+#Preview("Fewer than 3") { previewOthers(.hint) }
+#Preview("Searching") { previewOthers(.searching) }
+#Preview("Results") { previewOthers(.users(previewUsers, hasMore: false)) }
+#Preview("More than one page") { previewOthers(.users(previewUsers, hasMore: true)) }
+#Preview("No other users") { previewOthers(.noOthers) }
+#Preview("Nobody found") { previewOthers(.nobody) }
+#Preview("Search failed") { previewOthers(.failed) }
+#Preview("Results, largest text size") {
+    previewOthers(.users(previewUsers, hasMore: true)).environment(\.dynamicTypeSize, .accessibility5)
+}
+
+#endif
+
+// swiftlint:enable line_length
 
 // MARK: - Shared chrome
 
