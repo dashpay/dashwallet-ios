@@ -65,7 +65,7 @@ final class RecordingPool: ShieldedPoolSpending {
         return ShieldedSpendPlan(
             kind: kind, coreFeePerByte: coreFeePerByte, amount: credits, recipientAmount: credits, fee: fee,
             totalInput: credits + fee, totalDebited: credits + fee, noteCount: 1,
-            digest: Data(repeating: notes, count: 32))
+            digest: Data(repeating: notes, count: 32), nullifiers: [Data(repeating: notes, count: 32)])
     }
 
     func shieldedPlanSpend(

@@ -858,6 +858,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// The returned `[UpdatedBalance]` rows, which never name a post-quantum
     /// address, are applied to SwiftData alongside the Rust persister.
     ///
+    /// The transfer is one of the wallet's pending operations. While an
+    /// earlier spend from an address of the account has no known outcome, the
+    /// SDK refuses it with `PlatformWalletError.pendingOperationInProgress`
+    /// before anything is signed. It can also succeed without returning a
+    /// balance; the sync started at the end reads the new ones.
+    ///
     /// `maxFeeCredits` is the fee the confirmation showed
     /// (`preflightTransfer`'s `feeReserve`). The SDK selects the inputs
     /// again when the transfer runs; a selection that would keep more for
@@ -1089,6 +1095,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// `maxFeeCredits` is the transition fee the confirmation was shown for (`preflightWithdrawal`'s `estimatedFee`):
     /// a plan that would keep more throws `PlatformWalletError.addressFeeAboveLimit` before anything is signed.
     /// The L1 payout arrives asynchronously once the chain processes the withdrawal.
+    ///
+    /// The withdrawal is one of the wallet's pending operations, refused and returning balances as
+    /// `transfer(destination:amount:maxFeeCredits:)` does.
     func withdrawToCore(
         amountCredits: UInt64,
         address coreAddress: String,

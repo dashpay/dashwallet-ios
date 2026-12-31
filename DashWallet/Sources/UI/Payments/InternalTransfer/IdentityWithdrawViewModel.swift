@@ -119,12 +119,15 @@ final class IdentityWithdrawViewModel: ObservableObject {
                       comment: "Withdraw to Core: error under the amount when it is above the largest withdrawal Platform allows. %@ = that maximum, a number of Dash.")
     }
 
-    /// Platform's minimum fee for the transition a withdrawal to `target`
-    /// runs, mirroring `STATE_TRANSITION_MIN_FEES_VERSION1`. Consensus checks
-    /// the identity balance against amount + this minimum before executing.
+    /// The minimum fee the app counts for the transition a withdrawal to
+    /// `target` runs. Consensus checks the identity balance against amount +
+    /// the network's own minimum before executing.
     ///
-    /// - `.transparent`: IdentityCreditWithdrawal — `credit_withdrawal`,
-    ///   400,000,000 credits (0.004 DASH).
+    /// - `.transparent`: IdentityCreditWithdrawal — `credit_withdrawal` of
+    ///   `STATE_TRANSITION_MIN_FEES_VERSION1`, 400,000,000 credits
+    ///   (0.004 DASH). Protocol 16 checks 340,000,000
+    ///   (`STATE_TRANSITION_MIN_FEES_VERSION2`); the app keeps the higher
+    ///   figure on every protocol version.
     /// - `.platform`: IdentityCreditTransferToAddresses to one address —
     ///   `credit_transfer_to_addresses` (500,000) plus one
     ///   `address_funds_transfer_output_cost` (6,000,000).
@@ -493,7 +496,9 @@ enum IdentityCreditSpend {
         }
     }
 
-    /// Credits → another identity.
+    /// Credits → another identity. The transfer is one of the wallet's pending operations: while an earlier one of
+    /// `identityId`, whoever it paid, has no known outcome, the SDK refuses this one before it signs anything
+    /// (`PlatformWalletError.pendingOperationInProgress`).
     static func transfer(
         wallet: ManagedPlatformWallet, identityId: Data, toIdentityId: Data, amountCredits: UInt64,
         destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner
