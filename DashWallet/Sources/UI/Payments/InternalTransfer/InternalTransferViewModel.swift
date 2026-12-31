@@ -3073,18 +3073,27 @@ final class InternalTransferViewModel: ObservableObject {
         }
     }
 
+    /// The decimal separator of a converted amount: the region's, as the keypad types it and Confirm shows it. A region
+    /// with neither a comma nor a dot gets a dot, because the amount fields read only those two.
+    nonisolated static func typedDecimalSeparator(for locale: Locale = .current) -> String {
+        locale.decimalSeparator == "," ? "," : "."
+    }
+
     /// Formats a Decimal as a user-typed-style string: no grouping separator,
-    /// dot as the decimal mark, trailing zeros trimmed. Capped at
-    /// `fractionDigits` decimals. Internal — reused by the Send screen's
-    /// amount handling.
-    static func formatTyped(_ value: Decimal, fractionDigits: Int) -> String {
+    /// `decimalSeparator` as the decimal mark, trailing zeros trimmed. Capped at
+    /// `fractionDigits` decimals. Internal — reused by the other amount
+    /// screens' amount handling.
+    static func formatTyped(
+        _ value: Decimal,
+        fractionDigits: Int,
+        decimalSeparator: String = InternalTransferViewModel.typedDecimalSeparator()) -> String {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.numberStyle = .decimal
         formatter.usesGroupingSeparator = false
         formatter.minimumFractionDigits = 0
         formatter.maximumFractionDigits = fractionDigits
-        formatter.decimalSeparator = "."
+        formatter.decimalSeparator = decimalSeparator
         let rounded = NSDecimalNumber(decimal: value)
         return formatter.string(from: rounded) ?? "\(value)"
     }

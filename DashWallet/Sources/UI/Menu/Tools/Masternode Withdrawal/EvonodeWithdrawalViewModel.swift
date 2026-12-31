@@ -318,10 +318,10 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
         if dash > 0 {
             switch newUnit {
             case .dash:
-                amountText = Self.formatTyped(dash, fractionDigits: 8)
+                amountText = InternalTransferViewModel.formatTyped(dash, fractionDigits: 8)
             case .fiat:
                 let fiat = (try? CurrencyExchanger.shared.convertDash(amount: dash, to: App.fiatCurrency)) ?? 0
-                amountText = Self.formatTyped(fiat, fractionDigits: 2)
+                amountText = InternalTransferViewModel.formatTyped(fiat, fractionDigits: 2)
             }
         } else {
             amountText = "0"
@@ -340,21 +340,10 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
             amountText = duffs.formattedDashAmountWithoutCurrencySymbol
         case .fiat:
             let fiat = (try? CurrencyExchanger.shared.convertDash(amount: duffs.dashAmount, to: App.fiatCurrency)) ?? 0
-            amountText = Self.formatTyped(fiat, fractionDigits: 2)
+            amountText = InternalTransferViewModel.formatTyped(fiat, fractionDigits: 2)
         }
         // `amountText.didSet` cleared it — pin the exact figure afterwards.
         maxAmountCredits = credits
-    }
-
-    static func formatTyped(_ value: Decimal, fractionDigits: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.numberStyle = .decimal
-        formatter.usesGroupingSeparator = false
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = fractionDigits
-        formatter.decimalSeparator = "."
-        return formatter.string(from: NSDecimalNumber(decimal: value)) ?? "\(value)"
     }
 
     // MARK: Signing key label

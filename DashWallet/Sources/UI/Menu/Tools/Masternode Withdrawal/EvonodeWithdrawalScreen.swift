@@ -182,7 +182,7 @@ struct EvonodeWithdrawalScreen: View {
             return keypadBinding.wrappedValue
         case .fiat:
             guard viewModel.parsedDashAmount > 0 else { return "" }
-            return EvonodeWithdrawalViewModel.formatTyped(viewModel.parsedDashAmount, fractionDigits: 8)
+            return InternalTransferViewModel.formatTyped(viewModel.parsedDashAmount, fractionDigits: 8)
         }
     }
 
@@ -194,7 +194,7 @@ struct EvonodeWithdrawalScreen: View {
                       amount: viewModel.parsedDashAmount,
                       to: viewModel.fiatCurrencyCode)
             else { return "" }
-            return EvonodeWithdrawalViewModel.formatTyped(fiat, fractionDigits: 2)
+            return InternalTransferViewModel.formatTyped(fiat, fractionDigits: 2)
         case .fiat:
             return keypadBinding.wrappedValue
         }

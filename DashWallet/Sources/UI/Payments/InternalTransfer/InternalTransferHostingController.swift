@@ -17,9 +17,7 @@ final class InternalTransferHostingController: UIViewController {
     /// confirm instead of retyping the suggested deposit.
     convenience init(prefillDashAmount: Decimal) {
         self.init(nibName: nil, bundle: nil)
-        // `Decimal`'s description always uses a dot, which the view
-        // model's parser normalises for — locale-safe as a seed value.
-        viewModel.amountText = "\(prefillDashAmount)"
+        viewModel.amountText = InternalTransferViewModel.formatTyped(prefillDashAmount, fractionDigits: 8)
     }
 
     /// Opens the form with `destination` already selected as the To endpoint —

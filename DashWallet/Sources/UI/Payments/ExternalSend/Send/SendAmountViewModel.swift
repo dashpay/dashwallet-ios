@@ -986,8 +986,7 @@ final class SendAmountViewModel: ObservableObject {
 
     /// `value` as amount text: at most `digits` decimals, no grouping, `decimalSeparator`.
     private func typed(_ value: Decimal, digits: Int) -> String {
-        InternalTransferViewModel.formatTyped(value, fractionDigits: digits)
-            .replacingOccurrences(of: ".", with: decimalSeparator)
+        InternalTransferViewModel.formatTyped(value, fractionDigits: digits, decimalSeparator: decimalSeparator)
     }
 
     /// The amount `text` holds; 0 unless the whole text is digits with at most one `decimalSeparator`, so a numeric
