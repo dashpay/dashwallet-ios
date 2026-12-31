@@ -97,6 +97,16 @@ class CardsRelayOrderWatchTestCase: XCTestCase {
     var lines: [String] = []
     var isWalletWiped = false
 
+    /// Deletes the kept answers when the store has written one and before anything else can be asked of it, as a wipe
+    /// of the wallet can. The caller removes the returned observer.
+    func deleteReadsOnceKept() -> NSObjectProtocol {
+        let db = db!
+        let name = CardsRelayOrderStore.readsDidChange
+        return NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+            try? db.execute("DELETE FROM cardsrelay_order_reads")
+        }
+    }
+
     override func setUp() async throws {
         try await super.setUp()
         db = try CardsRelayTestDatabase.migrated()
@@ -116,10 +126,13 @@ class CardsRelayOrderWatchTestCase: XCTestCase {
     }
 
     func makeWatch(paidAgo: TimeInterval = 0) -> CardsRelayOrderWatch {
+        makeWatch(key: .transaction(payment), paidAt: time.now.addingTimeInterval(-paidAgo))
+    }
+
+    func makeWatch(key: GiftCardPurchaseKey, paidAt: Date?) -> CardsRelayOrderWatch {
         let time = time!
         return CardsRelayOrderWatch(
-            purchase: .init(payment: payment, walletId: wallet, network: .testnet,
-                            paidAt: time.now.addingTimeInterval(-paidAgo)),
+            purchase: .init(key: key, walletId: wallet, network: .testnet, paidAt: paidAt),
             orders: orders, store: store, refundWallet: refundWallet, wait: wait, callContext: context,
             isWalletWiped: { [weak self] in MainActor.assumeIsolated { self?.isWalletWiped ?? false } },
             now: { time.now },
@@ -130,5 +143,5 @@ class CardsRelayOrderWatchTestCase: XCTestCase {
             log: { [weak self] line in MainActor.assumeIsolated { self?.lines.append(line) } })
     }
 
-    func stored() async throws -> CardsRelayOrderRead? { try await store.read(payment: payment) }
+    func stored() async throws -> CardsRelayOrderRead? { try await store.read(purchase: .transaction(payment)) }
 }

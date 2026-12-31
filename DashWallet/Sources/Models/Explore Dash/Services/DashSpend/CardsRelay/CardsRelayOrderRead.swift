@@ -72,10 +72,10 @@ struct CardsRelayRefundLabel: Equatable {
     let basis: Basis
 }
 
-/// What CardsRelay answered about one payment.
+/// What CardsRelay answered about one purchase.
 struct CardsRelayOrderRead: Equatable {
-    /// The payment, wire order.
-    let txId: Data
+    /// The Core payment, wire order; `nil` for a shielded order.
+    let txId: Data?
     let orderId: String
     let walletId: Data
     let network: WalletEnvironment.NetworkKind
@@ -89,6 +89,10 @@ struct CardsRelayOrderRead: Equatable {
     let refundAmount: String?
     let refundSentAt: Date?
     let refundLabel: CardsRelayRefundLabel?
+}
+
+extension CardsRelayOrderRead {
+    var purchase: GiftCardPurchaseKey { txId.map(GiftCardPurchaseKey.transaction) ?? .shieldedOrder(orderId) }
 }
 
 extension CardsRelayOrderRead: CardsRelaySecretHolder {}

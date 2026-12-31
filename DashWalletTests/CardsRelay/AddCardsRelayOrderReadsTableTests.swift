@@ -18,7 +18,6 @@
 
 @testable import dashpay
 import SQLite
-import SQLiteMigrationManager
 import XCTest
 
 /// The Swift migration creates exactly the table and indexes of the reference schema below.
@@ -59,16 +58,11 @@ final class AddCardsRelayOrderReadsTableTests: XCTestCase {
 
     /// A database migrated as far as the version before this migration.
     private func previousVersion() throws -> Connection {
-        let db = try Connection(.inMemory)
-        let older = DatabaseConnection.migrations().filter { !($0 is AddCardsRelayOrderReadsTable) }
-        let manager = SQLiteMigrationManager(db: db, migrations: older, bundle: DatabaseConnection.migrationsBundle())
-        try manager.createMigrationsTable()
-        try manager.migrateDatabase()
-        return db
+        try CardsRelayTestDatabase.migrated(below: AddCardsRelayOrderReadsTable().version)
     }
 
     func testAFreshDatabaseHasTheReferenceSchema() throws {
-        let migrated = try CardsRelayTestDatabase.migrated()
+        let migrated = try CardsRelayTestDatabase.migrated(below: AddShieldedCardsRelayOrders().version)
         let reference = try Connection(.inMemory)
         try reference.execute(Self.referenceSchema)
 
@@ -100,7 +94,7 @@ final class AddCardsRelayOrderReadsTableTests: XCTestCase {
 
     func testTheAppRunsItAfterTheOrdersMigration() throws {
         let versions = DatabaseConnection.migrations().map(\.version)
-        XCTAssertEqual(versions.last, AddCardsRelayOrderReadsTable().version)
+        XCTAssertTrue(versions.contains(AddCardsRelayOrderReadsTable().version))
         XCTAssertEqual(Set(versions).count, versions.count)
         XCTAssertGreaterThan(AddCardsRelayOrderReadsTable().version, AddCardsRelayOrdersTable().version)
     }

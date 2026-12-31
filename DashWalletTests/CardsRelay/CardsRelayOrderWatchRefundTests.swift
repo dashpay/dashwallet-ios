@@ -114,7 +114,7 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
     func testAPaymentGivenForAnotherOrderIsNotFitted() async throws {
         let other = Data(repeating: 0x22, count: 32)
         let theirs = Data(repeating: 1, count: 32)
-        try await store.record(refunded(txId: CardsRelayTransactionId.text(of: theirs)), payment: other,
+        try await store.record(refunded(txId: CardsRelayTransactionId.text(of: theirs)), purchase: .transaction(other),
                                walletId: wallet, network: .testnet)
         walletHas([incoming(1)])
         _ = await check(refunded())
@@ -207,7 +207,8 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
     }
 
     func testAKeptRefundIdIsNamedWithoutAnAnswer() async throws {
-        try await store.record(refunded(txId: givenText), payment: payment, walletId: wallet, network: .testnet)
+        try await store.record(refunded(txId: givenText), purchase: .transaction(payment),
+                               walletId: wallet, network: .testnet)
         try db.run("UPDATE cardsrelay_order_reads SET refundLabelTxId = NULL, refundLabelBasis = NULL")
         orders.answers = [.failure(.noSession)]
         let watch = makeWatch()
@@ -252,7 +253,8 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
     }
 
     func testACheckStoppedWhileNamingAKeptIdSendsNoRequest() async throws {
-        try await store.record(refunded(txId: givenText), payment: payment, walletId: wallet, network: .testnet)
+        try await store.record(refunded(txId: givenText), purchase: .transaction(payment),
+                               walletId: wallet, network: .testnet)
         try db.run("UPDATE cardsrelay_order_reads SET refundLabelTxId = NULL, refundLabelBasis = NULL")
         let watch = makeWatch()
         var check: Task<CardsRelayOrderWatch.Next, Never>?
@@ -322,7 +324,8 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
     }
 
     func testACheckStoppedBeforeItsWriteStartsNone() async throws {
-        try await store.record(refunded(txId: givenText), payment: payment, walletId: wallet, network: .testnet)
+        try await store.record(refunded(txId: givenText), purchase: .transaction(payment),
+                               walletId: wallet, network: .testnet)
         // The app ended before the name was written (older answers, or a write that was lost).
         try db.run("UPDATE cardsrelay_order_reads SET refundLabelTxId = NULL, refundLabelBasis = NULL")
         let watch = makeWatch()
@@ -376,7 +379,7 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
     }
 
     func testAKeptIdThatCannotBeReadIsNotAskedAboutEither() async throws {
-        try await store.record(refunded(txId: "not-a-transaction"), payment: payment, walletId: wallet,
+        try await store.record(refunded(txId: "not-a-transaction"), purchase: .transaction(payment), walletId: wallet,
                                network: .testnet)
         orders.answers = [.failure(.noSession)]
 

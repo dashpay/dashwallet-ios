@@ -393,7 +393,7 @@ struct CardsRelayPartialRefund: Equatable {
 }
 
 /// How an order is asked to be paid. Not `PaymentNetwork`, which is the Dash network (mainnet, testnet).
-enum CardsRelayPaymentNetwork: Equatable {
+enum CardsRelayPaymentNetwork: String {
     case core, shielded
 }
 

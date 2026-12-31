@@ -114,6 +114,8 @@ struct ShieldedActivityItem: Identifiable {
     /// persisted. The row is replaced by the real Core transaction once it
     /// arrives, so the history never has a silent post-spend gap.
     let isAwaitingTransparentReceipt: Bool
+    /// Tells which saved payment this entry is.
+    let match: ShieldedPaymentMatch
 
     var id: String {
         Self.id(entryId: entryId, accountIndex: accountIndex)
@@ -141,6 +143,7 @@ struct ShieldedActivityItem: Identifiable {
         let awaitingReceipt = isAwaitingTransparentReceipt && (storedStatus == .pending || storedStatus == .confirmed)
         self.isAwaitingTransparentReceipt = awaitingReceipt
         let effectiveKind = kindOverride ?? Kind(rawValue: row.kindTag) ?? .shieldedSpend
+        match = ShieldedPaymentMatch(row)
         entryId = row.entryId
         accountIndex = row.accountIndex
         kind = effectiveKind

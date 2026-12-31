@@ -211,7 +211,9 @@ final class CardsRelayCardScreen: ObservableObject {
             var isSaid = false
             // Held only for one attempt, so that a store that stays unreadable does not keep the screen alive.
             while await self?.resolve() == false {
-                if !isSaid { log(CardsRelayLog.watchLine(.storeNotRead, orderId: nil, payment: payment)) }
+                if !isSaid {
+                    log(CardsRelayLog.watchLine(.storeNotRead, orderId: nil, purchase: .transaction(payment)))
+                }
                 isSaid = true
                 await sleep(Self.resolveRetry)
             }
@@ -227,7 +229,7 @@ final class CardsRelayCardScreen: ObservableObject {
     /// - Returns: `false` when the device has no app for it.
     func contactSupport(merchant: String, amount: Decimal) async -> Bool {
         let saved = try? await store.order(payment: payment)
-        let read = try? await store.read(payment: payment)
+        let read = try? await store.read(purchase: .transaction(payment))
         // Another account is told nothing of the order's state.
         let isOtherAccount = condition == .otherAccount
         let reason = isOtherAccount ? nil : read?.reason
@@ -285,7 +287,7 @@ final class CardsRelayCardScreen: ObservableObject {
         let read: CardsRelayOrderRead?
         do {
             saved = try await store.order(payment: payment)
-            read = try await store.read(payment: payment)
+            read = try await store.read(purchase: .transaction(payment))
         } catch {
             return false
         }
@@ -293,8 +295,8 @@ final class CardsRelayCardScreen: ObservableObject {
         if paidAt == nil { paidAt = await transactionDate(payment) }
         if let walletId = saved?.walletId ?? read?.walletId ?? openedUnder.walletId {
             purchase = CardsRelayOrderWatch.Purchase(
-                payment: payment, walletId: walletId, network: saved?.network ?? read?.network ?? openedUnder.network,
-                paidAt: paidAt ?? now())
+                key: .transaction(payment), walletId: walletId,
+                network: saved?.network ?? read?.network ?? openedUnder.network, paidAt: paidAt ?? now())
         }
         await reload()
         isResolved = true
@@ -330,7 +332,8 @@ final class CardsRelayCardScreen: ObservableObject {
 
     /// A waiting order starts to take longer without any answer changing.
     private func awaitSlowPoint(_ purchase: CardsRelayOrderWatch.Purchase) {
-        let left = CardsRelayOrderState.slowPoint - now().timeIntervalSince(purchase.paidAt)
+        guard let paidAt = purchase.paidAt else { return }
+        let left = CardsRelayOrderState.slowPoint - now().timeIntervalSince(paidAt)
         guard slowPoint == nil, left > 0 else {
             if left <= 0 { Task { await reload() } }
             return
@@ -361,7 +364,7 @@ final class CardsRelayCardScreen: ObservableObject {
             savedOrderId = try await store.order(payment: payment)?.id
         } catch {}
         do {
-            let read = try await store.read(payment: payment)
+            let read = try await store.read(purchase: .transaction(payment))
             await didReadStore()
             show(read, savedOrderId: savedOrderId)
         } catch {
@@ -377,8 +380,8 @@ final class CardsRelayCardScreen: ObservableObject {
         if next.cards.isEmpty {
             let order = CardsRelayOrderState(status: read?.status, reason: read?.reason)
             next.order = order
-            next.isTakingLonger = order == .waiting && purchase.map {
-                CardsRelayOrderState.isTakingLonger(paidAt: $0.paidAt, now: now())
+            next.isTakingLonger = order == .waiting && purchase?.paidAt.map {
+                CardsRelayOrderState.isTakingLonger(paidAt: $0, now: now())
             } == true
             if order == .refunded {
                 next.refundAmount = read?.refundAmount

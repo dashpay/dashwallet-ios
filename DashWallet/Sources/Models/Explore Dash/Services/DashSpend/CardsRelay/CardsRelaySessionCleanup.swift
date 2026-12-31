@@ -16,6 +16,7 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 
+import Combine
 import Foundation
 import UIKit
 
@@ -58,7 +59,8 @@ final class CardsRelaySessionCleanup {
     }
 }
 
-/// The launch entry point `AppDelegate.m` calls: sweeps the stored sessions and starts the reconciler of saved orders.
+/// The launch entry point `AppDelegate.m` calls: sweeps the stored sessions, starts the reconciler of saved orders, and
+/// brings the states of shielded payments up to date before CardsRelay is asked about those still possibly paid.
 /// The sweep runs on its own task, off the launch path, and only once
 /// the device's protected data can be read: launched while the device is locked (in the background, before the first
 /// unlock after a reboot included), UserDefaults may read as empty and the Keychain is locked, so it waits (ADR-0098).
@@ -72,7 +74,18 @@ final class DWCardsRelayLaunch: NSObject {
             }
             DashSpendRepositoryFactory.shared.cardsRelayOrderReconciler
                 .start(on: DashSpendRepositoryFactory.cardsRelayOrderTriggers)
+            follow(DashSpendRepositoryFactory.shared.cardsRelayShieldedPayments,
+                   on: CardsRelayShieldedPayments.changes(),
+                   thenAsk: DashSpendRepositoryFactory.shared.cardsRelayLaunchCheck)
         }
+    }
+
+    /// Keeps the states of shielded payments up to date from now on, and asks CardsRelay once they are.
+    @MainActor
+    static func follow(_ payments: CardsRelayShieldedPayments, on changes: AnyPublisher<Void, Never>,
+                       thenAsk check: CardsRelayLaunchCheck) {
+        payments.start(on: changes)
+        Task { @MainActor in await check.run { await payments.broughtUpToDate() } }
     }
 
     /// Runs `action` once: now when protected data is available, else at the first of

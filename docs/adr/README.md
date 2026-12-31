@@ -115,6 +115,11 @@ where they disagree, ADR-0001 wins.
 | [0120](0120-encode-itf-code-39-ean-13-and-upc-a-in-the-app.md) | Encode ITF, Code 39, EAN-13 and UPC-A in the app | payments | Proposed | |
 | [0133](0133-keep-the-asked-and-the-read-payment-network-as-two-types.md) | Keep the asked and the read payment network as two types | payments | Proposed | |
 | [0134](0134-give-a-payable-order-its-address-as-text-with-its-payment-network.md) | Give a payable order its address as text with its payment network | payments | Proposed | |
+| [0135](0135-tie-a-shielded-order-to-its-payment-by-the-notes-it-spends.md) | Tie a shielded order to its payment by the notes it spends | payments | Proposed | |
+| [0136](0136-keep-shielded-answers-in-the-same-table-under-the-order-id.md) | Keep shielded answers in the same table under the order id | storage | Proposed | |
+| [0137](0137-name-a-purchase-by-a-transaction-or-a-shielded-order.md) | Name a purchase by a transaction or a shielded order | payments | Proposed | |
+| [0138](0138-store-the-payment-state-and-write-it-in-one-place.md) | Store the payment state and write it in one place | payments | Proposed | |
+| [0139](0139-give-the-pay-part-three-separate-calls.md) | Give the pay part three separate calls | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

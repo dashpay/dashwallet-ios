@@ -83,8 +83,8 @@ final class CardsRelayOrderWatchTests: CardsRelayOrderWatchTestCase {
     }
 
     func testAStoredCardIsNotAskedAbout() async throws {
-        try await store.record(.fixture(status: .fulfilled, cards: [.fixture()]), payment: payment, walletId: wallet,
-                               network: .testnet)
+        try await store.record(.fixture(status: .fulfilled, cards: [.fixture()]), purchase: .transaction(payment),
+                               walletId: wallet, network: .testnet)
         let next = await makeWatch().checkOnce()
         XCTAssertEqual(next, .stop)
         XCTAssertEqual(orders.calls, [])
@@ -178,22 +178,25 @@ final class CardsRelayOrderWatchTests: CardsRelayOrderWatchTestCase {
     }
 
     func testARefundNamedByItsIdIsNotAskedAbout() async throws {
-        try await store.record(.fixture(status: .rejected, reason: .refunded), payment: payment, walletId: wallet,
-                               network: .testnet)
-        try await store.label(Data(repeating: 7, count: 32), asRefundOf: payment, basis: .txid)
+        try await store.record(.fixture(status: .rejected, reason: .refunded), purchase: .transaction(payment),
+                               walletId: wallet, network: .testnet)
+        try await store.label(Data(repeating: 7, count: 32), asRefundOf: .transaction(payment), basis: .txid)
         let next = await makeWatch().checkOnce()
         XCTAssertEqual(next, .stop)
         XCTAssertEqual(orders.calls, [])
     }
 
     func testAStoredRefundNamedByFitOrNotAtAllIsAskedUntilOneAnswer() async throws {
-        try await store.record(.fixture(status: .rejected, reason: .refunded), payment: payment, walletId: wallet,
-                               network: .testnet)
+        try await store.record(.fixture(status: .rejected, reason: .refunded), purchase: .transaction(payment),
+                               walletId: wallet, network: .testnet)
         orders.answers = [.failure(.connectionFailed), .success(.fixture(status: .paid))]
+        refundWallet.payments = .init(paidAmount: 1000, paidAt: time.now, incoming: [])
         let watch = makeWatch()
         watch.start()
         await watch.finished()
         XCTAssertEqual(orders.calls.count, 2)
+        let read = try await stored()
+        XCTAssertEqual(read?.reason, "REFUNDED", "a refund is final")
     }
 
     func testAFailureKeepsTheStoredStateAndThePace() async throws {
