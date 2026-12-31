@@ -1034,7 +1034,7 @@ struct GiftCardDetailsSheet: View {
     }
     
     var body: some View {
-        let showsTxDetailRoute = txDetailRoute != nil
+        let showsTxDetailRoute = shownTxDetailRoute != nil
         let dialog = DashUIKit.BottomSheet(
             showBackButton: $showBackButton,
             onBackButtonPressed: {
@@ -1044,7 +1044,7 @@ struct GiftCardDetailsSheet: View {
             isCloseButtonEnabled: !detailHoldsScreen,
             fillsHeight: showsTxDetailRoute
         ) {
-            if let txDetailRoute {
+            if let txDetailRoute = shownTxDetailRoute {
                 switch txDetailRoute.payment {
                 case .transaction(let tx):
                     TXDetailVCWrapper(
@@ -1055,8 +1055,10 @@ struct GiftCardDetailsSheet: View {
                         }
                     )
                     .whenHoldingScreen { detailHoldsScreen = $0 }
-                case .shielded(let item):
-                    ShieldedActivityDetailsView(item: item)
+                case .shielded:
+                    if let item = viewModel.uiState.shieldedPayment {
+                        ShieldedActivityDetailsView(item: item)
+                    }
                 }
             } else if let selectedCardIndex = shownCardIndex {
                 GiftCardDetailsView(
@@ -1073,8 +1075,8 @@ struct GiftCardDetailsSheet: View {
                         )
                         showBackButton = true
                     },
-                    onOpenShieldedPayment: { item in
-                        txDetailRoute = TxDetailRoute(payment: .shielded(item), selectedCardIndex: selectedCardIndex)
+                    onOpenShieldedPayment: {
+                        txDetailRoute = TxDetailRoute(payment: .shielded, selectedCardIndex: selectedCardIndex)
                         showBackButton = true
                     }
                 )
@@ -1150,6 +1152,10 @@ struct GiftCardDetailsSheet: View {
         .onChange(of: txDetailRoute?.id) { _ in
             showBackButton = shouldShowBackButton
         }
+        .onChange(of: viewModel.uiState.shieldedPayment == nil) { _ in
+            // Details left because their payment is gone do not come back by themselves.
+            if shownTxDetailRoute == nil { txDetailRoute = nil }
+        }
         .onChange(of: viewModel.uiState.cards.count) { cardsCount in
             if selectedCardIndex == nil, txDetailRoute == nil, cardsCount == 1 {
                 selectedCardIndex = 0
@@ -1185,8 +1191,16 @@ struct GiftCardDetailsSheet: View {
         selectedCardIndex ?? (viewModel.uiState.isOnItsWay || viewModel.uiState.cardsRelay != nil ? 0 : nil)
     }
 
+    /// The details of a shielded payment are open only while the card screen has that payment.
+    private var shownTxDetailRoute: TxDetailRoute? {
+        switch txDetailRoute?.payment {
+        case .shielded: return viewModel.uiState.shieldedPayment == nil ? nil : txDetailRoute
+        case .transaction, nil: return txDetailRoute
+        }
+    }
+
     private var shouldShowBackButton: Bool {
-        txDetailRoute != nil
+        shownTxDetailRoute != nil
     }
 
     private func handleBackNavigation() {
@@ -1213,7 +1227,8 @@ struct GiftCardDetailsSheet: View {
 private struct TxDetailRoute: Identifiable {
     enum Payment {
         case transaction(Transaction)
-        case shielded(ShieldedActivityItem)
+        /// The one the card screen has now: its status changes while the details are open.
+        case shielded
     }
 
     let id = UUID()

@@ -35,6 +35,8 @@ final class CardsRelayShieldedCardScreenTests: CardsRelayOrderWatchTestCase {
     /// Run when a reload has read everything and not shown it yet.
     private var afterReads: (() -> Void)?
     private var opened: [URL] = []
+    /// Whether the device opens a link.
+    private var opens: () -> Bool = { true }
 
     override func setUp() async throws {
         try await super.setUp()
@@ -46,6 +48,7 @@ final class CardsRelayShieldedCardScreenTests: CardsRelayOrderWatchTestCase {
         endSleep = nil
         afterReads = nil
         opened = []
+        opens = { true }
     }
 
     // MARK: - Helpers
@@ -84,7 +87,7 @@ final class CardsRelayShieldedCardScreenTests: CardsRelayOrderWatchTestCase {
             now: { time.now }, email: { "reader@example.com" },
             openURL: { [unowned self] url in
                 opened.append(url)
-                return true
+                return opens()
             },
             didReadStore: { [unowned self] in afterReads?() },
             sleep: { [unowned self] seconds in
@@ -187,6 +190,16 @@ final class CardsRelayShieldedCardScreenTests: CardsRelayOrderWatchTestCase {
         try await shows(screen, "card") { !$0.cards.isEmpty }
     }
 
+    func testAStateThatCannotBeWrittenIsLoggedAndStaysAsStored() async throws {
+        try await save(.possiblyPaid)
+        try db.execute("CREATE TRIGGER fail BEFORE UPDATE ON cardsrelay_orders BEGIN SELECT RAISE(ABORT, 'full'); END")
+        row = .init(state: .confirmed, item: item(.confirmed))
+        let screen = makeScreen()
+        try await shows(screen, "read", isRead)
+        XCTAssertEqual(screen.state.shielded?.payment, .possiblyPaid)
+        XCTAssertTrue(lines.contains(CardsRelayLog.shieldedLine(.storageFailed(order: "shielded-1", .row))), "\(lines)")
+    }
+
     func testAHistoryThatCannotBeReadChangesNothing() async throws {
         try await save(.notSent, result: .notSent)
         row = .init(state: .failed, item: item(.failed))
@@ -257,6 +270,8 @@ final class CardsRelayShieldedCardScreenTests: CardsRelayOrderWatchTestCase {
         try await store.deleteOrders(ofWallet: wallet)
         try await shows(screen, "nothing of the order") { $0.shielded == nil && $0.orderId == nil }
         XCTAssertEqual(screen.state.cards, [])
+        let body = try await draft(screen)
+        XCTAssertTrue(body.contains("Order id: unknown"))
         let read = try await store.read(purchase: key)
         XCTAssertNil(read)
     }
@@ -494,6 +509,83 @@ final class CardsRelayShieldedCardScreenTests: CardsRelayOrderWatchTestCase {
                                                "Payment method: shielded balance"])
     }
 
+    func testNothingThatNamesTheOrderLeavesUnderAnotherWalletOrNetwork() async throws {
+        let unknown = ["Merchant: unknown", "Amount: unknown", "Order id: unknown", "Payment method: shielded balance",
+                       "Order state: unknown", "Error code: none"]
+        for other in [CardsRelayCallContext(walletId: Data(repeating: 0xB2, count: 32), network: .testnet),
+                      .init(walletId: wallet, network: .mainnet), .init(walletId: nil, network: .testnet)] {
+            try await setUp()
+            try await save(.paid)
+            try await record(answer(.rejected, .cancelled))
+            let own = context.value
+            let screen = makeScreen()
+            try await shows(screen, "read", isRead)
+
+            func assertNothingLeaves(_ when: String, line: UInt = #line) async throws {
+                let body = try await draft(screen)
+                XCTAssertEqual(Array(body.prefix(6)), unknown, when, line: line)
+                XCTAssertTrue(body.contains("CardsRelay sign-in email: unknown"), when, line: line)
+                let drafts = opened.count
+                let unopened = await screen.openOrderHelp()
+                XCTAssertNil(unopened, when, line: line)
+                XCTAssertEqual(opened.count, drafts, when, line: line)
+            }
+            context.value = other
+            try await assertNothingLeaves("before the switch is read")
+            changes.send()
+            try await shows(screen, "nothing of the order") { $0.shielded == nil }
+            try await assertNothingLeaves("after it")
+
+            context.value = own
+            let body = try await draft(screen)
+            XCTAssertEqual(Array(body.prefix(3)), ["Merchant: Mock Number", "Amount: 25 USD", "Order id: shielded-1"],
+                           "before the way back is read")
+        }
+    }
+
+    func testAHelpPageThatFailsToOpenIsHandedOutOnlyUnderTheOrdersOwnWallet() async throws {
+        try await save(.paid)
+        let screen = makeScreen()
+        try await shows(screen, "read", isRead)
+        opens = { false }
+        let own = await screen.openOrderHelp()
+        XCTAssertNotNil(own)
+        opens = { [context] in
+            context?.value = .init(walletId: Data(repeating: 0xB2, count: 32), network: .testnet)
+            return false
+        }
+        let other = await screen.openOrderHelp()
+        XCTAssertNil(other, "switched while the page was opening")
+    }
+
+    func testTheDraftOfAShownOrderKeepsItsFieldsWhenTheStoreFails() async throws {
+        try await save(.paid)
+        let screen = makeScreen()
+        try await shows(screen, "read", isRead)
+        try db.run("ALTER TABLE cardsrelay_orders RENAME TO hidden_orders")
+        let body = try await draft(screen)
+        XCTAssertEqual(Array(body.prefix(3)), ["Merchant: Mock Number", "Amount: 25 USD", "Order id: shielded-1"])
+    }
+
+    func testAnOrderNeverReadIsNotNamedAfterASwitch() async throws {
+        try await save(.paid)
+        try db.run("ALTER TABLE cardsrelay_orders RENAME TO hidden_orders")
+        let screen = makeScreen()
+        try await shows(screen, "unreadable", \.isUnreadable)
+        context.value = .init(walletId: Data(repeating: 0xB2, count: 32), network: .testnet)
+        changes.send()
+        try await shows(screen, "no help page") { $0.orderHelpUrl == nil }
+        let body = try await draft(screen)
+        XCTAssertTrue(body.contains("Order id: unknown"))
+
+        context.value = .init(walletId: wallet, network: .testnet)
+        let early = try await draft(screen)
+        XCTAssertTrue(early.contains("Order id: shielded-1"), "before the way back is read")
+        changes.send()
+        try await shows(screen, "its own is back") { $0.orderHelpUrl != nil }
+        XCTAssertTrue(screen.state.isUnreadable)
+    }
+
     func testAnotherAccountsDraftHasNoOrderState() async throws {
         try await save(.possiblyPaid)
         try await record(answer(.rejected, .cancelled))
@@ -503,6 +595,7 @@ final class CardsRelayShieldedCardScreenTests: CardsRelayOrderWatchTestCase {
         try await shows(screen, "other account") { $0.notice == .otherAccount }
         let body = try await draft(screen)
         XCTAssertTrue(body.contains("Order state: unknown"))
+        XCTAssertTrue(body.contains("Order id: shielded-1"), "support finds the order by it")
         XCTAssertFalse(body.joined().contains("CANCELLED"))
     }
 }

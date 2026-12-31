@@ -172,6 +172,22 @@ final class CardsRelayShieldedHistoryTests: XCTestCase {
         XCTAssertEqual(world.reads, 1)
     }
 
+    func testEachSentRowIsComparedWithTheSavedOrdersOnce() async throws {
+        try await save("order-1", note: note(1))
+        await payments.refresh()
+        for entry in 1 ... 5 { insert(entry: entry, note: note(entry)) }
+        try container.mainContext.save()
+        var compared: [Set<Data>] = []
+        let items = SwiftDashSDKWalletSource.fetchShieldedActivity(
+            container: container, walletId: wallet, purchase: { [payments] row in
+                compared.append(row.nullifiers)
+                return payments?.purchase(paidBy: row)
+            })
+        XCTAssertEqual(items.compactMap(\.purchase?.orderId), ["order-1"])
+        XCTAssertEqual(compared.count, 5)
+        XCTAssertEqual(Set(compared).count, 5)
+    }
+
     func testOnlyAMerchantWithAnIconHasOneInItsRow() {
         func icon(_ address: String?) -> URL? {
             Item(row: PersistentShieldedActivity(

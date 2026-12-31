@@ -24,7 +24,7 @@ Nothing here is reachable by a wallet user yet: the part that pays such an order
   was compared with them.
 - **Refund:** the incoming payment is titled «Gift card refund · merchant» only when CardsRelay names its transaction. Otherwise
   it stays a plain incoming payment.
-- **Contact Support:** the email names the payment method in place of a transaction id.
+- **Contact Support:** the email names the payment method in place of a transaction id. While another wallet or network is active it names nothing of the order.
 - **Clean-up:** an order that was saved and never started is removed after 24 hours. A started one is kept until its wallet is
   wiped.
 - **Logs:** a line for a saved order, for each change of the payment state with its source, and for the checks. No address,

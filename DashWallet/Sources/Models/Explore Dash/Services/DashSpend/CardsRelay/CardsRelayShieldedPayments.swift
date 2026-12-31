@@ -113,22 +113,24 @@ final class CardsRelayShieldedPayments: Sendable {
     /// The item of each order's payment.
     private static func items(_ items: [ShieldedActivityItem], of payments: [Payment])
         -> [String: ShieldedActivityItem] {
-        payingRows(among: items, match: \.match) { $0.payment(in: payments)?.purchase }
+        payingRows(among: items, match: \.match) { $0.payment(in: payments)?.purchase }.mapValues(\.row)
     }
 
-    /// The row that paid each order, by order id. Of several that fit the earliest: an order is started once, so its
-    /// own is the first, and a later payment with the same notes is another one.
+    /// The row that paid each order, with that order, by its id. Of several that fit the earliest: an order is started
+    /// once, so its own is the first, and a later payment with the same notes is another one. `purchase` is asked once
+    /// for each row.
     static func payingRows<HistoryRow>(among rows: some Sequence<HistoryRow>,
                                        match: (HistoryRow) -> ShieldedPaymentMatch,
-                                       purchase: (ShieldedPaymentMatch) -> Purchase?) -> [String: HistoryRow] {
-        var found: [String: (row: HistoryRow, createdAtMs: UInt64)] = [:]
+                                       purchase: (ShieldedPaymentMatch) -> Purchase?)
+        -> [String: (row: HistoryRow, purchase: Purchase)] {
+        var found: [String: (row: HistoryRow, purchase: Purchase, createdAtMs: UInt64)] = [:]
         for row in rows {
             let match = match(row)
-            guard let id = purchase(match)?.orderId else { continue }
-            if let earlier = found[id], earlier.createdAtMs <= match.createdAtMs { continue }
-            found[id] = (row, match.createdAtMs)
+            guard let paid = purchase(match) else { continue }
+            if let earlier = found[paid.orderId], earlier.createdAtMs <= match.createdAtMs { continue }
+            found[paid.orderId] = (row, paid, match.createdAtMs)
         }
-        return found.mapValues(\.row)
+        return found.mapValues { ($0.row, $0.purchase) }
     }
 
     private static func row(_ item: ShieldedActivityItem?) -> Row {

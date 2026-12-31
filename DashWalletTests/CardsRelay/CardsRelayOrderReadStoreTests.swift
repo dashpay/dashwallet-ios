@@ -475,6 +475,22 @@ final class CardsRelayOrderReadStoreTests: XCTestCase {
         XCTAssertNil(read?.refundLabel)
     }
 
+    func testNamingByCardsRelaysIdSaysWhatCameOfIt() async throws {
+        let gone = try await store.nameRefund(by: refundTxText, of: shielded)
+        XCTAssertEqual(gone, .answerGone)
+        try await saveStarted()
+        _ = try await recordShielded(.rejected, .refunded, refundTxId: nil)
+        let unreadable = try await store.nameRefund(by: "not-a-transaction", of: shielded)
+        XCTAssertEqual(unreadable, .idUnreadable)
+        for _ in 0 ..< 2 {
+            let named = try await store.nameRefund(by: refundTxText, of: shielded)
+            XCTAssertEqual(named, .named)
+        }
+        try await record(.fixture(status: .rejected, reason: .refunded))
+        let held = try await store.nameRefund(by: refundTxText, of: .transaction(payment))
+        XCTAssertEqual(held, .heldByAnotherOrder)
+    }
+
     /// The answer of a shielded order has no transaction id, which SQL's `!=` would leave out.
     func testACoreFitNeverTakesTheRefundOfAShieldedOrder() async throws {
         try await record(.fixture(status: .rejected, reason: .refunded))

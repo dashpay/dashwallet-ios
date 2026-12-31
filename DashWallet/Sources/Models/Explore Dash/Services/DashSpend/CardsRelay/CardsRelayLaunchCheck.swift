@@ -121,14 +121,15 @@ final class CardsRelayLaunchCheck {
     private func refundNote(_ read: CardsRelayOrderRead) async -> CardsRelayLog.WatchNote? {
         guard CardsRelayOrderState(status: read.status, reason: read.reason) == .refunded else { return nil }
         guard let id = read.refundTxId else { return .refundNotNamed }
-        guard let given = CardsRelayTransactionId.wire(of: id) else { return .refundIdUnreadable }
         do {
             // Changes nothing when the answer was kept with its name. Else it tells a name that could not be written
             // from an id that another order holds.
-            let isNamed = try await store.label(given, asRefundOf: read.purchase, basis: .txid)
-            if isNamed { return .refundNamedById }
-            // The answer is gone when its wallet was wiped meanwhile.
-            return try await store.read(purchase: read.purchase) == nil ? nil : .refundIdHeld
+            switch try await store.nameRefund(by: id, of: read.purchase) {
+            case .named: return .refundNamedById
+            case .heldByAnotherOrder: return .refundIdHeld
+            case .idUnreadable: return .refundIdUnreadable
+            case .answerGone: return nil
+            }
         } catch {
             return .storeNotWritten
         }

@@ -361,19 +361,15 @@ final class CardsRelayOrderWatch: ObservableObject {
     private func labelRefund(_ read: CardsRelayOrderRead, address: String?) async -> Bool {
         do {
             if let text = read.refundTxId {
-                guard let given = CardsRelayTransactionId.wire(of: text) else {
+                switch try await store.nameRefund(by: text, of: purchase.key) {
+                case .named: note(.refundNamedById, orderId: read.orderId)
+                case .heldByAnotherOrder: note(.refundIdHeld, orderId: read.orderId)
+                case .answerGone: note(.walletWiped, orderId: read.orderId)
+                case .idUnreadable:
                     // CardsRelay has named a transaction, so no name by fit stands.
                     try await store.dropFitLabel(of: purchase.key)
                     note(.refundIdUnreadable, orderId: read.orderId)
-                    return true
                 }
-                let isNamed = try await store.label(given, asRefundOf: purchase.key, basis: .txid)
-                // The answer is gone when its wallet was wiped meanwhile.
-                if !isNamed, try await store.read(purchase: purchase.key) == nil {
-                    note(.walletWiped, orderId: read.orderId)
-                    return true
-                }
-                note(isNamed ? .refundNamedById : .refundIdHeld, orderId: read.orderId)
             } else if read.refundLabel == nil {
                 guard let isNamed = try await fitRefund(address: address) else {
                     note(.refundWalletNotRead, orderId: read.orderId)

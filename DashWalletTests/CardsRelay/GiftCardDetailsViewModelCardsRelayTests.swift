@@ -98,7 +98,7 @@ final class GiftCardDetailsViewModelCardsRelayTests: XCTestCase {
 
     /// The details of a shielded order over a real store, with `row` as its payment in the history.
     private func shieldedDetails(_ order: CardsRelaySavedOrder?, card: CardsRelayCard? = nil,
-                                 row: CardsRelayShieldedPayments.Row = .init(state: .none, item: nil))
+                                 row: @escaping () -> CardsRelayShieldedPayments.Row = { .init(state: .none, item: nil) })
         async throws -> CountingDetails {
         let db = try CardsRelayTestDatabase.migrated()
         let store = CardsRelayOrderStore(connection: db, purchaseRowsDeleted: { _ in })
@@ -112,7 +112,7 @@ final class GiftCardDetailsViewModelCardsRelayTests: XCTestCase {
             purchase: key, giftCardsDAO: GiftCardsDAOImpl(connection: { db }),
             cardsRelayScreen: { key, _ in
                 CardsRelayCardScreen(key: key, store: store, callContext: context,
-                                     paymentRow: { _ in row }, changes: changes.eraseToAnyPublisher(),
+                                     paymentRow: { _ in row() }, changes: changes.eraseToAnyPublisher(),
                                      log: { _ in },
                                      makeWatch: { _ in fatalError("the card view is not shown") })
             })
@@ -153,9 +153,30 @@ final class GiftCardDetailsViewModelCardsRelayTests: XCTestCase {
                                                        createdAtMs: startedAtMs + 5)
         let details = try await shieldedDetails(
             .shieldedFixture(.fixture(startedAtMs: startedAtMs, state: .possiblyPaid)),
-            row: .init(state: .pending, item: item))
+            row: { .init(state: .pending, item: item) })
         details.startObserving()
         try await wait(details) { $0.cardsRelay?.shielded?.paymentRow == item }
+        details.stopObserving()
+    }
+
+    func testTheOpenPaymentDetailsFollowTheHistoryAndTheWallet() async throws {
+        func item(_ status: ShieldedActivityItem.Status) -> ShieldedActivityItem {
+            .paymentFixture(status, recipient: Data(repeating: 9, count: 43), createdAtMs: startedAtMs + 5)
+        }
+        var row = CardsRelayShieldedPayments.Row(state: .pending, item: item(.pending))
+        let details = try await shieldedDetails(
+            .shieldedFixture(.fixture(startedAtMs: startedAtMs, state: .possiblyPaid)), row: { row })
+        details.startObserving()
+        details.cardViewDisappeared()
+        try await wait(details) { $0.shieldedPayment == item(.pending) }
+
+        row = .init(state: .confirmed, item: item(.confirmed))
+        changes.send()
+        try await wait(details) { $0.shieldedPayment == item(.confirmed) }
+
+        context.value = .init(walletId: Data(repeating: 0xB2, count: 32), network: .testnet)
+        changes.send()
+        try await wait(details) { $0.shieldedPayment == nil }
         details.stopObserving()
     }
 

@@ -2379,9 +2379,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
         }
 
         // One row per order: a later payment can spend the notes of a failed one again, and is no gift card.
-        let purchaseEntries = CardsRelayShieldedPayments.payingRows(
+        let paying = CardsRelayShieldedPayments.payingRows(
             among: byEntry.values.filter { $0.kindTag == ShieldedActivityItem.Kind.sent.rawValue },
-            match: { ShieldedPaymentMatch($0) }, purchase: purchase).mapValues(\.entryId)
+            match: { ShieldedPaymentMatch($0) }, purchase: purchase)
+        let purchases = Dictionary(uniqueKeysWithValues: paying.values.map { ($0.row.entryId, $0.purchase) })
 
         let noteValueByCmx = shieldedNoteValueByCmx(in: context, walletId: walletId)
         let outgoingNoteValueByCmx = outgoingShieldedNoteValueByCmx(in: context, walletId: walletId)
@@ -2543,13 +2544,12 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 let address = shieldedDestinationAddress(counterparty: row.counterparty)
                 let isOwnDestination = receivedEntryIds.contains(row.entryId)
                     || (ownShieldedRaw43 != nil && row.counterparty == ownShieldedRaw43)
-                let paid = purchase(ShieldedPaymentMatch(row))
                 items.append(ShieldedActivityItem(
                     row: row,
                     amountCreditsOverride: reconstructedAmountCredits,
                     destinationAddress: address,
                     isExternalDestination: address != nil && !isOwnDestination,
-                    purchase: paid.flatMap { purchaseEntries[$0.orderId] == row.entryId ? $0 : nil }))
+                    purchase: purchases[row.entryId]))
             case ShieldedActivityItem.Kind.identityTopUp.rawValue:
                 // Shielded → an identity: the row names the credited identity. The wallet's store decides when it
                 // holds the identity (one of the wallet's own, or another wallet's); without a row, the app's record

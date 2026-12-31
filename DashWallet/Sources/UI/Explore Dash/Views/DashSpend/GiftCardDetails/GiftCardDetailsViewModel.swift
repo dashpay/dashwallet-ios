@@ -190,6 +190,8 @@ struct GiftCardDetailsUIState {
     var cardsRelay: CardsRelayCardState?
     /// Known from the purchase key, before anything is read.
     var isPaidFromShieldedBalance = false
+    /// The payment of a shielded purchase as the history has it now; `nil` while there is none to show.
+    var shieldedPayment: ShieldedActivityItem? { cardsRelay?.shielded?.paymentRow }
     /// `false` while the order of a shielded purchase is not read: only it knows the merchant and the price.
     var showsMerchant: Bool { !isPaidFromShieldedBalance || cardsRelay?.shielded != nil }
     var shownPrice: String? { showsMerchant ? formattedPrice : nil }

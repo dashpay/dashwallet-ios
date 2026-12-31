@@ -258,21 +258,24 @@ final class CardsRelayCardScreen: ObservableObject {
     ///   - amount: likewise.
     /// - Returns: `false` when the device has no app for it.
     func contactSupport(merchant: String, amount: Decimal) async -> Bool {
-        let saved = try? await savedOrder()
-        let read = try? await store.read(purchase: key)
-        // Another account is told nothing of the order's state, and neither is another wallet or network of a
-        // shielded one, whose screen shows nothing then.
-        let isUntold: Bool
-        switch key {
-        case .transaction: isUntold = condition == .otherAccount
-        case .shieldedOrder:
-            // The stored answer names its wallet itself, also when the saved order cannot be read.
-            let owner = read.map { CardsRelayCallContext(walletId: $0.walletId, network: $0.network) }
-            isUntold = condition == .otherAccount || owner != callContext.current()
+        var saved: CardsRelaySavedOrder?
+        var isGone = false
+        do {
+            saved = try await savedOrder()
+            isGone = saved == nil
+        } catch {
+            // An order that cannot be read is not known to be gone.
         }
+        let read = try? await store.read(purchase: key)
+        // The stored answer names its wallet itself, also when the saved order cannot be read.
+        let isHidden = isOrderHidden(ownedBy: saved.map(Self.context) ?? read.map {
+            CardsRelayCallContext(walletId: $0.walletId, network: $0.network)
+        })
+        // Another account is told nothing of the order's state.
+        let isUntold = isHidden || condition == .otherAccount
         let reason = isUntold ? nil : read?.reason
         let status = isUntold ? nil : read?.status
-        let code = reason ?? watch?.lastFailure?.wireCode
+        let code = isHidden ? nil : reason ?? watch?.lastFailure?.wireCode
         let draft: CardsRelaySupportDraft
         switch key {
         case .transaction(let txId):
@@ -281,9 +284,12 @@ final class CardsRelayCardScreen: ObservableObject {
                 order: .init(id: saved?.id ?? read?.orderId,
                              payment: .transaction(CardsRelayTransactionId.text(of: txId)), status: status))
         case .shieldedOrder(let id):
+            // Its own wallet names the order by the purchase key, whatever could be read.
+            let isNamed = !isHidden && !isGone
             draft = CardsRelaySupportDraft(
-                merchant: state.shielded?.merchantName, amount: state.shielded?.price, code: code,
-                order: .init(id: id, payment: .shieldedBalance, status: status))
+                merchant: isNamed ? saved?.merchantName ?? state.shielded?.merchantName : nil,
+                amount: isNamed ? saved?.price ?? state.shielded?.price : nil, code: code,
+                order: .init(id: isNamed ? id : nil, payment: .shieldedBalance, status: status))
         }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
         // The signed-in email is the active wallet's, which may no longer be the purchase's.
@@ -297,10 +303,20 @@ final class CardsRelayCardScreen: ObservableObject {
     /// Opens CardsRelay's help page of this order in the browser.
     /// - Returns: the page's address when the device could not open it.
     func openOrderHelp() async -> URL? {
-        guard let url = state.orderHelpUrl else { return nil }
+        guard !isOrderHidden(), let url = state.orderHelpUrl else { return nil }
         let isOpened = await openURL(url)
         log("order help opened=\(isOpened)")
-        return isOpened ? nil : url
+        return isOpened || isOrderHidden() ? nil : url
+    }
+
+    /// Whether another wallet or network than the shielded order's is active: the email and the help page name nothing
+    /// of the order then, also before the switch has reached `state`.
+    /// - Parameter owner: `nil` when it was not read now: the one shown last, else the one the screen was opened under.
+    private func isOrderHidden(ownedBy owner: CardsRelayCallContext? = nil) -> Bool {
+        switch key {
+        case .transaction: return false
+        case .shieldedOrder: return callContext.current() != owner ?? shownOrderContext ?? openedUnder
+        }
     }
 
     /// The card view is on screen.
@@ -470,10 +486,12 @@ final class CardsRelayCardScreen: ObservableObject {
         } catch {
             // A read that fails keeps what the screen shows, but only under the order's own wallet and network; with
             // nothing shown yet, nothing is said of the order.
-            if state.shielded == nil {
-                state.isUnreadable = true
-            } else if callContext.current() != shownOrderContext {
+            if isOrderHidden() {
                 showNothing()
+            } else if state.shielded == nil {
+                state.isUnreadable = true
+                // Taken away while another wallet or network was active.
+                state.orderId = id
             }
         }
     }

@@ -29,7 +29,7 @@ struct GiftCardDetailsView: View {
     @Binding var backNavigationRequested: Bool
     var onShowBackButton: (Bool) -> Void
     var onOpenTransaction: ((Transaction) -> Void)?
-    var onOpenShieldedPayment: ((ShieldedActivityItem) -> Void)?
+    var onOpenShieldedPayment: (() -> Void)?
     private let selectedCardIndex: Int
     private let isPreview: Bool
     private let shouldObserve: Bool
@@ -40,7 +40,7 @@ struct GiftCardDetailsView: View {
         backNavigationRequested: Binding<Bool>,
         onShowBackButton: @escaping (Bool) -> Void,
         onOpenTransaction: ((Transaction) -> Void)? = nil,
-        onOpenShieldedPayment: ((ShieldedActivityItem) -> Void)? = nil
+        onOpenShieldedPayment: (() -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: GiftCardDetailsViewModel(purchase: purchase))
         _backNavigationRequested = backNavigationRequested
@@ -58,7 +58,7 @@ struct GiftCardDetailsView: View {
         backNavigationRequested: Binding<Bool>,
         onShowBackButton: @escaping (Bool) -> Void,
         onOpenTransaction: ((Transaction) -> Void)? = nil,
-        onOpenShieldedPayment: ((ShieldedActivityItem) -> Void)? = nil
+        onOpenShieldedPayment: (() -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: viewModel)
         _backNavigationRequested = backNavigationRequested
@@ -233,8 +233,8 @@ struct GiftCardDetailsView: View {
 
     /// Nothing stands here while the history does not have the payment.
     @ViewBuilder private var shieldedPaymentSection: some View {
-        if let payment = viewModel.uiState.cardsRelay?.shielded?.paymentRow {
-            detailsRow(transactionDetailsTitle) { onOpenShieldedPayment?(payment) }
+        if viewModel.uiState.shieldedPayment != nil {
+            detailsRow(transactionDetailsTitle) { onOpenShieldedPayment?() }
         }
     }
 
