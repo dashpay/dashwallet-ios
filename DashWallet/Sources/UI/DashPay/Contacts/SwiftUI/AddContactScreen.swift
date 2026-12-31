@@ -17,6 +17,7 @@
 //  show your own (`MyDashPayUserQRSheet`).
 //
 
+import Combine
 import SwiftDashSDK
 import SwiftUI
 import DashUIKit
@@ -36,12 +37,7 @@ struct ContactCandidate: Identifiable, Equatable {
 struct AddContactScreen: View {
     @FocusState private var isSearchFocused: Bool
 
-    @State private var query: String
-    /// Cleared once verified: `onAppear` runs again whenever this screen's
-    /// own scanner cover closes, and must not replay the routed link.
-    @State private var scannedLink: DashPayUserLink?
-    @State private var pendingRedirect: QRScanResult?
-    @State private var presenterAnchor = QRScanPresenterAnchor()
+    @StateObject private var model: AddContactViewModel
 
     private enum Layout {
         static let searchFieldHeight: CGFloat = 52
@@ -53,14 +49,6 @@ struct AddContactScreen: View {
         case searchField
     }
 
-    /// Contact action selected in the preview. The action is deliberately
-    /// deferred until the preview sheet's dismissal completes so the PIN
-    /// prompt is never presented from a controller that is disappearing.
-    private enum PendingPreviewAction {
-        case send(ContactCandidate)
-        case accept(ContactCandidate)
-    }
-
     /// `initialQuery` prefills the search (the Contacts tab's network
     /// teaser hands its text over); the search fires on appear so the
     /// results are already loading when the sheet lands. `scannedLink`
@@ -68,41 +56,12 @@ struct AddContactScreen: View {
     /// it's how a contact QR scanned elsewhere (the payment scanner)
     /// lands here.
     init(initialQuery: String = "", scannedLink: DashPayUserLink? = nil) {
-        _query = State(initialValue: initialQuery)
-        _scannedLink = State(initialValue: scannedLink)
+        _model = StateObject(wrappedValue: AddContactViewModel(initialQuery: initialQuery, scannedLink: scannedLink))
     }
 
-    @State private var results: [DpnsSearchResult] = []
-    @State private var isSearching = false
-    @State private var searchTask: Task<Void, Never>? = nil
-    @State private var sendingIds: Set<Data> = []
-    /// identityId → can receive a contact request (has enabled
-    /// DashPay ENCRYPTION + DECRYPTION keys). Absent = unknown
-    /// (eligibility query unavailable) — row stays actionable and the
-    /// send path surfaces the real error.
-    @State private var eligibilityById: [Data: Bool] = [:]
-    /// identityIds with an in-flight eligibility query — set while the
-    /// lazy per-row check runs so a row doesn't fire it twice.
-    @State private var eligibilityInFlight: Set<Data> = []
-    /// Tapped result shown in the preview sheet (the single
-    /// send/accept confirmation surface).
-    @State private var previewTarget: ContactCandidate? = nil
-    @State private var pendingPreviewAction: PendingPreviewAction? = nil
-    @State private var errorMessage: String? = nil
-    /// Username of the recipient of a just-sent request — drives the
-    /// centered success card (nil = hidden).
-    @State private var sentToUsername: String?
-    @State private var showScanner = false
-    @State private var showMyQR = false
-    /// A scanned user QR is being verified against Platform (DPNS
-    /// lookup + identity id match) — drives the blocking spinner.
-    @State private var isVerifyingScan = false
-    /// The in-flight verification. Canceled by the next scan and on
-    /// screen dismissal so a stale lookup can never overwrite the
-    /// newer one's `previewTarget`/`errorMessage`/spinner state.
-    @State private var scanVerifyTask: Task<Void, Never>? = nil
-
-    @ObservedObject private var service = SwiftDashSDKContactsService.shared
+    init(model: @autoclosure @escaping () -> AddContactViewModel) {
+        _model = StateObject(wrappedValue: model())
+    }
 
     var body: some View {
         DashUIKit.BottomSheet(showBackButton: .constant(false)) {
@@ -130,7 +89,7 @@ struct AddContactScreen: View {
                                     ContactsSearchField(
                                         placeholder: String(localized: "Search by username",
                                             comment: "DashPay › Add contact and Voting › Usernames: placeholder of the search field; the user types a username to find it."),
-                                        text: $query,
+                                        text: $model.query,
                                         height: Layout.searchFieldHeight,
                                         focus: $isSearchFocused)
                                         .padding(.horizontal, 24)
@@ -154,60 +113,37 @@ struct AddContactScreen: View {
                     }
                 }
             }
-            .qrScanPresenterAnchor(presenterAnchor)
-            .fullScreenCover(isPresented: $showScanner, onDismiss: routePendingRedirect) {
+            .qrScanPresenterAnchor(model.anchor)
+            .fullScreenCover(isPresented: presented(.scanner), onDismiss: {
+                model.coverDismissed()
+                if let result = model.takeRedirect() {
+                    QRScanResultRouter.route(result, from: model.anchor.controller)
+                }
+            }, content: {
                 QRScannerView(
                     mode: .dashPayUser,
-                    onResult: { handleScanResult($0) },
-                    onCancel: { showScanner = false })
-            }
-            .sheet(isPresented: $showMyQR) {
+                    onResult: { model.scanned($0) },
+                    onCancel: { model.closeCover() })
+            })
+            .sheet(isPresented: presented(.myQR), onDismiss: { model.coverDismissed() }, content: {
                 if let link = myUserLink {
                     MyDashPayUserQRSheet(
                         link: link,
                         displayName: DWCurrentUserIdentityInfo.shared.displayName)
                 }
-            }
-            .onChange(of: query) { _, _ in
-                scheduleSearch()
-            }
-            .onAppear {
-                if !trimmedQuery.isEmpty {
-                    scheduleSearch()
-                }
-                if let scannedLink {
-                    self.scannedLink = nil
-                    verifyScannedLink(scannedLink)
-                }
-            }
-            .onDisappear {
-                scanVerifyTask?.cancel()
-                scanVerifyTask = nil
-                isVerifyingScan = false
-            }
-            .alert(
-                String(localized: "Error", comment: "Title of an error alert. Noun."),
-                isPresented: Binding(
-                    get: { errorMessage != nil },
-                    set: { if !$0 { errorMessage = nil } })
-            ) {
-                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
-            }
-            .sheet(
-                item: $previewTarget,
-                onDismiss: performPendingPreviewAction
-            ) { target in
+            })
+            .onAppear { model.appeared() }
+            .sheet(item: previewTarget, onDismiss: { model.coverDismissed() }, content: { target in
                 AddContactPreviewSheet(
                     result: target,
-                    collision: collision(identityId: target.identityId),
-                    contact: service.contactItem(for: target.identityId),
-                    onSend: { queuePreviewAction(.send(target)) },
-                    onAccept: { queuePreviewAction(.accept(target)) })
-            }
+                    collision: model.collision(identityId: target.identityId),
+                    contact: model.contactItem(for: target.identityId),
+                    isSending: model.isBusy(target.identityId),
+                    onSend: { queue(.send(target)) },
+                    onAccept: { queue(.accept(target)) })
+            })
             .overlay {
-                if isVerifyingScan {
+                if model.isVerifyingScan {
                     VStack(spacing: 12) {
                         SwiftUI.ProgressView()
                         Text(String(localized: "Verifying user…", comment: "DashPay Contacts: spinner after scanning a user QR code"))
@@ -219,7 +155,7 @@ struct AddContactScreen: View {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .fill(Color.dash.secondaryBackground)
                             .shadow(color: Color.dash.shadow, radius: 24, x: 0, y: 8))
-                } else if let username = sentToUsername {
+                } else if let username = model.sentToUsername {
                     VStack(spacing: 12) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 44))
@@ -251,15 +187,16 @@ struct AddContactScreen: View {
                 qrActionButton(
                     String(localized: "My QR", comment: "DashPay Contacts: shows the user's own contact QR code"),
                     systemImage: "qrcode") {
-                    showMyQR = true
+                    model.showMyQR()
                 }
             }
             qrActionButton(
                 String(localized: "Scan QR", comment: "DashPay › Add contact: button, a verb: open the camera to scan another user's contact QR code."),
                 systemImage: "qrcode.viewfinder") {
-                showScanner = true
+                model.showScanner()
             }
         }
+        .disabled(model.isAwaitingPIN)
     }
 
     private func qrActionButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
@@ -300,30 +237,32 @@ struct AddContactScreen: View {
     @ViewBuilder
     private var resultsList: some View {
         LazyVStack(spacing: 6) {
-            if isSearching {
+            if model.isSearching {
                 SwiftUI.ProgressView()
                     .padding(.top, 32)
-            } else if results.isEmpty && trimmedQuery.count >= 2 {
+            } else if model.results.isEmpty && model.trimmedQuery.count >= 2 {
                 Text(String(localized: "No usernames found",
                     comment: "DashPay › Add contact, Contacts and Username marketplace: message when a username search returns no results."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
                     .padding(.top, 32)
-            } else if trimmedQuery.count < 2 && !trimmedQuery.isEmpty {
+            } else if model.trimmedQuery.count < 2 && !model.trimmedQuery.isEmpty {
                 Text(String(localized: "Type at least 2 characters to search usernames",
                     comment: "DashPay › Add contact and Username marketplace: hint under the search field while fewer than 2 characters are typed."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
                     .padding(.top, 32)
             }
-            ForEach(results) { result in
+            ForEach(model.results) { result in
                 resultRow(result)
                     .background(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(Color.dash.secondaryBackground))
                     .contentShape(Rectangle())
-                    .onTapGesture { previewTarget = candidate(result) }
-                    .onAppear { checkEligibilityIfNeeded(id: result.identityId) }
+                    // a11y-ignore: A11Y012 the row's name is the button, in `resultRow`
+                    .onTapGesture { model.open(result) }
+                    .onAppear { model.checkEligibility(id: result.identityId) }
+                    .disabled(model.isAwaitingPIN)
             }
         }
         .padding(.horizontal, 15)
@@ -343,53 +282,36 @@ struct AddContactScreen: View {
         /// Identity lacks the DashPay-contract encryption/decryption
         /// keys a contact request needs (pre-DashPay identities).
         case missingDashPayKeys
-    }
-
-    private func collision(identityId: Data) -> Collision {
-        if let ownId = DWCurrentUserIdentityInfo.shared.identityId,
-           ownId == identityId {
-            return .isSelf
-        }
-        if service.contacts.contains(where: { $0.contactIdentityId == identityId }) {
-            return .established
-        }
-        if service.outgoingRequests.contains(where: { $0.contactIdentityId == identityId }) {
-            return .alreadyRequested
-        }
-        if service.incomingRequests.contains(where: { $0.contactIdentityId == identityId }) {
-            return .theyAskedUs
-        }
-        if eligibilityById[identityId] == false {
-            return .missingDashPayKeys
-        }
-        return .none
-    }
-
-    /// The sheet-driving candidate for a tapped search row.
-    private func candidate(_ result: DpnsSearchResult) -> ContactCandidate {
-        ContactCandidate(identityId: result.identityId, fullName: result.fullName)
+        /// The lists cannot be read for now: nothing about the person is said or offered.
+        case unknown
     }
 
     @ViewBuilder
-    private func resultRow(_ result: DpnsSearchResult) -> some View {
-        let state = collision(identityId: result.identityId)
+    private func resultRow(_ result: ContactCandidate) -> some View {
+        let state = model.collision(identityId: result.identityId)
         HStack(spacing: 10) {
-            ContactAvatarView(
-                title: result.fullName,
-                avatarURL: nil,
-                identitySeed: result.identityId)
-                .padding(.leading, 15)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(result.fullName.withoutDashSuffix)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.dash.primaryText)
-                    .lineLimit(1)
-                if let hint = collisionText(state) {
-                    Text(hint)
-                        .font(.system(size: 12))
-                        .foregroundColor(state == .alreadyRequested ? .dashGolden : .dash.tertiaryText)
+            // VoiceOver opens the preview from the name: a combined row would swallow its own button.
+            HStack(spacing: 10) {
+                ContactAvatarView(
+                    title: result.fullName,
+                    avatarURL: nil,
+                    identitySeed: result.identityId)
+                    .padding(.leading, 15)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(result.fullName.withoutDashSuffix)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(.dash.primaryText)
+                        .lineLimit(1)
+                    if let hint = collisionText(state) {
+                        Text(hint)
+                            .font(.system(size: 12))
+                            .foregroundColor(state == .alreadyRequested ? .dashGolden : .dash.tertiaryText)
+                    }
                 }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.open(result) }
             Spacer()
             trailingControl(result, state: state)
                 .padding(.trailing, 12)
@@ -399,7 +321,7 @@ struct AddContactScreen: View {
 
     private func collisionText(_ state: Collision) -> String? {
         switch state {
-        case .none: return nil
+        case .none, .unknown: return nil
         case .established: return String(localized: "Already a contact", comment: "DashPay › Add contact: status of a found user who is already the user's contact.")
         case .alreadyRequested: return String(localized: "Contact Request Pending",
             comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet.")
@@ -411,14 +333,14 @@ struct AddContactScreen: View {
     }
 
     @ViewBuilder
-    private func trailingControl(_ result: DpnsSearchResult, state: Collision) -> some View {
-        if sendingIds.contains(result.identityId) {
+    private func trailingControl(_ result: ContactCandidate, state: Collision) -> some View {
+        if model.isBusy(result.identityId) {
             SwiftUI.ProgressView()
         } else {
             switch state {
             case .none:
                 Button {
-                    previewTarget = candidate(result)
+                    model.open(result)
                 } label: {
                     Image(systemName: "person.badge.plus")
                         .foregroundColor(.dash.blue)
@@ -431,14 +353,14 @@ struct AddContactScreen: View {
                 .accessibilityLabel(String(localized: "Send Contact Request",
                     comment: "DashPay › Add contact: button, and VoiceOver label of the add icon in a result: send a contact request to this user."))
             case .theyAskedUs:
-                AcceptPillButton { accept(candidate(result)) }
+                AcceptPillButton { model.queue(.accept(result)) }
             case .established:
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(.dashGreen)
             case .alreadyRequested:
                 Image(systemName: "hourglass")
                     .foregroundColor(.dashGolden)
-            case .isSelf:
+            case .isSelf, .unknown:
                 EmptyView()
             case .missingDashPayKeys:
                 Image(systemName: "lock.slash")
@@ -459,211 +381,23 @@ struct AddContactScreen: View {
         return DashPayUserLink(identityId: identityId, username: username.withoutDashSuffix)
     }
 
-    /// Scanned user link → verify against Platform → the same
-    /// send-confirmation sheet a search result tap opens. (Parsing and
-    /// wrong-payload rejection happen inside the scanner now.) Verification
-    /// is an exact DPNS resolution (`resolveUsername`) that must return
-    /// the scanned identity id — not a capped prefix page that could
-    /// miss the identity, and never the QR's own unproven claim. The
-    /// search field is left untouched so no second (debounced) lookup
-    /// races this one.
-    ///
-    /// Every UI-state write happens on the main actor after a
-    /// cancellation check, and a new scan cancels the previous task
-    /// first, so a slow stale lookup can neither clear the newer
-    /// scan's spinner nor overwrite its result.
-    private func handleScanResult(_ result: QRScanResult) {
-        showScanner = false
-        switch result {
-        case .dashPayUser(let link):
-            verifyScannedLink(link)
-        case .payment, .invitation:
-            // Accepted redirect offer: the QR belongs to another flow —
-            // leave this sheet for it once the scanner is gone.
-            pendingRedirect = result
-        case .dashConnect, .text:
-            // The contact scanner produces neither: only Home's payment
-            // scanner reads DashConnect codes, and only field scanners
-            // hand back text.
-            break
-        }
+    // MARK: Presentation
+
+    private func presented(_ cover: AddContactViewModel.Cover) -> Binding<Bool> {
+        Binding(
+            get: { model.cover == cover },
+            set: { if !$0, model.cover == cover { model.closeCover() } })
     }
 
-    private func routePendingRedirect() {
-        guard let result = pendingRedirect else { return }
-        pendingRedirect = nil
-        QRScanResultRouter.route(result, from: presenterAnchor.controller)
+    private var previewTarget: Binding<ContactCandidate?> {
+        Binding(
+            get: { if case .preview(let target) = model.cover { return target } else { return nil } },
+            set: { if $0 == nil, case .preview = model.cover { model.closeCover() } })
     }
 
-    private func verifyScannedLink(_ link: DashPayUserLink) {
-        // A new scan replaces the previous one wholesale — cancel its
-        // verification first, so an invalid code can't leave a stale
-        // lookup spinning behind the error alert and popping the prior
-        // QR's preview later.
-        scanVerifyTask?.cancel()
-        scanVerifyTask = nil
-        isVerifyingScan = true
-        scanVerifyTask = Task {
-            defer {
-                // A canceled task's replacement owns the spinner now.
-                if !Task.isCancelled {
-                    isVerifyingScan = false
-                }
-            }
-            do {
-                let ownerId = try await service.resolveUsername(link.username)
-                guard !Task.isCancelled else { return }
-                guard ownerId == link.identityId else {
-                    errorMessage = String(localized: "\(link.username) couldn't be verified on the Dash network. The QR code may be outdated.",
-                        comment: "DashPay › Add contact: error after scanning a user's QR code whose username does not match its account. %@ = the scanned username.")
-                    return
-                }
-                checkEligibilityIfNeeded(id: link.identityId)
-                previewTarget = ContactCandidate(
-                    identityId: link.identityId,
-                    // Search rows carry the ".dash"-suffixed full name;
-                    // keep the scan-sourced candidate consistent.
-                    fullName: link.username + ".dash")
-            } catch {
-                guard !Task.isCancelled else { return }
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    // MARK: Search
-
-    private var trimmedQuery: String {
-        query.trimmingCharacters(in: .whitespaces)
-    }
-
-    private func scheduleSearch() {
-        searchTask?.cancel()
-        let prefix = trimmedQuery
-        guard prefix.count >= 2 else {
-            results = []
-            isSearching = false
-            return
-        }
-        searchTask = Task {
-            // Debounce keystrokes; canceled by the next onChange.
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard !Task.isCancelled else { return }
-            isSearching = true
-            defer { isSearching = false }
-            do {
-                // limit 0 → the SDK's default cap (100), matching the
-                // legacy global search's page size. Eligibility is
-                // resolved lazily per visible row (below) so a large
-                // result set doesn't fan out a key query for every hit.
-                let found = try await service.searchUsernames(prefix: prefix)
-                guard !Task.isCancelled else { return }
-                results = found
-            } catch {
-                guard !Task.isCancelled else { return }
-                results = []
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    /// Resolve whether one identity can receive a contact request
-    /// (DIP-15 needs the recipient's DashPay encryption + decryption
-    /// keys), the first time its row scrolls into view or its scan is
-    /// verified. Marks pre-DashPay identities so the user sees "Can't
-    /// receive contact requests" instead of hitting the PIN gate and a
-    /// network error. One query per identity, deduped via
-    /// `eligibilityInFlight`.
-    private func checkEligibilityIfNeeded(id: Data) {
-        guard eligibilityById[id] == nil, !eligibilityInFlight.contains(id) else { return }
-        eligibilityInFlight.insert(id)
-        Task {
-            defer { eligibilityInFlight.remove(id) }
-            let checked = await service.contactRequestEligibility(for: [id])
-            eligibilityById.merge(checked) { _, new in new }
-        }
-    }
-
-    // MARK: Actions
-
-    /// Closing one modal while presenting the PIN modal from it races
-    /// UIKit's presentation hierarchy. Drive dismissal through the owning
-    /// binding, then let the sheet's `onDismiss` start authentication only
-    /// after the transition has completed.
-    private func queuePreviewAction(_ action: PendingPreviewAction) {
-        guard pendingPreviewAction == nil else { return }
+    private func queue(_ action: AddContactViewModel.PreviewAction) {
         isSearchFocused = false
-        pendingPreviewAction = action
-        previewTarget = nil
-    }
-
-    private func performPendingPreviewAction() {
-        guard let action = pendingPreviewAction else { return }
-        // Consume first so a repeated dismissal callback cannot dispatch the
-        // same Platform action twice.
-        pendingPreviewAction = nil
-
-        switch action {
-        case .send(let target):
-            // The background contact sync or eligibility lookup may have
-            // changed the relationship while the preview was dismissing.
-            switch collision(identityId: target.identityId) {
-            case .none:
-                send(to: target)
-            case .missingDashPayKeys:
-                errorMessage = String(
-                    localized: "This user hasn't set up the keys needed to receive contact requests yet.",
-                    comment: "DashPay › Add contact: explanation, and an error after a tap, for a user whose account cannot receive contact requests yet.")
-            default:
-                return
-            }
-        case .accept(let target):
-            guard case .theyAskedUs = collision(identityId: target.identityId) else { return }
-            accept(target)
-        }
-    }
-
-    private func send(to target: ContactCandidate) {
-        guard eligibilityById[target.identityId] != false else { return }
-        guard !sendingIds.contains(target.identityId) else { return }
-        sendingIds.insert(target.identityId)
-        Task {
-            defer { sendingIds.remove(target.identityId) }
-            do {
-                try await service.sendContactRequest(
-                    to: target.identityId,
-                    usernameHint: target.fullName)
-                let username = target.fullName.withoutDashSuffix
-                withAnimation { sentToUsername = username }
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
-                // Another send may have replaced the card in the
-                // meantime — only this recipient's own timer clears it.
-                withAnimation {
-                    if sentToUsername == username {
-                        sentToUsername = nil
-                    }
-                }
-            } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
-                // User backed out of the PIN prompt.
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    private func accept(_ target: ContactCandidate) {
-        guard !sendingIds.contains(target.identityId) else { return }
-        sendingIds.insert(target.identityId)
-        Task {
-            defer { sendingIds.remove(target.identityId) }
-            do {
-                try await service.acceptContactRequest(from: target.identityId)
-            } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
-                // User backed out of the PIN prompt.
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
+        model.queue(action)
     }
 }
 
@@ -673,7 +407,9 @@ struct AddContactScreen: View {
 /// for the legacy `DWUserProfileViewController` a user reached before
 /// sending a request. It confirms who you're adding (avatar, name,
 /// username, and — when we already hold it — the contact's profile
-/// message) and carries the single send/accept CTA.
+/// message) and carries the send/accept CTA, with Pay under it for anyone
+/// but an established contact, the payer, and anyone while the identity's
+/// lists are not known yet.
 ///
 /// Honest limitation: the SDK exposes no on-chain profile fetch for an
 /// arbitrary identity (`getDashPayProfile`/`getContactProfile` read the
@@ -687,72 +423,166 @@ struct AddContactPreviewSheet: View {
     /// The already-materialized contact row when this identity is known
     /// (established / incoming / outgoing); nil for a true stranger.
     let contact: ContactItem?
+    /// A Send or Accept for this person is running: its button waits, so a tap is never dropped.
+    let isSending: Bool
     let onSend: () -> Void
     let onAccept: () -> Void
+    /// The shielded payments History names for this person (AC-15).
+    @StateObject private var payments: PersonPaymentsViewModel
+    /// The tapped payment, as it was when tapped: its details replace the preview in place.
+    @State private var selectedPayment: ShieldedActivityItem?
+    @Environment(\.dismiss)
+    private var dismiss
+
+    init(result: ContactCandidate, collision: AddContactScreen.Collision, contact: ContactItem?,
+         isSending: Bool = false,
+         onSend: @escaping () -> Void, onAccept: @escaping () -> Void,
+         contactPayments: ShieldedContactPayments = .shared) {
+        self.result = result
+        self.collision = collision
+        self.contact = contact
+        self.isSending = isSending
+        self.onSend = onSend
+        self.onAccept = onAccept
+        _payments = StateObject(wrappedValue: PersonPaymentsViewModel(
+            identityId: result.identityId, contactPayments: contactPayments))
+    }
+
+    /// Whether the preview offers Pay: to anyone found who is not a contact and not the payer (pay-any-username AC-08).
+    static func offersPay(_ collision: AddContactScreen.Collision) -> Bool {
+        switch collision {
+        case .none, .theyAskedUs, .alreadyRequested, .missingDashPayKeys: return true
+        case .established, .isSelf, .unknown: return false
+        }
+    }
+
+    @StateObject private var payPresenter = UsernamePayPresenter(logName: "Add contact")
+    @State private var presenterAnchor = QRScanPresenterAnchor()
+
+    /// No card and no empty text with nothing to list (AC-15).
+    static func showsActivity(_ collision: AddContactScreen.Collision, rows: [ShieldedActivityItem]) -> Bool {
+        offersPay(collision) && !rows.isEmpty
+    }
+
+    private var showsActivity: Bool { Self.showsActivity(collision, rows: payments.rows) }
 
     private var username: String { result.fullName.withoutDashSuffix }
     private var title: String { contact?.displayTitle ?? username }
 
     var body: some View {
-        DashUIKit.BottomSheet(showBackButton: .constant(false)) {
-            ZStack {
-                Color.dash.primaryBackground.ignoresSafeArea()
-                VStack(spacing: 12) {
-                    ContactAvatarView(
-                        title: title,
-                        avatarURL: contact?.avatarURL,
-                        identitySeed: result.identityId,
-                        size: 88)
-                        .padding(.top, 28)
-                    Text(title)
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(.dash.primaryText)
-                    // Kept even when it equals the title: the title may be an
-                    // alias for an already-known contact, and the registered
-                    // username is what the request is actually addressed to.
-                    Text(username)
-                        .font(.system(size: 14))
-                        .foregroundColor(.dash.secondaryText)
-                    // Before accepting a request or sending one, the id is the
-                    // only field that distinguishes two identities presenting
-                    // the same DPNS label.
-                    ContactIdentityIdView(identityId: result.identityId)
-                        .padding(.top, 2)
-                    if let message = contact?.publicMessage, !message.isEmpty {
-                        Text(message)
-                            .font(.system(size: 14))
-                            .foregroundColor(.dash.secondaryText)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
-                            .padding(.top, 2)
+        DashUIKit.BottomSheet(
+            title: selectedPayment == nil ? "" : ContactActivityCard<EmptyView>.detailsTitle,
+            showBackButton: Binding(get: { selectedPayment != nil }, set: { _ in }),
+            onBackButtonPressed: { selectedPayment = nil },
+            content: {
+                ZStack {
+                    Color.dash.primaryBackground.ignoresSafeArea()
+                    if let selectedPayment {
+                        ScrollView { ShieldedActivityDetailsView(item: selectedPayment) }
                     }
-                    Text(rationale)
-                        .font(.system(size: 14))
-                        .foregroundColor(.dash.tertiaryText)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 28)
-                        .padding(.top, 4)
-                    Spacer()
-                    cta
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 24)
+                    // Stays in the tree under the details, so the presenter Pay opens from is kept.
+                    VStack(spacing: 12) {
+                        // The description scrolls and the buttons stay below it, at any sheet height and text size.
+                        // With payments to list the buttons scroll with it, the list under them.
+                        ScrollView {
+                            VStack(spacing: 12) {
+                                description
+                                if showsActivity {
+                                    actions
+                                    activity
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        if !showsActivity { actions.padding(.bottom, 24) }
+                    }
+                    .opacity(selectedPayment == nil ? 1 : 0)
+                    .allowsHitTesting(selectedPayment == nil)
+                    .accessibilityHidden(selectedPayment != nil)
                 }
+            })
+        // VoiceOver's escape does what the header does: back from a payment's details, else close. Nothing while
+        // something Pay opened covers the preview, whose header is out of reach then too (AC-09).
+        .accessibilityAction(.escape) {
+            guard !payPresenter.isCoveringScreen else { return }
+            if selectedPayment != nil { selectedPayment = nil } else { dismiss() }
+        }
+        .onChange(of: payments.scopeMoves) { _, _ in selectedPayment = nil }
+        .qrScanPresenterAnchor(presenterAnchor)
+        // With Pay under the other action the preview does not fit half the screen.
+        .presentationDetents(Self.offersPay(collision) ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.hidden)
+    }
+
+    @ViewBuilder private var description: some View {
+        ContactAvatarView(
+            title: title,
+            avatarURL: contact?.avatarURL,
+            identitySeed: result.identityId,
+            size: 88)
+            .padding(.top, 28)
+        Text(title)
+            .font(.system(size: 22, weight: .bold))
+            .foregroundColor(.dash.primaryText)
+        // Kept even when it equals the title: the title may be an
+        // alias for an already-known contact, and the registered
+        // username is what the request is actually addressed to.
+        Text(username)
+            .font(.system(size: 14))
+            .foregroundColor(.dash.secondaryText)
+        // Before accepting a request or sending one, the id is the
+        // only field that distinguishes two identities presenting
+        // the same DPNS label.
+        ContactIdentityIdView(identityId: result.identityId)
+            .padding(.top, 2)
+        if let message = contact?.publicMessage, !message.isEmpty {
+            Text(message)
+                .font(.system(size: 14))
+                .foregroundColor(.dash.secondaryText)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+                .padding(.top, 2)
+        }
+        if let rationale {
+            Text(rationale)
+                .font(.system(size: 14))
+                .foregroundColor(.dash.tertiaryText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 28)
+                .padding(.top, 4)
+        }
+    }
+
+    private var actions: some View {
+        VStack(spacing: 8) {
+            cta
+            if Self.offersPay(collision) { payButton }
+        }
+        .padding(.horizontal, 24)
+    }
+
+    private var activity: some View {
+        ContactActivityCard {
+            if payments.showsIdentitySyncing { ContactProfileIdentitySyncingRow() }
+            ForEach(payments.rows) { item in
+                ContactActivityShieldedButton(item: item) { selectedPayment = item }
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.hidden)
+        .padding(.top, 8)
+        .padding(.bottom, 24)
     }
 
     /// State-appropriate framing copy — the persuasive "pay directly by
     /// username, keep a shared history" line the legacy send-request
     /// cell showed, adapted per collision state.
-    private var rationale: String {
+    private var rationale: String? {
         switch collision {
         case .none, .alreadyRequested:
-            return String(localized: "Add \(username) as a contact to pay them directly by username and keep a shared history of your payments.",
+            return String(localized: "Add \(username) as a contact to keep a shared history of your payments.",
                 comment: "DashPay › Add contact › user preview sheet: explanation. %@ = the other user's username.")
         case .theyAskedUs:
-            return String(localized: "\(username) wants to connect. Accept to pay each other directly by username.",
+            return String(localized: "\(username) wants to connect. Accept to keep a shared history of your payments.",
                 comment: "DashPay › Add contact › user preview sheet: explanation when this user has sent a contact request. %@ = the other user's username.")
         case .established:
             return String(localized: "You're already connected — you can pay each other directly by username.",
@@ -763,6 +593,8 @@ struct AddContactPreviewSheet: View {
         case .missingDashPayKeys:
             return String(localized: "This user hasn't set up the keys needed to receive contact requests yet.",
                 comment: "DashPay › Add contact: explanation, and an error after a tap, for a user whose account cannot receive contact requests yet.")
+        case .unknown:
+            return nil
         }
     }
 
@@ -774,10 +606,12 @@ struct AddContactPreviewSheet: View {
                 comment: "DashPay › Add contact: button, and VoiceOver label of the add icon in a result: send a contact request to this user."), color: .dash.blue) {
                 onSend()
             }
+            .disabled(isSending)
         case .theyAskedUs:
             primaryButton(String(localized: "Accept", comment: "DashPay › Contacts: button, a verb: accept the other user's contact request."), color: .dashGreen) {
                 onAccept()
             }
+            .disabled(isSending)
         case .alreadyRequested:
             statusLabel(String(localized: "Contact Request Pending",
                 comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet."), systemImage: "hourglass", color: .dashGolden)
@@ -789,7 +623,32 @@ struct AddContactPreviewSheet: View {
         case .missingDashPayKeys:
             statusLabel(String(localized: "Can't receive contact requests",
                 comment: "DashPay › Add contact: status of a found user whose account cannot receive contact requests yet."), systemImage: "lock.slash", color: .dash.tertiaryText)
+        case .unknown:
+            EmptyView()
         }
+    }
+
+    private var payButton: some View {
+        DashUIKit.DashButton(
+            // swiftlint:disable:next line_length
+            text: String(localized: "Pay", comment: "DashPay › Contact profile and Add contact preview: button, a verb: send Dash to this person."),
+            fillsWidth: true,
+            size: .large,
+            style: .tintedBlue,
+            action: openPayChoice)
+    }
+
+    /// The pay choice and the payment run over this sheet, which stays until they are left (AC-08, AC-09).
+    private func openPayChoice() {
+        guard let from = presenterAnchor.controller, payPresenter.tapPay() else { return }
+        let choice = ContactPayChoiceViewModel(
+            identityId: result.identityId, username: result.fullName, reader: ContactRecipientReader(),
+            profiles: ContactProfileRefresher())
+        payPresenter.open(
+            choice, over: from, origin: .presenter,
+            // No Core way is offered to someone who is not a contact.
+            openCore: { _, _ in payPresenter.coreDismissed() },
+            mayClose: { false }, close: {})
     }
 
     private func primaryButton(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
@@ -881,3 +740,61 @@ struct MyDashPayUserQRSheet: View {
         }
     }
 }
+
+#if DEBUG
+#if DASHPAY
+/// Fixed answers for the previews.
+@MainActor
+private final class PreviewAddContactService: AddContactService {
+    var contacts: [ContactItem] = []
+    var incomingRequests: [ContactItem] = []
+    var outgoingRequests: [ContactItem] = []
+    var listsOwner: Data? = Data([7])
+    var changes: AnyPublisher<Void, Never> { Empty().eraseToAnyPublisher() }
+    var answeringRequests: AnyPublisher<Set<Data>, Never> { Empty().eraseToAnyPublisher() }
+
+    func findUsernames(prefix: String, limit: UInt32) async throws -> [UsernameSearch.Found] {
+        ["alice.dash", "alice_with_a_very_long_username_to_cut.dash"].enumerated().map { index, name in
+            UsernameSearch.Found(identityId: Data(repeating: UInt8(index + 1), count: 32), username: name)
+        }
+    }
+
+    func resolveUsername(_ username: String) async throws -> Data? { nil }
+    func contactItem(for identityId: Data) -> ContactItem? { nil }
+    func contactRequestEligibility(for identityIds: [Data]) async -> [Data: Bool] { [:] }
+    func sendContactRequest(
+        to recipientId: Data, usernameHint: String?, authorized: @MainActor () -> Void) async throws {}
+    func refresh() {}
+    func acceptContactRequest(from senderId: Data, authorized: @MainActor () -> Void) async throws {}
+}
+
+#Preview("Add contact, empty") {
+    AddContactScreen(model: AddContactViewModel(
+        service: PreviewAddContactService(), ownIdentity: { .identity(Data([7])) }, normalize: { $0 }))
+}
+
+#Preview("Add contact, results") {
+    AddContactScreen(model: AddContactViewModel(
+        initialQuery: "al", service: PreviewAddContactService(), ownIdentity: { .identity(Data([7])) },
+        normalize: { $0 }))
+}
+#endif
+
+private func previewPerson(_ collision: AddContactScreen.Collision) -> AddContactPreviewSheet {
+    AddContactPreviewSheet(
+        result: ContactCandidate(identityId: Data(repeating: 1, count: 32), fullName: "alice.dash"),
+        collision: collision, contact: nil, onSend: {}, onAccept: {})
+}
+
+#Preview("Add contact preview, cannot receive requests") { previewPerson(.missingDashPayKeys) }
+#Preview("Add contact preview, request pending") { previewPerson(.alreadyRequested) }
+#Preview("Add contact preview, they asked you") { previewPerson(.theyAskedUs) }
+#Preview("Add contact preview, relationship not known") { previewPerson(.unknown) }
+
+#Preview("Add contact preview, largest text") {
+    AddContactPreviewSheet(
+        result: ContactCandidate(identityId: Data(repeating: 1, count: 32), fullName: "a_long_username_to_wrap.dash"),
+        collision: .none, contact: nil, onSend: {}, onAccept: {})
+        .dynamicTypeSize(.accessibility5)
+}
+#endif

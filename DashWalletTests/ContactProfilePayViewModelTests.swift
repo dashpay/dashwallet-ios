@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import Combine
 @testable import dashpay
 import XCTest
 
@@ -56,6 +57,19 @@ final class ContactProfilePayViewModelTests: XCTestCase {
 
     // MARK: - The contact's profile (MO-1237 AC-3)
 
+    /// A request's sender gets the pay choice of someone who is not a contact, a contact gets the contact's.
+    func testARequestsProfileOpensThePayChoiceOfANonContact() {
+        let reader = ContactRecipientReader()
+        let profiles = ContactProfileRefresher()
+        let sender = ContactItem.fixture(
+            idByte: 0xC7, relationship: .incoming, username: "sam", createdAt: Date(timeIntervalSince1970: 1))
+        let friend = ContactItem.fixture(
+            idByte: 0xC8, relationship: .established, username: "ann", createdAt: Date(timeIntervalSince1970: 1))
+        XCTAssertNil(ContactProfilePayViewModel.payChoice(for: sender, reader: reader, profiles: profiles).contact)
+        XCTAssertEqual(
+            ContactProfilePayViewModel.payChoice(for: friend, reader: reader, profiles: profiles).contact, friend)
+    }
+
     /// The profile's opening reads the contact's profile fresh once, through the one refresher; a second appearance
     /// of the same profile reads nothing. Its Pay opens the pay choice, which reads it again on its own opening
     /// (`ContactPayChoiceViewModelTests.testEachOpeningReadsTheContactsProfileOnce`).
@@ -79,6 +93,19 @@ final class ContactProfilePayViewModelTests: XCTestCase {
                                           log: { [weak self] in self?.logged.append($0) })
     }
 
+    /// The Send flow's two reports, as the profile's Pay hands them to its presenter.
+    @discardableResult
+    private func ended(_ viewModel: ContactProfilePayViewModel, _ finish: ExternalSendFlow.Finish?,
+                       _ host: UsernamePayPresenter.SendHost) -> UsernamePayPresenter.AfterSendEnd {
+        viewModel.presenter.sendEnded(finish, contact: alice, host: host)
+    }
+
+    @discardableResult
+    private func settled(_ viewModel: ContactProfilePayViewModel, _ host: UsernamePayPresenter.SendHost,
+                         listed: Bool) -> Bool {
+        viewModel.presenter.sendSettled(host: host, mayClose: viewModel.mayClose(contactListed: listed))
+    }
+
     private func target() throws -> ContactTarget { try XCTUnwrap(ContactTarget(contact: alice)) }
 
     // MARK: - Who gets Pay (AC-02)
@@ -99,12 +126,150 @@ final class ContactProfilePayViewModelTests: XCTestCase {
         XCTAssertEqual(ContactProfilePayViewModel.actions(for: incomingBroken), Actions.acceptOrIgnore,
                        "incoming request, channel flag set")
         XCTAssertEqual(ContactProfilePayViewModel.actions(for: outgoing), Actions.requestPending, "outgoing request")
-        XCTAssertEqual(ContactProfilePayViewModel.actions(for: broken), Actions.cannotBePaid,
+        XCTAssertEqual(ContactProfilePayViewModel.actions(for: broken), Actions.payShieldedOnly,
                        "established, channel broken")
         XCTAssertEqual(ContactProfilePayViewModel.actions(for: payable), Actions.pay, "established, channel works")
     }
 
     // MARK: - Routing
+
+    /// pay-any-username AC-08: a request's profile, received or sent, and the Add contact preview offer Pay.
+    func testARequestsProfileAndTheAddContactPreviewOfferPay() {
+        for relationship in [ContactRelationship.incoming, .outgoing] {
+            let request = ContactItem.fixture(idByte: 0xB2, relationship: relationship, username: "bob",
+                                              createdAt: Date(timeIntervalSince1970: 1))
+            XCTAssertTrue(ContactProfilePayViewModel.offersPayUnderRequest(request), "\(relationship)")
+            let viewModel = ContactProfilePayViewModel(contact: request, profiles: profiles, log: { _ in })
+            XCTAssertTrue(viewModel.tapPay(), "a request is not an established contact and is still paid")
+        }
+        let unnamed = ContactItem.fixture(idByte: 0xB2, relationship: .incoming, username: nil,
+                                          createdAt: Date(timeIntervalSince1970: 1))
+        XCTAssertFalse(ContactProfilePayViewModel.offersPayUnderRequest(unnamed))
+        for collision in [AddContactScreen.Collision.none, .theyAskedUs, .alreadyRequested, .missingDashPayKeys] {
+            XCTAssertTrue(AddContactPreviewSheet.offersPay(collision), "\(collision)")
+        }
+        XCTAssertFalse(AddContactPreviewSheet.offersPay(.established))
+        XCTAssertFalse(AddContactPreviewSheet.offersPay(.isSelf))
+    }
+
+    /// pay-any-username AC-08: Accept's or Ignore's PIN and error never come up over what Pay opened.
+    func testPayWaitsForAnAcceptOrIgnoreToEnd() {
+        let viewModel = makeViewModel()
+        XCTAssertTrue(viewModel.beginAnswer())
+        XCTAssertFalse(viewModel.beginAnswer(), "one at a time")
+        XCTAssertFalse(viewModel.tapPay())
+        XCTAssertEqual(viewModel.presented, .none)
+        viewModel.endAnswer()
+        XCTAssertTrue(viewModel.tapPay())
+    }
+
+    /// pay-any-username AC-09: an alert raised under the profile's own Pay would close what Pay opened.
+    func testAnErrorWaitsForWhatPayOpened() {
+        let viewModel = makeViewModel()
+        XCTAssertTrue(viewModel.mayShowError)
+        _ = viewModel.tapPay()
+        XCTAssertFalse(viewModel.mayShowError)
+        viewModel.presenter.closePayChoice()
+        XCTAssertTrue(viewModel.mayShowError)
+    }
+
+    /// pay-any-username AC-08: without the username a request's profile says why there is no Pay.
+    func testARequestWithoutAUsernameSaysWhyThereIsNoPay() {
+        func request(_ relationship: ContactRelationship, _ username: String?) -> ContactItem {
+            .fixture(idByte: 0xB2, relationship: relationship, username: username,
+                     createdAt: Date(timeIntervalSince1970: 1))
+        }
+        for relationship in [ContactRelationship.incoming, .outgoing] {
+            XCTAssertEqual(ContactProfilePayViewModel.payUnderRequest(request(relationship, "bob")), .pay)
+            XCTAssertEqual(ContactProfilePayViewModel.payUnderRequest(request(relationship, nil)), .usernameNotKnown)
+            XCTAssertEqual(ContactProfilePayViewModel.payUnderRequest(request(relationship, "")), .usernameNotKnown)
+        }
+        XCTAssertEqual(ContactProfilePayViewModel.payUnderRequest(request(.established, nil)), .none)
+    }
+
+    /// An Accept started on a list row has its PIN still to come when the profile is opened.
+    func testPayWaitsForAnAnswerStartedElsewhere() {
+        let answering = CurrentValueSubject<Set<Data>, Never>([])
+        let contact = ContactItem.fixture(idByte: 0xB2, relationship: .incoming, username: "bob",
+                                          createdAt: Date(timeIntervalSince1970: 1))
+        let viewModel = ContactProfilePayViewModel(
+            contact: contact, profiles: profiles, answering: answering.eraseToAnyPublisher(), log: { _ in })
+        answering.value = [contact.contactIdentityId]
+        XCTAssertTrue(viewModel.isAnswering)
+        XCTAssertFalse(viewModel.tapPay())
+        answering.value = [Data(repeating: 9, count: 32)]
+        XCTAssertFalse(viewModel.isAnswering)
+        XCTAssertTrue(viewModel.tapPay())
+    }
+
+    // MARK: - A wallet or network change (pay-any-username AC-09, spec §6.1)
+
+    func testAScopeChangeClosesTheProfileEvenUnderAPaymentsDetails() {
+        let scope = FakeScope()
+        let viewModel = ContactProfilePayViewModel(
+            contact: alice, profiles: profiles, contacts: contacts, scope: scope.watch, log: { _ in })
+        viewModel.isShowingDetails = true
+        XCTAssertFalse(viewModel.mayClose(contactListed: false), "the contact alone does not close the details")
+        scope.signal()
+        XCTAssertFalse(viewModel.isScopeLost, "a write that changed another network's wallet")
+
+        scope.move()
+
+        XCTAssertTrue(viewModel.isScopeLost)
+        XCTAssertTrue(viewModel.mayClose(contactListed: true))
+        XCTAssertFalse(viewModel.mayShowError)
+    }
+
+    /// The details under a preview close with the wallet, and stay through a stop (AC-15).
+    func testAPersonsDetailsCloseOnlyWithTheScope() {
+        let scope = FakeScope()
+        let store = ShieldedContactPayments()
+        let person = PersonPaymentsViewModel(
+            identityId: alice.contactIdentityId, contactPayments: store, scope: scope.watch)
+        store.clear()
+        scope.signal()
+        XCTAssertEqual(person.scopeMoves, 0)
+        scope.move()
+        XCTAssertEqual(person.scopeMoves, 1)
+        scope.move()
+        XCTAssertEqual(person.scopeMoves, 2, "details opened after the first change close on the next one too")
+    }
+
+    /// A stop and start of the same wallet empties History's rows; it is not another wallet (AC-08, AC-15).
+    func testARuntimeStopKeepsTheProfileOpen() {
+        let store = ShieldedContactPayments()
+        let viewModel = ContactProfilePayViewModel(
+            contact: alice, profiles: profiles, contactPayments: store, contacts: contacts, log: { _ in })
+        viewModel.isShowingDetails = true
+
+        store.clear()
+
+        XCTAssertFalse(viewModel.isScopeLost)
+        XCTAssertFalse(viewModel.mayClose(contactListed: true))
+    }
+
+    // MARK: - An answered request (AC-08)
+
+    /// While the stored rows still read incoming, an accepted sender is a contact and an ignored one is not listed.
+    func testAnAnsweredRequestIsNotListedAsPending() {
+        typealias Service = SwiftDashSDKContactsService
+        let accepted = Service.Answer.accepted(Date(timeIntervalSince1970: 1))
+        XCTAssertEqual(Service.listedRelationship(.incoming, answer: accepted), .established)
+        XCTAssertNil(Service.listedRelationship(.incoming, answer: .ignored))
+        XCTAssertEqual(Service.listedRelationship(.incoming, answer: nil), .incoming)
+        XCTAssertEqual(Service.listedRelationship(.outgoing, answer: accepted), .outgoing)
+        XCTAssertEqual(Service.listedRelationship(.established, answer: .ignored), .established)
+    }
+
+    // MARK: - A list's row (AC-08)
+
+    func testAListsRowWaitsWhileAnotherScreenAnswers() {
+        let answering = CurrentValueSubject<Set<Data>, Never>([])
+        let lists = ContactsViewModel(answering: answering.eraseToAnyPublisher())
+        XCTAssertFalse(lists.isProcessing(alice.contactIdentityId))
+        answering.value = [alice.contactIdentityId]
+        XCTAssertTrue(lists.isProcessing(alice.contactIdentityId))
+    }
 
     func testPayOpensThePayChoice() {
         let viewModel = makeViewModel()
@@ -122,29 +287,29 @@ final class ContactProfilePayViewModelTests: XCTestCase {
     func testCoreOpensTheProfilesCorePaymentWithNoAmount() {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        viewModel.chooseCore()
+        viewModel.presenter.chooseCore()
         XCTAssertEqual(viewModel.presented, .corePayment(presetDuffs: nil))
     }
 
     func testShieldedOpensTheSendFlow() {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        XCTAssertNotNil(viewModel.chooseShielded())
+        XCTAssertNotNil(viewModel.presenter.chooseShielded())
         XCTAssertEqual(viewModel.presented, .sendHost)
     }
 
     func testClosingThePayChoiceLeavesTheProfileWithNothingOpen() {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        viewModel.closePayChoice()
+        viewModel.presenter.closePayChoice()
         XCTAssertEqual(viewModel.presented, .none)
         XCTAssertFalse(viewModel.isCoveringProfile)
     }
 
     func testAChoiceOutsideThePayChoiceDoesNothing() {
         let viewModel = makeViewModel()
-        viewModel.chooseCore()
-        XCTAssertNil(viewModel.chooseShielded())
+        viewModel.presenter.chooseCore()
+        XCTAssertNil(viewModel.presenter.chooseShielded())
         XCTAssertEqual(viewModel.presented, .none)
     }
 
@@ -153,16 +318,16 @@ final class ContactProfilePayViewModelTests: XCTestCase {
     func testPayViaCoreOpensTheProfilesCorePaymentWithTheAmount() throws {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let host = try XCTUnwrap(viewModel.chooseShielded())
-        _ = viewModel.sendEnded(.payViaCore(try target(), duffs: 1_000_000), host: host)
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        _ = ended(viewModel, .payViaCore(try target(), duffs: 1_000_000), host)
         XCTAssertEqual(viewModel.presented, .corePayment(presetDuffs: 1_000_000))
     }
 
     func testPayViaCoreAfterMaxOpensTheCorePaymentWithNoAmount() throws {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let host = try XCTUnwrap(viewModel.chooseShielded())
-        _ = viewModel.sendEnded(.payViaCore(try target(), duffs: nil), host: host)
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        _ = ended(viewModel, .payViaCore(try target(), duffs: nil), host)
         XCTAssertEqual(viewModel.presented, .corePayment(presetDuffs: nil))
     }
 
@@ -175,8 +340,8 @@ final class ContactProfilePayViewModelTests: XCTestCase {
         for end in ends {
             let viewModel = makeViewModel()
             _ = viewModel.tapPay()
-            let host = try XCTUnwrap(viewModel.chooseShielded())
-            _ = viewModel.sendEnded(end, host: host)
+            let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
+            _ = ended(viewModel, end, host)
             XCTAssertEqual(viewModel.presented, .none, "\(String(describing: end))")
         }
     }
@@ -185,8 +350,8 @@ final class ContactProfilePayViewModelTests: XCTestCase {
     func testBackFromTheCorePaymentLandsOnTheProfile() throws {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let host = try XCTUnwrap(viewModel.chooseShielded())
-        _ = viewModel.sendEnded(.payViaCore(try target(), duffs: 1_000_000), host: host)
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        _ = ended(viewModel, .payViaCore(try target(), duffs: 1_000_000), host)
         viewModel.coreDismissed()
         XCTAssertEqual(viewModel.presented, .none)
     }
@@ -197,10 +362,10 @@ final class ContactProfilePayViewModelTests: XCTestCase {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
         XCTAssertFalse(viewModel.shouldClose(contactListed: false), "pay choice")
-        let host = try XCTUnwrap(viewModel.chooseShielded())
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
         XCTAssertFalse(viewModel.shouldClose(contactListed: false), "Send flow")
-        _ = viewModel.sendEnded(.payViaCore(try target(), duffs: nil), host: host)
-        _ = viewModel.sendSettled(host: host, contactListed: true)
+        _ = ended(viewModel, .payViaCore(try target(), duffs: nil), host)
+        _ = settled(viewModel, host, listed: true)
         XCTAssertFalse(viewModel.shouldClose(contactListed: false), "Core payment")
         viewModel.coreDismissed()
         XCTAssertTrue(viewModel.shouldClose(contactListed: false), "the last one is over")
@@ -211,11 +376,11 @@ final class ContactProfilePayViewModelTests: XCTestCase {
     func testPayOpensUnderTheResultAndTheGoneContactCloseWaitsForIt() throws {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let host = try XCTUnwrap(viewModel.chooseShielded())
-        _ = viewModel.sendEnded(.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), host: host)
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        _ = ended(viewModel, .success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), host)
         XCTAssertFalse(viewModel.isCoveringProfile)
         XCTAssertFalse(viewModel.shouldClose(contactListed: false), "the Toast is still on the profile")
-        _ = viewModel.sendSettled(host: host, contactListed: true)
+        _ = settled(viewModel, host, listed: true)
         XCTAssertTrue(viewModel.shouldClose(contactListed: false), "the Toast left")
         XCTAssertTrue(viewModel.tapPay())
         XCTAssertEqual(viewModel.presented, .payChoice)
@@ -224,8 +389,8 @@ final class ContactProfilePayViewModelTests: XCTestCase {
     func testPayTappedUnderTheResultOpensThePayChoice() throws {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let host = try XCTUnwrap(viewModel.chooseShielded())
-        _ = viewModel.sendEnded(.toast(title: "Send in progress", message: "Wait"), host: host)
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        _ = ended(viewModel, .toast(title: "Send in progress", message: "Wait"), host)
         XCTAssertTrue(viewModel.tapPay(), "the Toast does not hold Pay")
         XCTAssertEqual(viewModel.presented, .payChoice)
     }
@@ -235,17 +400,17 @@ final class ContactProfilePayViewModelTests: XCTestCase {
     func testAnEarlierHostsReportsDoNotReachTheLaterOne() throws {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let first = try XCTUnwrap(viewModel.chooseShielded())
-        _ = viewModel.sendEnded(.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), host: first)
+        let first = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        _ = ended(viewModel, .success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), first)
         _ = viewModel.tapPay()
-        let second = try XCTUnwrap(viewModel.chooseShielded())
+        let second = try XCTUnwrap(viewModel.presenter.chooseShielded())
         XCTAssertNotEqual(first, second)
-        _ = viewModel.sendEnded(nil, host: first)
+        _ = ended(viewModel, nil, first)
         XCTAssertEqual(viewModel.presented, .sendHost, "the first host's late end left the second open")
-        _ = viewModel.sendSettled(host: first, contactListed: true)
-        _ = viewModel.sendEnded(.toast(title: "Send in progress", message: "Wait"), host: second)
+        _ = settled(viewModel, first, listed: true)
+        _ = ended(viewModel, .toast(title: "Send in progress", message: "Wait"), second)
         XCTAssertFalse(viewModel.shouldClose(contactListed: false), "the second host's Toast is on the profile")
-        _ = viewModel.sendSettled(host: second, contactListed: true)
+        _ = settled(viewModel, second, listed: true)
         XCTAssertTrue(viewModel.shouldClose(contactListed: false))
     }
 
@@ -276,20 +441,20 @@ final class ContactProfilePayViewModelTests: XCTestCase {
         let core = makeViewModel()
         _ = core.tapPay()
         contacts.held = []
-        XCTAssertTrue(core.chooseCore(), "choice Core")
+        XCTAssertTrue(core.presenter.chooseCore(), "choice Core")
         XCTAssertEqual(core.presented, .corePayment(presetDuffs: nil))
 
         let shielded = makeViewModel()
         _ = shielded.tapPay()
         contacts.held = []
-        XCTAssertNotNil(shielded.chooseShielded(), "choice Shielded")
+        XCTAssertNotNil(shielded.presenter.chooseShielded(), "choice Shielded")
         XCTAssertEqual(shielded.presented, .sendHost)
 
         let payViaCore = makeViewModel()
         _ = payViaCore.tapPay()
-        let host = try XCTUnwrap(payViaCore.chooseShielded())
+        let host = try XCTUnwrap(payViaCore.presenter.chooseShielded())
         contacts.held = []
-        XCTAssertEqual(payViaCore.sendEnded(.payViaCore(try target(), duffs: 1_000), host: host), .openCorePayment,
+        XCTAssertEqual(ended(payViaCore, .payViaCore(try target(), duffs: 1_000), host), .openCorePayment,
                        "«Pay via Core» opens the Core payment with the amount")
         XCTAssertEqual(payViaCore.presented, .corePayment(presetDuffs: 1_000))
 
@@ -300,9 +465,9 @@ final class ContactProfilePayViewModelTests: XCTestCase {
     func testPayUnderTheToastOfAGoneContactIsRefused() throws {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let host = try XCTUnwrap(viewModel.chooseShielded())
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
         contacts.held = []
-        _ = viewModel.sendEnded(.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), host: host)
+        _ = ended(viewModel, .success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), host)
         XCTAssertFalse(viewModel.tapPay())
         XCTAssertEqual(viewModel.presented, .none)
     }
@@ -318,13 +483,13 @@ final class ContactProfilePayViewModelTests: XCTestCase {
         for end in ends {
             let viewModel = makeViewModel()
             _ = viewModel.tapPay()
-            let host = try XCTUnwrap(viewModel.chooseShielded())
-            XCTAssertEqual(viewModel.sendEnded(end, host: host), .nothing, "\(String(describing: end))")
+            let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
+            XCTAssertEqual(ended(viewModel, end, host), .nothing, "\(String(describing: end))")
         }
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let host = try XCTUnwrap(viewModel.chooseShielded())
-        XCTAssertEqual(viewModel.sendEnded(.payViaCore(try target(), duffs: 1_000), host: host), .openCorePayment)
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        XCTAssertEqual(ended(viewModel, .payViaCore(try target(), duffs: 1_000), host), .openCorePayment)
     }
 
     /// `onSettled` closes a gone contact's profile once its Toast left, and nothing else: not a listed contact's,
@@ -332,18 +497,18 @@ final class ContactProfilePayViewModelTests: XCTestCase {
     func testTheHostSettlingClosesOnlyAGoneContactsUncoveredProfile() throws {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let first = try XCTUnwrap(viewModel.chooseShielded())
-        _ = viewModel.sendEnded(.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), host: first)
-        XCTAssertFalse(viewModel.sendSettled(host: first, contactListed: true), "a listed contact stays")
+        let first = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        _ = ended(viewModel, .success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), first)
+        XCTAssertFalse(settled(viewModel, first, listed: true), "a listed contact stays")
 
         _ = viewModel.tapPay()
-        let second = try XCTUnwrap(viewModel.chooseShielded())
-        _ = viewModel.sendEnded(.toast(title: "Send in progress", message: "Wait"), host: second)
+        let second = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        _ = ended(viewModel, .toast(title: "Send in progress", message: "Wait"), second)
         _ = viewModel.tapPay()
-        XCTAssertFalse(viewModel.sendSettled(host: second, contactListed: false), "the pay choice is open")
-        viewModel.closePayChoice()
+        XCTAssertFalse(settled(viewModel, second, listed: false), "the pay choice is open")
+        viewModel.presenter.closePayChoice()
         XCTAssertTrue(viewModel.shouldClose(contactListed: false))
-        XCTAssertTrue(viewModel.sendSettled(host: second, contactListed: false), "gone, nothing over it, Toast left")
+        XCTAssertTrue(settled(viewModel, second, listed: false), "gone, nothing over it, Toast left")
     }
 
     func testAListedContactNeverClosesTheProfile() {
@@ -351,13 +516,57 @@ final class ContactProfilePayViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.shouldClose(contactListed: true))
     }
 
+    /// pay-any-username AC-09: an Accept or Ignore that finishes under something Pay opened closes the profile only
+    /// once that is gone.
+    func testAFinishedRequestActionWaitsForThePayChoice() {
+        let viewModel = makeViewModel()
+        _ = viewModel.tapPay()
+        XCTAssertFalse(viewModel.operationFinished(accepted: false, contactListed: true))
+        viewModel.presenter.closePayChoice()
+        XCTAssertTrue(viewModel.shouldClose(contactListed: true))
+    }
+
+    func testAFinishedRequestActionWaitsForThePaymentsResult() throws {
+        let viewModel = makeViewModel()
+        _ = viewModel.tapPay()
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        XCTAssertFalse(viewModel.operationFinished(accepted: false, contactListed: true))
+        _ = ended(viewModel, .toast(title: "Send in progress", message: "Wait"), host)
+        XCTAssertFalse(viewModel.shouldClose(contactListed: true), "the result is still on the screen")
+        XCTAssertTrue(settled(viewModel, host, listed: true))
+    }
+
+    func testAFinishedRequestActionClosesAnUncoveredProfileAtOnce() {
+        XCTAssertTrue(makeViewModel().operationFinished(accepted: false, contactListed: true))
+    }
+
+    /// pay-any-username AC-15: an Accept that finishes while the payer reads a payment's details leaves the profile
+    /// open, then and after the details close.
+    func testAnAcceptFinishedUnderAPaymentsDetailsKeepsTheProfile() {
+        let viewModel = makeViewModel()
+        viewModel.isShowingDetails = true
+        XCTAssertFalse(viewModel.operationFinished(accepted: true, contactListed: true))
+        viewModel.isShowingDetails = false
+        XCTAssertFalse(viewModel.shouldClose(contactListed: true))
+    }
+
+    /// An Ignore, and a contact gone from the list, close the profile once the details are left, not under them.
+    func testACloseWaitsForThePaymentsDetails() {
+        let viewModel = makeViewModel()
+        viewModel.isShowingDetails = true
+        XCTAssertFalse(viewModel.operationFinished(accepted: false, contactListed: true))
+        XCTAssertFalse(viewModel.shouldClose(contactListed: false), "gone from the list")
+        viewModel.isShowingDetails = false
+        XCTAssertTrue(viewModel.shouldClose(contactListed: true))
+    }
+
     // MARK: - Logging (spec §6)
 
     func testEachStepLogsItsOutcomeClassOnly() throws {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let host = try XCTUnwrap(viewModel.chooseShielded())
-        _ = viewModel.sendEnded(.payViaCore(try target(), duffs: 123_456_789), host: host)
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
+        _ = ended(viewModel, .payViaCore(try target(), duffs: 123_456_789), host)
         viewModel.coreDismissed()
         XCTAssertEqual(logged.count, 4, "\(logged)")
         for line in logged {
@@ -366,6 +575,24 @@ final class ContactProfilePayViewModelTests: XCTestCase {
                 XCTAssertFalse(line.contains(secret), "\(secret) in \(line)")
             }
         }
+    }
+}
+
+private final class FakeScope {
+    private var revision = 0
+    private let changes = PassthroughSubject<Void, Never>()
+
+    var watch: SelectedWalletScopeWatch {
+        SelectedWalletScopeWatch(
+            current: { [unowned self] in SelectedWalletScope(network: .testnet, revision: revision) },
+            changes: changes.eraseToAnyPublisher())
+    }
+
+    func signal() { changes.send() }
+
+    func move() {
+        revision += 1
+        changes.send()
     }
 }
 #endif

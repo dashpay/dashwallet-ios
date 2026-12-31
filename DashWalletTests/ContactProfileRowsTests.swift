@@ -199,12 +199,13 @@ final class ContactProfileRowsTests: XCTestCase {
     func testAPassWhileSendCoversTheProfileIsListedOnTheReturn() throws {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
-        let host = try XCTUnwrap(viewModel.chooseShielded())
+        let host = try XCTUnwrap(viewModel.presenter.chooseShielded())
         store.replace(with: [shielded(5, contact: alice.contactIdentityId, at: 600)],
                       identity: .noIdentity, generation: store.generation)
         XCTAssertEqual(viewModel.shieldedRows.count, 1, "listed while the flow is up")
 
-        _ = viewModel.sendEnded(.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), host: host)
+        _ = viewModel.presenter.sendEnded(
+            .success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), contact: alice, host: host)
         XCTAssertEqual(viewModel.shieldedRows.count, 1)
     }
 
@@ -257,6 +258,30 @@ final class ContactProfileRowsTests: XCTestCase {
         XCTAssertEqual(viewModel.activityList(empty, syncingRow: "syncing", relationship: .established), ["syncing"])
     }
 
+    /// pay-any-username AC-15: beside the payments named for a request's sender the list says it may be short.
+    func testARequestsPaymentsAreLedByTheSyncingRow() {
+        let viewModel = makeViewModel()
+        store.replace(with: [shielded(1, contact: alice.contactIdentityId, at: 100)],
+                      identity: .syncing, generation: store.generation)
+        for relationship in [ContactRelationship.incoming, .outgoing] {
+            XCTAssertEqual(viewModel.activityList(["shielded-1"], syncingRow: "syncing", relationship: relationship),
+                           ["syncing", "shielded-1"], "\(relationship)")
+        }
+    }
+
+    /// The Add contact preview reads the same flag, and lists no card without a payment to show.
+    func testThePreviewsCardNeedsPayAndAPaymentAndFollowsSyncing() {
+        let item = shielded(1, contact: alice.contactIdentityId, at: 100)
+        XCTAssertTrue(AddContactPreviewSheet.showsActivity(.none, rows: [item]))
+        XCTAssertFalse(AddContactPreviewSheet.showsActivity(.none, rows: []))
+        XCTAssertFalse(AddContactPreviewSheet.showsActivity(.established, rows: [item]))
+
+        let person = PersonPaymentsViewModel(identityId: alice.contactIdentityId, contactPayments: store)
+        XCTAssertFalse(person.showsIdentitySyncing)
+        store.replace(with: [], identity: .syncing, generation: store.generation)
+        XCTAssertTrue(person.showsIdentitySyncing)
+    }
+
     /// VoiceOver reads the syncing row as one element: «Identity Shielded, Syncing…».
     func testTheSyncingRowReadsIdentityShieldedSyncing() {
         XCTAssertEqual(ContactProfileIdentitySyncingRow().spokenText, "Identity Shielded, Syncing…")
@@ -274,6 +299,49 @@ final class ContactProfileRowsTests: XCTestCase {
         XCTAssertFalse(withoutRate.contains(", , "), withoutRate)
         XCTAssertEqual(withoutRate.components(separatedBy: ", ").count,
                        withRate.components(separatedBy: ", ").count - 1)
+    }
+
+    // MARK: - A person who is not a contact (pay-any-username AC-15)
+
+    /// The list is History's rows for that identity, in History's order, «Date unknown» last.
+    func testAPersonsListIsThatIdentitysRowsInHistorysOrder() {
+        store.replace(with: [
+            shielded(1, contact: alex, at: nil, notePosition: 5), shielded(2, contact: alex, at: 300),
+            shielded(3, contact: alice.contactIdentityId, at: 400), shielded(4, contact: alex, at: 500),
+        ], identity: .noIdentity, generation: store.generation)
+
+        let person = PersonPaymentsViewModel(identityId: alex, contactPayments: store)
+
+        XCTAssertEqual(person.rows.map(\.id), [UInt8(4), 2, 1].map { shieldedId($0) })
+    }
+
+    func testAPersonsListFollowsHistorysPasses() {
+        let person = PersonPaymentsViewModel(identityId: alex, contactPayments: store)
+        XCTAssertTrue(person.rows.isEmpty)
+
+        store.replace(with: [shielded(1, contact: alex, status: .pending, at: 100)],
+                      identity: .noIdentity, generation: store.generation)
+        XCTAssertEqual(person.rows.map(\.status), [.pending])
+        store.replace(with: [shielded(1, contact: alex, status: .failed, at: 100)],
+                      identity: .noIdentity, generation: store.generation)
+        XCTAssertEqual(person.rows.map(\.status), [.failed])
+
+        store.clear()
+        XCTAssertTrue(person.rows.isEmpty)
+    }
+
+    /// An established contact's profile always has its card; a request's only when there is a payment to list.
+    func testARequestProfileHasTheActivityCardOnlyWithAPayment() {
+        let viewModel = makeViewModel()
+        XCTAssertTrue(viewModel.showsActivity(relationship: .established))
+        XCTAssertFalse(viewModel.showsActivity(relationship: .incoming))
+        XCTAssertFalse(viewModel.showsActivity(relationship: .outgoing))
+
+        store.replace(with: [shielded(1, contact: alice.contactIdentityId, at: 100)],
+                      identity: .noIdentity, generation: store.generation)
+
+        XCTAssertTrue(viewModel.showsActivity(relationship: .incoming))
+        XCTAssertTrue(viewModel.showsActivity(relationship: .outgoing))
     }
 }
 #endif

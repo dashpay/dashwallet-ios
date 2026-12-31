@@ -68,16 +68,7 @@ struct NotificationsScreen: View {
         .sheet(item: $selectedContact) { contact in
             ContactProfileSheet(contact: contact)
         }
-        .alert(
-            String(localized: "Error", comment: "Title of an error alert. Noun."),
-            isPresented: Binding(
-                get: { viewModel.errorMessage != nil },
-                set: { if !$0 { viewModel.errorMessage = nil } })
-        ) {
-            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
-        } message: {
-            Text(viewModel.errorMessage ?? "")
-        }
+        .qrScanPresenterAnchor(viewModel.errors.anchor)
         .onAppear {
             let options = DWGlobalOptions.sharedInstance()
             lastViewedAtEntry = options.mostRecentViewedNotificationDate
@@ -276,7 +267,7 @@ struct NotificationsScreen: View {
                 text: String(localized: "\(event.item.displayTitle) has sent you a contact request",
                     comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.")
             ) {
-                if viewModel.processingIds.contains(event.item.contactIdentityId) {
+                if viewModel.isProcessing(event.item.contactIdentityId) {
                     HStack(spacing: 4) {
                         Image(systemName: "hourglass").font(.system(size: 12))
                         Text(String(localized: "Accepting",

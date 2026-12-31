@@ -19,8 +19,8 @@ struct ContactProfileSheet: View {
     @State private var contact: ContactItem
 
     @Environment(\.dismiss) private var dismiss
-    @State private var isProcessing = false
-    @State private var errorMessage: String? = nil
+    /// The profile's errors, shown once nothing is over it.
+    @State private var errors = ScreenErrors()
     /// The profile's Core payment sheet is requested. Whether anything Pay opened is still over the profile,
     /// through the end of a dismissal, is `payViewModel`'s.
     @State private var showingPaySheet = false
@@ -50,9 +50,11 @@ struct ContactProfileSheet: View {
     @State private var resolvedByTxid: [String: Transaction] = [:]
     /// Tapped payment's txid (display hex) — swaps the sheet's content to
     /// that payment's tx detail and shows the header's back button; clearing
-    /// it returns to the profile. The resolved `Transaction` is looked up
-    /// from `resolvedByTxid`.
+    /// it returns to the profile.
     @State private var selectedPaymentId: String? = nil
+    /// The opened payment's `Transaction`, taken from `resolvedByTxid` on tap and kept apart from the history, so a
+    /// refresh that no longer resolves it (a removal deletes it) does not swap the details out under their outcome.
+    @State private var selectedTransaction: Transaction?
     /// Tapped shielded row, as it was when tapped: its History details replace the profile in place, as a Core
     /// row's do (SCR-07); a later pass changes the list, not the open details.
     @State private var selectedShielded: ShieldedActivityItem?
@@ -96,8 +98,7 @@ struct ContactProfileSheet: View {
         // "Transaction" title and a back button that returns to the profile.
         DashUIKit.BottomSheet(
             title: isShowingDetails
-                ? String(localized: "Transaction",
-                    comment: "DashPay › Contact profile: title of the sheet when it shows the details of one payment to or from this contact. A noun.") : "",
+                ? ContactActivityCard<EmptyView>.detailsTitle : "",
             showBackButton: Binding(
                 get: { isShowingDetails },
                 set: { _ in }),
@@ -114,7 +115,7 @@ struct ContactProfileSheet: View {
                 if let item = selectedShielded {
                     ScrollView { ShieldedActivityDetailsView(item: item) }
                         .transition(.move(edge: .trailing))
-                } else if let paymentId = selectedPaymentId, let tx = resolvedByTxid[paymentId] {
+                } else if selectedPaymentId != nil, let tx = selectedTransaction {
                     // This contact's row leads back to this profile, not to
                     // another one stacked on top.
                     TXDetailVCWrapper(
@@ -135,16 +136,7 @@ struct ContactProfileSheet: View {
             }
             .animation(.easeInOut(duration: 0.3), value: selectedPaymentId)
             .animation(.easeInOut(duration: 0.3), value: selectedShielded?.id)
-            .alert(
-                String(localized: "Error", comment: "Title of an error alert. Noun."),
-                isPresented: Binding(
-                    get: { errorMessage != nil },
-                    set: { if !$0 { errorMessage = nil } })
-            ) {
-                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
-            }
+            .qrScanPresenterAnchor(errors.anchor)
             .background(PresentingControllerAnchor(anchor: presenter))
             .sheet(isPresented: $showingPaySheet, onDismiss: {
                 payViewModel.coreDismissed()
@@ -161,6 +153,7 @@ struct ContactProfileSheet: View {
                                 onSent: { paidFromPaySheet = true })
             }
             .onAppear {
+                errors.mayShow = { [weak payViewModel] in payViewModel?.mayShowError ?? false }
                 payViewModel.profileOpened()
                 if let fixedPayments {
                     payments = fixedPayments
@@ -174,30 +167,7 @@ struct ContactProfileSheet: View {
             .onReceive(NotificationCenter.default.publisher(
                 for: SwiftDashSDKContactsService.contactsDidChangeNotification)
             ) { _ in
-                guard let latestContact = service.contactItem(
-                    for: contact.contactIdentityId)
-                else {
-                    // The request was removed (ignored) or the active wallet
-                    // changed. Do not leave an actionable stale profile open —
-                    // but not from under Pay: closing the profile would take a
-                    // payment in flight, and its outcome, with it. What Pay
-                    // opened refuses the vanished contact itself, and the
-                    // profile closes once the last of it is gone (AC-04).
-                    if payViewModel.shouldClose(contactListed: false) { closeProfile() }
-                    return
-                }
-
-                let becameEstablished =
-                    contact.relationship != .established &&
-                    latestContact.relationship == .established
-                contact = latestContact
-
-                if latestContact.relationship == .established {
-                    if becameEstablished {
-                        service.refreshPaymentsProjection()
-                    }
-                    loadPayments()
-                }
+                applyLatestContact()
             }
             .overlay(alignment: .bottom) {
                 if let toastMessage {
@@ -211,6 +181,12 @@ struct ContactProfileSheet: View {
                 }
             }
         }
+        .onChange(of: isShowingDetails) { _, showing in
+            payViewModel.isShowingDetails = showing
+            // A close that waited under the details happens now.
+            if !showing { closeIfContactGone() }
+        }
+        .onChange(of: payViewModel.isScopeLost) { _, _ in closeIfContactGone() }
         // On the sheet, so it reaches the header's Back and Close too. VoiceOver's escape does what the header does:
         // back from a shielded payment's details to the profile, else Close (pay-contact-from-profile AC-08); a Core
         // payment's UIKit detail answers it above. Nothing while something Pay opened covers the profile, whose Close
@@ -293,6 +269,55 @@ struct ContactProfileSheet: View {
         }
     }
 
+    /// Android Button.Primary.Blue: full-width filled pay CTA.
+    private var payButton: some View {
+        Button {
+            openPayChoice()
+        } label: {
+            Label(
+                // swiftlint:disable:next line_length
+                String(localized: "Pay", comment: "DashPay › Contact profile and Add contact preview: button, a verb: send Dash to this person."),
+                systemImage: "arrow.up.circle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(Color.dash.whiteText)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.dash.blue))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 32)
+    }
+
+    /// Pay under a request's own actions, for a sender whose username is known (pay-any-username AC-08).
+    @ViewBuilder private var requestPayButton: some View {
+        // Tinted, so it does not outweigh Accept and Ignore (SCR-10).
+        switch ContactProfilePayViewModel.payUnderRequest(contact) {
+        case .pay:
+            DashButton(
+                text: String(localized: "Pay",
+                             // swiftlint:disable:next line_length
+                             comment: "DashPay › Contact profile and Add contact preview: button, a verb: send Dash to this person."),
+                style: .tintedBlue, action: openPayChoice)
+                .padding(.horizontal, 32)
+                .disabled(payViewModel.isAnswering)
+        case .usernameNotKnown:
+            Text(ContactPayChoiceViewModel.ShieldedState.usernameNotKnown.reason(to: contact.displayTitle))
+                .dashFont(.footnote)
+                .foregroundColor(.dash.secondaryText)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        case .none:
+            EmptyView()
+        }
+    }
+
+    /// A request's Activity card: only when History names a payment to this person (pay-any-username AC-15).
+    @ViewBuilder private var requestActivity: some View {
+        if payViewModel.showsActivity(relationship: contact.relationship) { paymentsSection }
+    }
+
     @ViewBuilder
     private var actions: some View {
         let kind = ContactProfilePayViewModel.actions(for: contact)
@@ -306,12 +331,14 @@ struct ContactProfileSheet: View {
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
                     .multilineTextAlignment(.center)
-                if isProcessing {
+                if payViewModel.isAnswering {
                     SwiftUI.ProgressView()
                 } else {
                     HStack(spacing: 10) {
                         Button {
-                            run { try await service.acceptContactRequest(from: contact.contactIdentityId) }
+                            run(accepting: true) {
+                                try await service.acceptContactRequest(from: contact.contactIdentityId)
+                            }
                         } label: {
                             Text(String(localized: "Accept", comment: "DashPay › Contacts: button, a verb: accept the other user's contact request."))
                                 .font(.system(size: 14, weight: .semibold))
@@ -324,7 +351,7 @@ struct ContactProfileSheet: View {
                         .buttonStyle(.plain)
 
                         Button {
-                            run { try await service.ignoreSender(contact.contactIdentityId) }
+                            run(accepting: false) { try await service.ignoreSender(contact.contactIdentityId) }
                         } label: {
                             Text(String(localized: "Ignore", comment: "DashPay contacts: button, a verb: ignore (decline) a contact request."))
                                 .font(.system(size: 14, weight: .semibold))
@@ -339,6 +366,8 @@ struct ContactProfileSheet: View {
                 }
             }
             .padding(.horizontal, 32)
+            requestPayButton
+            requestActivity
         case .requestPending:
             HStack(spacing: 6) {
                 Image(systemName: "hourglass")
@@ -348,7 +377,9 @@ struct ContactProfileSheet: View {
                     .font(.system(size: 13, weight: .medium))
             }
             .foregroundColor(.dashGolden)
-        case .cannotBePaid, .pay:
+            requestPayButton
+            requestActivity
+        case .payShieldedOnly, .pay:
             VStack(spacing: 20) {
                 // Contact settings unfold from under the header when
                 // the user taps the contact's name/avatar. zIndex(-1)
@@ -362,31 +393,13 @@ struct ContactProfileSheet: View {
                 }
 
                 // Being established means the contact requests are
-                // mutual; it does NOT mean we can pay. Paying needs the
+                // mutual; it does NOT mean Core can pay. A Core payment needs the
                 // DIP-15 external account built from the counterparty's
                 // encrypted xpub, and when the SDK has permanently
-                // failed to build it, every Pay tap ends in a failure
-                // the user can do nothing about. Say so instead.
-                if kind == .cannotBePaid {
+                // failed to build it, only Shielded is left: say so under Pay.
+                payButton
+                if kind == .payShieldedOnly {
                     paymentChannelBrokenNotice
-                } else {
-                    // Android Button.Primary.Blue: full-width filled pay CTA.
-                    Button {
-                        openPayChoice()
-                    } label: {
-                        Label(
-                            String(localized: "Pay", comment: "DashPay › Contact profile: button, a verb: send Dash to this contact."),
-                            systemImage: "arrow.up.circle.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(Color.dash.whiteText)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 46)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.dash.blue))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 32)
                 }
 
                 paymentsSection
@@ -509,7 +522,7 @@ struct ContactProfileSheet: View {
                     for: contact.contactIdentityId)
                 showToast(String(localized: "Saved", comment: "DashPay › Contact profile: short confirmation shown after the alias, note or hidden setting was saved. Adjective."))
             } catch {
-                errorMessage = errorMessageIfNotCancelled(error)
+                raiseUnlessCancelled(error)
             }
         }
     }
@@ -524,22 +537,20 @@ struct ContactProfileSheet: View {
                     for: contact.contactIdentityId)
                 isHidden.toggle()
             } catch {
-                errorMessage = errorMessageIfNotCancelled(error)
+                raiseUnlessCancelled(error)
             }
         }
     }
 
     /// A cancelled PIN/biometric prompt is a user action, not an error —
     /// stay silent instead of popping the error alert.
-    private func errorMessageIfNotCancelled(_ error: Error) -> String? {
-        if case SwiftDashSDKContactsService.ServiceError.authCancelled = error {
-            return nil
-        }
-        return error.localizedDescription
+    private func raiseUnlessCancelled(_ error: Error) {
+        if case SwiftDashSDKContactsService.ServiceError.authCancelled = error { return }
+        errors.raise(error.localizedDescription)
     }
 
-    /// Shown in place of the Pay CTA when the contact's payment
-    /// channel is permanently broken.
+    /// Shown under Pay, which then offers Shielded only, when the contact's
+    /// Core payment channel is permanently broken.
     ///
     /// Deliberately actionable rather than an error: the flag only
     /// clears when the CONTACT sends a fresh request, so telling the
@@ -549,13 +560,13 @@ struct ContactProfileSheet: View {
     private var paymentChannelBrokenNotice: some View {
         VStack(spacing: 6) {
             Label(
-                String(localized: "Payments unavailable", comment: "DashPay › Contact profile: title of a warning shown when payments to this contact cannot work."),
+                String(localized: "Core payments unavailable", comment: "DashPay › Contact profile: title of a warning shown when Core payments to this contact cannot work."),
                 systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.dashGolden)
             Text(String(
                 localized: "This contact's payment details couldn't be set up. Ask them to send you a new contact request.",
-                comment: "DashPay › Contact profile: text of the warning 'Payments unavailable'."))
+                comment: "DashPay › Contact profile: text of the warning 'Core payments unavailable'."))
                 .font(.system(size: 13))
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
@@ -572,18 +583,7 @@ struct ContactProfileSheet: View {
     // MARK: Payments between us — history card
 
     private var paymentsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Activity",
-                comment: "DashPay › Contact profile: title of the section with the payments and contact requests between the user and this contact. Noun."))
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(.dash.primaryText)
-            // Core payments appear here only when they went through the
-            // DashPay contact channel; shielded payments appear when
-            // History names them for this contact (AC-08, AC-09).
-            Text(String(localized: "Core payments made directly to an address aren't shown here.",
-                comment: "DashPay › Contact profile: note under 'Activity'. A regular (Core, non-shielded) payment sent straight to an address instead of through this contact is not listed here; private (shielded) payments to the contact are listed."))
-                .font(.system(size: 12))
-                .foregroundColor(.dash.tertiaryText)
+        ContactActivityCard {
             if activityEntries.isEmpty {
                 Text(String(localized: "No payments with this contact yet",
                     comment: "DashPay › Contact profile: text in the Activity section when there are no payments with this contact."))
@@ -596,10 +596,7 @@ struct ContactProfileSheet: View {
                     case .payment(let payment):
                         paymentRow(payment)
                     case .shielded(let item):
-                        Button { selectedShielded = item } label: {
-                            ContactProfileShieldedRow(item: item, fiatText: item.fiatAmount)
-                        }
-                        .buttonStyle(.plain)
+                        ContactActivityShieldedButton(item: item) { selectedShielded = item }
                     case .request(let request):
                         requestRow(request)
                     case .identitySyncing:
@@ -608,12 +605,6 @@ struct ContactProfileSheet: View {
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.dash.secondaryBackground))
-        .padding(.horizontal, 15)
     }
 
     // MARK: - Activity
@@ -627,7 +618,7 @@ struct ContactProfileSheet: View {
         /// A shielded payment History names for this contact (pay-contact-from-profile AC-08).
         case shielded(ShieldedActivityItem)
         case request(RequestEvent)
-        /// «Identity Shielded · Syncing…» in place of the identity's payments while it is not decided.
+        /// «Identity Shielded · Syncing…», while the identity's payments may be missing from the list.
         case identitySyncing
 
         /// History's order for the payments, «Date unknown» shielded rows last; a request by its date.
@@ -788,6 +779,7 @@ struct ContactProfileSheet: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if resolvedTx != nil {
+                selectedTransaction = resolvedTx
                 selectedPaymentId = payment.id
             }
         }
@@ -799,48 +791,13 @@ struct ContactProfileSheet: View {
     /// Shielded the Send flow over the profile; closing it, or swiping it away, leaves the profile.
     private func openPayChoice() {
         guard let from = presenter.controller, payViewModel.tapPay() else { return }
-        let choice = ContactPayChoiceViewModel(
-            contact: contact, reader: ContactRecipientReader(), profiles: profiles)
-        choice.onCore = { _ in
-            let opens = payViewModel.chooseCore()
-            from.dismiss(animated: true) { if opens { showingPaySheet = true } }
-        }
-        // Shielded pays the contact the pay choice checked, not the profile's own copy, which follows the list sooner.
-        choice.onShielded = { [unowned choice] _, _ in
-            guard let checked = choice.contact else { return from.dismiss(animated: true) }
-            guard let host = payViewModel.chooseShielded() else { return from.dismiss(animated: true) }
-            from.dismiss(animated: true) { openSend(to: checked, from: from, host: host) }
-        }
-        let host = ContactPayChoiceSheetHost.present(choice, over: from, onClose: { from.dismiss(animated: true) })
-        host.onDisappear = {
-            payViewModel.closePayChoice()
-            closeIfContactGone()
-        }
-    }
-
-    /// The Send flow for the contact, ending back on this profile (origin `.presenter`), or in the profile's Core
-    /// payment with the carried amount after «Pay via Core». Pay opens again once the payer is back; a gone contact's
-    /// profile closes only once the result's Toast has left it too.
-    private func openSend(to shown: ContactItem, from presenter: UIViewController,
-                          host sendHost: ContactProfilePayViewModel.SendHost) {
-        guard let destination = ContactTarget(contact: shown).map(Destination.init(contact:)) else {
-            payViewModel.sendEnded(nil, host: sendHost)
-            if payViewModel.sendSettled(host: sendHost, contactListed: isContactListed) { closeProfile() }
-            return
-        }
-        let flow = ExternalSendFlow()
-        let host = ExternalSendHostController(flow: flow, origin: .presenter)
-        host.onEnd = { finish in
-            switch payViewModel.sendEnded(finish, host: sendHost) {
-            case .openCorePayment: showingPaySheet = true
-            case .nothing: break
-            }
-        }
-        host.onSettled = {
-            if payViewModel.sendSettled(host: sendHost, contactListed: isContactListed) { closeProfile() }
-        }
-        presenter.present(host, animated: true)
-        Task { await flow.start(destination: destination) }
+        let choice = ContactProfilePayViewModel.payChoice(
+            for: contact, reader: ContactRecipientReader(), profiles: profiles)
+        payViewModel.presenter.open(
+            choice, over: from, origin: .presenter,
+            // The sheet reads the amount from the view model.
+            openCore: { _, _ in showingPaySheet = true },
+            mayClose: { payViewModel.mayClose(contactListed: isContactListed) }, close: { closeProfile() })
     }
 
     /// The contact is still in the active wallet's lists (an established contact or a request).
@@ -854,6 +811,34 @@ struct ContactProfileSheet: View {
         guard payViewModel.shouldClose(contactListed: isContactListed) else { return false }
         closeProfile()
         return true
+    }
+
+    /// Takes the contact as the lists hold them now.
+    private func applyLatestContact() {
+        guard let latestContact = service.contactItem(
+            for: contact.contactIdentityId)
+        else {
+            // The request was removed (ignored) or the active wallet
+            // changed. Do not leave an actionable stale profile open —
+            // but not from under Pay: closing the profile would take a
+            // payment in flight, and its outcome, with it. What Pay
+            // opened refuses the vanished contact itself, and the
+            // profile closes once the last of it is gone (AC-04).
+            if payViewModel.shouldClose(contactListed: false) { closeProfile() }
+            return
+        }
+
+        let becameEstablished =
+            contact.relationship != .established &&
+            latestContact.relationship == .established
+        contact = latestContact
+
+        if latestContact.relationship == .established {
+            if becameEstablished {
+                service.refreshPaymentsProjection()
+            }
+            loadPayments()
+        }
     }
 
     /// Fetch the payment history and resolve each row's on-chain tx
@@ -876,18 +861,19 @@ struct ContactProfileSheet: View {
         return "\(dash)"
     }
 
-    private func run(_ operation: @escaping () async throws -> Void) {
-        guard !isProcessing else { return }
-        isProcessing = true
+    private func run(accepting: Bool, _ operation: @escaping () async throws -> Void) {
+        guard payViewModel.beginAnswer() else { return }
         Task {
-            defer { isProcessing = false }
+            defer { payViewModel.endAnswer() }
             do {
                 try await operation()
-                closeProfile()
-            } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
-                // User backed out of the PIN prompt.
+                // The lists show the answer already: the profile offers nothing the request no longer has.
+                applyLatestContact()
+                // Under something Pay opened the profile stays, and closes once that is gone (AC-09).
+                let closes = payViewModel.operationFinished(accepted: accepting, contactListed: isContactListed)
+                if closes { closeProfile() }
             } catch {
-                errorMessage = error.localizedDescription
+                raiseUnlessCancelled(error)
             }
         }
     }
@@ -1065,11 +1051,11 @@ private func previewCorePayment(_ txid: String, _ direction: DashPayPaymentDirec
                    identity: .noIdentity)
 }
 
-#Preview("Payments unavailable — no Pay") {
+#Preview("Core payments unavailable — Pay, Shielded only") {
     previewProfile(previewProfileContact(.established, channelBroken: true))
 }
 
-#Preview("Request pending — no Pay") { previewProfile(previewProfileContact(.outgoing)) }
+#Preview("Request pending") { previewProfile(previewProfileContact(.outgoing)) }
 
 #Preview("Long name") {
     previewProfile(previewProfileContact(.established, name: "A contact with a very long display name that wraps"))
@@ -1083,6 +1069,58 @@ private func previewCorePayment(_ txid: String, _ direction: DashPayPaymentDirec
 }
 
 #endif
+
+// MARK: - ContactActivityCard
+
+/// The Activity card of a screen about one person: the title, what it leaves out, and the rows given.
+struct ContactActivityCard<Rows: View>: View {
+    @ViewBuilder let rows: () -> Rows
+
+    /// The title of the sheet while it shows the details of one of the card's payments.
+    static var detailsTitle: String {
+        String(localized: "Transaction",
+               // swiftlint:disable:next line_length
+               comment: "DashPay › Contact profile and Add contact › user preview: title of the sheet when it shows the details of one payment to or from this person. A noun.")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(String(localized: "Activity",
+                // swiftlint:disable:next line_length
+                comment: "DashPay › Contact profile and Add contact › user preview: title of the section with the payments and contact requests between the user and this person. Noun."))
+                .scaledSystemFont(size: 17, weight: .semibold, relativeTo: .headline)
+                .foregroundColor(.dash.primaryText)
+            // Core payments appear here only when they went through the
+            // DashPay contact channel; shielded payments appear when
+            // History names them for this person (AC-08, AC-09).
+            Text(String(localized: "Core payments made directly to an address aren't shown here.",
+                // swiftlint:disable:next line_length
+                comment: "DashPay › Contact profile and Add contact › user preview: note under 'Activity'. A regular (Core, non-shielded) payment sent straight to an address instead of through this person as a contact is not listed here; private (shielded) payments to them are listed."))
+                .scaledSystemFont(size: 12, relativeTo: .caption)
+                .foregroundColor(.dash.tertiaryText)
+            rows()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.dash.secondaryBackground))
+        .padding(.horizontal, 15)
+    }
+}
+
+/// A shielded payment of the Activity card: a tap opens its details.
+struct ContactActivityShieldedButton: View {
+    let item: ShieldedActivityItem
+    let onOpen: () -> Void
+
+    var body: some View {
+        Button(action: onOpen) {
+            ContactProfileShieldedRow(item: item, fiatText: item.fiatAmount)
+        }
+        .buttonStyle(.plain)
+    }
+}
 
 // MARK: - ContactProfileShieldedRow
 
@@ -1162,16 +1200,16 @@ struct ContactProfileShieldedRow: View {
 // MARK: - ContactProfileIdentitySyncingRow
 
 /// «Identity Shielded · Syncing…» in the profile's Activity card, first in the list, while History's last pass read the
-/// active identity as not decided: it stands for the identity's payments, which are listed once the identity is
-/// decided (owner, 2026-12-22; identity-shielded AC-17). Not tappable. VoiceOver reads it as one element.
+/// active identity as not decided: that identity's payments may still be missing from the list, which shows the ones
+/// it can name beside this row (owner, 2026-12-30). Not tappable. VoiceOver reads it as one element.
 struct ContactProfileIdentitySyncingRow: View {
     private var titleText: String {
-        String(localized: "Identity Shielded", comment: "DashPay › Contact profile › Activity: title of the row that stands for the payments made from the identity's own shielded balance while they are not known yet. The name of that balance.")
+        String(localized: "Identity Shielded", comment: "DashPay › Contact profile and Add contact preview › Activity: title of the row that says that some payments made from the identity's own shielded balance may not be listed yet. The name of that balance.")
     }
 
     private var syncingText: String {
         String(localized: "Syncing…",
-               comment: "DashPay › Contact profile › Activity: status beside «Identity Shielded» on the row that stands for the payments made from the identity's shielded balance; they are not known yet while the wallet's active identity is still being read.")
+               comment: "DashPay › Contact profile and Add contact preview › Activity: status beside «Identity Shielded» on the row that says some payments made from the identity's shielded balance may not be listed yet, while the wallet's active identity is still being read.")
     }
 
     /// What VoiceOver reads for the row: «Identity Shielded, Syncing…».
@@ -1225,6 +1263,34 @@ private func previewShieldedItem(
         counterparty: Data(repeating: 0x17, count: 43), memo: Data(), noteCmxs: Data(repeating: id, count: 32),
         spentNullifiers: Data()),
         contact: ShieldedContactAttribution(contactIdentityId: Data(repeating: 0xC1, count: 32), name: "Alice Cooper"))
+}
+
+/// Every state a listed payment can be in: sent, pending, failed, and one with an unknown date.
+@MainActor
+private func previewPaidPerson() -> [ShieldedActivityItem] {
+    [previewShieldedItem(.confirmed, id: 1), previewShieldedItem(.pending, id: 2),
+     previewShieldedItem(.failed, id: 3), previewShieldedItem(.confirmed, knownDate: false, id: 4)]
+}
+
+#Preview("Request profile, paid before") {
+    previewProfile(previewProfileContact(.incoming), shielded: previewPaidPerson())
+}
+
+#Preview("Add contact preview, paid before") {
+    let store = ShieldedContactPayments()
+    store.replace(with: previewPaidPerson(), identity: .noIdentity, generation: store.generation)
+    return AddContactPreviewSheet(
+        result: ContactCandidate(identityId: Data(repeating: 0xC1, count: 32), fullName: "alice.dash"),
+        collision: .none, contact: nil, onSend: {}, onAccept: {}, contactPayments: store)
+}
+
+#Preview("Add contact preview, paid before — largest text") {
+    let store = ShieldedContactPayments()
+    store.replace(with: previewPaidPerson(), identity: .syncing, generation: store.generation)
+    return AddContactPreviewSheet(
+        result: ContactCandidate(identityId: Data(repeating: 0xC1, count: 32), fullName: "alice.dash"),
+        collision: .none, contact: nil, onSend: {}, onAccept: {}, contactPayments: store)
+        .dynamicTypeSize(.accessibility5)
 }
 
 #Preview("Shielded rows — sent, pending, failed, Date unknown") {
