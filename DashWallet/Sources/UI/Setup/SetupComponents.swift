@@ -146,12 +146,43 @@ struct ShakeEffect: GeometryEffect {
 /// optional text key (Cancel) left of the zero.
 struct PinKeypad: View {
     var isEnabled = true
+    /// Touches as the app's number keyboard takes them: the key under the
+    /// finger when it lifts is the one typed, and holding Delete keeps deleting.
+    var followsFinger = false
+    /// A finger landed on a key. Only called with `followsFinger`.
+    var onTouchDown: () -> Void = { }
+    /// Whether holding Delete still has something to delete. Read on every
+    /// repeat, only with `followsFinger`.
+    var canDelete: () -> Bool = { true }
     var leftKeyTitle: String?
     var onLeftKey: () -> Void = { }
     let onDigit: (Int) -> Void
     let onDelete: () -> Void
 
     private static let rows: [[Int]] = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+    private static let space = "PinKeypad"
+
+    private enum Key: Hashable {
+        case left
+        case digit(Int)
+        case delete
+    }
+
+    private struct Touch: Equatable {
+        /// The key the finger is on now, if any.
+        var key: Key?
+        let startKey: Key?
+        /// Once a hold on Delete leaves it, holding stops for this touch.
+        var leftStartKey = false
+    }
+
+    @GestureState private var touch: Touch?
+    @State private var keyFrames: [Key: CGRect] = [:]
+    @State private var didRepeatDelete = false
+
+    private var holdsDelete: Bool {
+        touch?.startKey == .delete && touch?.leftStartKey == false
+    }
 
     var body: some View {
         VStack(spacing: 5) {
@@ -164,7 +195,7 @@ struct PinKeypad: View {
             }
             HStack(spacing: 5) {
                 if let leftKeyTitle {
-                    key(action: onLeftKey) {
+                    key(.left, action: onLeftKey) {
                         Text(leftKeyTitle)
                             .minimumScaleFactor(0.5)
                             .lineLimit(1)
@@ -175,46 +206,118 @@ struct PinKeypad: View {
                         .accessibilityHidden(true)
                 }
                 digitKey(0)
-                key(action: onDelete) {
+                key(.delete, action: onDelete) {
                     Image(systemName: "delete.left")
                 }
                 .accessibilityLabel(String(localized: "Delete", comment: "PIN entry number keyboard, VoiceOver label of the key that deletes the last digit typed."))
             }
         }
         .frame(maxWidth: .infinity)
+        .coordinateSpace(name: Self.space)
+        // Takes over the keys' touches only; VoiceOver and the like still
+        // press the buttons.
+        .highPriorityGesture(slide, including: followsFinger ? .all : .subviews)
         .disabled(!isEnabled)
+        .onChange(of: touch?.startKey) { _, startKey in
+            if startKey != nil {
+                onTouchDown()
+            } else {
+                didRepeatDelete = false
+            }
+        }
+        // A finger that left Delete types what it lifts on, Delete included.
+        .onChange(of: touch?.leftStartKey) { _, left in
+            if left == true { didRepeatDelete = false }
+        }
+        .task(id: holdsDelete) {
+            guard holdsDelete else { return }
+            var pause = Duration.milliseconds(500)
+            while (try? await Task.sleep(for: pause)) != nil, canDelete() {
+                // Clicks once more as the repeat starts.
+                if !didRepeatDelete { onTouchDown() }
+                didRepeatDelete = true
+                onDelete()
+                pause = .milliseconds(100)
+            }
+        }
+    }
+
+    private var slide: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .updating($touch) { value, touch, _ in
+                let key = key(at: value.location)
+                if touch == nil {
+                    touch = Touch(key: key, startKey: self.key(at: value.startLocation))
+                }
+                touch?.key = key
+                if key != touch?.startKey {
+                    touch?.leftStartKey = true
+                }
+            }
+            .onEnded { value in
+                // A touch that began between keys types nothing.
+                guard isEnabled, self.key(at: value.startLocation) != nil,
+                      let key = key(at: value.location) else { return }
+                switch key {
+                case .left:
+                    onLeftKey()
+                case .digit(let digit):
+                    onDigit(digit)
+                case .delete:
+                    if !didRepeatDelete { onDelete() }
+                }
+                didRepeatDelete = false
+            }
+    }
+
+    private func key(at point: CGPoint) -> Key? {
+        keyFrames.first { $0.value.contains(point) }?.key
     }
 
     private func digitKey(_ digit: Int) -> some View {
-        key(action: { onDigit(digit) }) {
+        key(.digit(digit), action: { onDigit(digit) }) {
             Text(String(digit))
         }
     }
 
-    private func key(action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+    private func key(_ key: Key, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
             label()
                 .font(.system(.title3))
                 .frame(maxWidth: 115, maxHeight: 50)
                 .frame(height: 50)
         }
-        .buttonStyle(PinKeypadKeyStyle())
+        .buttonStyle(PinKeypadKeyStyle(followsFinger: followsFinger,
+                                         isTouched: isEnabled && touch?.startKey != nil && touch?.key == key))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { keyFrames[key] = $0 }
     }
 }
 
 private struct PinKeypadKeyStyle: ButtonStyle {
+    var followsFinger = false
+    var isTouched = false
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundColor(configuration.isPressed
+        let isPressed = followsFinger ? isTouched : configuration.isPressed
+        return configuration.label
+            .foregroundColor(isPressed
                 ? Color("NumberKeyboardHighlightedTextColor")
                 : Color("NumberKeyboardTextColor"))
             .background(
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(configuration.isPressed ? Color.dash.blue : Color("SecondaryBackgroundColor"))
+                    .fill(isPressed ? Color.dash.blue : Color("SecondaryBackgroundColor"))
             )
             .contentShape(Rectangle())
     }
 }
+
+#if DEBUG
+#Preview("Keypad") { PinKeypad(onDigit: { _ in }, onDelete: { }) }
+#Preview("Keypad, follows the finger") { PinKeypad(followsFinger: true, onDigit: { _ in }, onDelete: { }) }
+#Preview("Keypad, disabled with Cancel") {
+    PinKeypad(isEnabled: false, leftKeyTitle: "Cancel", onDigit: { _ in }, onDelete: { })
+}
+#endif
 
 // MARK: - Hosting
 
