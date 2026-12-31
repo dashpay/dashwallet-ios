@@ -104,6 +104,7 @@ final class CardsRelayRefusalMessageTests: XCTestCase {
             .quantityAboveLimit(inputs: [], maxQuantity: 1), .clientUnknown, .methodNotAllowed, .payloadTooLarge,
             .regionNotAllowed, .endpointNotFound, .orderNotFound,
             .unrecognised(code: "NEW", httpStatus: 422, inputs: []),
+            .shieldedPaymentsUnavailable(.notForThisApp), .shieldedPaymentsUnavailable(.noDashPayment),
         ]
         for error in others {
             assertMessage(error, "The transaction wasn't sent, so nothing left your wallet. You can try again.",

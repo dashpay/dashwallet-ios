@@ -70,6 +70,10 @@ enum CardsRelayError: Error, Equatable {
     case unpaidOrdersPaused(retryAfter: Int?)
     case idempotencyConflict
 
+    /// A shielded order was refused because CardsRelay takes no shielded payment: no order exists. Made only by
+    /// `placeOrder`, which knows the payment network asked for; it does not promise that a Core order is accepted.
+    case shieldedPaymentsUnavailable(ShieldedUnavailableCause)
+
     // Request-level refusals
     case clientUnknown
     case methodNotAllowed
@@ -90,6 +94,13 @@ enum CardsRelayError: Error, Equatable {
     /// check this case before `kind`; the same request may be sent again. Carries the failure that ended the call;
     /// the kind is that failure's.
     indirect case orderMayExist(after: CardsRelayError)
+
+    enum ShieldedUnavailableCause: Equatable {
+        /// CardsRelay takes no shielded payment from this app.
+        case notForThisApp
+        /// CardsRelay takes no Dash payment at the moment.
+        case noDashPayment
+    }
 
     var kind: CardsRelayErrorKind {
         switch self {
@@ -112,7 +123,7 @@ enum CardsRelayError: Error, Equatable {
              .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
              .cryptoUnavailable, .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .idempotencyConflict,
              .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
-             .notAvailableOnNetwork:
+             .notAvailableOnNetwork, .shieldedPaymentsUnavailable:
             return .refusal
         }
     }
@@ -125,7 +136,7 @@ enum CardsRelayError: Error, Equatable {
         switch self {
         case .merchantNotFound, .invalidInput, .amountBelowLimit, .amountAboveLimit, .denominationNotOffered,
              .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable,
-             .merchantDisabled, .orderRefused, .unpaidOrdersPaused:
+             .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .shieldedPaymentsUnavailable:
             return true
         case .authInvalid, .noSession, .renewalAbandoned, .serviceUnavailable, .connectionFailed, .stillProcessing,
              .sessionStoreFailed, .rateLimited, .codeInvalid, .codeExpired, .tooManyAttempts, .orderNotFound,
@@ -186,6 +197,8 @@ extension CardsRelayError {
         case .mixedCartNotSupported: return "MIXED_CART_NOT_SUPPORTED"
         case .dailyLimitReached: return "DAILY_LIMIT_REACHED"
         case .cryptoUnavailable: return "CRYPTO_UNAVAILABLE"
+        case .shieldedPaymentsUnavailable(.notForThisApp): return "VALIDATION_ERROR"
+        case .shieldedPaymentsUnavailable(.noDashPayment): return "CRYPTO_UNAVAILABLE"
         case .merchantDisabled: return "MERCHANT_DISABLED"
         case .orderRefused: return "ORDER_REFUSED"
         case .unpaidOrdersPaused: return "UNPAID_ORDERS_BLOCK"

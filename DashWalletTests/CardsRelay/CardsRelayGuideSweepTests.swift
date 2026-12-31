@@ -42,7 +42,7 @@ private final class LogRecorder: @unchecked Sendable {
     }
 }
 
-/// The first card of an example, reduced to what the 10 December guide shows on it.
+/// The first card of an example, reduced to what the 22 December guide shows on it.
 private struct CardSummary {
     let number: String
     var barcodeValue: String?
@@ -59,6 +59,7 @@ private struct CardSummary {
 private struct OrderSummary: Equatable {
     var id = "0b8f4a52-0000-4000-8000-000000000001"
     let status: CardsRelayOrderStatus
+    var network = CardsRelayOrderNetwork.core
     var reason: CardsRelayOrderReason?
     var cards: Int?
     var hasRefund = false
@@ -72,6 +73,7 @@ private struct OrderSummary: Equatable {
     init(_ order: CardsRelayOrder) {
         id = order.id
         status = order.status
+        network = order.network
         reason = order.reason
         cards = order.cards?.count
         hasRefund = order.refund != nil
@@ -84,6 +86,7 @@ private struct OrderSummary: Equatable {
     }
 
     init(status: CardsRelayOrderStatus, id: String = "0b8f4a52-0000-4000-8000-000000000001",
+         network: CardsRelayOrderNetwork = .core,
          reason: CardsRelayOrderReason? = nil, cards: Int? = nil, hasRefund: Bool = false,
          partialStatus: CardsRelayPartialRefundStatus? = nil, partialHasDetails: Bool = false,
          savings: Int? = 500, first: CardSummary? = nil) {
@@ -93,6 +96,7 @@ private struct OrderSummary: Equatable {
         firstBarcodeFormat = first?.barcodeFormat
         self.id = id
         self.status = status
+        self.network = network
         self.reason = reason
         self.cards = cards
         self.hasRefund = hasRefund
@@ -118,14 +122,14 @@ private enum SweepOutcome: Equatable {
 }
 
 private enum SweepCall: CaseIterable {
-    case sendLoginCode, verifyLoginCode, merchant, placeOrder, orderById, orderByTransaction
+    case sendLoginCode, verifyLoginCode, merchant, placeOrder, placeShieldedOrder, orderById, orderByTransaction
 
     var logName: String {
         switch self {
         case .sendLoginCode: return "sendLoginCode"
         case .verifyLoginCode: return "verifyLoginCode"
         case .merchant: return "merchant"
-        case .placeOrder: return "placeOrder"
+        case .placeOrder, .placeShieldedOrder: return "placeOrder"
         case .orderById: return "order"
         case .orderByTransaction: return "orderByTransaction"
         }
@@ -134,7 +138,16 @@ private enum SweepCall: CaseIterable {
     var needsSession: Bool {
         switch self {
         case .sendLoginCode, .verifyLoginCode, .merchant: return false
-        case .placeOrder, .orderById, .orderByTransaction: return true
+        case .placeOrder, .placeShieldedOrder, .orderById, .orderByTransaction: return true
+        }
+    }
+
+    /// The payment network a placement asks for.
+    var paymentNetwork: CardsRelayPaymentNetwork? {
+        switch self {
+        case .placeOrder: return .core
+        case .placeShieldedOrder: return .shielded
+        case .sendLoginCode, .verifyLoginCode, .merchant, .orderById, .orderByTransaction: return nil
         }
     }
 }
@@ -274,13 +287,36 @@ final class CardsRelayGuideSweepTests: XCTestCase {
     }
 
     func testPlaceOrderSweep() async {
+        await sweep(.placeOrder, placeOrderExamples)
+    }
+
+    /// The same answers to a shielded request: two of the refusals mean «shielded payments unavailable».
+    func testPlaceShieldedOrderSweep() async {
+        XCTAssertEqual(DashAddressClassifier.decodeBech32m(Fixtures.shieldedAddress)?.form,
+                       .shielded(raw43: Data(repeating: 0x42, count: 43)))
+        let unavailable: [CardsRelayError.ShieldedUnavailableCause: CardsRelayError] = [
+            .notForThisApp: .invalidInput(inputs: ["network"]), .noDashPayment: .cryptoUnavailable,
+        ]
+        var replaced = 0
+        let examples = placeOrderExamples.map { example in
+            guard let cause = unavailable.first(where: { example.expected == .failed($0.value) })?.key else {
+                return example
+            }
+            replaced += 1
+            return Example(example.name, example.status, example.body, .failed(.shieldedPaymentsUnavailable(cause)))
+        }
+        XCTAssertEqual(replaced, 2)
+        await sweep(.placeShieldedOrder, examples)
+    }
+
+    private var placeOrderExamples: [Example] {
         let inProgress = [
             Example("REQUEST_IN_PROGRESS repeated", 409, Fixtures.errorRequestInProgress, .failed(.stillProcessing)),
             Example("REQUEST_IN_PROGRESS without retryAfter", 409, Fixtures.errorRequestInProgressWithoutRetryAfter,
                     .failed(.stillProcessing)),
         ]
         // An order send whose outcome is unknown reports that the order may exist (AC-16).
-        let examples = (orderExamples + inProgress + errorExamples(signedIn: true)).map { example in
+        return (orderExamples + inProgress + errorExamples(signedIn: true)).map { example in
             guard case .failed(let error) = example.expected, CardsRelayAPI.leavesOrderUnknown(error) else {
                 return example
             }
@@ -288,7 +324,6 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             marked.failure = example.failure
             return marked
         }
-        await sweep(.placeOrder, examples)
     }
 
     func testOrderByIdSweep() async {
@@ -311,7 +346,7 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             assertLocal(.verifyLoginCode, name, outcome, .failed(.invalidInput(inputs: ["code"])), lines,
                         extraHidden: [code])
         }
-        for call in [SweepCall.verifyLoginCode, .placeOrder, .orderById, .orderByTransaction] {
+        for call in [SweepCall.verifyLoginCode, .placeOrder, .placeShieldedOrder, .orderById, .orderByTransaction] {
             let (outcome, lines) = await runLocal(call, network: .testnet, walletId: nil, code: loginCode)
             assertLocal(call, "no active wallet", outcome, .failed(.noSession), lines)
         }
@@ -325,6 +360,7 @@ final class CardsRelayGuideSweepTests: XCTestCase {
     private var orderExamples: [Example] {
         let second = "0b8f4a52-0000-4000-8000-000000000002"
         let third = "0b8f4a52-0000-4000-8000-000000000003"
+        let shielded = "0b8f4a52-0000-4000-8000-000000000005"
         let unreadable = SweepOutcome.failed(.unexpectedResponse(httpStatus: 200))
         func order(_ name: String, _ body: String, _ summary: OrderSummary) -> Example {
             Example("order: \(name)", 200, body, .order(summary))
@@ -334,6 +370,18 @@ final class CardsRelayGuideSweepTests: XCTestCase {
         }
         return [
             order("create response", Fixtures.createdOrder, OrderSummary(status: .unpaid)),
+            order("shielded, unpaid", Fixtures.shieldedOrder,
+                  OrderSummary(status: .unpaid, id: shielded, network: .shielded)),
+            order("shielded, unpaid, from staging", Fixtures.stagingShieldedOrder,
+                  OrderSummary(status: .unpaid, id: "0b8f4a52-0000-4000-8000-000000000006", network: .shielded,
+                               savings: 70)),
+            order("shielded, fulfilled", Fixtures.shieldedFulfilledOrder,
+                  OrderSummary(status: .fulfilled, id: shielded, network: .shielded, cards: 1,
+                               first: CardSummary("TEST-6A3A-36D8-F87E"))),
+            order("unknown payment network", Fixtures.orderOnUnknownNetwork,
+                  OrderSummary(status: .unpaid, network: .unrecognised)),
+            order("without a payment network", Fixtures.orderWithoutNetwork,
+                  OrderSummary(status: .unpaid, network: .notNamed)),
             order("premium card", Fixtures.premiumOrder, OrderSummary(status: .unpaid, id: second, savings: -150)),
             order("without refund address", Fixtures.orderWithoutRefundAddress,
                   OrderSummary(status: .unpaid, id: third)),
@@ -421,6 +469,11 @@ final class CardsRelayGuideSweepTests: XCTestCase {
                     .invalidInput(inputs: ["code"])),
             refused("VALIDATION_ERROR on refundAddress", 422, Fixtures.errorValidationRefundAddress,
                     .invalidInput(inputs: ["refundAddress"])),
+            refused("VALIDATION_ERROR on network", 422, Fixtures.errorValidationNetwork,
+                    .invalidInput(inputs: ["network"])),
+            refused("VALIDATION_ERROR on network and refundAddress", 422,
+                    Fixtures.errorValidationNetworkAndRefundAddress,
+                    .invalidInput(inputs: ["network", "refundAddress"])),
             refused("VALIDATION_ERROR on Idempotency-Key", 400, Fixtures.errorValidationIdempotencyKey,
                     .invalidInput(inputs: ["Idempotency-Key"])),
             refused("AMOUNT_BELOW_LIMIT", 422, Fixtures.errorAmountBelowLimit,
@@ -465,9 +518,10 @@ final class CardsRelayGuideSweepTests: XCTestCase {
 
     // MARK: - Running one example
 
-    private var orderRequest: CardsRelayOrderRequest {
+    private func orderRequest(_ paymentNetwork: CardsRelayPaymentNetwork) -> CardsRelayOrderRequest {
         CardsRelayOrderRequest(merchantId: "4f1c-fixed", amount: .denomination(CardsRelayAmount(text: "25")),
-                               refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt)
+                               refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt,
+                               paymentNetwork: paymentNetwork)
     }
 
     private func stubPath(for call: SweepCall, cardId: String) -> String {
@@ -475,7 +529,7 @@ final class CardsRelayGuideSweepTests: XCTestCase {
         case .sendLoginCode: return "/login"
         case .verifyLoginCode: return "/verify-email"
         case .merchant: return "/merchants/\(cardId)"
-        case .placeOrder, .orderByTransaction: return "/gift-cards"
+        case .placeOrder, .placeShieldedOrder, .orderByTransaction: return "/gift-cards"
         case .orderById: return "/gift-cards/\(orderId)"
         }
     }
@@ -493,8 +547,9 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             case .merchant:
                 return .merchant(try await api.merchant(id: cardId))
             case .placeOrder:
-                let session = CardsRelaySessionKey(walletId: wallet, network: .testnet)
-                return .order(OrderSummary(try await api.placeOrder(orderRequest, expecting: session)))
+                return .order(OrderSummary(try await place(.core, api: api)))
+            case .placeShieldedOrder:
+                return .order(OrderSummary(try await place(.shielded, api: api)))
             case .orderById:
                 return .order(OrderSummary(try await api.order(id: orderId)))
             case .orderByTransaction:
@@ -505,6 +560,11 @@ final class CardsRelayGuideSweepTests: XCTestCase {
         } catch {
             return .notACardsRelayError("\(error)")
         }
+    }
+
+    private func place(_ paymentNetwork: CardsRelayPaymentNetwork, api: CardsRelayAPI) async throws -> CardsRelayOrder {
+        try await api.placeOrder(orderRequest(paymentNetwork),
+                                 expecting: CardsRelaySessionKey(walletId: wallet, network: .testnet))
     }
 
     private func makeAPI(network: WalletEnvironment.NetworkKind, walletId: Data?, store: InMemoryCardsRelaySessionStore,
@@ -541,11 +601,11 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             XCTAssertEqual(outcome, example.expected, "[\(label)] wrong result", file: file, line: line)
             // No automatic repeat (AC-04): one send per example; a placeOrder that is still in progress is the one
             // call that sends again, 3 times at most.
-            let stillProcessing = call == .placeOrder
+            let stillProcessing = call.paymentNetwork != nil
                 && example.expected == .failed(.orderMayExist(after: .stillProcessing))
             XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, stillProcessing ? 4 : 1,
                            "[\(label)] wrong number of sends", file: file, line: line)
-            assertLog(recorder.lines, LogCheck(label: label, call: call, success: example.expected.isSuccess,
+            assertLog(recorder.lines, LogCheck(label: label, call: call, outcome: example.expected,
                                                hidden: hiddenValues(fromJSON: example.body)), file: file, line: line)
         }
     }
@@ -569,7 +629,7 @@ final class CardsRelayGuideSweepTests: XCTestCase {
                              line: UInt = #line) {
         let label = "\(call.logName) / local refusal: \(name)"
         XCTAssertEqual(outcome, expected, "[\(label)] wrong result", file: file, line: line)
-        assertLog(lines, LogCheck(label: label, call: call, success: false, hidden: extraHidden),
+        assertLog(lines, LogCheck(label: label, call: call, outcome: expected, hidden: extraHidden),
                   file: file, line: line)
     }
 
@@ -578,12 +638,21 @@ final class CardsRelayGuideSweepTests: XCTestCase {
     private struct LogCheck {
         let label: String
         let call: SweepCall
-        let success: Bool
+        let outcome: SweepOutcome
         let hidden: [String]
+
+        /// An order names its payment network, and so does a failed shielded placement.
+        var paymentNetworks: [String] {
+            switch outcome {
+            case .order(let order): return ["paymentNetwork=\(order.network)"]
+            case .failed: return call.paymentNetwork == .shielded ? ["paymentNetwork=shielded"] : []
+            case .sent, .verified, .merchant, .notACardsRelayError: return []
+            }
+        }
     }
 
     private func assertLog(_ lines: [String], _ check: LogCheck, file: StaticString, line: UInt) {
-        let (label, call, success, hidden) = (check.label, check.call, check.success, check.hidden)
+        let (label, call, success, hidden) = (check.label, check.call, check.outcome.isSuccess, check.hidden)
         XCTAssertEqual(lines.count, 1, "[\(label)] one log line per call, got \(lines)", file: file, line: line)
         guard let text = lines.first else { return }
         XCTAssertTrue(text.contains("call=\(call.logName) "), "[\(label)] call missing in: \(text)",
@@ -591,8 +660,10 @@ final class CardsRelayGuideSweepTests: XCTestCase {
         XCTAssertTrue(text.contains("network="), "[\(label)] network missing in: \(text)", file: file, line: line)
         XCTAssertEqual(text.contains("outcome=success"), success, "[\(label)] outcome wrong in: \(text)",
                        file: file, line: line)
-        let scanList = hidden + [email, loginCode, neverLoggedAddress, sessionPair.accessToken,
-                                 sessionPair.refreshToken, Fixtures.errorMessageText]
+        XCTAssertEqual(text.components(separatedBy: " ").filter { $0.hasPrefix("paymentNetwork=") },
+                       check.paymentNetworks, "[\(label)] payment network wrong in: \(text)", file: file, line: line)
+        let scanList = hidden + [Fixtures.shieldedAddress, email, loginCode, neverLoggedAddress,
+                                 sessionPair.accessToken, sessionPair.refreshToken, Fixtures.errorMessageText]
         for value in Set(scanList) where !value.isEmpty && carries(text, value) {
             XCTFail("[\(label)] the log line carries \(value): \(text)", file: file, line: line)
         }
@@ -627,6 +698,9 @@ final class CardsRelayGuideSweepTests: XCTestCase {
                             && (parentKey == "refund" || parentKey == "partialRefund")
                         let isEchoedField = parentKey == "fields" && text.count >= 8
                         if secretKeys.contains(key) || isRefundAddress || isEchoedField { found.append(text) }
+                        if parentKey == "paymentUrls" {
+                            found += [text, String(text.dropFirst("dash:".count).prefix { $0 != "?" })]
+                        }
                     }
                     walk(value, parentKey: key)
                 }

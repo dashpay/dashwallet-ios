@@ -90,10 +90,16 @@ private struct OrderBody: Encodable, CardsRelaySecretHolder {
     let items: [Item]?
     let fiatAmount: String?
     let refundAddress: String
+    /// `nil` for a Core order: the encoder then leaves `network` out of the body.
+    let network: String?
 
     init(_ request: CardsRelayOrderRequest) {
         merchantId = request.merchantId
         refundAddress = request.refundAddress
+        switch request.paymentNetwork {
+        case .core: network = nil
+        case .shielded: network = "shielded"
+        }
         switch request.amount {
         case .denomination(let amount):
             items = [Item(denomination: amount.text, quantity: 1)]

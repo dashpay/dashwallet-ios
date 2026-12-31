@@ -16,6 +16,7 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 @testable import dashpay
+import enum SwiftDashSDK.Bech32m
 import XCTest
 
 private final class LogRecorder: @unchecked Sendable {
@@ -102,12 +103,18 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
 
     private var fixedRequest: CardsRelayOrderRequest {
         CardsRelayOrderRequest(merchantId: "4f1c-fixed", amount: .denomination(CardsRelayAmount(text: "25")),
-                               refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt)
+                               refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt, paymentNetwork: .core)
     }
 
     private var rangeRequest: CardsRelayOrderRequest {
         CardsRelayOrderRequest(merchantId: "4f1c-range", amount: .range(CardsRelayAmount(text: "52.50")),
-                               refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt)
+                               refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt, paymentNetwork: .core)
+    }
+
+    private var shieldedRequest: CardsRelayOrderRequest {
+        CardsRelayOrderRequest(merchantId: "4f1c-fixed", amount: .denomination(CardsRelayAmount(text: "25")),
+                               refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt,
+                               paymentNetwork: .shielded)
     }
 
     private func signIn() async throws {
@@ -115,12 +122,13 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
     }
 
     private func makeAPI(walletId: Data? = nil, hasWallet: Bool = true,
+                         network: WalletEnvironment.NetworkKind = .testnet,
                          sleep: (@Sendable (TimeInterval) async -> Void)? = nil) -> CardsRelayAPI {
         let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
         let coordinators = CardsRelaySessionCoordinators(store: store, transport: transport)
         let recorder = self.recorder
         let waits = self.waits
-        let context = CardsRelayCallContext(walletId: hasWallet ? (walletId ?? wallet) : nil, network: .testnet)
+        let context = CardsRelayCallContext(walletId: hasWallet ? (walletId ?? wallet) : nil, network: network)
         return CardsRelayAPI(callContext: FixedCallContext(context), coordinators: coordinators,
                              transport: transport, log: { recorder.append($0) },
                              sleep: sleep ?? { waits.append($0) })
@@ -307,6 +315,36 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
 
         _ = try await makeAPI().placeOrder(rangeRequest, expecting: activeSession)
 
+        assertIdenticalSends(count: 4)
+    }
+
+    func testEverySendOfAShieldedAttemptNamesShieldedWithTheSameKeyAndBody() async throws {
+        let inProgress = answer(409, Fixtures.errorRequestInProgress)
+        let placed = answer(200, Fixtures.createdOrder)
+        let rows: [(answers: [CardsRelayStubURLProtocol.Answer], sends: Int)] = [
+            ([answer(401, Fixtures.errorAuthInvalid), placed], 2),
+            ([inProgress, inProgress, inProgress, placed], 4),
+            ([inProgress, answer(401, Fixtures.errorAuthInvalid), inProgress, inProgress, placed], 5),
+        ]
+        for row in rows {
+            try await startAgain()
+            stub(row.answers)
+            CardsRelayStubURLProtocol.stub(path: "/refresh-token", status: 200, body: renewedBody)
+
+            _ = try await makeAPI().placeOrder(shieldedRequest, expecting: activeSession)
+
+            assertIdenticalSends(count: row.sends)
+            for send in sends { XCTAssertEqual(bodyObject(send)["network"] as? String, "shielded") }
+        }
+    }
+
+    func testAShieldedAttemptStillProcessingAfterThreeRepeatsMayExist() async throws {
+        try await signIn()
+        stub([answer(409, Fixtures.errorRequestInProgress)])
+        let api = makeAPI()
+        await assertThrows(.orderMayExist(after: .stillProcessing)) {
+            _ = try await api.placeOrder(shieldedRequest, expecting: activeSession)
+        }
         assertIdenticalSends(count: 4)
     }
 
@@ -592,20 +630,24 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
     }
 
     func testASwitchDuringTheInProgressWaitSendsNothingMore() async throws {
-        try await signIn()
-        stub([answer(409, Fixtures.errorRequestInProgress), answer(200, Fixtures.createdOrder)])
-        let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
-        let context = SwitchingCallContext(CardsRelayCallContext(walletId: wallet, network: .testnet))
-        let api = CardsRelayAPI(callContext: context,
-                                coordinators: CardsRelaySessionCoordinators(store: store, transport: transport),
-                                transport: transport, log: { _ in },
-                                sleep: { _ in context.value = CardsRelayCallContext(walletId: nil, network: .testnet) })
+        for request in [fixedRequest, shieldedRequest] {
+            try await startAgain()
+            stub([answer(409, Fixtures.errorRequestInProgress), answer(200, Fixtures.createdOrder)])
+            let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
+            let context = SwitchingCallContext(CardsRelayCallContext(walletId: wallet, network: .testnet))
+            let api = CardsRelayAPI(callContext: context,
+                                    coordinators: CardsRelaySessionCoordinators(store: store, transport: transport),
+                                    transport: transport, log: { _ in },
+                                    sleep: { _ in
+                                        context.value = CardsRelayCallContext(walletId: nil, network: .testnet)
+                                    })
 
-        await assertThrows(.orderMayExist(after: .noSession)) {
-            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+            await assertThrows(.orderMayExist(after: .noSession)) {
+                _ = try await api.placeOrder(request, expecting: activeSession)
+            }
+
+            XCTAssertEqual(sends.count, 1, "\(request.paymentNetwork)")
         }
-
-        XCTAssertEqual(sends.count, 1)
     }
 
     func testSignInAgainDuringTheInProgressWaitSendsNothingMoreAndIsAuthInvalidWithTheOrderMayExist() async throws {
@@ -751,6 +793,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
             .outOfStock(inputs: [], available: nil), .quantityAboveLimit(inputs: [], maxQuantity: nil),
             .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable, .merchantDisabled, .orderRefused,
             .unpaidOrdersPaused(retryAfter: nil),
+            .shieldedPaymentsUnavailable(.notForThisApp), .shieldedPaymentsUnavailable(.noDashPayment),
         ]
         for error in refusals {
             XCTAssertTrue(error.isRefusalOfTheOrder, "\(error)")
@@ -784,6 +827,188 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         await assertThrows(.noSession) { _ = try await api.placeOrder(fixedRequest, expecting: otherNetwork) }
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
         XCTAssertFalse(recorder.lines.joined().contains("mayExist"))
+    }
+
+    /// The refund address belongs to the wallet that was left, so the switch is told, not a bad address.
+    func testAnotherActiveWalletOrNetworkIsToldBeforeABadInput() async throws {
+        for paymentNetwork in [CardsRelayPaymentNetwork.core, .shielded] {
+            try await startAgain()
+            let bad = request(paymentNetwork, refundAddress: "not-an-address")
+            let contexts: [(String, CardsRelayAPI)] = [
+                ("another wallet", makeAPI(walletId: Data(repeating: 0xB2, count: 32))),
+                ("no wallet", makeAPI(hasWallet: false)), ("another network", makeAPI(network: .mainnet)),
+            ]
+            for (name, api) in contexts {
+                await assertThrows(.noSession) { _ = try await api.placeOrder(bad, expecting: activeSession) }
+                XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0, "\(name), \(paymentNetwork)")
+            }
+            let devnet = makeAPI(network: .devnet)
+            await assertThrows(.notAvailableOnNetwork) {
+                _ = try await devnet.placeOrder(bad, expecting: activeSession)
+            }
+            XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0, "devnet, \(paymentNetwork)")
+        }
+    }
+
+    // MARK: - A shielded order
+
+    private func request(_ paymentNetwork: CardsRelayPaymentNetwork,
+                         refundAddress: String? = nil) -> CardsRelayOrderRequest {
+        CardsRelayOrderRequest(merchantId: "4f1c-fixed", amount: .denomination(CardsRelayAmount(text: "25")),
+                               refundAddress: refundAddress ?? neverLoggedAddress, attemptKey: neverLoggedAttempt,
+                               paymentNetwork: paymentNetwork)
+    }
+
+    private func bech32m(_ type: UInt8, count: Int) throws -> String {
+        try XCTUnwrap(Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: false),
+                                     data: Data([type] + Array(repeating: 0x42, count: count))))
+    }
+
+    func testAShieldedOrderComesBackUnpaidAndPayable() async throws {
+        try await signIn()
+        let address = try bech32m(0x10, count: 43)
+        stub([answer(200, """
+        {"id": "order-shielded", "status": "unpaid", "network": "shielded", "paymentCryptoAmount": "0.6172",
+         "paymentCryptoCurrency": "DASH", "paymentFiatAmount": "23.75", "paymentFiatCurrency": "USD",
+         "rate": "38.4615", "percentDiscount": "5.0", "savings": 500, "expiresAt": "2026-12-30T15:30:00Z",
+         "paymentUrls": {"DASH.SHIELDED": "dash:\(address)?amount=0.6172"}, "refundAddress": "\(neverLoggedAddress)"}
+        """)])
+
+        let order = try await makeAPI().placeOrder(shieldedRequest, expecting: activeSession)
+
+        XCTAssertEqual(sends.count, 1)
+        XCTAssertEqual(order.network, .shielded)
+        XCTAssertEqual(order.status, .unpaid)
+        let payable = try CardsRelayPayableOrder.check(
+            order, sentRefundAddress: neverLoggedAddress, network: .testnet, paymentNetwork: .shielded).get()
+        XCTAssertEqual(payable.paymentNetwork, .shielded)
+        XCTAssertEqual(payable.paymentAddress, address)
+        XCTAssertEqual(payable.amount, 61_720_000)
+        XCTAssertEqual(payable.expiresAt, ISO8601DateFormatter().date(from: "2026-12-30T15:30:00Z"))
+    }
+
+    /// Only a shielded request turns these refusals into «shielded payments unavailable»; each ends the call.
+    func testWhichRefusalMeansThatShieldedPaymentsAreUnavailable() async throws {
+        func refused(_ fields: String) -> String {
+            "{\"code\": \"VALIDATION_ERROR\", \"message\": \"Fixture refusal text 7f3a\", \"fields\": {\(fields)}}"
+        }
+        struct Row {
+            let body: String
+            let shielded: CardsRelayError
+            let core: CardsRelayError
+
+            init(_ body: String, _ shielded: CardsRelayError, _ core: CardsRelayError) {
+                (self.body, self.shielded, self.core) = (body, shielded, core)
+            }
+        }
+        let rows = [
+            Row(refused("\"network\": \"x\""), .shieldedPaymentsUnavailable(.notForThisApp),
+                .invalidInput(inputs: ["network"])),
+            Row(refused("\"network\": \"x\", \"refundAddress\": \"x\""),
+                .invalidInput(inputs: ["network", "refundAddress"]),
+                .invalidInput(inputs: ["network", "refundAddress"])),
+            Row(refused("\"refundAddress\": \"x\""), .invalidInput(inputs: ["refundAddress"]),
+                .invalidInput(inputs: ["refundAddress"])),
+            Row(Fixtures.errorCryptoUnavailable, .shieldedPaymentsUnavailable(.noDashPayment), .cryptoUnavailable),
+            Row(Fixtures.errorMerchantDisabled, .merchantDisabled, .merchantDisabled),
+        ]
+        for row in rows {
+            for (paymentNetwork, expected) in [(CardsRelayPaymentNetwork.shielded, row.shielded), (.core, row.core)] {
+                for stillProcessing in [false, true] {
+                    try await startAgain()
+                    let first = stillProcessing ? [answer(409, Fixtures.errorRequestInProgress)] : []
+                    stub(first + [answer(422, row.body), answer(200, Fixtures.createdOrder)])
+                    let api = makeAPI()
+                    await assertThrows(expected) {
+                        _ = try await api.placeOrder(request(paymentNetwork), expecting: activeSession)
+                    }
+                    assertIdenticalSends(count: first.count + 1)
+                    XCTAssertFalse(recorder.lines.joined().contains("mayExist"), "\(expected)")
+                }
+            }
+        }
+    }
+
+    func testTheRefusalOfAShieldedOrderKeepsCardsRelaysCodeInTheLog() async throws {
+        try await signIn()
+        stub([answer(422, Fixtures.errorCryptoUnavailable)])
+        let api = makeAPI()
+        await assertThrows(.shieldedPaymentsUnavailable(.noDashPayment)) {
+            _ = try await api.placeOrder(shieldedRequest, expecting: activeSession)
+        }
+        assertOneLine(["outcome=shieldedPaymentsUnavailable", "kind=refusal", "code=CRYPTO_UNAVAILABLE",
+                       "messageLength=\(Fixtures.errorMessageText.count)"])
+    }
+
+    func testAShieldedOrderWithoutAReadableAnswerMayExist() async throws {
+        let rows: [(CardsRelayStubURLProtocol.Answer, CardsRelayError)] = [
+            (.failure(.networkConnectionLost), .connectionFailed),
+            (answer(200, "{\"unexpected\": true}"), .unexpectedResponse(httpStatus: 200)),
+            (answer(409, Fixtures.errorIdempotencyConflict), .idempotencyConflict),
+        ]
+        for (reply, after) in rows {
+            try await startAgain()
+            stub([reply])
+            let api = makeAPI()
+            await assertThrows(.orderMayExist(after: after)) {
+                _ = try await api.placeOrder(shieldedRequest, expecting: activeSession)
+            }
+            XCTAssertEqual(sends.count, 1, "\(after)")
+        }
+    }
+
+    func testAShieldedOrderIsRefundedOnlyToACoreAddressOfTheNetwork() async throws {
+        try await signIn()
+        let api = makeAPI()
+        for address in [try bech32m(0x10, count: 43), try bech32m(0xb0, count: 20),
+                        "Xrt6xwqYD4PQWbwwnJ9e2ejR1KX94b9EZe"] {
+            await assertThrows(.invalidInput(inputs: ["refundAddress"])) {
+                _ = try await api.placeOrder(request(.shielded, refundAddress: address), expecting: activeSession)
+            }
+        }
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
+    }
+
+    func testTheLineOfAPlacementNamesThePaymentNetwork() async throws {
+        let refusal = "{\"code\": \"VALIDATION_ERROR\", \"message\": \"abc\", \"fields\": {\"network\": \"x\"}}"
+        let shielded: [(CardsRelayStubURLProtocol.Answer, String)] = [
+            (answer(422, refusal), "outcome=shieldedPaymentsUnavailable kind=refusal code=VALIDATION_ERROR "
+                + "messageLength=3 paymentNetwork=shielded"),
+            (.failure(.networkConnectionLost),
+             "outcome=connectionFailed kind=temporary mayExist=true paymentNetwork=shielded"),
+        ]
+        let core: [(CardsRelayStubURLProtocol.Answer, String)] = [
+            (answer(422, refusal),
+             "outcome=invalidInput kind=refusal code=VALIDATION_ERROR messageLength=3 inputs=network"),
+            (.failure(.networkConnectionLost), "outcome=connectionFailed kind=temporary mayExist=true"),
+            (answer(200, Fixtures.createdOrder),
+             "outcome=success order=0b8f4a52-0000-4000-8000-000000000001 status=unpaid paymentNetwork=core"),
+        ]
+        for (order, rows) in [(request(.shielded), shielded), (request(.core), core)] {
+            for (reply, text) in rows {
+                try await startAgain()
+                stub([reply])
+                _ = try? await makeAPI().placeOrder(order, expecting: activeSession)
+                XCTAssertEqual(recorder.lines, ["call=placeOrder network=testnet " + text])
+            }
+        }
+    }
+
+    func testTheLineOfALocallyRefusedShieldedPlacementNamesIt() async throws {
+        let bad = request(.shielded, refundAddress: "not-an-address")
+        let rows: [(CardsRelayAPI, String)] = [
+            (makeAPI(), "network=testnet outcome=invalidInput kind=refusal inputs=refundAddress"),
+            (makeAPI(hasWallet: false), "network=testnet outcome=noSession kind=signInAgain"),
+            (makeAPI(network: .devnet), "network=devnet outcome=notAvailableOnNetwork kind=refusal"),
+        ]
+        for (api, _) in rows { _ = try? await api.placeOrder(bad, expecting: activeSession) }
+        XCTAssertEqual(recorder.lines, rows.map { "call=placeOrder \($0.1) paymentNetwork=shielded" })
+    }
+
+    func testAShieldedOrderWithoutASessionSendsNothing() async {
+        let api = makeAPI()
+        await assertThrows(.noSession) { _ = try await api.placeOrder(shieldedRequest, expecting: activeSession) }
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
     }
 
     func testConnectionFailureAfterInProgressIsWrapped() async throws {
@@ -860,14 +1085,16 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         for key in ["", "has space", "k\r\nX-Injected: 1", "ключ", longKey] {
             let request = CardsRelayOrderRequest(merchantId: "4f1c-fixed",
                                                  amount: .denomination(CardsRelayAmount(text: "25")),
-                                                 refundAddress: neverLoggedAddress, attemptKey: key)
+                                                 refundAddress: neverLoggedAddress, attemptKey: key,
+                                                 paymentNetwork: .core)
             await assertThrows(.invalidInput(inputs: ["attemptKey"])) {
                 _ = try await api.placeOrder(request, expecting: activeSession)
             }
         }
         let badMerchant = CardsRelayOrderRequest(merchantId: "../x\n",
                                                  amount: .denomination(CardsRelayAmount(text: "25")),
-                                                 refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt)
+                                                 refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt,
+                                                 paymentNetwork: .core)
         await assertThrows(.invalidInput(inputs: ["merchantId"])) {
             _ = try await api.placeOrder(badMerchant, expecting: activeSession)
         }
@@ -884,11 +1111,12 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         for address in ["", "not-an-address", mainnetAddress, broken, neverLoggedAddress + " ", "0x1234"] {
             let request = CardsRelayOrderRequest(merchantId: "4f1c-fixed",
                                                  amount: .denomination(CardsRelayAmount(text: "25")),
-                                                 refundAddress: address, attemptKey: neverLoggedAttempt)
+                                                 refundAddress: address, attemptKey: neverLoggedAttempt,
+                                                 paymentNetwork: .core)
             await assertThrows(.invalidInput(inputs: ["refundAddress"])) { _ = try await api.placeOrder(request, expecting: activeSession) }
         }
         let allBad = CardsRelayOrderRequest(merchantId: "../x\n", amount: .denomination(CardsRelayAmount(text: "25")),
-                                            refundAddress: mainnetAddress, attemptKey: "")
+                                            refundAddress: mainnetAddress, attemptKey: "", paymentNetwork: .core)
         await assertThrows(.invalidInput(inputs: ["merchantId", "refundAddress", "attemptKey"])) {
             _ = try await api.placeOrder(allBad, expecting: activeSession)
         }
@@ -905,7 +1133,8 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
             for (orderAmount, input) in [(CardsRelayOrderAmount.denomination(amount), "denomination"),
                                          (.range(amount), "fiatAmount")] {
                 let request = CardsRelayOrderRequest(merchantId: "4f1c-fixed", amount: orderAmount,
-                                                     refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt)
+                                                     refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt,
+                                                     paymentNetwork: .core)
                 await assertThrows(.invalidInput(inputs: [input])) { _ = try await api.placeOrder(request, expecting: activeSession) }
             }
         }
@@ -940,7 +1169,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
                                         .unexpectedResponse(httpStatus: 401),
                                         .unrecognised(code: "X", httpStatus: 401, inputs: []),
                                         .unexpectedResponse(httpStatus: 429),
-                                        .unrecognised(code: "X", httpStatus: 429, inputs: [], retryAfter: 5)]
+                                        .unrecognised(code: "X", httpStatus: 429, inputs: [], retryAfter: 5),
+                                        .shieldedPaymentsUnavailable(.notForThisApp),
+                                        .shieldedPaymentsUnavailable(.noDashPayment)]
         for error in known { XCTAssertFalse(CardsRelayAPI.leavesOrderUnknown(error), "\(error)") }
     }
 

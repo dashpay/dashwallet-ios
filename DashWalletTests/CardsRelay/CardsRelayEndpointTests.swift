@@ -51,9 +51,11 @@ final class CardsRelayEndpointTests: XCTestCase {
     }
 
     private func orderRequest(_ amount: CardsRelayOrderAmount,
-                              attemptKey: String = "attempt-1") -> CardsRelayOrderRequest {
+                              attemptKey: String = "attempt-1",
+                              paymentNetwork: CardsRelayPaymentNetwork = .core) -> CardsRelayOrderRequest {
         CardsRelayOrderRequest(merchantId: "merchant-1-fixed", amount: amount,
-                               refundAddress: "yTestRefundAddress", attemptKey: attemptKey)
+                               refundAddress: "yTestRefundAddress", attemptKey: attemptKey,
+                               paymentNetwork: paymentNetwork)
     }
 
     private var fixedOrder: CardsRelayEndpoint {
@@ -144,7 +146,8 @@ final class CardsRelayEndpointTests: XCTestCase {
     func testOrderRequestDescriptionCleansTheMerchantId() {
         let request = CardsRelayOrderRequest(merchantId: "x\nCARDSRELAY call=forged",
                                              amount: .range(CardsRelayAmount(text: "5")),
-                                             refundAddress: "yTestRefundAddress", attemptKey: "attempt-1")
+                                             refundAddress: "yTestRefundAddress", attemptKey: "attempt-1",
+                                             paymentNetwork: .core)
         for text in [request.description, String(describing: Array(Mirror(reflecting: request).children))] {
             XCTAssertFalse(text.contains("\n") || text.contains("forged"), text)
         }
@@ -167,6 +170,11 @@ final class CardsRelayEndpointTests: XCTestCase {
             }
         }
         XCTAssertTrue("\(request)".contains("merchant-1-fixed"))
+        XCTAssertTrue("\(request)".contains("paymentNetwork: core"))
+        var dumped = ""
+        dump(orderRequest(.denomination(CardsRelayAmount(text: "25")), paymentNetwork: .shielded), to: &dumped)
+        XCTAssertTrue(dumped.contains("shielded"), dumped)
+        for secret in secrets { XCTAssertFalse(dumped.contains(secret), dumped) }
     }
 
     // MARK: - Headers
@@ -279,6 +287,43 @@ final class CardsRelayEndpointTests: XCTestCase {
     }
 
     // MARK: - Bodies
+
+    func testAShieldedOrderIsTheCoreRequestPlusItsPaymentNetwork() async throws {
+        for amount in [CardsRelayOrderAmount.denomination(CardsRelayAmount(text: "25")),
+                       .range(CardsRelayAmount(text: "52.50"))] {
+            let core = await sendRecorded(.placeOrder(baseURL: base, accessToken: token, request: orderRequest(amount)))
+            let shielded = await sendRecorded(.placeOrder(
+                baseURL: base, accessToken: token, request: orderRequest(amount, paymentNetwork: .shielded)))
+            var expected = try XCTUnwrap(try jsonBody(core) as? [String: Any])
+            XCTAssertNil(expected["network"])
+            expected["network"] = "shielded"
+            XCTAssertEqual(try jsonBody(shielded), expected as NSDictionary)
+            XCTAssertEqual(shielded?.url, core?.url)
+            XCTAssertEqual(shielded?.header("Idempotency-Key"), core?.header("Idempotency-Key"))
+        }
+    }
+
+    /// A literal copy of the Core order's request from before orders named a payment network.
+    func testTheCoreOrderRequestIsByteForByteTheOneBeforePaymentNetworks() async throws {
+        let bodies: [(endpoint: CardsRelayEndpoint, body: String)] = [
+            (fixedOrder, #"{"cryptoCurrency":"DASH","fiatCurrency":"USD","items":[{"denomination":"25","quantity":1}],"#
+                + #""merchantId":"merchant-1-fixed","refundAddress":"yTestRefundAddress"}"#),
+            (rangeOrder, #"{"cryptoCurrency":"DASH","fiatAmount":"52.50","fiatCurrency":"USD","#
+                + #""merchantId":"merchant-1-fixed","refundAddress":"yTestRefundAddress"}"#),
+        ]
+        // Added by the network layer to every request, not by the endpoint.
+        let transportHeaders: Set<String> = ["accept-encoding", "accept-language", "user-agent", "content-length"]
+        for (endpoint, body) in bodies {
+            let recorded = await sendRecorded(endpoint)
+            let request = try XCTUnwrap(recorded)
+            XCTAssertEqual(request.method, "POST")
+            XCTAssertEqual(request.url.absoluteString, "https://api-staging1.cardsrelay.com/gift-cards")
+            XCTAssertEqual(request.headers.filter { !transportHeaders.contains($0.key.lowercased()) },
+                           ["X-Client-Id": "dcg_ios", "Content-Type": "application/json",
+                            "Authorization": "Bearer test-access-token-1", "Idempotency-Key": "attempt-1"])
+            XCTAssertEqual(request.body, Data(body.utf8))
+        }
+    }
 
     func testSignInBodies() async throws {
         let login = await sendRecorded(.sendLoginCode(baseURL: base, email: "user@example.com"))

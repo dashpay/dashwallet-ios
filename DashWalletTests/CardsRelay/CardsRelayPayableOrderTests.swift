@@ -17,6 +17,7 @@
 //  limitations under the License.
 
 @testable import dashpay
+import enum SwiftDashSDK.Bech32m
 import XCTest
 
 /// What CardsRelay's answer must say before it may be paid (AC-04), one test per reason it may not.
@@ -41,7 +42,8 @@ final class CardsRelayPayableOrderTests: XCTestCase {
 
     private func check(_ order: CardsRelayOrder,
                        network: WalletEnvironment.NetworkKind = .testnet) -> Result<CardsRelayPayableOrder, Refusal> {
-        CardsRelayPayableOrder.check(order, sentRefundAddress: refundAddress, network: network)
+        CardsRelayPayableOrder.check(order, sentRefundAddress: refundAddress, network: network,
+                                     paymentNetwork: .core)
     }
 
     private func assertRefused(_ order: CardsRelayOrder, _ expected: Refusal,
@@ -67,7 +69,8 @@ final class CardsRelayPayableOrderTests: XCTestCase {
         let address = "Xags3HEXJ4G4Uuf8va2eSxLCw2KCyEhiJ7"
         let refund = "XoJA8qE3N2Y3jMLEtZ3vcN42qseZ8LvFf5"
         let answer = try order(uri: "dash:\(address)?amount=1.2345", refund: refund)
-        let payable = try CardsRelayPayableOrder.check(answer, sentRefundAddress: refund, network: .mainnet).get()
+        let payable = try CardsRelayPayableOrder.check(answer, sentRefundAddress: refund, network: .mainnet,
+                                                       paymentNetwork: .core).get()
         XCTAssertEqual(payable.paymentAddress, address)
         XCTAssertEqual(payable.amount, 123_450_000)
     }
@@ -169,7 +172,186 @@ final class CardsRelayPayableOrderTests: XCTestCase {
         assertRefused(try order(refund: "ySomeoneElse"), .otherRefundAddress)
     }
 
+    // MARK: - The payment network
+
+    private static let networkKey = "CURRENT_CHAIN_TYPE_KEY"
+
+    /// Runs the block once per Dash network a wallet can be on, and puts the active one back.
+    private func underEachActiveNetwork(_ block: (WalletEnvironment.NetworkKind) throws -> Void) rethrows {
+        let saved = UserDefaults.standard.object(forKey: Self.networkKey)
+        defer {
+            if let saved {
+                UserDefaults.standard.set(saved, forKey: Self.networkKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.networkKey)
+            }
+        }
+        for active in [WalletEnvironment.NetworkKind.mainnet, .testnet, .devnet] {
+            UserDefaults.standard.set(active.rawValue, forKey: Self.networkKey)
+            try block(active)
+        }
+    }
+
+    private func shieldedAddress(mainnet: Bool = false) throws -> String {
+        try XCTUnwrap(Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: mainnet),
+                                     data: Data([0x10] + Array(repeating: 0x42, count: 43))))
+    }
+
+    private func platformAddress() throws -> String {
+        try XCTUnwrap(Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: false),
+                                     data: Data([0xb0] + Array(repeating: 0x42, count: 20))))
+    }
+
+    /// An answer with these payment links; `nil` leaves the payment network out.
+    private func answer(network: String?, links: [String: String],
+                        refund: String? = "yRefundFixture") throws -> CardsRelayOrder {
+        var object: [String: Any] = [
+            "id": "0b8f4a52-0000-4000-8000-000000000002", "status": "unpaid", "paymentCryptoAmount": "0.61728395",
+            "paymentCryptoCurrency": "DASH", "paymentFiatAmount": "23.75", "paymentFiatCurrency": "USD",
+            "rate": "38.4615", "percentDiscount": "5.0", "expiresAt": "2026-12-30T15:30:00Z", "paymentUrls": links,
+        ]
+        object["network"] = network
+        object["refundAddress"] = refund
+        return try JSONDecoder().decode(CardsRelayOrder.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    private func shieldedAnswer(network: String? = "shielded", to address: String? = nil,
+                                query: String = "?amount=0.61728395",
+                                refund: String? = "yRefundFixture") throws -> CardsRelayOrder {
+        try answer(network: network, links: ["DASH.SHIELDED": "dash:\(address ?? shieldedAddress())\(query)"],
+                   refund: refund)
+    }
+
+    private func checkShielded(_ order: CardsRelayOrder, network: WalletEnvironment.NetworkKind = .testnet)
+        -> Result<CardsRelayPayableOrder, Refusal> {
+        CardsRelayPayableOrder.check(order, sentRefundAddress: refundAddress, network: network,
+                                     paymentNetwork: .shielded)
+    }
+
+    func testAShieldedOrderIsPaidByItsExactAmountToItsShieldedAddress() throws {
+        let both = ["DASH.SHIELDED": "dash:\(try shieldedAddress())?amount=0.61728395",
+                    "DASH.DASH": "dash:\(paymentAddress)?amount=9"]
+        let orders = [try shieldedAnswer(), try shieldedAnswer(query: ""), try answer(network: "shielded", links: both)]
+        try underEachActiveNetwork { active in
+            for order in orders {
+                let payable = try checkShielded(order).get()
+                XCTAssertEqual(payable.paymentNetwork, .shielded, "\(active)")
+                XCTAssertEqual(payable.paymentAddress, try shieldedAddress(), "\(active)")
+                XCTAssertEqual(payable.amount, 61_728_395, "\(active)")
+                XCTAssertEqual(payable.expiresAt, order.expiresAt, "\(active)")
+            }
+            let mainnet = try shieldedAddress(mainnet: true)
+            let payable = try checkShielded(shieldedAnswer(to: mainnet), network: .mainnet).get()
+            XCTAssertEqual(payable.paymentAddress, mainnet, "\(active)")
+        }
+    }
+
+    func testTheStagingAnswerToAShieldedOrderIsPayable() throws {
+        let order = try JSONDecoder().decode(CardsRelayOrder.self,
+                                             from: Data(CardsRelayGuideFixtures.stagingShieldedOrder.utf8))
+        let sentRefundAddress = "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr"
+        XCTAssertTrue(CardsRelayAPI.isRefundAddress(sentRefundAddress, on: .testnet), "placeOrder would not send it")
+        let payable = try CardsRelayPayableOrder.check(
+            order, sentRefundAddress: sentRefundAddress, network: .testnet, paymentNetwork: .shielded).get()
+        XCTAssertEqual(payable.paymentNetwork, .shielded)
+        XCTAssertEqual(payable.paymentAddress, CardsRelayGuideFixtures.shieldedAddress)
+        XCTAssertEqual(payable.amount, 28_746_800)
+    }
+
+    func testAShieldedOrderThatIsNotWhatWasAskedIsRefusedUnderEveryActiveNetwork() throws {
+        let brokenAddress = String(try shieldedAddress().dropLast()) + "b"
+        let core = "dash:\(paymentAddress)?amount=0.61728395"
+        let refused: [(expected: Refusal, answers: [String: CardsRelayOrder])] = [
+            (.otherPaymentNetwork, [
+                "a Core order": try answer(network: "core", links: ["DASH.DASH": core]),
+                "another network": try shieldedAnswer(network: "platform"),
+                "no network": try shieldedAnswer(network: nil),
+            ]),
+            (.noPaymentAddress, [
+                "no link": try answer(network: "shielded", links: [:]),
+                "only the Core link": try answer(network: "shielded", links: ["DASH.DASH": core]),
+                "no address": try answer(network: "shielded", links: ["DASH.SHIELDED": "dash:?amount=0.61728395"]),
+            ]),
+            (.notShieldedAddress, [
+                "a Core address": try shieldedAnswer(to: paymentAddress),
+                "a Platform address": try shieldedAnswer(to: platformAddress()),
+                "a mainnet address": try shieldedAnswer(to: shieldedAddress(mainnet: true)),
+                "an unreadable address": try shieldedAnswer(to: brokenAddress),
+            ]),
+            (.twoAmounts, [
+                "another amount": try shieldedAnswer(query: "?amount=0.61728396"),
+                "two amounts": try shieldedAnswer(query: "?amount=0.61728395&amount=0.61728395"),
+            ]),
+            (.unpayableLink, [
+                "an unknown requirement": try shieldedAnswer(query: "?amount=0.61728395&req-foo=1"),
+                "a payment request": try shieldedAnswer(query: "?r=https://pay.example/request"),
+                "InstantSend": try shieldedAnswer(query: "?amount=0.61728395&req-IS=1"),
+            ]),
+            (.noRefundAddress, [
+                "no refund address": try shieldedAnswer(refund: nil),
+            ]),
+            (.otherRefundAddress, [
+                "another refund address": try shieldedAnswer(refund: "ySomeoneElse"),
+            ]),
+        ]
+        XCTAssertNil(DashAddressClassifier.decodeBech32m(brokenAddress))
+        underEachActiveNetwork { active in
+            for (expected, answers) in refused {
+                for (name, order) in answers {
+                    switch checkShielded(order) {
+                    case .success: XCTFail("\(name) can be paid under \(active)")
+                    case .failure(let refusal): XCTAssertEqual(refusal, expected, "\(name) under \(active)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testATestnetShieldedAddressIsNotPaidForAMainnetOrder() throws {
+        let order = try shieldedAnswer()
+        underEachActiveNetwork { active in
+            switch checkShielded(order, network: .mainnet) {
+            case .success: XCTFail("can be paid under \(active)")
+            case .failure(let refusal): XCTAssertEqual(refusal, .notShieldedAddress, "\(active)")
+            }
+        }
+    }
+
+    func testACoreOrderIsPaidWhenItsNetworkIsCoreOrNotNamedAndNamesCore() throws {
+        let links = ["DASH.DASH": "dash:\(paymentAddress)?amount=0.61728395&req-IS=1",
+                     "DASH.SHIELDED": "dash:\(try shieldedAddress())?amount=9"]
+        for network in ["core", nil] {
+            let payable = try check(answer(network: network, links: links)).get()
+            XCTAssertEqual(payable.paymentNetwork, .core)
+            XCTAssertEqual(payable.paymentAddress, paymentAddress)
+        }
+        for network in ["shielded", "Core", ""] {
+            assertRefused(try answer(network: network, links: links), .otherPaymentNetwork)
+        }
+        assertRefused(try answer(network: "core", links: ["DASH.SHIELDED": "dash:\(try shieldedAddress())"]),
+                      .noPaymentAddress)
+    }
+
     // MARK: - Privacy
+
+    func testNoDescriptionOfAShieldedOrderShowsItsAddress() throws {
+        let payable = try checkShielded(shieldedAnswer()).get()
+        var dumped = ""
+        dump(payable, to: &dumped)
+        for text in [dumped, "\(payable)", String(reflecting: payable)] {
+            XCTAssertFalse(text.contains(try shieldedAddress()), text)
+            XCTAssertTrue(text.contains("shielded"), text)
+        }
+        let order = try shieldedAnswer()
+        dumped = ""
+        dump(order, to: &dumped)
+        for text in [dumped, "\(order)", String(reflecting: order)] {
+            XCTAssertTrue(text.contains("shielded"), text)
+            for hidden in ["dash:", try shieldedAddress(), refundAddress] {
+                XCTAssertFalse(text.contains(hidden), text)
+            }
+        }
+    }
 
     func testNoDescriptionShowsAnAddress() throws {
         let payable = try check(order()).get()

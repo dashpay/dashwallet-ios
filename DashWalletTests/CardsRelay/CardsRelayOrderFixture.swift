@@ -24,10 +24,10 @@ extension CardsRelayOrder {
     static func fixture(id: String = "order-1", status: CardsRelayOrderStatus = .paid,
                         reason: CardsRelayOrderReason? = nil, refundAddress: String? = "yRefundAddressFixture",
                         cards: [CardsRelayCard]? = nil, refund: CardsRelayRefund? = nil) -> CardsRelayOrder {
-        CardsRelayOrder(id: id, status: status, reason: reason, paymentCryptoAmount: .init(text: "0.5"),
+        CardsRelayOrder(id: id, status: status, network: .core, reason: reason, paymentCryptoAmount: .init(text: "0.5"),
                         paymentCryptoCurrency: "DASH", paymentFiatAmount: .init(text: "25"),
                         paymentFiatCurrency: "USD", rate: .init(text: "50"), percentDiscount: .init(text: "5"),
-                        savingsBasisPoints: 500, paymentURI: nil,
+                        savingsBasisPoints: 500, paymentURI: nil, shieldedPaymentURI: nil,
                         expiresAt: Date(timeIntervalSince1970: 1_800_000_900), refundAddress: refundAddress,
                         cards: cards, refund: refund, partialRefund: nil)
     }

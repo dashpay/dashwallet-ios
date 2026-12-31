@@ -2326,10 +2326,10 @@ struct LiveCoreDrainPreview: CoreDrainPreviewing {
 /// The transfer ended in no terminal phase and left no error.
 private struct UnfinishedTransfer: Error {}
 
-/// A Shielded destination's raw address, only when its bech32m HRP names the running network (`dash` on mainnet,
-/// `tdash` on any other), so no asset lock or SDK call runs for another network's address.
+/// A Shielded destination's raw address, only when its bech32m HRP names the given network, the running one unless a
+/// caller names another (`dash` on mainnet, `tdash` on any other), so no asset lock or SDK call runs for another
+/// network's address.
 enum ShieldedDestination {
-    @MainActor
     static func raw43(_ text: String, onMainnet: Bool = WalletEnvironment.isMainnet) -> Data? {
         guard let decoded = DashAddressClassifier.decodeBech32m(text), decoded.isMainnet == onMainnet,
               case .shielded(let raw43) = decoded.form else { return nil }

@@ -237,7 +237,7 @@ final class CardsRelayMerchantDecodingTests: XCTestCase {
         let fixed = CardsRelayOrderRequest(merchantId: "demo-product-fixed",
                                            amount: .denomination(CardsRelayAmount(text: "25")),
                                            refundAddress: "XdemoRefundAddress",
-                                           attemptKey: "attempt-1")
+                                           attemptKey: "attempt-1", paymentNetwork: .core)
         XCTAssertEqual(fixed.merchantId, "demo-product-fixed")
         XCTAssertEqual(fixed.amount, .denomination(CardsRelayAmount(text: "25")))
         XCTAssertEqual(fixed.refundAddress, "XdemoRefundAddress")
@@ -246,7 +246,7 @@ final class CardsRelayMerchantDecodingTests: XCTestCase {
         let range = CardsRelayOrderRequest(merchantId: "demo-product-range",
                                            amount: .range(CardsRelayAmount(text: "12.34")),
                                            refundAddress: "XdemoRefundAddress",
-                                           attemptKey: "attempt-2")
+                                           attemptKey: "attempt-2", paymentNetwork: .core)
         XCTAssertEqual(range.amount, .range(CardsRelayAmount(text: "12.34")))
         XCTAssertNotEqual(range.amount, .denomination(CardsRelayAmount(text: "12.34")))
         XCTAssertNotEqual(fixed, range)

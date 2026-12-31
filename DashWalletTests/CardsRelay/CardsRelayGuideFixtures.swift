@@ -20,8 +20,9 @@
 import Foundation
 
 /// JSON written by hand with made-up values. It copies the shapes of the CardsRelay client API
-/// guide of 10 December 2026, not a recorded response. The card numbers carry the guide's `TEST-` prefix; no
-/// value is a real code, address or credential.
+/// guide of 22 December 2026, not a recorded response (`stagingShieldedOrder` is the exception).
+/// The card numbers carry the guide's `TEST-` prefix or a `FAKE-` one; no value is a real code, address or
+/// credential, except that answer's refund address, a public test address.
 enum CardsRelayGuideFixtures {
     // MARK: - Sign in (guide §2)
 
@@ -238,6 +239,15 @@ enum CardsRelayGuideFixtures {
     "yFakeBadChecksum00000000000000000000"}}
     """
 
+    static let errorValidationNetwork = """
+    {"code": "VALIDATION_ERROR", "message": "Fixture refusal text 7f3a", "fields": {"network": "not-available"}}
+    """
+
+    static let errorValidationNetworkAndRefundAddress = """
+    {"code": "VALIDATION_ERROR", "message": "Fixture refusal text 7f3a", "fields": {"network": "not-available", \
+    "refundAddress": "yFakeBadChecksum00000000000000000000"}}
+    """
+
     static let errorValidationIdempotencyKey = """
     {"code": "VALIDATION_ERROR", "message": "Fixture refusal text 7f3a", "fields": {"Idempotency-Key": "missing"}}
     """
@@ -347,8 +357,11 @@ enum CardsRelayGuideFixtures {
     "rate": "38.4615",
     "percentDiscount": "5.0",
     "savings": 500,
+    "network": "core",
     "paymentUrls": {"DASH.DASH": "dash:yFakeAddressFixture000000000000000000?amount=1.2345"},
-    "refundAddress": "yFakeAddressFixture000000000000000000"
+    "refundAddress": "yFakeAddressFixture000000000000000000",
+    "merchantId": "demo-product-fixed",
+    "createdAt": "2026-11-18T15:00:00Z"
     """
 
     static let orderExpiresAtText = "2026-11-18T15:30:00Z"
@@ -365,11 +378,78 @@ enum CardsRelayGuideFixtures {
       "rate": "38.4615",
       "percentDiscount": "5.0",
       "savings": 500,
+      "network": "core",
       "paymentUrls": {"DASH.DASH": "dash:yFakeAddressFixture000000000000000000?amount=1.2345"},
       "expiresAt": "2026-11-18T15:30:00Z",
-      "refundAddress": "yFakeAddressFixture000000000000000000"
+      "refundAddress": "yFakeAddressFixture000000000000000000",
+      "merchantId": "demo-product-fixed",
+      "createdAt": "2026-11-18T15:00:00Z"
     }
     """
+
+    /// A testnet shielded address made of the type byte and 43 equal bytes; nobody holds its key.
+    static let shieldedAddress = "tdash1zppyysjzgfpyysjzgfpyysjzgfpyysjzgfpyysjzgfpyysjzgfpyysjzgfpyysjzgfpyysszg553c"
+
+    /// The guide describes a shielded answer in words and gives no example of one.
+    private static let shieldedOrderCommon = """
+    "id": "0b8f4a52-0000-4000-8000-000000000005",
+    "paymentCryptoAmount": "0.6172",
+    "paymentCryptoCurrency": "DASH",
+    "paymentFiatAmount": "23.75",
+    "paymentFiatCurrency": "USD",
+    "rate": "38.4615",
+    "percentDiscount": "5.0",
+    "savings": 500,
+    "network": "shielded",
+    "paymentUrls": {"DASH.SHIELDED": "dash:\(shieldedAddress)?amount=0.6172"},
+    "expiresAt": "2026-12-30T15:30:00Z",
+    "refundAddress": "yFakeAddressFixture000000000000000000",
+    "merchantId": "demo-product-fixed",
+    "createdAt": "2026-12-30T15:00:00Z"
+    """
+
+    static let shieldedOrder = """
+    {
+      \(shieldedOrderCommon),
+      "status": "unpaid"
+    }
+    """
+
+    static let shieldedFulfilledOrder = """
+    {
+      \(shieldedOrderCommon),
+      "status": "fulfilled",
+      "cards": [{"redeemType": "pin", "number": "TEST-6A3A-36D8-F87E", "pin": "4821"}]
+    }
+    """
+
+    /// Staging's answer to a shielded order of 31 December 2026, every field and its form kept; the id, the shielded
+    /// address, the card and the dates are made up. The refund address is the public testnet one of the payment tests.
+    static let stagingShieldedOrder = """
+    {
+      "id": "0b8f4a52-0000-4000-8000-000000000006",
+      "status": "unpaid",
+      "paymentCryptoAmount": "0.287468",
+      "paymentCryptoCurrency": "DASH",
+      "paymentFiatAmount": "9.93",
+      "paymentFiatCurrency": "USD",
+      "rate": "34.543",
+      "percentDiscount": "0.7",
+      "savings": 70,
+      "network": "shielded",
+      "paymentUrls": {"DASH.SHIELDED": "dash:\(shieldedAddress)?amount=0.287468"},
+      "expiresAt": "2026-12-30T15:30:00Z",
+      "refundAddress": "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr",
+      "merchantId": "demo-product-fixed",
+      "createdAt": "2026-12-30T15:00:00Z"
+    }
+    """
+
+    static let orderOnUnknownNetwork = createdOrder
+        .replacingOccurrences(of: "\"network\": \"core\"", with: "\"network\": \"lightning\"")
+
+    /// An answer from before the payment networks.
+    static let orderWithoutNetwork = createdOrder.replacingOccurrences(of: "\"network\": \"core\",", with: "")
 
     /// Guide §4: fulfilled `pin` order with two cards and the first card copied to the top level.
     static let fulfilledTwoPinCards = """
@@ -584,7 +664,10 @@ enum CardsRelayGuideFixtures {
       "rate": "133.4223",
       "percentDiscount": "-1.5",
       "savings": -150,
-      "expiresAt": "2026-11-18T15:30:00Z"
+      "network": "core",
+      "expiresAt": "2026-11-18T15:30:00Z",
+      "merchantId": "demo-product-fixed",
+      "createdAt": "2026-11-18T15:00:00Z"
     }
     """
 
@@ -599,7 +682,10 @@ enum CardsRelayGuideFixtures {
       "rate": "38.4615",
       "percentDiscount": "5.0",
       "savings": 500,
-      "expiresAt": "2026-11-18T15:30:00Z"
+      "network": "core",
+      "expiresAt": "2026-11-18T15:30:00Z",
+      "merchantId": "demo-product-fixed",
+      "createdAt": "2026-11-18T15:00:00Z"
     }
     """
 
