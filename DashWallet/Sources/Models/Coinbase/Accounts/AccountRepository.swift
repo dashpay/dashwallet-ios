@@ -22,6 +22,7 @@ class AccountRepository {
     private var accountManager: CBAccountManager { CBAccountManager.shared }
 
     private var cachedAccounts: [String: CBAccount] = [:]
+    @MainActor private var fetches: [String: (generation: Int, task: _Concurrency.Task<CBAccount, Error>)] = [:]
 
     var dashAccount: CBAccount? {
         cachedAccounts[kDashAccount]
@@ -39,30 +40,41 @@ class AccountRepository {
         }
     }
 
+    /// Callers that overlap share one request: two answers for one account could
+    /// not be told apart by age. A fetch of an ended session is not joined.
+    @MainActor
     func account(by name: String) async throws -> CBAccount {
-        let (cached, generation) = await MainActor.run { (cachedAccounts[name], authInterop.sessionGeneration) }
-        guard let cached else {
+        if let cached = cachedAccounts[name] {
+            return cached
+        }
+
+        let generation = authInterop.sessionGeneration
+        if let running = fetches[name], running.generation == generation {
+            return try await running.task.value
+        }
+
+        let task = _Concurrency.Task { @MainActor in
+            defer {
+                if fetches[name]?.generation == generation {
+                    fetches[name] = nil
+                }
+            }
+
             let account = CBAccount(accountName: name, authInterop: authInterop)
             try await account.refreshAccount()
             // Checked and kept on the actor that signs out, so no sign-out fits between.
-            return try await MainActor.run {
-                guard generation == authInterop.sessionGeneration else {
-                    DWLogger.log("Coinbase: account answer dropped, its session ended")
-                    throw Coinbase.Error.userSessionRevoked
-                }
-                // Everyone shares one object per account: a later refresh must reach every reader.
-                if let kept = cachedAccounts[name] {
-                    return kept
-                }
-                if kDashAccount == name {
-                    accountManager.store(account: account)
-                }
-                cachedAccounts[name] = account
-                return account
+            guard generation == authInterop.sessionGeneration else {
+                DWLogger.log("Coinbase: account answer dropped, its session ended")
+                throw Coinbase.Error.userSessionRevoked
             }
+            if kDashAccount == name {
+                accountManager.store(account: account)
+            }
+            cachedAccounts[name] = account
+            return account
         }
-
-        return cached
+        fetches[name] = (generation, task)
+        return try await task.value
     }
 
     func store(account: CBAccount) {

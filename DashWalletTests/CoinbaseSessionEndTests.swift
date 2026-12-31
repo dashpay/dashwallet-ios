@@ -544,7 +544,7 @@ final class CoinbaseSessionEndTests: XCTestCase {
         XCTAssertEqual(server.accountPaths.last, "/v2/accounts/\(kDashAccount)")
     }
 
-    func testFetchesOfOneAccountThatOverlapShareOneObject() async throws {
+    func testFetchesOfOneAccountThatOverlapShareOneRequest() async throws {
         auth.currentUser = makeUser(token: "access-1")
         let service = AccountService(authInterop: auth)
         server.accountDelay = 1
@@ -553,9 +553,22 @@ final class CoinbaseSessionEndTests: XCTestCase {
         let second = _Concurrency.Task { try await service.account(by: kDashAccount) }
         let accounts = [try await first.value, try await second.value]
 
-        XCTAssertEqual(server.accountPaths.count, 2)
+        // One answer, so there is no older one for the app to keep.
+        XCTAssertEqual(server.accountPaths.count, 1)
         XCTAssertTrue(accounts[0] === accounts[1])
         XCTAssertTrue(service.dashAccount === accounts[0])
+    }
+
+    func testAFailedAccountFetchIsNotReused() async throws {
+        auth.currentUser = makeUser(token: "access-1")
+        let service = AccountService(authInterop: auth)
+        server.accountFails = true
+        _ = try? await service.account(by: kDashAccount)
+        server.accountFails = false
+
+        _ = try await service.account(by: kDashAccount)
+
+        XCTAssertNotNil(service.dashAccount)
     }
 
     func testAccountAnsweredAfterSignOutIsNotStored() async throws {
