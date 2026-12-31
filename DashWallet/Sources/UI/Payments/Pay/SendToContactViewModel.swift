@@ -147,28 +147,34 @@ final class SendToContactPickerViewModel: ObservableObject {
     var visibleContacts: [PickedContact] {
         let trimmed = trimmedSearchText
         guard !trimmed.isEmpty else { return contacts.map { PickedContact($0) } }
-        let matching = contacts.filter { matches($0, typed: trimmed) }
+        // Once for all contacts: `normalize` calls into the SDK.
+        let name = trimmed.lowercased().hasSuffix(".dash") ? String(trimmed.dropLast(5)) : trimmed
+        let folded = normalize(name)
+        let matching = contacts.filter { matches($0, typed: trimmed, name: name, folded: folded) }
         guard case .results(let found, _) = searchState else { return matching.map { PickedContact($0) } }
         let names = Dictionary(found.map { ($0.identityId, $0.username) }, uniquingKeysWith: { first, _ in first })
-        let unlisted = contacts.filter { names[$0.contactIdentityId] != nil && !matches($0, typed: trimmed) }
+        let unlisted = contacts.filter {
+            names[$0.contactIdentityId] != nil && !matches($0, typed: trimmed, name: name, folded: folded)
+        }
         // A found contact whose username does not show the typed name takes the one found (AC-01).
         return (matching + unlisted).map { contact in
-            guard let found = names[contact.contactIdentityId], !usernameMatches(contact, typed: trimmed) else {
+            guard let found = names[contact.contactIdentityId],
+                  !usernameMatches(contact, name: name, folded: folded) else {
                 return PickedContact(contact)
             }
             return PickedContact(contact, foundUsername: found)
         }
     }
 
-    private func matches(_ contact: ContactItem, typed: String) -> Bool {
-        contact.displayTitle.localizedCaseInsensitiveContains(typed) || usernameMatches(contact, typed: typed)
+    private func matches(_ contact: ContactItem, typed: String, name: String, folded: String?) -> Bool {
+        contact.displayTitle.localizedCaseInsensitiveContains(typed)
+            || usernameMatches(contact, name: name, folded: folded)
     }
 
-    private func usernameMatches(_ contact: ContactItem, typed: String) -> Bool {
-        let name = typed.lowercased().hasSuffix(".dash") ? String(typed.dropLast(5)) : typed
+    /// `name` is the typed text without «.dash», `folded` its normalized form.
+    private func usernameMatches(_ contact: ContactItem, name: String, folded: String?) -> Bool {
         // A username also matches as Platform compares names, look-alike characters included.
-        let folded = normalize(name)
-        return (contact.username?.localizedCaseInsensitiveContains(name) ?? false)
+        (contact.username?.localizedCaseInsensitiveContains(name) ?? false)
             || contact.username.flatMap { normalize($0.withoutDashSuffix) }
                 .map { username in folded.map(username.contains) ?? false } == true
     }

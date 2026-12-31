@@ -15406,12 +15406,8 @@
         }
       }
     },
-    "%@ wants to connect. Accept to keep a shared history of your payments." : {
-      "comment" : "DashPay › Add contact › user preview sheet: explanation when this user has sent a contact request. %@ = the other user's username."
-    },
     "%@ wants to connect. Accept to pay each other directly by username." : {
       "comment" : "DashPay › Add contact › user preview sheet: explanation when this user has sent a contact request. %@ = the other user's username.",
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -52940,7 +52936,7 @@
       }
     },
     "Activity" : {
-      "comment" : "DashPay › Contact profile and Add contact › user preview: title of the section with the payments and contact requests between the user and this person. Noun.",
+      "comment" : "DashPay › Contact profile: title of the section with the payments and contact requests between the user and this contact. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -53991,12 +53987,8 @@
         }
       }
     },
-    "Add %@ as a contact to keep a shared history of your payments." : {
-      "comment" : "DashPay › Add contact › user preview sheet: explanation. %@ = the other user's username."
-    },
     "Add %@ as a contact to pay them directly by username and keep a shared history of your payments." : {
       "comment" : "DashPay › Add contact › user preview sheet: explanation. %@ = the other user's username.",
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -143036,10 +143028,7 @@
       }
     },
     "Core payments made directly to an address aren't shown here." : {
-      "comment" : "DashPay › Contact profile and Add contact › user preview: note under 'Activity'. A regular (Core, non-shielded) payment sent straight to an address instead of through this person as a contact is not listed here; private (shielded) payments to them are listed."
-    },
-    "Core payments unavailable" : {
-      "comment" : "DashPay › Contact profile: title of a warning shown when Core payments to this contact cannot work."
+      "comment" : "DashPay › Contact profile: note under 'Activity'. A regular (Core, non-shielded) payment sent straight to an address instead of through this contact is not listed here; private (shielded) payments to the contact are listed."
     },
     "Core payments unavailable — ask them to send you a new contact request." : {
       "comment" : "DashPay: contact whose payment channel could not be built"
@@ -253008,7 +252997,7 @@
       }
     },
     "Identity Shielded" : {
-      "comment" : "DashPay › Contact profile and Add contact preview › Activity: title of the row that says that some payments made from the identity's own shielded balance may not be listed yet. The name of that balance.\nMore: the shielded account of the user's identity\nSend › Select source and Enter amount: name of the shielded balance of the user's identity. Keep it short.\nThe identity's own shielded balance"
+      "comment" : "DashPay › Contact profile › Activity: title of the row that stands for the payments made from the identity's own shielded balance while they are not known yet. The name of that balance.\nMore: the shielded account of the user's identity\nSend › Select source and Enter amount: name of the shielded balance of the user's identity. Keep it short.\nThe identity's own shielded balance"
     },
     "Identity Shielded → Shielded" : {
       "comment" : "Own funds between shielded balances"
@@ -374071,7 +374060,7 @@
       }
     },
     "Pay" : {
-      "comment" : "DashPay › Contact profile and Add contact preview: button, a verb: send Dash to this person.",
+      "comment" : "DashPay › Contact profile: button, a verb: send Dash to this contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -381251,7 +381240,6 @@
     },
     "Payments unavailable" : {
       "comment" : "DashPay › Contact profile: title of a warning shown when payments to this contact cannot work.",
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -517101,7 +517089,7 @@
       }
     },
     "Syncing…" : {
-      "comment" : "DashPay › Contact profile and Add contact preview › Activity: status beside «Identity Shielded» on the row that says some payments made from the identity's shielded balance may not be listed yet, while the wallet's active identity is still being read.\nDashPay › Create username: shown in place of the minimum balance in local currency while the exchange rates are not loaded yet.\nSync Info › a sync status screen: status label next to a spinner while a sync is running.",
+      "comment" : "DashPay › Contact profile › Activity: status beside «Identity Shielded» on the row that stands for the payments made from the identity's shielded balance; they are not known yet while the wallet's active identity is still being read.\nDashPay › Create username: shown in place of the minimum balance in local currency while the exchange rates are not loaded yet.\nSync Info › a sync status screen: status label next to a spinner while a sync is running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -575604,7 +575592,7 @@
       }
     },
     "This contact's payment details couldn't be set up. Ask them to send you a new contact request." : {
-      "comment" : "DashPay › Contact profile: text of the warning 'Core payments unavailable'.",
+      "comment" : "DashPay › Contact profile: text of the warning 'Payments unavailable'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -610934,7 +610922,7 @@
       }
     },
     "Transaction" : {
-      "comment" : "DashPay › Contact profile and Add contact › user preview: title of the sheet when it shows the details of one payment to or from this person. A noun.\nTools › Masternodes › Unban masternode: header of the section that lists the inputs and outputs of the unban transaction. A noun.\nTools › Storage Explorer › a payment record: header of the section with the transaction ID. A noun.\nTransaction details › raw transaction sheet: sheet title; the sheet lists every field of the stored transaction. A noun.",
+      "comment" : "DashPay › Contact profile: title of the sheet when it shows the details of one payment to or from this contact. A noun.\nTools › Masternodes › Unban masternode: header of the section that lists the inputs and outputs of the unban transaction. A noun.\nTools › Storage Explorer › a payment record: header of the section with the transaction ID. A noun.\nTransaction details › raw transaction sheet: sheet title; the sheet lists every field of the stored transaction. A noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
