@@ -21,10 +21,12 @@ def check_spend_calls_are_marked():
         "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift":
             # Every SDK spend of the shielded manager; reads and plans spend nothing.
             r"env\.manager\.shielded(?!PlanSpend\b|WalletDrainPreview\b|DefaultAddress\b)\w+\("
+            r"|ShieldedPoolSpend\.(run|topUpIdentity)\("
             r"|PlatformAddressSyncCoordinator\.shared\.(fundFromCore|resumeFundFromCore|withdrawToCore)\("
-            r"|PlatformSendExecutor\.shared\.transfer\(",
+            r"|PlatformSendExecutor\.shared\.transfer\(|PlatformShieldSpend\.run\(",
         "DashWallet/Sources/UI/DashPay/Profile/SDKIdentityProfileSheet.swift":
-            r"wallet\.topUpIdentityWithFunding\(|IdentityTopUpFromAddresses\.recordedTopUp\(|manager\.shieldedUnshield\(",
+            r"wallet\.topUpIdentityWithFunding\(|IdentityTopUpFromAddresses\.recordedTopUp\("
+            r"|ShieldedPoolSpend\.(run|topUpIdentity)\(",
         "DashWallet/Sources/UI/Payments/InternalTransfer/IdentityWithdrawViewModel.swift":
             r"IdentityCreditSpend\.(withdraw|transfer)\(",
     }
@@ -127,6 +129,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    private func markInFlightLockConsumed(", "    func finishResumedAssetLock(",
                    "    private static func releaseDrainClaim(", "    static func isRecipientMismatch(",
                    "    var resumePaidOwnBalanceWithoutRecord: Bool", "    var raisedAssetLockFeeDuffs: UInt64?",
+                   "    var changedShieldedQuote: ShieldedSpendQuote?",
+                   "    var lastFailureIsHeldRefusal: Bool",
                    "    nonisolated static func resumePaidOwnBalanceWithoutRecord(",
                    "    nonisolated static func failureProvesNothingSent(",
                    "    nonisolated static func failureAllowsSendingAgain(",
@@ -192,7 +196,10 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
         caller_method(send, "    nonisolated static func consolidationCheck("),
         caller_method(send, "    private var retriesRecordedLock: Bool").replace("private var", "var", 1),
         caller_method(send, "    private var canResumeUnconfirmedLock: Bool").replace("private var", "var", 1),
-        caller_method(send, "    private var coreLockMinerFeeDuffs: UInt64?").replace("private var", "var", 1))))
+        caller_method(send, "    private var coreLockMinerFeeDuffs: UInt64?").replace("private var", "var", 1),
+        caller_method(send, "    private var shieldedQuote: ShieldedSpendQuote?").replace("private var", "var", 1))))
+    harness = harness.replace("    // SEND_CORE_LOCK", caller_method(
+        "DashWallet/Sources/UI/Payments/Pay/SendViewModel.swift", "    struct CoreLockSubmission: Equatable {"))
     runner = "DashWallet/Sources/UI/Payments/InternalTransfer/Confirm/InternalTransferRunner.swift"
     harness = harness.replace("    // RUNNER_RESUME", "\n".join(
         caller_method(runner, marker) for marker in (

@@ -89,6 +89,7 @@ final class ExternalSendFlowTests: XCTestCase {
         let clipboard: FakeClipboard
         let balances: FakeBalances
         let identity: FakeCurrentIdentity
+        let protocolVersion: FakeProtocolVersion
         let restoreSync: RestoreSyncState
         let finishes: FinishLog
     }
@@ -116,12 +117,13 @@ final class ExternalSendFlowTests: XCTestCase {
         let fetcher = FakePaymentRequests()
         let clipboard = FakeClipboard()
         let identity = FakeCurrentIdentity()
+        let protocolVersion = FakeProtocolVersion()
         let restoreSync = RestoreSyncState()
         if let fetchResult { fetcher.result = fetchResult }
         let flow = ExternalSendFlow(
             network: network, identityLookup: lookup, executor: customExecutor ?? executor, balances: fakeBalances,
             feeEstimator: estimator, maxPlanner: FakeMaxPlanner(), converter: FakeConverter(),
-            currentIdentity: identity, paymentRequests: fetcher, clipboard: clipboard,
+            currentIdentity: identity, protocolVersion: protocolVersion, paymentRequests: fetcher, clipboard: clipboard,
             initialRestoreSync: Just(false).eraseToAnyPublisher(),
             initialRestoreSyncNow: { restoreSync.isRunning }, lockResumer: lockResumer ?? FakeLockResumer(),
             proverWarmUp: proverWarmUp ?? ShieldedProverWarmUp(
@@ -130,7 +132,8 @@ final class ExternalSendFlowTests: XCTestCase {
         flow.onFinish = { log.all.append($0) }
         flow.onRequestFailed = { log.requestFailures.append($0) }
         return Harness(flow: flow, executor: executor, estimator: estimator, lookup: lookup, fetcher: fetcher,
-                       clipboard: clipboard, balances: fakeBalances, identity: identity, restoreSync: restoreSync,
+                       clipboard: clipboard, balances: fakeBalances, identity: identity,
+                       protocolVersion: protocolVersion, restoreSync: restoreSync,
                        finishes: log)
     }
 
@@ -413,6 +416,52 @@ final class ExternalSendFlowTests: XCTestCase {
                 XCTAssertFalse(send.isAmountLocked)
             }
         }
+    }
+
+    /// ADR-0102: a scanned or linked address the network does not credit stays on Address with its reason, before any
+    /// amount; the scan has ended, so another one can start.
+    func testAScannedPlatformAddressTheNetworkDoesNotCreditStaysOnAddress() async throws {
+        for openedByApp in [false, true] {
+            let harness = makeHarness()
+            harness.protocolVersion.verifiedVersion = 16
+
+            let accepted = await scan(harness, "dash:\(platformAddress)?amount=1.5", openedByApp: openedByApp)
+
+            XCTAssertTrue(accepted)
+            XCTAssertEqual(harness.flow.step, .address)
+            XCTAssertNil(harness.flow.sendViewModel)
+            let address = try XCTUnwrap(harness.flow.addressViewModel)
+            XCTAssertEqual(address.text, platformAddress)
+            XCTAssertEqual(address.state, .refused(.retired))
+            XCTAssertFalse(harness.flow.isOpening)
+        }
+    }
+
+    /// The network reaches protocol 16 after Address: the send is refused with nothing sent, and Retry lands on Send
+    /// saying why, with Continue off.
+    func testRetryAfterARetiredRecipientLandsOnSendSayingWhy() async throws {
+        let harness = makeHarness()
+        harness.protocolVersion.verifiedVersion = 15
+        let savedMinOutput = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        defer { ExternalSendFeeEstimator.minOutputCredits = savedMinOutput }
+        let send = try await openSend(harness, address: platformAddress)
+        XCTAssertEqual(send.state, .ready)
+        harness.executor.sendOutcome = .notSent(.platformRecipient(.retired))
+        await send.proceed()
+        harness.protocolVersion.verifiedVersion = 16
+        await harness.flow.confirmViewModel?.confirm()
+
+        guard case .sendFailed(let content)? = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        XCTAssertEqual(content.reason, PlatformRecipientPolicy.Refusal.retired.localizedDescription)
+        await eventually(send.state == .recipientRefused, "Send read the version again")
+
+        harness.flow.retryFromSendFailed()
+        XCTAssertEqual(harness.flow.step, .send)
+        XCTAssertFalse(send.isContinueEnabled)
+        XCTAssertEqual(send.amountErrorMessage, PlatformRecipientPolicy.Refusal.retired.localizedDescription)
     }
 
     func testAnIdentityLinkIsCheckedAndOpensSendWithItsRecipientAndAmount() async throws {
@@ -1572,6 +1621,58 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertTrue(harness.finishes.all.isEmpty, "the flow stays open for Retry or Close")
     }
 
+    // MARK: - Refused beside unfinished earlier payments
+
+    private let unfinishedLocks = UnfinishedLocksRefusal(
+        payment: .topUp(identityId: Data(repeating: 9, count: 32)), walletId: Data(repeating: 7, count: 32),
+        outPoints: [])
+
+    func testPayAnywayStartsTheSamePaymentAgainFromSend() async throws {
+        let harness = makeHarness()
+        harness.executor.sendOutcome = .notSent(.earlierPaymentUnfinished(unfinishedLocks))
+        let first = try await openConfirm(harness)
+        await first.confirm()
+        XCTAssertEqual(harness.flow.step, .unfinishedLocks(unfinishedLocks))
+        XCTAssertTrue(harness.finishes.all.isEmpty)
+
+        harness.flow.payAgainBesideUnfinishedLocks()
+        await eventually(harness.flow.step == .confirm, "Confirm opens again")
+        let second = try XCTUnwrap(harness.flow.confirmViewModel)
+        XCTAssertFalse(second === first, "a new payment, prepared again")
+        XCTAssertEqual(harness.executor.preparedDestinations.count, 2)
+
+        harness.executor.sendOutcome = .sent
+        await second.confirm()
+        guard case .sent = harness.flow.step else {
+            return XCTFail("expected sent, got \(String(describing: harness.flow.step))")
+        }
+    }
+
+    func testClosingTheWarningEndsTheFlowWithNothingSent() async throws {
+        let harness = makeHarness()
+        harness.executor.sendOutcome = .notSent(.earlierPaymentUnfinished(unfinishedLocks))
+        await (try await openConfirm(harness)).confirm()
+
+        harness.flow.closeFromUnfinishedLocks()
+        XCTAssertEqual(harness.finishes.all, [.closed])
+        harness.flow.payAgainBesideUnfinishedLocks()
+        XCTAssertEqual(harness.executor.preparedDestinations.count, 1, "an ended flow pays nothing")
+    }
+
+    /// No sheet to show the warning on: the holder is told the payment was not sent, and why.
+    func testAWarningAfterItsHostLeftIsReportedAsAFailure() async throws {
+        let harness = makeHarness()
+        harness.executor.sendOutcome = .notSent(.earlierPaymentUnfinished(unfinishedLocks))
+        let confirm = try await openConfirm(harness)
+        harness.executor.onSend = { [flow = harness.flow] in flow.detach() }
+        await confirm.confirm()
+
+        guard case .failedAfterLeaving(let content)? = harness.finishes.all.first else {
+            return XCTFail("\(harness.finishes.all)")
+        }
+        XCTAssertEqual(content.reason, NotSentReason.earlierPaymentUnfinished(nil).localizedMessage)
+    }
+
     // MARK: - The host left while the send ran
 
     /// A link, a scan or DashConnect dismissed the host mid-send: the failure is still reported, as the flow's finish,
@@ -2663,6 +2764,72 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(rows.filter(\.isSelectable).map(\.source), [.core])
     }
 
+    // MARK: - A contact paid privately (ADR-0129)
+
+    private let bob = ContactTarget(identityId: Data(repeating: 0xB0, count: 32), username: "bob", name: "Bob")
+
+    func testAPaymentToAContactOpensAtSendWithNothingToEditOrChoose() async throws {
+        let harness = makeHarness()
+
+        harness.flow.start(contact: bob, address: shieldedAddress)
+
+        XCTAssertEqual(harness.flow.step, .send)
+        XCTAssertNil(harness.flow.addressViewModel, "no Address step")
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        XCTAssertEqual(send.destinationTypeText, "Bob")
+        await send.load()
+        XCTAssertEqual(send.source, .shielded)
+        XCTAssertEqual(send.route, .shieldedToContact)
+
+        await harness.flow.showSelectSource()
+        XCTAssertEqual(harness.flow.step, .send, "only Shielded pays a contact")
+        XCTAssertNil(harness.flow.selectSourceViewModel)
+    }
+
+    func testBackFromAContactsSendClosesTheFlow() {
+        let harness = makeHarness()
+        harness.flow.start(contact: bob, address: shieldedAddress)
+
+        harness.flow.backFromSend()
+
+        XCTAssertEqual(harness.finishes.all, [.closed])
+    }
+
+    func testAPaymentToAContactReachesTheSendWithTheAddressItWasOpenedWith() async throws {
+        let harness = makeHarness()
+        harness.flow.start(contact: bob, address: shieldedAddress)
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await send.load()
+        await send.setAmountText("1")
+        await send.proceed()
+
+        let confirm = try XCTUnwrap(harness.flow.confirmViewModel)
+        XCTAssertEqual(harness.executor.preparedDestinations,
+                       [Destination(type: .dashPayContact(bob), text: shieldedAddress)])
+        XCTAssertTrue(confirm.toText.hasPrefix("Bob · "), confirm.toText)
+        XCTAssertEqual(confirm.toAccessibilityValue, "Bob · " + shieldedAddress)
+    }
+
+    /// A refusal at Continue ends the payment: there is no Retry, and closing it ends the flow.
+    func testAContactRefusedAtContinueShowsWhyWithoutRetry() async throws {
+        let harness = makeHarness()
+        harness.executor.prepareResults = [.failure(.refused(.contact(.addressChanged)))]
+        harness.flow.start(contact: bob, address: shieldedAddress)
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await send.load()
+        await send.setAmountText("1")
+        await send.proceed()
+
+        await eventually(harness.flow.step != .send, "the refusal never showed")
+        guard case .sendFailed(let content)? = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        XCTAssertFalse(content.offersRetry)
+        XCTAssertEqual(content.reason, ContactPaymentRefusal.addressChanged.localizedMessage)
+        harness.flow.closeFromSendFailed()
+        XCTAssertEqual(harness.finishes.all, [.closed])
+    }
+
     /// Address is a step of the Payments sheet: back returns to the Send menu, not out of Payments (SCR-02).
     func testBackFromAddressReturnsToTheSendMenu() {
         let harness = makeHarness()
@@ -3106,8 +3273,8 @@ private struct FakeMaxPlanner: SendMaxPlanning {
     func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
         .unavailable(reason: nil)
     }
-    /// Every amount fits; Platform to Core answers with the SDK's acceptance, as the live planner does.
-    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
+    /// Every amount fits; a route the SDK decides answers with its acceptance, as the live planner does.
+    func canFund(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, limit: SendFundingLimit) async
         -> SendFundingCheck {
         route.isDecidedBySDKPreflight ? .withdrawal(.answer(amount * 1000, canWithdraw: true)) : .notChecked
     }

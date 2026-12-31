@@ -17,8 +17,9 @@
 
 import SwiftUI
 
-/// Draws `ExternalSendFlow`: Address, with Send pushed on it, and Select source, Confirm, Send failed and the lock-held
-/// sheet as one bottom sheet over Send. Every transition is the flow's; this view only mirrors its `step`.
+/// Draws `ExternalSendFlow`: Address, with Send pushed on it, and Select source, Confirm, Send failed, the lock-held sheet
+/// and the warning about unfinished earlier payments as one bottom sheet over Send. A flow without an Address step (a
+/// contact's) has Send as its first screen. Every transition is the flow's; this view only mirrors its `step`.
 struct ExternalSendFlowScreen: View {
     @ObservedObject var flow: ExternalSendFlow
     var onScan: () -> Void
@@ -29,16 +30,18 @@ struct ExternalSendFlowScreen: View {
 
     var body: some View {
         NavigationStack(path: pages) {
-            addressPage
+            rootPage
                 .navigationDestination(for: Page.self) { _ in sendPage }
         }
         .sheet(isPresented: isSheetPresented) { sheet }
     }
 
-    @ViewBuilder private var addressPage: some View {
+    @ViewBuilder private var rootPage: some View {
         if let address = flow.addressViewModel {
             AddressScreen(viewModel: address, onBack: flow.backFromAddress, onScan: onScan)
                 .toolbar(.hidden, for: .navigationBar)
+        } else {
+            sendPage
         }
     }
 
@@ -53,7 +56,9 @@ struct ExternalSendFlowScreen: View {
 
     private var pages: Binding<[Page]> {
         Binding(
-            get: { flow.sendViewModel != nil && flow.step != .address ? [.send] : [] },
+            get: {
+                flow.addressViewModel != nil && flow.sendViewModel != nil && flow.step != .address ? [.send] : []
+            },
             set: { if $0.isEmpty, flow.sendViewModel != nil { flow.backFromSend() } })
     }
 
@@ -63,7 +68,7 @@ struct ExternalSendFlowScreen: View {
 
     private var sheetContentIsShown: Bool {
         switch flow.step {
-        case .selectSource, .confirm, .sendFailed, .lockHeld: return true
+        case .selectSource, .confirm, .sendFailed, .lockHeld, .unfinishedLocks: return true
         case .address, .send, .sent, nil: return false
         }
     }
@@ -83,6 +88,11 @@ struct ExternalSendFlowScreen: View {
             if let lockHeld = flow.lockHeldViewModel {
                 SendLockHeldSheet(viewModel: lockHeld, onClose: flow.closeFromLockHeld)
             }
+        case .unfinishedLocks(let refusal):
+            UnfinishedLocksWarningSheet(
+                viewModel: UnfinishedLocksWarningViewModel(
+                    refusal: refusal, actions: .init(payAgain: flow.payAgainBesideUnfinishedLocks)),
+                onClose: flow.closeFromUnfinishedLocks)
         case .address, .send, .sent, nil:
             EmptyView()
         }
@@ -95,6 +105,7 @@ struct ExternalSendFlowScreen: View {
         case .confirm: flow.confirmViewModel?.cancel()
         case .sendFailed: flow.closeFromSendFailed()
         case .lockHeld: flow.closeFromLockHeld()
+        case .unfinishedLocks: flow.closeFromUnfinishedLocks()
         case .address, .send, .sent, nil: break
         }
     }

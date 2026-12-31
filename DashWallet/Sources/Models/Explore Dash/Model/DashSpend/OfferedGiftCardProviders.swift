@@ -34,7 +34,7 @@ struct OfferedGiftCardProviders {
                 switch network {
                 case .testnet, .mainnet:
                     return true
-                case .devnet:
+                case .devnet, .local:
                     return false
                 }
             }

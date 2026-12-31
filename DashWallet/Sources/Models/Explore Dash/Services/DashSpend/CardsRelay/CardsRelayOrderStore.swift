@@ -91,7 +91,7 @@ actor CardsRelayOrderStore {
             for txId in txIds {
                 // The rows are gone already; these calls clear the caches and tell the screens.
                 await GiftCardsDAOImpl.shared.delete(byTxId: txId)
-                TransactionMetadataDAOImpl.shared.delete(dto: TransactionMetadata(txHash: txId))
+                TransactionMetadataDAOImpl.shared.delete(dto: TransactionMetadata(txHash: txId, walletId: nil))
             }
         })
     }
@@ -400,7 +400,7 @@ actor CardsRelayOrderStore {
 
     private func hasMetadataAndIcon(_ order: CardsRelaySavedOrder) throws -> Bool {
         guard let txId = order.txId, let metadata = try connection.pluck(
-            TransactionMetadata.table.filter(TransactionMetadata.txHashColumn == txId)) else { return false }
+            TransactionMetadataDAOImpl.rows(of: txId, readBy: order.walletId)) else { return false }
         return metadata[TransactionMetadata.service] != nil
             && metadata[TransactionMetadata.txCategoryColumn] != TxMetadataTaxCategory.unknown.rawValue
             && (metadata[TransactionMetadata.customIconId] != nil || order.merchantIconUrl.isEmpty)

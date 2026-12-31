@@ -22,6 +22,40 @@ public enum ShieldedBalanceState: Equatable, Sendable {
     }
 }
 
+/// One reading of the wallet's Shielded funds: what it can spend, and what
+/// payments that are not settled yet hold. The two amounts are shown together
+/// only from the same reading; mixed, a payment's notes would count twice.
+struct ShieldedBalanceReading: Equatable, Sendable {
+    let state: ShieldedBalanceState
+    let heldCredits: UInt64
+
+    static let unavailable = Self(state: .unavailable, heldCredits: 0)
+
+    /// Compares two readings; a balance shown to the user never adds the two.
+    var totalCredits: UInt64 { (state.credits ?? 0) + heldCredits }
+
+    static func restored(_ credits: UInt64, held: UInt64 = 0) -> Self {
+        Self(state: .restored(credits), heldCredits: held)
+    }
+
+    static func refreshed(_ credits: UInt64, held: UInt64 = 0) -> Self {
+        Self(state: .refreshed(credits), heldCredits: held)
+    }
+
+    /// What to show after a sync pass found `syncedCredits`. `pushed` is the
+    /// SDK's latest reading of both amounts, delivered apart from the pass: it
+    /// may be newer (a payment took notes since) or not here yet, and then its
+    /// own delivery follows. The pass decides only between funds and none.
+    static func afterSync(syncedCredits: UInt64, pushed: Self?) -> Self {
+        guard let pushed, let pushedCredits = pushed.state.credits else { return .refreshed(syncedCredits) }
+        if syncedCredits == 0 {
+            return .refreshed(0, held: pushedCredits == 0 ? pushed.heldCredits : 0)
+        }
+        let isPushedEmpty = pushedCredits == 0 && pushed.heldCredits == 0
+        return isPushedEmpty ? .refreshed(syncedCredits) : pushed
+    }
+}
+
 /// Owns the display snapshot across manager retries. Loading is injected so
 /// ordering, cancellation and wallet isolation can be tested without the FFI.
 @MainActor
@@ -32,6 +66,9 @@ final class ShieldedBalanceController: ObservableObject {
     }
 
     @Published private(set) var state: ShieldedBalanceState = .unavailable
+    /// Credits payments that are not settled yet hold, of the same reading as
+    /// `state` and never part of it.
+    @Published private(set) var heldCredits: UInt64 = 0
     @Published private(set) var lastError: String?
     @Published private(set) var syncStartError: String?
     private(set) var isPrepared = false
@@ -47,7 +84,7 @@ final class ShieldedBalanceController: ObservableObject {
         scope nextScope: Scope,
         owner nextOwner: ObjectIdentifier,
         bind: @escaping @MainActor () throws -> Void = {},
-        load: @escaping @MainActor () async throws -> ShieldedBalanceState
+        load: @escaping @MainActor () async throws -> ShieldedBalanceReading
     ) async {
         if scope == nextScope, owner == nextOwner {
             if let restoration {
@@ -58,7 +95,7 @@ final class ShieldedBalanceController: ObservableObject {
         } else {
             detach()
             if scope != nextScope {
-                state = .unavailable
+                show(.unavailable)
                 lastError = nil
             }
             scope = nextScope
@@ -82,7 +119,7 @@ final class ShieldedBalanceController: ObservableObject {
                 self.isPrepared = true
                 self.lastError = nil
                 // A sync result delivered during the disk read is newer.
-                if self.revision == expectedRevision { self.state = loaded }
+                if self.revision == expectedRevision { self.show(loaded) }
             } catch is CancellationError {
                 // Detach invalidates this read; the destination owns display.
             } catch {
@@ -117,9 +154,30 @@ final class ShieldedBalanceController: ObservableObject {
         }
     }
 
-    func accept(credits: UInt64) {
+    func accept(_ reading: ShieldedBalanceReading) {
         revision &+= 1
-        state = .refreshed(credits)
+        show(reading)
+    }
+
+    /// A reading the SDK pushed between sync passes. When a payment settles,
+    /// its notes leave the reading before the change they return is found, so a
+    /// reading with less in it than shown, held amounts included, is left to
+    /// the next pass. Until then the amount stays shown as held.
+    func acceptPushed(_ reading: ShieldedBalanceReading) {
+        guard reading.totalCredits >= shownReading.totalCredits else { return }
+        accept(reading)
+    }
+
+    /// Whether the reading shown has anything in it, held amounts included.
+    var holdsFunds: Bool { shownReading.totalCredits > 0 }
+
+    private var shownReading: ShieldedBalanceReading {
+        ShieldedBalanceReading(state: state, heldCredits: heldCredits)
+    }
+
+    private func show(_ reading: ShieldedBalanceReading) {
+        heldCredits = reading.heldCredits
+        state = reading.state
     }
 
     func recordSyncStartFailure(_ message: String) {
@@ -154,6 +212,6 @@ final class ShieldedBalanceController: ObservableObject {
         detach()
         scope = nil
         lastError = nil
-        state = .unavailable
+        show(.unavailable)
     }
 }

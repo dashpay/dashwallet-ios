@@ -554,10 +554,12 @@ final class SpendFailureProofTests: XCTestCase {
 
     /// A not-sent refusal another payment may have caused proves nothing: that payment may be this one.
     func testANotSentRefusalAnotherPaymentMayCauseProvesNothing() {
-        let blocked = PlatformWalletError.shieldedTipPending("pending", payment: notSent)
-        XCTAssertTrue(blocked.mayBeBlockedByAnotherPayment)
-        XCTAssertFalse(SpendFailureProof.sentNothing(blocked, afterSpendCall: true))
-        XCTAssertTrue(SpendFailureProof.sentNothing(blocked, afterSpendCall: false), "before the call nothing was sent")
+        for blocked in [PlatformWalletError.shieldedTipPending("pending", payment: notSent),
+                        .shieldedBalanceHeld("held", payment: notSent)] {
+            XCTAssertTrue(blocked.mayBeBlockedByAnotherPayment)
+            XCTAssertFalse(SpendFailureProof.sentNothing(blocked, afterSpendCall: true))
+            XCTAssertTrue(SpendFailureProof.sentNothing(blocked, afterSpendCall: false), "before the call nothing was sent")
+        }
         let fold = PlatformWalletError.walletOperation(
             "refused", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
         XCTAssertFalse(SpendFailureProof.sentNothing(fold, afterSpendCall: true), "a fold code Rust will not rerun")
@@ -617,6 +619,31 @@ final class SpendFailureProofTests: XCTestCase {
         XCTAssertTrue(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: false, proven: nil))
         XCTAssertTrue(Coordinator.failureAllowsSendingAgain(
             refusal, spendCalled: true, lockHeld: false, proven: nil, retryable: nil))
+    }
+
+    /// The own address a Core lock would credit is chosen before the SDK call.
+    func testShouldProveNothingWasSentWhenNoOwnAddressCouldBeChosen() {
+        let refusal = Coordinator.CoordinatorError.transferFailed(PlatformRecipientPolicy.OwnFundingRefusal.versionUnknown)
+        XCTAssertTrue(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: false, proven: nil))
+        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(
+            refusal, spendCalled: true, lockHeld: false, proven: nil, retryable: nil))
+        XCTAssertFalse(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: true, proven: nil))
+    }
+
+    /// The network's refusal of a retired address arrives after the spend
+    /// call (Shielded → Platform) and the app's own before it.
+    func testShouldAskForAnotherAddressAndNotOfferARetryWhenTheRecipientIsRefused() {
+        typealias Refusal = PlatformRecipientPolicy.Refusal
+        for (refusal, retryable) in [(Refusal.retired, false), (.notActiveYet, false), (.versionUnknown, true)] {
+            for error in [refusal, Coordinator.CoordinatorError.transferFailed(refusal)] as [Error] {
+                for spendCalled in [false, true] {
+                    XCTAssertTrue(Coordinator.failureProvesNothingSent(
+                        error, spendCalled: spendCalled, lockHeld: false, proven: nil), "\(error)")
+                    XCTAssertEqual(Coordinator.failureAllowsSendingAgain(
+                        error, spendCalled: spendCalled, lockHeld: false, proven: nil, retryable: nil), retryable, "\(error)")
+                }
+            }
+        }
     }
 
     /// The proof is each case's own answer, not the error's type.

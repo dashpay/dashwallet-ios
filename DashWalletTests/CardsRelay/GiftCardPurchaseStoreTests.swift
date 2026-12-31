@@ -24,13 +24,14 @@ import XCTest
 private final class RecordedIcons: GiftCardIconUpdating {
     private(set) var urls: [String] = []
 
-    func updateIcon(txId: Data, iconUrl: String) { urls.append(iconUrl) }
+    func updateIcon(txId: Data, walletId: Data?, iconUrl: String) { urls.append(iconUrl) }
 }
 
 /// The rows a purchase leaves in `gift_cards` and `tx_userinfo`, read back from SQLite.
 @MainActor
 final class GiftCardPurchaseStoreTests: XCTestCase {
     private let txId = Data(repeating: 0x5A, count: 32)
+    private let wallet = Data(repeating: 0xA1, count: 32)
     private var db: Connection!
     private var icons: RecordedIcons!
 
@@ -46,7 +47,7 @@ final class GiftCardPurchaseStoreTests: XCTestCase {
         let icons: RecordedIcons = self.icons
         let store = GiftCardPurchaseStore(txMetadata: { TransactionMetadataDAOImpl(connection: { db }) },
                                           icons: { icons }, giftCards: { GiftCardsDAOImpl(connection: { db }) })
-        store.record(GiftCardPurchaseRecord(txidWire: txId, provider: provider, merchantName: "Mock Number",
+        store.record(GiftCardPurchaseRecord(txidWire: txId, walletId: wallet, provider: provider, merchantName: "Mock Number",
                                             merchantUrl: merchantUrl, merchantIconUrl: iconUrl, price: 25, note: note))
         for _ in 0 ..< 200 where try db.scalar(GiftCard.table.count) == 0 {
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -74,6 +75,7 @@ final class GiftCardPurchaseStoreTests: XCTestCase {
         XCTAssertEqual(try db.scalar(GiftCard.table.filter(GiftCard.note == nil).count), 1, "NULL, not an empty text")
         XCTAssertEqual(try metadata(), [expense, "cardsrelay"])
         XCTAssertEqual(icons.urls, ["https://mock.example/icon.png"])
+        XCTAssertEqual(try db.pluck(TransactionMetadata.table)?[TransactionMetadata.walletIdColumn], wallet)
     }
 
     func testAMerchantWithNoLinkAndNoIconIsStillRecorded() async throws {
@@ -84,11 +86,11 @@ final class GiftCardPurchaseStoreTests: XCTestCase {
     /// A read that failed looks like a missing row to the caller: what the wallet user wrote there stays.
     func testCreatingAMissingRowKeepsOneThatIsThere() throws {
         let dao = TransactionMetadataDAOImpl(connection: { [db] in db! })
-        var own = TransactionMetadata(txHash: txId)
+        var own = TransactionMetadata(txHash: txId, walletId: wallet)
         own.taxCategory = .income
         own.memo = "mine"
         dao.create(dto: own)
-        var late = TransactionMetadata(txHash: txId)
+        var late = TransactionMetadata(txHash: txId, walletId: wallet)
         late.taxCategory = .expense
         late.service = "cardsrelay"
         dao.createIfMissing(dto: late)
@@ -96,6 +98,19 @@ final class GiftCardPurchaseStoreTests: XCTestCase {
         XCTAssertEqual(row[TransactionMetadata.memo], "mine")
         XCTAssertEqual(row[TransactionMetadata.txCategoryColumn], TxMetadataTaxCategory.income.rawValue)
         XCTAssertNil(row[TransactionMetadata.service])
+    }
+
+    /// A row of the wallet's own would hide what the wallet reads in the shared one; another wallet's row hides nothing.
+    func testCreatingAMissingRowKeepsTheSharedOneInUse() throws {
+        let dao = TransactionMetadataDAOImpl(connection: { [db] in db! })
+        dao.create(dto: TransactionMetadata(txHash: txId, walletId: Data(repeating: 0xB2, count: 32), taxCategory: .income))
+        dao.createIfMissing(dto: TransactionMetadata(txHash: txId, walletId: wallet, taxCategory: .expense))
+        XCTAssertEqual(dao.get(by: txId, walletId: wallet, ignoreCache: true)?.taxCategory, .expense)
+
+        let older = Data(repeating: 0x5B, count: 32)
+        dao.create(dto: TransactionMetadata(txHash: older, walletId: nil, taxCategory: .income))
+        dao.createIfMissing(dto: TransactionMetadata(txHash: older, walletId: wallet, taxCategory: .expense))
+        XCTAssertEqual(dao.get(by: older, walletId: wallet, ignoreCache: true)?.taxCategory, .income)
     }
 
     func testRecordingTwiceLeavesOneRow() async throws {

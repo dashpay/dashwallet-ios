@@ -32,6 +32,8 @@ final class ExternalSendFlow: ObservableObject {
         case sendFailed(SendFailedContent)
         /// The money is held in an asset lock; `lockHeldViewModel` draws it.
         case lockHeld
+        /// Nothing was sent: earlier payments to the same identity are unfinished.
+        case unfinishedLocks(UnfinishedLocksRefusal)
         case sent(SendSuccessView)
     }
 
@@ -90,6 +92,7 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     @Published private(set) var step: Step?
+    /// nil in a payment to a contact (`start(contact:address:)`), which has no Address step.
     @Published private(set) var addressViewModel: AddressViewModel?
     @Published private(set) var sendViewModel: SendAmountViewModel?
     @Published private(set) var confirmViewModel: ConfirmViewModel?
@@ -110,6 +113,7 @@ final class ExternalSendFlow: ObservableObject {
     private let maxPlanner: SendMaxPlanning
     private let converter: SendAmountConverting
     private let currentIdentity: CurrentIdentityReading
+    private let protocolVersion: ProtocolVersionReading
     private let paymentRequests: PaymentRequestFetching
     private let clipboard: ClipboardReading
     private let initialRestoreSync: AnyPublisher<Bool, Never>
@@ -141,7 +145,7 @@ final class ExternalSendFlow: ObservableObject {
         switch outcome {
         case .notSent(.offline), .notSent(.earlierPaymentPending):
             return false
-        case .sent, .inFlight, .lockHeld, .notSent:
+        case .sent, .inFlight, .heldRefusal, .lockHeld, .notSent:
             return true
         }
     }
@@ -168,6 +172,7 @@ final class ExternalSendFlow: ObservableObject {
         maxPlanner: SendMaxPlanning = LiveSendMaxPlanner(),
         converter: SendAmountConverting = LiveSendAmountConverter(),
         currentIdentity: CurrentIdentityReading = WalletCurrentIdentityReader(),
+        protocolVersion: ProtocolVersionReading = LiveProtocolVersion(),
         paymentRequests: PaymentRequestFetching? = nil,
         clipboard: ClipboardReading = LiveClipboard(),
         initialRestoreSync: AnyPublisher<Bool, Never> = WalletSendService.coreSpendBlockedByInitialRestoreSync,
@@ -183,6 +188,7 @@ final class ExternalSendFlow: ObservableObject {
         self.maxPlanner = maxPlanner
         self.converter = converter
         self.currentIdentity = currentIdentity
+        self.protocolVersion = protocolVersion
         self.paymentRequests = paymentRequests ?? LivePaymentRequestFetcher()
         self.clipboard = clipboard
         self.initialRestoreSync = initialRestoreSync
@@ -196,7 +202,8 @@ final class ExternalSendFlow: ObservableObject {
     /// Opens the Address screen, and starts building the Shielded prover's key when Shielded holds money.
     func start() {
         guard !isEnded else { return }
-        let address = AddressViewModel(network: network, identityLookup: identityLookup, pasteboard: clipboard)
+        let address = AddressViewModel(network: network, identityLookup: identityLookup, pasteboard: clipboard,
+                                       protocolVersion: protocolVersion)
         address.onResolved = { [weak self] destination, recipient in self?.resolved(destination, recipient) }
         addressViewModel = address
         step = .address
@@ -209,7 +216,8 @@ final class ExternalSendFlow: ObservableObject {
         start()
     }
 
-    /// Opens Send for a destination that is already known. An Identity ID is checked on Address first.
+    /// Opens Send for a destination that is already known. An Identity ID is looked up on Address first, and a Platform
+    /// address judged there by the network's version, so a refused one never opens Send.
     func start(destination: Destination, recipient: IdentityRecipient? = nil,
                prefetched: PaymentRequestDetails? = nil) async {
         guard !isEnded else { return }
@@ -218,7 +226,8 @@ final class ExternalSendFlow: ObservableObject {
         // nothing.
         openTask?.cancel()
         let task = Task<Void, Never> {
-            if destination.type == .identityID, recipient == nil {
+            if destination.type == .identityID && recipient == nil
+                || destination.type == .platformAddress && !Self.needsFetch(destination) {
                 await addressViewModel?.handleScanned(destination)
             } else {
                 // Address shows what opened Send, so Back returns to it.
@@ -228,6 +237,13 @@ final class ExternalSendFlow: ObservableObject {
         }
         openTask = task
         await task.value
+    }
+
+    /// Opens Send for a DashPay contact, paid at `address`: the private address their latest contact request gave, as
+    /// the caller has just read it. There is no Address step, so the recipient cannot be edited and Back ends the flow.
+    func start(contact: ContactTarget, address: String) {
+        guard !isEnded else { return }
+        openSend(Destination(type: .dashPayContact(contact), text: address), nil)
     }
 
     /// The one entry for the Send menu's scanner, the address field's scanner and dash: links, with the scan or link
@@ -264,6 +280,11 @@ final class ExternalSendFlow: ObservableObject {
             DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
             return
         }
+        // Nothing is behind the Send of a contact but the screen that opened it.
+        guard addressViewModel != nil else {
+            finish(.closed)
+            return
+        }
         abandonPreparation()
         // A Confirm still shown reports nothing back once the flow left Send.
         if let confirm = confirmViewModel { abandon(confirm) }
@@ -276,10 +297,12 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     func showSelectSource() async {
-        guard !isEnded, let sendViewModel, let destination else { return }
+        // Only Shielded pays a contact, so there is nothing to choose.
+        guard !isEnded, let sendViewModel, let destination, destination.contact == nil else { return }
         abandonPreparation()
         let select = SelectSourceViewModel(
-            destination: destination, selected: sendViewModel.source, currentIdentity: currentIdentity)
+            destination: destination, selected: sendViewModel.source, currentIdentity: currentIdentity,
+            protocolVersion: protocolVersion)
         select.onPick = { [weak self] source, facts in
             guard let self, !isEnded else { return }
             step = .send
@@ -328,6 +351,20 @@ final class ExternalSendFlow: ObservableObject {
 
     func closeFromSendFailed() {
         finish(.closed)
+    }
+
+    /// Close on the warning about unfinished earlier payments: nothing was sent, as after Send failed.
+    func closeFromUnfinishedLocks() {
+        finish(.closed)
+    }
+
+    /// Pay anyway on that warning: the same payment again, as Send's Continue starts it, so its fee is read, Confirm
+    /// shows it and the PIN is asked again. A Send that cannot continue any more keeps the holder there.
+    func payAgainBesideUnfinishedLocks() {
+        guard !isEnded, case .unfinishedLocks = step, let sendViewModel else { return }
+        confirmViewModel = nil
+        step = .send
+        Task { await sendViewModel.proceed() }
     }
 
     /// The holder's Close, and every dismissal of the host but one while a send runs (`detach()`). A flow that
@@ -465,14 +502,15 @@ final class ExternalSendFlow: ObservableObject {
     private func openSend(_ destination: Destination, _ recipient: IdentityRecipient?,
                           pinnedSource: SendSource? = nil) {
         guard !isEnded else { return }
-        // A Shielded address is paid with a proof from every source: the key is built ahead of it.
-        if destination.type == .shieldedAddress { proverWarmUp.startIfNeeded(paysShielded: true) }
+        // A Shielded address, a contact's too, is paid with a proof from every source: the key is built ahead of it.
+        if destination.type == .shieldedAddress || destination.contact != nil { proverWarmUp.startIfNeeded(paysShielded: true) }
         abandonPreparation()
         self.destination = destination
         self.recipient = recipient
         let send = SendAmountViewModel(
             destination: destination, pinnedSource: pinnedSource ?? pinned, recipient: recipient, balances: balances,
             feeEstimator: feeEstimator, maxPlanner: maxPlanner, converter: converter, currentIdentity: currentIdentity,
+            protocolVersion: protocolVersion,
             initialRestoreSync: initialRestoreSync, initialRestoreSyncNow: initialRestoreSyncNow)
         send.onContinue = { [weak self] request in await self?.openConfirm(request) }
         // A Send this one replaces (a Retry's request fetched again) stops its reads and plans.
@@ -577,6 +615,16 @@ final class ExternalSendFlow: ObservableObject {
             if case .notSent(.identityUnverified) = outcome, let sendViewModel {
                 sendViewModel.confirmReportedIdentityUnverified()
             }
+            // The network moved past the recipient's type of address since Address: Retry lands on Send saying so.
+            if case .notSent(.platformRecipient) = outcome, let sendViewModel {
+                Task { await sendViewModel.confirmReportedRecipientRefused() }
+            }
+        case let .unfinishedLocks(refusal, content):
+            if isDetached {
+                finish(.failedAfterLeaving(content))
+                return
+            }
+            step = .unfinishedLocks(refusal)
         case .lockHeld(let lock):
             // The host left while the send ran: the holder finishes the lock from its transaction details.
             if isDetached {
@@ -614,7 +662,8 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// How a send the holder closed while it waited on the network ended, reported once: the holder was told it is in
-    /// progress, so a definite outcome (sent, or nothing sent) is theirs to see. Still in flight says nothing new.
+    /// progress, so a definite outcome (sent, or nothing sent) and a refusal that keeps the funds held are theirs to
+    /// see. Still in flight says nothing new.
     /// Its success is shown after leaving as the Sent Toast, so it carries no details to draw.
     private static func reportLate(_ outcome: SendOutcome, request: SendAmountRequest, router: SendOutcomeRouter,
                                    recorder: PreparedSendRecorder, report: ((Finish, UInt64) -> Void)?) {
@@ -623,13 +672,16 @@ final class ExternalSendFlow: ObservableObject {
         switch router.destination(for: outcome, request: request, hasTransaction: txidWire != nil) {
         case .success(let shown):
             finish = .success(shown, txidWire: txidWire, callbackURL: recorder.lastSent?.callbackURL)
-        case .sendFailed(let content):
+        case .sendFailed(let content), .unfinishedLocks(_, let content):
             finish = .failedAfterLeaving(content)
         case .lockHeld:
             finish = .leftHeldLock(finishing: false)
-        case .infoToast:
-            DWLogger.log("External send: a send closed while waiting is still in flight")
-            return
+        case let .infoToast(title, message):
+            guard case .heldRefusal = outcome else {
+                DWLogger.log("External send: a send closed while waiting is still in flight")
+                return
+            }
+            finish = .toast(title: title, message: message)
         }
         report?(finish, recorder.lastSent?.context?.generation ?? SwiftDashSDKWalletRuntime.activeWalletGeneration)
     }

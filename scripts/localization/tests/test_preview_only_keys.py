@@ -333,7 +333,7 @@ class PreviewOnlyKeysTests(unittest.TestCase):
 
     def test_the_swift_flags_are_the_dashpay_debug_builds(self):
         flags = debug_build_flags()
-        self.assertLessEqual({"DEBUG", "PIGGYCARDS_ENABLED", "DASHPAY", "DASH_DEVNET", "COCOAPODS", "SystemSQLite",
+        self.assertLessEqual({"DEBUG", "PIGGYCARDS_ENABLED", "DASHPAY", "DASH_DEVNET", "DASH_LOCALNET", "COCOAPODS", "SystemSQLite",
                               "Debug"}, flags)
         self.assertNotIn("DASH_TESTNET", flags)
 

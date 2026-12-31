@@ -16,6 +16,7 @@ import DashUIKit
 
 struct ContactProfileSheet: View {
     @State private var contact: ContactItem
+    @StateObject private var requestFlow = ContactRequestFlow()
 
     @Environment(\.dismiss) private var dismiss
     @State private var isProcessing = false
@@ -37,6 +38,10 @@ struct ContactProfileSheet: View {
     @State private var noteText = ""
     @State private var isHidden = false
     @State private var payments: [SwiftDashSDKContactsService.ContactPayment] = []
+    @StateObject private var privatePayments: ContactPrivatePaymentsModel
+    @StateObject private var privatePay: ContactPrivatePayModel
+    /// The controller this sheet lives in, which the private payment opens over.
+    @State private var paymentAnchor = QRScanPresenterAnchor()
     /// Payment txid (display hex) → the resolved wallet `Transaction`,
     /// for the rows whose on-chain tx exists in this wallet's store.
     /// A payment absent here (H1 loss, or a received tx not yet synced)
@@ -67,6 +72,9 @@ struct ContactProfileSheet: View {
 
     init(contact: ContactItem) {
         _contact = State(initialValue: contact)
+        _privatePayments = StateObject(
+            wrappedValue: ContactPrivatePaymentsModel(contactId: contact.contactIdentityId))
+        _privatePay = StateObject(wrappedValue: ContactPrivatePayModel(contactId: contact.contactIdentityId))
     }
 
     var body: some View {
@@ -107,6 +115,7 @@ struct ContactProfileSheet: View {
                 }
             }
             .animation(.easeInOut(duration: 0.3), value: selectedPaymentId)
+            .qrScanPresenterAnchor(paymentAnchor)
             .alert(
                 String(localized: "Error", comment: "Title of an error alert. Noun."),
                 isPresented: Binding(
@@ -116,6 +125,10 @@ struct ContactProfileSheet: View {
                 Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
+            }
+            .contactRequestFlow(requestFlow, isCovered: showingPaySheet || isPayPresented)
+            .onChange(of: requestFlow.acceptedId) { _, acceptedId in
+                if acceptedId == contact.contactIdentityId { closeProfile() }
             }
             .sheet(isPresented: $showingPaySheet, onDismiss: {
                 isPayPresented = false
@@ -139,8 +152,8 @@ struct ContactProfileSheet: View {
                 noteText = contact.note ?? ""
                 isHidden = contact.isHidden
                 if contact.relationship == .established {
-                    // Pull the Rust-side history into SwiftData first —
-                    // the projection is app-driven (no persister push).
+                    // Have the SDK store its history again first, so a
+                    // missing row is there when the list loads.
                     service.refreshPaymentsProjection()
                     loadPayments()
                 }
@@ -264,12 +277,14 @@ struct ContactProfileSheet: View {
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
                     .multilineTextAlignment(.center)
-                if isProcessing {
+                if let hold = contact.hold {
+                    pendingLabel(hold.caption)
+                } else if isProcessing || requestFlow.busyIds.contains(contact.contactIdentityId) {
                     SwiftUI.ProgressView()
                 } else {
                     HStack(spacing: 10) {
                         Button {
-                            run { try await service.acceptContactRequest(from: contact.contactIdentityId) }
+                            requestFlow.accept(ContactCandidate(contact))
                         } label: {
                             Text(String(localized: "Accept", comment: "DashPay › Contacts: button, a verb: accept the other user's contact request."))
                                 .font(.system(size: 14, weight: .semibold))
@@ -298,14 +313,8 @@ struct ContactProfileSheet: View {
             }
             .padding(.horizontal, 32)
         case .outgoing:
-            HStack(spacing: 6) {
-                Image(systemName: "hourglass")
-                    .font(.system(size: 12))
-                Text(String(localized: "Contact Request Pending",
-                    comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet."))
-                    .font(.system(size: 13, weight: .medium))
-            }
-            .foregroundColor(.dashGolden)
+            pendingLabel(contact.hold?.caption ?? String(localized: "Contact Request Pending",
+                comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet."))
         case .established:
             VStack(spacing: 20) {
                 // Contact settings unfold from under the header when
@@ -324,10 +333,19 @@ struct ContactProfileSheet: View {
                 // DIP-15 external account built from the counterparty's
                 // encrypted xpub, and when the SDK has permanently
                 // failed to build it, every Pay tap ends in a failure
-                // the user can do nothing about. Say so instead.
-                if contact.paymentChannelBroken {
-                    paymentChannelBrokenNotice
-                } else {
+                // the user can do nothing about. Say so instead. A contact
+                // added privately has no such account at all: they are paid
+                // from Shielded, at the address their request gave.
+                switch contact.payability {
+                case .channelBroken:
+                    paymentsUnavailableNotice(
+                        String(
+                            localized: "This contact's payment details couldn't be set up. Ask them to send you a new contact request.",
+                            comment: "DashPay › Contact profile: text of the warning 'Payments unavailable'."),
+                        systemImage: "exclamationmark.triangle.fill")
+                case .privateOnly:
+                    privatePaySection
+                case .payable:
                     // Android Button.Primary.Blue: full-width filled pay CTA.
                     Button {
                         showingPaySheet = true
@@ -369,6 +387,50 @@ struct ContactProfileSheet: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, 15)
             }
+        }
+    }
+
+    // MARK: Paying a contact who was added privately
+
+    /// The button while the wallet knows the contact's current private
+    /// address, and otherwise why there is none.
+    @ViewBuilder
+    private var privatePaySection: some View {
+        switch privatePay.offer {
+        case .pay:
+            DashUIKit.DashButton(
+                text: String(localized: "Pay privately",
+                    comment: "DashPay › Contact profile: button, a verb: opens Send with this contact as the fixed recipient, paid from the private Shielded balance."),
+                isEnabled: !privatePay.isReading,
+                isLoading: privatePay.isReading,
+                fillsWidth: true,
+                size: .large,
+                style: .filledBlue,
+                action: payPrivately)
+                .padding(.horizontal, 32)
+        case .notRead, .noAddress:
+            VStack(spacing: 12) {
+                paymentsUnavailableNotice(privatePay.offer.message ?? "", systemImage: "lock.fill")
+                if privatePay.offer == .notRead {
+                    DashUIKit.DashButton(
+                        text: String(localized: "Try again",
+                            comment: "DashPay › Contact profile: button, a verb: read the contact requests again."),
+                        isEnabled: !privatePay.isReading,
+                        isLoading: privatePay.isReading,
+                        size: .small,
+                        style: .tintedBlue,
+                        action: { Task { await privatePay.readAgain() } })
+                        .fixedSize()
+                }
+            }
+        }
+    }
+
+    private func payPrivately() {
+        Task {
+            guard let address = await privatePay.addressToPay() else { return }
+            ExternalSendHostController.present(
+                contact: ContactTarget(contact), address: address, from: paymentAnchor.controller)
         }
     }
 
@@ -496,24 +558,31 @@ struct ContactProfileSheet: View {
         return error.localizedDescription
     }
 
-    /// Shown in place of the Pay CTA when the contact's payment
-    /// channel is permanently broken.
+    private func pendingLabel(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "hourglass")
+                .font(.system(size: 12))
+            Text(text)
+                .font(.system(size: 13, weight: .medium))
+        }
+        .foregroundColor(.dashGolden)
+    }
+
+    /// Shown in place of the Pay CTA when the app cannot pay the contact
+    /// (`ContactItem.Payability`).
     ///
-    /// Deliberately actionable rather than an error: the flag only
-    /// clears when the CONTACT sends a fresh request, so telling the
-    /// user what to ask for is the only thing that can fix it. A
+    /// Says what the user can do, where they can do anything: a broken
+    /// channel only clears when the CONTACT sends a fresh request. A
     /// disabled-looking button with no explanation would leave them
     /// tapping and reading a Rust diagnostic instead.
-    private var paymentChannelBrokenNotice: some View {
+    private func paymentsUnavailableNotice(_ message: String, systemImage: String) -> some View {
         VStack(spacing: 6) {
             Label(
                 String(localized: "Payments unavailable", comment: "DashPay › Contact profile: title of a warning shown when payments to this contact cannot work."),
-                systemImage: "exclamationmark.triangle.fill")
+                systemImage: systemImage)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.dashGolden)
-            Text(String(
-                localized: "This contact's payment details couldn't be set up. Ask them to send you a new contact request.",
-                comment: "DashPay › Contact profile: text of the warning 'Payments unavailable'."))
+            Text(message)
                 .font(.system(size: 13))
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
@@ -542,21 +611,44 @@ struct ContactProfileSheet: View {
                 comment: "DashPay › Contact profile: note under 'Activity'; only payments sent through the contact appear in this list."))
                 .font(.system(size: 12))
                 .foregroundColor(.dash.tertiaryText)
-            if activityEntries.isEmpty {
+            ForEach(activityEntries) { entry in
+                switch entry {
+                case .payment(let payment):
+                    paymentRow(payment)
+                case .receivedPrivately(let payment):
+                    receivedPrivatelyRow(payment)
+                case .sentPrivately(let payment):
+                    sentPrivatelyRow(payment)
+                case .request(let request):
+                    requestRow(request)
+                }
+            }
+            // Said only of a list that has nothing left out: a contact paid privately can always have payments
+            // the wallet no longer ties to them (`earlierAddressNote`).
+            if activityEntries.isEmpty, privatePayments.gap == nil, !isPaidPrivately {
                 Text(String(localized: "No payments with this contact yet",
                     comment: "DashPay › Contact profile: text in the Activity section when there are no payments with this contact."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
                     .padding(.top, 2)
-            } else {
-                ForEach(activityEntries) { entry in
-                    switch entry {
-                    case .payment(let payment):
-                        paymentRow(payment)
-                    case .request(let request):
-                        requestRow(request)
-                    }
+            }
+            if let gap = privatePayments.gap {
+                activityNote(gap.message)
+                if gap == .readFailed {
+                    DashUIKit.DashButton(
+                        text: String(localized: "Try again",
+                            comment: "DashPay › Contact profile › Activity: button, a verb: read the private payments again after reading them failed."),
+                        isEnabled: !privatePayments.isReading,
+                        isLoading: privatePayments.isReading,
+                        size: .small,
+                        style: .tintedBlue,
+                        action: { Task { await privatePayments.readAgain() } })
+                        .fixedSize()
+                        .accessibilityIdentifier("contact_private_payments_read_again")
                 }
+            }
+            if isPaidPrivately {
+                activityNote(earlierAddressNote)
             }
         }
         .padding(16)
@@ -567,6 +659,22 @@ struct ContactProfileSheet: View {
         .padding(.horizontal, 15)
     }
 
+    private var isPaidPrivately: Bool { contact.payability == .privateOnly }
+
+    /// The wallet keeps only the address the contact gives now, so a payment to an earlier one is not in their list.
+    private var earlierAddressNote: String {
+        String(localized: "A private payment you sent to an earlier address of this contact is only in History on the home screen.",
+            comment: "DashPay › Contact profile › Activity: standing note under the payments of a contact who is paid privately. A contact can replace their private address with a new one. 'History' = the list of transactions on the home screen; use the same word as its title.")
+    }
+
+    private func activityNote(_ text: String) -> some View {
+        Text(text)
+            .scaledSystemFont(size: 12, relativeTo: .caption)
+            .foregroundColor(.dash.tertiaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 2)
+    }
+
     // MARK: - Activity
 
     /// A moment in the history with this contact. Payments are only part of it:
@@ -575,11 +683,18 @@ struct ContactProfileSheet: View {
     /// contact the user had just added.
     private enum ActivityEntry: Identifiable {
         case payment(SwiftDashSDKContactsService.ContactPayment)
+        /// Came to the private address the user gave this contact.
+        case receivedPrivately(ContactPrivatePaymentsModel.Payment)
+        /// Went to the private address the contact gives now.
+        case sentPrivately(ContactPrivatePaymentsModel.SentPayment)
         case request(RequestEvent)
 
-        var date: Date {
+        /// nil when the wallet does not know it.
+        var date: Date? {
             switch self {
             case .payment(let payment): payment.date
+            case .receivedPrivately(let payment): payment.date
+            case .sentPrivately(let payment): payment.date
             case .request(let request): request.date
             }
         }
@@ -587,6 +702,8 @@ struct ContactProfileSheet: View {
         var id: String {
             switch self {
             case .payment(let payment): "payment-\(payment.id)"
+            case .receivedPrivately(let payment): "private-\(payment.id.hexEncodedString())"
+            case .sentPrivately(let payment): "sent-private-\(payment.id.hexEncodedString())"
             case .request(let request): "request-\(request.id)"
             }
         }
@@ -634,8 +751,10 @@ struct ContactProfileSheet: View {
 
     private var activityEntries: [ActivityEntry] {
         let entries = payments.map { ActivityEntry.payment($0) }
+            + privatePayments.received.map { ActivityEntry.receivedPrivately($0) }
+            + privatePayments.sent.map { ActivityEntry.sentPrivately($0) }
             + requestEvents.map { ActivityEntry.request($0) }
-        return entries.sorted { $0.date > $1.date }
+        return entries.sorted { ContactPrivatePaymentsModel.isNewer($0.date, than: $1.date) }
     }
 
     /// Wording matches the notifications screen key-for-key so the same event
@@ -693,8 +812,7 @@ struct ContactProfileSheet: View {
                 ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
                 .foregroundColor(payment.direction == .sent ? .dash.blue : .dashGreen)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: "\(payment.direction == .sent ? "-" : "+")"
-                    + "\(Self.dashString(duffs: payment.amountDuffs)) DASH")
+                Text(verbatim: payment.signedDashText)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.dash.primaryText)
                 if let fiat = payment.fiatString {
@@ -729,6 +847,62 @@ struct ContactProfileSheet: View {
         }
     }
 
+    /// A payment that came to the private address the user gave this contact.
+    /// It says that, and not that the contact paid: anyone who knows the address can.
+    private func receivedPrivatelyRow(_ payment: ContactPrivatePaymentsModel.Payment) -> some View {
+        privatePaymentRow(
+            systemImage: "arrow.down.circle.fill", tint: .dashGreen,
+            amount: "+\(payment.amountDuffs.formattedDashAmountWithoutCurrencySymbol) DASH",
+            title: String(localized: "Received privately",
+                comment: "DashPay › Contact profile › Activity row title: a payment that came to the private address this contact was given. Past participle."),
+            note: payment.needsOthersToSpend ? PrivatePaymentOrigin.needsOthersText : nil, date: payment.date)
+    }
+
+    private func sentPrivatelyRow(_ payment: ContactPrivatePaymentsModel.SentPayment) -> some View {
+        privatePaymentRow(
+            systemImage: "arrow.up.circle.fill", tint: .dash.blue,
+            amount: payment.amountDuffs.map { "−\($0.formattedDashAmountWithoutCurrencySymbol) DASH" },
+            title: String(localized: "Sent privately",
+                comment: "DashPay › Contact profile › Activity row title: a payment the user sent to this contact's private address. Past participle."),
+            note: payment.isPending ? String(localized: "Pending", comment: "Home › transaction list / details: status of a transaction or swap that has not finished yet. Adjective.") : nil,
+            date: payment.date)
+    }
+
+    /// `amount` is nil when the wallet does not know it.
+    private func privatePaymentRow(
+        systemImage: String, tint: Color, amount: String?, title: String, note: String?, date: Date?
+    ) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: systemImage)
+                .foregroundColor(tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                if let amount {
+                    Text(verbatim: amount)
+                        .scaledSystemFont(size: 14, weight: .medium, relativeTo: .body)
+                        .foregroundColor(.dash.primaryText)
+                }
+                Text(title)
+                    .scaledSystemFont(size: 12, relativeTo: .caption)
+                    .foregroundColor(.dash.secondaryText)
+                if let note {
+                    Text(note)
+                        .scaledSystemFont(size: 12, relativeTo: .caption)
+                        .foregroundColor(.dash.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            Text(date?.formatted(date: .abbreviated, time: .omitted)
+                ?? String(localized: "Date not known",
+                    comment: "DashPay › Contact profile › Activity: in place of the date of a private payment found after the wallet was restored."))
+                .scaledSystemFont(size: 12, relativeTo: .caption)
+                .foregroundColor(.dash.tertiaryText)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
     /// Fetch the payment history and resolve each row's on-chain tx
     /// (main-thread SwiftData reads; a handful of rows, <10ms each).
     private func loadPayments() {
@@ -742,11 +916,7 @@ struct ContactProfileSheet: View {
         }
         payments = rows
         resolvedByTxid = resolved
-    }
-
-    private static func dashString(duffs: UInt64) -> String {
-        let dash = Decimal(duffs) / Decimal(100_000_000)
-        return "\(dash)"
+        privatePayments.reloadSent()
     }
 
     private func run(_ operation: @escaping () async throws -> Void) {

@@ -20,12 +20,20 @@ factory = section("    @MainActor\n    private static func deletionBackend", "  
 factory = factory.replace("private static func deletionBackend", "static func deletionBackend", 1)
 cleanup = section("        @MainActor\n        func deleteCompletedMigrationSnapshots", "        /// Remove one wallet")
 shutdown = section("        func shutDownIfOwned()", "\n    }\n")
+# Which networks may fall back to the store-only path is production's rule too.
+networks = (repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/DevnetConfiguration.swift").read_text()
+offset = networks.index("    static let developmentNetworks:")
+rule = networks[offset:networks.index("\n", networks.index("    var isDevelopmentNetwork:", offset))]
+rule = rule.replace("SwiftDashSDK.Network", "Network")
 
 harness = r'''
 import Foundation
 import OSLog
 
-enum Network { case mainnet, testnet, devnet }
+enum Network { case mainnet, testnet, devnet, regtest; var networkName: String { "\(self)" } }
+extension Network {
+NETWORK_RULE
+}
 enum ProbeError: Error { case open, cleanup, assertion(String) }
 enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable }
 
@@ -51,12 +59,21 @@ enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable }
     init(_ handler: PlatformWalletPersistenceHandler) { persistence = handler }
     func shutdown() async { shutdownCalls += 1 }
 }
+@MainActor final class PlatformAddressSyncCoordinator {
+    static let shared = PlatformAddressSyncCoordinator()
+    var stopAwaited = false
+    func awaitPendingShieldedStop() async { stopAwaited = true }
+}
 @MainActor final class SwiftDashSDKHost {
     static let shared = SwiftDashSDKHost()
     var manager: PlatformWalletManager!
     var failManager = false
     var temporary = true
     func managerForWipe(network: Network) async throws -> (PlatformWalletManager, Bool) {
+        // A manager built while a shielded stop is in flight would block the main actor.
+        guard PlatformAddressSyncCoordinator.shared.stopAwaited else {
+            throw ProbeError.assertion("The manager was asked for before the pending shielded stop ended")
+        }
         if failManager { throw ProbeError.open }
         return (manager, temporary)
     }
@@ -85,10 +102,11 @@ enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable }
         defer { try? FileManager.default.removeItem(at: root) }
         let host = SwiftDashSDKHost.shared
         var cases = 0
-        // For both native-manager and offline-devnet paths, an unrelated
-        // store's failing purge must not run while preparing a single removal.
-        for offline in [false, true] {
-            let network: Network = offline ? .devnet : .testnet
+        // For both native-manager and offline paths (a devnet, the local network), an
+        // unrelated store's failing purge must not run while preparing a single removal.
+        for network in [Network.testnet, .devnet, .regtest] {
+            let offline = network != .testnet
+            PlatformAddressSyncCoordinator.shared.stopAwaited = false
             let handler = try PlatformWalletPersistenceHandler(snapshot: root.appendingPathComponent(UUID().uuidString))
             host.manager = PlatformWalletManager(handler)
             host.failManager = offline
@@ -101,14 +119,16 @@ enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable }
         }
         // Delete All must purge even an empty live store, and propagate a purge
         // failure while releasing exactly the temporary manager it owns.
-        for offline in [false, true] {
+        for network in [Network.testnet, .devnet, .regtest] {
+            let offline = network != .testnet
             for failure in [false, true] {
+                PlatformAddressSyncCoordinator.shared.stopAwaited = false
                 let handler = try PlatformWalletPersistenceHandler(snapshot: root.appendingPathComponent(UUID().uuidString))
                 host.manager = PlatformWalletManager(handler)
                 host.failManager = offline
                 handler.failCleanup = failure
                 do {
-                    let backend = try await Wiper.deletionBackend(for: offline ? .devnet : .testnet, forFullWipe: true)
+                    let backend = try await Wiper.deletionBackend(for: network, forFullWipe: true)
                     try check(!failure, "Purge failure was swallowed")
                     try check(!FileManager.default.fileExists(atPath: handler.snapshot.path), "Full wipe left snapshot")
                     await backend.shutDownIfOwned()
@@ -128,7 +148,7 @@ enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable }
 with tempfile.TemporaryDirectory(prefix="wallet-snapshot-cleanup-") as directory:
     root = Path(directory)
     swift = root / "main.swift"
-    swift.write_text(harness.replace("CLEANUP", cleanup).replace("SHUTDOWN", shutdown).replace("FACTORY", factory))
+    swift.write_text(harness.replace("CLEANUP", cleanup).replace("SHUTDOWN", shutdown).replace("FACTORY", factory).replace("NETWORK_RULE", rule))
     executable = root / "tests"
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(root / "modules"),
                     str(swift), "-o", str(executable)], check=True)

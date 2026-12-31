@@ -100,8 +100,12 @@ final class SendLockHeldViewModel: ObservableObject {
 
     var failureMessage: String? {
         guard state == .failed else { return nil }
-        if let inProgressText { return inProgressText }
-        return String(
+        return inProgressText ?? Self.failedText
+    }
+
+    /// A Finish that failed and may pass later.
+    static var failedText: String {
+        String(
             localized: "The transfer could not be finished. Try again, or finish it later from the transaction details.",
             comment: "Send › Finish transfer sheet: error message after finishing failed: try again now, or later from the transaction details.")
     }
@@ -183,7 +187,8 @@ final class SendLockHeldViewModel: ObservableObject {
         onLateResult = nil
     }
 
-    private static var refusedText: String {
+    /// A Finish refused for good (`isFinal`).
+    static var refusedText: String {
         String(
             localized: "This transfer can't be finished here. Check it in the original transaction's details.",
             comment: "Send › Finish transfer sheet: message when this kind of held transfer cannot be finished here; the original transaction's details show it.")
@@ -259,7 +264,9 @@ final class SendLockHeldViewModel: ObservableObject {
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .shieldedSweepWaiting, .shieldedSweepChanged,
              .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .withdrawalBelowMinimum, .coinJoinDrainRequiresSync,
              .assetLockInFlight, .walletReloading, .drainRecipientUnavailable, .drainBalanceChanged,
-             .drainPreviewUnreadable, .platformShieldPreflightFailed, .assetLockFeeRose, .transferFailed:
+             .drainPreviewUnreadable, .platformShieldPreflightFailed, .assetLockFeeRose, .platformFeeUnavailable,
+             .platformFeeRose, .shieldedFeeChanged, .shieldedPlanChanged, .shieldedPoolTooSmall, .shieldedSpendRefused,
+             .transferFailed:
             return false
         }
     }

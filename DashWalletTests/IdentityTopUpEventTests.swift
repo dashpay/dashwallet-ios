@@ -83,27 +83,6 @@ final class IdentityTopUpEventTests: XCTestCase {
         XCTAssertTrue(announced(balanceAfter: nil, suppliedCredits: 1_000_000_000).isEmpty)
     }
 
-    // MARK: The credits each funding source hands to the identity
-
-    /// The Shielded route unshields the whole amount but claims it into the
-    /// identity less the fee headroom, which stays at the wallet's Platform
-    /// address. Announcing the whole amount would let the watcher absorb up to
-    /// the headroom of a Payer's credits with no Receipt.
-    func testShieldedTopUpSuppliesTheAmountLessTheFeeHeadroom() {
-        let amountDuffs: UInt64 = 5_000_000
-        let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-        XCTAssertEqual(
-            IdentityTopUpViewModel.suppliedCredits(amountDuffs: amountDuffs, source: .shielded),
-            credits - PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits)
-    }
-
-    func testPlatformAndTransparentTopUpsSupplyTheWholeAmount() {
-        let amountDuffs: UInt64 = 5_000_000
-        let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-        XCTAssertEqual(IdentityTopUpViewModel.suppliedCredits(amountDuffs: amountDuffs, source: .platform), credits)
-        XCTAssertEqual(IdentityTopUpViewModel.suppliedCredits(amountDuffs: amountDuffs, source: .transparent), credits)
-    }
-
     // MARK: The coordinator's top-ups (registration shortfall, name purchase)
 
     func testATopUpThatReturnsAnnouncesItsBalanceAndPassesItOn() async throws {

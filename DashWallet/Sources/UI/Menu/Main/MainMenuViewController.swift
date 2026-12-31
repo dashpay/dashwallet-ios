@@ -230,18 +230,21 @@ struct MainMenuScreen: View {
                         leadingIcon: .custom("dp_user_generic", bundle: .main),
                         title: String(localized: "Profile", comment: "More menu: title of the row that opens the user's DashPay profile; the username is shown under it. A noun."),
                         helpText: username,
-                        accessory: .none
+                        accessory: .none,
+                        action: { editProfile() }
                     )
-                    .onTapGesture { editProfile() }
-                    // The row is a control: one element, named by what it
-                    // leads to, with the trait VoiceOver reads as tappable.
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel(String(localized: "Profile, \(username)",
-                        comment: "More menu: VoiceOver label of the row that opens the user's DashPay profile. %@ = the user's username."))
+                    .accessibilityLabel(String(localized: "Profile, \(username)", comment: "More menu: VoiceOver label of the row that opens the user's DashPay profile. %@ = the user's username."))
                     .modifier(MenuViewModifier())
                     .padding(.vertical, 20)
                     .padding(.horizontal, 20)
+                }
+
+                if let card = viewModel.identityShieldedCard {
+                    IdentityShieldedCard(model: card, onMove: { viewModel.openIdentityShieldedMove() })
+                        // The Profile row above, when there is one, has the space between the two.
+                        .padding(.top, viewModel.profileUsername == nil ? 20 : 0)
+                        .padding(.bottom, 20)
+                        .padding(.horizontal, 20)
                 }
 
                 if viewModel.showJoinDashpay {
@@ -369,6 +372,7 @@ struct MainMenuScreen: View {
             viewModel.buildMenuSections()
             viewModel.refreshProfileUsername()
             #if DASHPAY
+            viewModel.refreshIdentityShieldedCard()
             // A vote can resolve while the user sits on this screen, and this
             // check is what notices. It was only triggered from Home, so More
             // kept showing "Voting" — or nothing — long after the result.
@@ -404,6 +408,7 @@ struct MainMenuScreen: View {
             // publishes its own measured height.
             dialog
         }
+        .sheet(item: $viewModel.identityShieldedMove) { IdentityShieldedMoveSheet(viewModel: $0) }
         #endif
     }
     

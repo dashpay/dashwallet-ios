@@ -65,7 +65,7 @@ final class CardsRelayPurchasePaymentTests: XCTestCase {
         XCTAssertEqual(paid?.merchantName, "Mock Number")
         XCTAssertEqual(paid?.createdAt, world.time)
         XCTAssertEqual(world.records, [GiftCardPurchaseRecord(
-            txidWire: firstTxId, provider: .cardsRelay, merchantName: "Mock Number",
+            txidWire: firstTxId, walletId: World.wallet, provider: .cardsRelay, merchantName: "Mock Number",
             merchantUrl: "https://mock.example", merchantIconUrl: "https://mock.example/icon.png", price: 25,
             note: nil)])
         XCTAssertEqual(world.steps.dropFirst(2), [.saved(order: "order-1"), .pinAsked(order: "order-1"),

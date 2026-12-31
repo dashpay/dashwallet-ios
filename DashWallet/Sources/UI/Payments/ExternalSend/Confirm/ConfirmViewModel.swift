@@ -180,9 +180,9 @@ final class ConfirmViewModel: ObservableObject {
         case .coreToShielded:
             // A Max shields what the SDK's drain picks at build time; the preview it was shown from binds no amount.
             return isMax
-        case .coreToCore, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-             .identityToCore, .identityToPlatform, .identityToIdentity:
+        case .coreToCore, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToContact,
+             .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
+             .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             // The amount shown is the recipient's, the fee paid apart: a withdrawal to Core carries its Core fee on top
             // (`WithdrawalCoreFee`). A Platform → Core Max submits the amount Confirm showed, or nothing when the
             // SDK's maximum moved (`platformMaxRefusal`); the transition fee is reserved on top of it.
@@ -193,19 +193,23 @@ final class ConfirmViewModel: ObservableObject {
     /// What VoiceOver reads for the To row: the whole recipient, expanded or not.
     var toAccessibilityValue: String { named(SendAmountViewModel.fullAddress(of: request.destination)) }
 
-    /// Whether the fee shown is the one the send pays; otherwise fee and total are an estimate marked "~".
-    var isFeeExact: Bool { request.route.isFeeExact && !isPreparedRounded }
+    /// How far the fee and the total can be trusted (`SendRoute.feePrecision`): an exact fee that had to be rounded to
+    /// duffs is an estimate.
+    var feePrecision: TransferCost.Precision {
+        let precision = request.route.feePrecision
+        return precision == .exact && isPreparedRounded ? .estimate : precision
+    }
 
-    /// The fee in DASH, "~ " before an estimate; nil while preparing.
+    /// The fee in DASH, "Up to …" for a limit and "~ …" for an estimate; nil while preparing.
     var feeText: String? {
-        feeDuffs.map { estimateMark + $0.formattedDashAmount }
+        feeDuffs.map { TransferCost.marked($0.formattedDashAmount, feePrecision) }
     }
 
     var totalText: String? {
-        feeDuffs.map { estimateMark + (request.amount + $0).formattedDashAmount }
+        feeDuffs.map { TransferCost.marked((request.amount + $0).formattedDashAmount, feePrecision) }
     }
 
-    /// What VoiceOver reads for the fee and the total: "about" in place of "~".
+    /// What VoiceOver reads for the fee and the total: "about" in place of "~"; "Up to …" is read as it is shown.
     var feeAccessibilityValue: String { spoken(feeDuffs, feeRowText) }
     var totalAccessibilityValue: String { spoken(feeDuffs.map { request.amount + $0 }, totalRowText) }
 
@@ -369,14 +373,13 @@ final class ConfirmViewModel: ObservableObject {
 
     private func named(_ address: String) -> String {
         guard let name = recipient.flatMap({ SendAmountViewModel.recipientName(for: $0, isOwn: request.isOwnIdentityDestination) })
+            ?? request.destination.contact?.name
             ?? SendAmountViewModel.label(of: request.destination) else { return address }
         return name + " · " + address
     }
 
-    private var estimateMark: String { isFeeExact ? "" : "~ " }
-
     private func spoken(_ duffs: UInt64?, _ shown: String) -> String {
-        guard !isFeeExact, let duffs else { return shown }
+        guard feePrecision == .estimate, let duffs else { return shown }
         return String(localized: "about \(duffs.formattedDashAmount)", comment: "Send › Confirm sheet: VoiceOver label of an estimated amount. 'about' means approximately. %@ = a Dash amount with its currency, or its value in the local currency.")
     }
 
@@ -451,9 +454,9 @@ final class ConfirmViewModel: ObservableObject {
                                      comment: "Send › Confirm sheet: note under the amount of a payment to an identity: the part of the Platform fee that is not used is credited to the identity. Platform = Dash Platform.")
         // A Core asset lock to a Platform address pays the amount exactly; the unused reserve returns to one of this
         // wallet's own Platform addresses.
-        case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-             .identityToCore, .identityToPlatform, .identityToIdentity:
+        case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToContact,
+             .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
+             .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
         }
     }

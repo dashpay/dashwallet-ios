@@ -37,6 +37,44 @@ enum ContactRelationship: Equatable {
     case established
 }
 
+/// How a contact request travelled.
+enum ContactRequestKind: Equatable, Sendable {
+    /// One of DashPay's older types, public or private.
+    case older
+    /// Through a key exchange: nothing on chain links the two people.
+    case keyExchange
+    /// Not known: the wallet has not read it, or could not be asked.
+    case unknown
+}
+
+/// Why no new request to a contact, and no answer to one, can go out now.
+enum ContactHold: Equatable, Sendable {
+    /// This process is sending it, which takes a minute or two.
+    case sending
+    /// One was sent and nothing settled whether the network took it.
+    case mayHaveBeenSent
+    /// A private one is being paid for, or is paid for and not read back yet.
+    case pending
+
+    /// The state as a contact row's second line.
+    var caption: String {
+        switch self {
+        case .sending:
+            return String(
+                localized: "Sending… This takes a minute or two",
+                comment: "DashPay › Contacts, Add contact: second line of a row while the app sends the user's private contact request or answer to this person. Keep it short.")
+        case .mayHaveBeenSent:
+            return String(
+                localized: "Checking whether it was sent",
+                comment: "DashPay › Contacts: second line of a contact row while the app does not know yet whether the user's contact request or answer reached the network. Keep it short.")
+        case .pending:
+            return String(
+                localized: "Waiting for confirmation",
+                comment: "DashPay › Contacts: second line of a contact row while the user's private contact request or answer is not confirmed yet. Keep it short.")
+        }
+    }
+}
+
 /// One row of the contacts read model: a contact identity plus the
 /// display fields joined from the synced DashPay profile cache and
 /// the local DPNS-label hint store.
@@ -103,7 +141,47 @@ struct ContactItem: Identifiable, Equatable {
     let incomingCreatedAt: Date?
     let outgoingCreatedAt: Date?
 
+    /// How the request the row stands for travelled: the user's own while it
+    /// waits for an answer, the contact's latest one otherwise.
+    let requestKind: ContactRequestKind
+
+    /// Set while the user's request or answer to this contact is unsettled.
+    let hold: ContactHold?
+
+    /// The wallet holds a private address the contact's latest request gave.
+    let holdsPrivateAddress: Bool
+
     var id: Data { contactIdentityId }
+
+    /// Whether the app can pay an established contact.
+    enum Payability: Equatable {
+        case payable
+        /// See `paymentChannelBroken`.
+        case channelBroken
+        /// The contact's latest request came through a key exchange. Such a
+        /// contact gave no Core address to pay to, only a Shielded one: they
+        /// are paid from Shielded (`ContactPrivatePayModel`), not from Core.
+        case privateOnly
+
+        /// Why the app cannot pay, or `nil` when it can.
+        var unavailableMessage: String? {
+            switch self {
+            case .payable, .privateOnly:
+                return nil
+            case .channelBroken:
+                return String(
+                    localized: "Payments unavailable — ask them to send you a new contact request.",
+                    comment: "DashPay: contact whose payment channel could not be built")
+            }
+        }
+    }
+
+    var payability: Payability {
+        // The kinds are read anew after every launch. Until then a private
+        // address held for the contact says that they are paid privately.
+        if requestKind == .keyExchange || (requestKind == .unknown && holdsPrivateAddress) { return .privateOnly }
+        return paymentChannelBroken ? .channelBroken : .payable
+    }
 
     /// Where `displayTitle` comes from, in precedence order.
     private enum DisplayTitleSource {

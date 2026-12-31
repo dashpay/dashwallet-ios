@@ -53,6 +53,12 @@ and makes the remaining text matches a visible, bounded list.
 - `PlatformRefusal.consensusError(in:)` is the list of SDK errors ADR-0021 refers to, moved
   unchanged out of the App Connect data source; what counts as a permanent refusal there is the
   same.
+- A spend from the shielded pool that a node refused arrives as an unconfirmed result with the code
+  beside it. It is no `PlatformRefusal`: the SDK keeps the notes held and may send the same spend
+  again. A payment screen may name the reason, through
+  `PlatformRefusal.codeBehindUnconfirmedSpend(_:)`, only where the SDK marks the result as Platform's
+  refusal (`isPlatformRefusal`), and it still counts the payment as possibly sent. What App Connect
+  records (ADR-0021) does not change.
 - A missing contest and a missing masternode identity are not refusals and carry no code. They are
   read from the query's own empty answer instead.
 

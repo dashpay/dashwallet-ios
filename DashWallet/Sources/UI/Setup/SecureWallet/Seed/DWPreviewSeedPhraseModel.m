@@ -173,8 +173,11 @@ NS_ASSUME_NONNULL_BEGIN
     else if (DWWalletEnvironment.isDevnet) {
         *network = DWSwiftDashSDKNetworkDevnet;
     }
+    else if (DWWalletEnvironment.isLocal) {
+        *network = DWSwiftDashSDKNetworkRegtest;
+    }
     else {
-        return NO; // unreachable: networkKind is total over the three cases
+        return NO; // unreachable: networkKind is total over the four cases
     }
     return YES;
 }

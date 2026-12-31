@@ -38,6 +38,14 @@ final class ImportedWalletBackupStateTests: XCTestCase {
         XCTAssertTrue(Set(ids).isDisjoint(with: mainnetAndTestnet))
     }
 
+    func testLocalNetworkImportCoversOnlyItself() throws {
+        let ids = try SwiftDashSDKWalletCreator.provisionedWalletIdHexes(mnemonic: phrase, network: .regtest)
+        let mainnetAndTestnet = try SwiftDashSDKWalletCreator.provisionedWalletIdHexes(mnemonic: phrase, network: .mainnet)
+
+        XCTAssertEqual(ids.count, 1)
+        XCTAssertTrue(Set(ids).isDisjoint(with: mainnetAndTestnet))
+    }
+
     func testPerWalletFlagIsWrittenForAnyWalletId() {
         let hex = String(repeating: "ab", count: 32)
         let key = "DW_WALLET_NEEDS_BACKUP_" + hex

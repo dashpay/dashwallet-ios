@@ -53,6 +53,8 @@ final class AddressViewModel: ObservableObject {
         case checking
         case notFound
         case checkFailed
+        /// The network does not credit this type of Platform address, or its version could not be read (ADR-0102).
+        case refused(PlatformRecipientPolicy.Refusal)
     }
 
     /// The row under the field. It is apart from the field's state: showing the clipboard changes nothing about the
@@ -87,16 +89,21 @@ final class AddressViewModel: ObservableObject {
     private let network: WalletEnvironment.NetworkKind
     private let identityLookup: IdentityLooking
     private let pasteboard: ClipboardReading
+    private let protocolVersion: ProtocolVersionReading
 
     init(network: WalletEnvironment.NetworkKind, identityLookup: IdentityLooking,
-         pasteboard: ClipboardReading = LiveClipboard()) {
+         pasteboard: ClipboardReading = LiveClipboard(),
+         protocolVersion: ProtocolVersionReading = LiveProtocolVersion()) {
         self.network = network
         self.identityLookup = identityLookup
         self.pasteboard = pasteboard
+        self.protocolVersion = protocolVersion
     }
 
     var canContinue: Bool { state == .entered && !isHandedOn }
     var isFieldReadOnly: Bool { state == .checking }
+    /// The check gave no answer, so the same contents can be checked again.
+    var canRetry: Bool { state == .checkFailed || state == .refused(.versionUnknown) }
 
     #if DEBUG
     /// Lets a SwiftUI preview show a state without driving the lookup or the clipboard.
@@ -207,7 +214,7 @@ final class AddressViewModel: ObservableObject {
     }
 
     func retry() async {
-        guard state == .checkFailed, !isClosed else { return }
+        guard canRetry, !isClosed else { return }
         await resolveField()
     }
 
@@ -228,8 +235,8 @@ final class AddressViewModel: ObservableObject {
         isHandedOn = false
     }
 
-    /// For a destination a scan or a link already parsed. An Identity ID is put in the field and checked here, with
-    /// the link's amount kept.
+    /// For a destination a scan or a link already parsed. An Identity ID or a Platform address is put in the field and
+    /// checked here, with the link's amount kept.
     func handleScanned(_ destination: Destination) async {
         show(destination)
         await proceed(with: destination)
@@ -278,7 +285,7 @@ final class AddressViewModel: ObservableObject {
 
     private func proceed(with destination: Destination) async {
         guard destination.type == .identityID else {
-            handOn(destination, nil)
+            await proceedUnlessRefused(destination)
             return
         }
         let lookup = takeField()
@@ -292,6 +299,32 @@ final class AddressViewModel: ObservableObject {
             state = .notFound
         case .couldNotCheck:
             state = .checkFailed
+        }
+    }
+
+    /// Hands `destination` on unless the network does not credit its type of address (`SendPairPolicy
+    /// .recipientRefusal`): then the refusal shows here, before the amount. A version not known yet, or one below the
+    /// protocol a post-quantum address needs, is asked of the network once more first: the network may have moved on.
+    /// A version past the classical addresses never goes back, so that refusal is not asked again. A payment request
+    /// is paid to the address it carries, so the link's own is not judged.
+    private func proceedUnlessRefused(_ destination: Destination) async {
+        guard !SendPairPolicy.isPaymentRequest(destination),
+              let known = SendPairPolicy.recipientRefusal(
+                  destination, verifiedVersion: protocolVersion.verifiedVersion) else {
+            handOn(destination, nil)
+            return
+        }
+        guard known != .retired else {
+            state = .refused(known)
+            return
+        }
+        let check = takeField()
+        await protocolVersion.refresh()
+        guard !isClosed, giveBack(check), !Task.isCancelled else { return }
+        if let refusal = SendPairPolicy.recipientRefusal(destination, verifiedVersion: protocolVersion.verifiedVersion) {
+            state = .refused(refusal)
+        } else {
+            handOn(destination, nil)
         }
     }
 }

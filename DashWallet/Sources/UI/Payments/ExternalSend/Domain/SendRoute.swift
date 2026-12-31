@@ -28,6 +28,8 @@ enum SendRoute: Equatable {
     case coreToPlatform
     case shieldedToCore
     case shieldedToShielded
+    /// A Shielded payment to the private address a DashPay contact gave (`Destination.Kind.dashPayContact`).
+    case shieldedToContact
     case shieldedToPlatform
     case shieldedToIdentity
     case platformToCore
@@ -44,14 +46,30 @@ extension SendRoute {
     var source: SendSource {
         switch self {
         case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform: return .core
-        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity: return .shielded
+        case .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity:
+            return .shielded
         case .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity: return .platform
         case .identityToCore, .identityToPlatform, .identityToIdentity: return .identity
         }
     }
 
-    /// Whether the fee prepared at Continue is the fee the send pays (ADR-0043): Core → Core (which also carries
-    /// BIP70 payment requests) is built and signed at Continue, and a Shielded source runs the SDK plan made there.
-    /// Every other route's fee is an estimate.
-    var isFeeExact: Bool { self == .coreToCore || source == .shielded }
+    /// How Confirm marks the fee prepared at Continue, and the total with it.
+    /// - Exact, the fee the send pays (ADR-0043): Core → Core (which also carries BIP70 payment requests) is built and
+    ///   signed at Continue, and a Shielded source runs the SDK plan made there.
+    /// - A limit (ADR-0125): a send from Platform addresses to Core, Platform or Shielded is refused before it is
+    ///   signed when it would keep more for its fee than Confirm showed. Identity → Platform shows the reserve the app
+    ///   keeps for the fee, which nothing holds the transfer to (`IdentityWithdrawViewModel.feeReserveCredits`).
+    /// - An estimate: every other route, which has neither a price nor a limit from the SDK.
+    var feePrecision: TransferCost.Precision {
+        switch self {
+        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform,
+             .shieldedToIdentity:
+            return .exact
+        case .platformToCore, .platformToShielded, .platformToPlatform, .identityToPlatform:
+            return .limit
+        case .coreToShielded, .coreToIdentity, .coreToPlatform, .platformToIdentity, .identityToCore,
+             .identityToIdentity:
+            return .estimate
+        }
+    }
 }

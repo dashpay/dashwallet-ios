@@ -198,7 +198,7 @@ final class ExploreQueryFailureLogTests: XCTestCase {
         let operations: [(name: String, run: () async -> Void)] = [
             ("GiftCardsDAO: get failed: ", { _ = await giftCards.get(byTxId: id) }),
             ("IconBitmapDAO: getBitmap failed: ", { _ = await icons.getBitmap(id: id) }),
-            ("TransactionMetadataDAO: get failed: ", { _ = metadata.get(by: id, ignoreCache: true) }),
+            ("TransactionMetadataDAO: get failed: ", { _ = metadata.get(by: id, walletId: nil, ignoreCache: true) }),
         ]
         for operation in operations {
             let capture = CapturingLogger(marker: operation.name)

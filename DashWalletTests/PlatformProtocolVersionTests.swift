@@ -16,12 +16,12 @@ import SwiftDashSDK
 @MainActor
 final class PlatformProtocolVersionTests: XCTestCase {
     /// All supported networks follow verified protocol upgrades without an app pin.
-    /// Regtest is omitted because `makeRuntime` rejects it.
     func testPlatformVersionPerNetwork() {
         let expected: [Network: UInt32] = [
             .mainnet: 0,
             .testnet: 0,
             .devnet: 0,
+            .regtest: 0,
         ]
         for (network, version) in expected {
             XCTAssertEqual(SwiftDashSDKHost.platformVersion(for: network), version, "\(network)")

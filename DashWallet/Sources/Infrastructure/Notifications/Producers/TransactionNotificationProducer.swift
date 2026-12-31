@@ -80,16 +80,17 @@ private final class WatchMirrorLedger {
 /// Observes the same signal funnel `HomeViewModel.observeWallet()` trusts
 /// for new transactions: the SwiftData save notification (filtered to
 /// `PersistentTransaction` inserts),
-/// `.swiftDashSDKTransactionProjectionDidChange`, and
+/// `.swiftDashSDKTransactionProjectionDidChange`,
 /// `.platformAddressActivityRecorded` (DIP-15 contact payments bypass the
-/// SwiftData trigger). Each signal triggers a bounded rescan of recent rows;
+/// SwiftData trigger), and a changed list of the identity's private payments.
+/// Each signal triggers a bounded rescan of recent rows;
 /// the dispatcher's `NotifiedEventStore` guarantees one notification per
 /// txid no matter how many signals, scans, or app launches see the row.
 ///
 /// Lifetime: `NotificationsBootstrap` constructs it and calls `start()`
 /// during `application(_:didFinishLaunching:)`, before the wallet runtime is
-/// up. That is safe because every signal is a `NotificationCenter` name
-/// (subscribing needs no SDK handle), rows only exist once the SDK's
+/// up. That is safe because no signal needs an SDK handle to subscribe to,
+/// rows only exist once the SDK's
 /// persister writes them, and the per-row replay guard below keeps initial
 /// sync, restore, and rescan bursts from notifying.
 final class TransactionNotificationProducer {
@@ -125,6 +126,8 @@ final class TransactionNotificationProducer {
     /// ledger rather than in SwiftData — `rowSource` cannot see them. Same
     /// ordering, cap and offset contract.
     private let platformActivitySource: (Date, Int) -> [PlatformAddressActivityRecord]
+    /// Private payments to the user's identity, which neither source above has.
+    private let privatePayments: PrivatePaymentReceiptSource
     private let appState: AppStateProvider
     /// Sends a received payment's copy to the Apple Watch app; see
     /// `mirrorToWatch(_:)`.
@@ -146,6 +149,7 @@ final class TransactionNotificationProducer {
          rowSource: @escaping (UInt64, Int) -> [ObservedTransaction] = TransactionNotificationProducer.defaultRowSource,
          platformActivitySource: @escaping (Date, Int) -> [PlatformAddressActivityRecord] =
              TransactionNotificationProducer.defaultPlatformActivitySource,
+         privatePayments: PrivatePaymentReceiptSource = IdentityPrivatePaymentReceipts(),
          appState: AppStateProvider = UIApplicationStateProvider(),
          watchBridge: @escaping (String) -> Void = TransactionNotificationProducer.defaultWatchBridge,
          fiatFormatter: @escaping (Decimal) async -> String = TransactionNotificationProducer.defaultFiatFormatter,
@@ -156,6 +160,7 @@ final class TransactionNotificationProducer {
         self.store = store
         self.rowSource = rowSource
         self.platformActivitySource = platformActivitySource
+        self.privatePayments = privatePayments
         self.appState = appState
         self.watchBridge = watchBridge
         self.fiatFormatter = fiatFormatter
@@ -166,7 +171,7 @@ final class TransactionNotificationProducer {
 
     // MARK: Signals
 
-    /// Subscribes to the three signals. Idempotent; called once by
+    /// Subscribes to the four signals. Idempotent; called once by
     /// `NotificationsBootstrap`.
     func start() {
         guard cancellables.isEmpty else { return }
@@ -187,6 +192,10 @@ final class TransactionNotificationProducer {
         // invisible to the SwiftData save signal — so DIP-15 contact
         // payments arrive through this dedicated signal.
         NotificationCenter.default.publisher(for: .platformAddressActivityRecorded)
+            .sink { [weak self] _ in self?.requestScan() }
+            .store(in: &cancellables)
+
+        privatePayments.changes
             .sink { [weak self] _ in self?.requestScan() }
             .store(in: &cancellables)
     }
@@ -249,6 +258,7 @@ final class TransactionNotificationProducer {
         // `PersistentTransaction` — so an incoming `dash1`/`tdash1` payment
         // woke the scan and was then absent from the rows it looked at.
         let platformCovered = await scanPlatformActivity(cutoff: cutoff, paging: paging)
+        await scanPrivatePayments(cutoff: cutoff)
 
         let floor = Self.firstSeenFloor(for: cutoff)
         var outcomes: [Outcome: Int] = [:]
@@ -390,6 +400,37 @@ final class TransactionNotificationProducer {
             }
         }
         DWLogger.log("TransactionNotificationProducer: scanned \(records.count) platform activity row(s) — posted \(posted)")
+    }
+
+    /// The private half of a scan: what the user's identity received in its own
+    /// shielded account. The whole list is in memory, so there is nothing to page.
+    ///
+    /// The notice names neither a sender nor the contact whose address was
+    /// paid: it can stand on a locked screen. `firstSeen` is when this wallet
+    /// found the payment while it ran; what a restore finds has none.
+    private func scanPrivatePayments(cutoff: Date) async {
+        for payment in await privatePayments.receipts() {
+            guard payment.amountDuffs > 0, let firstSeen = payment.firstSeen, firstSeen >= cutoff else { continue }
+            let amountText = payment.amountDuffs.formattedDashAmount
+            let notification = AppNotification(
+                id: "private-payment.\(payment.noteCommitment.map { String(format: "%02x", $0) }.joined())",
+                topic: .transactions,
+                title: nil,
+                body: String(localized: "Received \(amountText) privately",
+                    comment: "System notification: a private payment arrived for the user's identity. %@ = the amount with its currency sign, e.g. 0.5 DASH. Never names a sender."),
+                sound: UNNotificationSound(named: UNNotificationSoundName(rawValue: "coinflip.aiff")),
+                route: .home,
+                foregroundBehavior: .banner)
+
+            mirrorToWatch(notification)
+
+            // As for a received Core payment: what the open app shows is not announced later.
+            if appState.isApplicationActive {
+                await store.consume(id: notification.id, topic: notification.topic)
+            } else {
+                await dispatcher.post(notification)
+            }
+        }
     }
 
     /// What one row's pass decided, for the scan's log line.
@@ -550,7 +591,7 @@ final class TransactionNotificationProducer {
                   let network = SwiftDashSDKHost.shared.runningNetwork else {
                 return nil
             }
-            return (walletId, Int64(network.rawValue))
+            return (walletId, network.platformLedgerKey)
         }
         guard let handles else { return [] }
         return PlatformAddressActivityDAO.shared.activities(

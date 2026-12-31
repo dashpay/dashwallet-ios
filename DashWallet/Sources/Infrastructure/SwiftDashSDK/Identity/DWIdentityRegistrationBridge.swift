@@ -165,6 +165,10 @@ public final class DWIdentityRegistrationBridge: NSObject {
     /// the row reports the attempt as interrupted, without a reason.
     public private(set) var lastFailureReason: String?
 
+    /// False after a refused top-up that can still go through
+    /// (`CoordinatorError.isRefusedTopUp`).
+    private(set) var lastFailureOffersRetry = true
+
     /// Funding source the SwiftUI form picked for the next
     /// `startCreateUsername:` call. Defaults to `.core` so any caller
     /// that doesn't set it (legacy Obj-C call sites, future paths)
@@ -193,6 +197,15 @@ public final class DWIdentityRegistrationBridge: NSObject {
     /// before spending more than this. Same lifecycle as
     /// `pendingTemporaryUsername`.
     var authorizedTopUpDuffs: UInt64?
+
+    /// The pool fee the user confirmed for that top-up when Shielded pays it,
+    /// nil otherwise. Same lifecycle.
+    var authorizedShieldedFeeCredits: UInt64?
+
+    /// The paid registration lock the user chose to finish
+    /// (`UnfinishedLocksWarningSheet`), for the next `startCreateUsername`
+    /// only: that call takes it.
+    var resumingRegistrationLock: AssetLockBuiltOutPoint?
 
     /// Proof-of-identity link the user chose to publish with a contested
     /// submission, in the same shape as `pendingTemporaryUsername`: written by
@@ -261,6 +274,9 @@ public final class DWIdentityRegistrationBridge: NSObject {
         let temporaryUsername = sanitizedTemporaryUsername(for: username)
         let verificationURL = sanitizedVerificationURL(for: username)
         let authorizedTopUpDuffs = authorizedTopUpDuffs
+        let authorizedShieldedFeeCredits = authorizedShieldedFeeCredits
+        let resumingLock = resumingRegistrationLock
+        resumingRegistrationLock = nil
         Self.logger.info("🪪 IDENT-BRIDGE :: startCreateUsername contested=\(DWContestedNameStatusService.isContestedLabel(username)) funding=\(source.logLabel, privacy: .public) temporary=\(temporaryUsername == nil ? "none" : "set", privacy: .public) verified=\(verificationURL != nil, privacy: .public)")
         Task { @MainActor in
             do {
@@ -269,7 +285,9 @@ public final class DWIdentityRegistrationBridge: NSObject {
                     fundingSource: source,
                     temporaryUsername: temporaryUsername,
                     verificationURL: verificationURL,
-                    authorizedTopUpDuffs: authorizedTopUpDuffs)
+                    authorizedTopUpDuffs: authorizedTopUpDuffs,
+                    authorizedShieldedFeeCredits: authorizedShieldedFeeCredits,
+                    resumingLock: resumingLock)
                 let hex = identityId.map { String(format: "%02x", $0) }.joined()
                 completion(hex, nil)
             } catch {
@@ -287,6 +305,7 @@ public final class DWIdentityRegistrationBridge: NSObject {
         let source = preferredFundingSource
         let temporaryUsername = sanitizedTemporaryUsername(for: username)
         let authorizedTopUpDuffs = authorizedTopUpDuffs
+        let authorizedShieldedFeeCredits = authorizedShieldedFeeCredits
         Self.logger.info("🪪 IDENT-BRIDGE :: retry contested=\(DWContestedNameStatusService.isContestedLabel(username)) funding=\(source.logLabel, privacy: .public)")
         Task { @MainActor in
             do {
@@ -294,7 +313,8 @@ public final class DWIdentityRegistrationBridge: NSObject {
                     username,
                     fundingSource: source,
                     temporaryUsername: temporaryUsername,
-                    authorizedTopUpDuffs: authorizedTopUpDuffs)
+                    authorizedTopUpDuffs: authorizedTopUpDuffs,
+                    authorizedShieldedFeeCredits: authorizedShieldedFeeCredits)
                 let hex = identityId.map { String(format: "%02x", $0) }.joined()
                 completion(hex, nil)
             } catch {
@@ -455,6 +475,8 @@ public final class DWIdentityRegistrationBridge: NSObject {
             UsernameRegistrationFailureWording.message(
                 for: $0, username: coord.currentUsername ?? "", paidFromShielded: paidFromShielded)
         }
+        lastFailureOffersRetry =
+            (coord.lastError as? DWIdentityRegistrationCoordinator.CoordinatorError)?.isRefusedTopUp != true
 
         // Reset preferredFundingSource to the safe default on
         // `.completed` only. On `.failed`, preserve the source so a
@@ -467,6 +489,7 @@ public final class DWIdentityRegistrationBridge: NSObject {
             preferredFundingSource = .core
             pendingTemporaryUsername = nil
             authorizedTopUpDuffs = nil
+            authorizedShieldedFeeCredits = nil
             pendingVerification = nil
         }
 

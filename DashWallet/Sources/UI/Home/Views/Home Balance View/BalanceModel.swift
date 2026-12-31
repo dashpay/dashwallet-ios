@@ -29,7 +29,7 @@ final class BalanceModel: ObservableObject {
     /// other Home balance rows.
     @Published private(set) var value: UInt64?
     /// Badge text for the home header while the wallet runs on a test
-    /// network ("TESTNET"/"DEVNET"), so test funds can't be mistaken for
+    /// network ("TESTNET"/"DEVNET"/"LOCAL"), so test funds can't be mistaken for
     /// real Dash; nil on mainnet.
     @Published private(set) var networkBadgeText: String? = BalanceModel.badgeText()
     @Published var isBalanceHidden: Bool {
@@ -78,6 +78,8 @@ final class BalanceModel: ObservableObject {
             return String(localized: "TESTNET", comment: "Badge on the home balance while the wallet runs on testnet")
         case .devnet:
             return String(localized: "DEVNET", comment: "Badge on the home balance while the wallet runs on a devnet")
+        case .local:
+            return String(localized: "LOCAL", comment: "Badge on the home balance while the wallet runs on the developer's local network")
         }
     }
 

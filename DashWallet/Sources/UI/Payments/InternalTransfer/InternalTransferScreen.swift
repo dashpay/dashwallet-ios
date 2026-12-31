@@ -14,16 +14,20 @@ private struct InternalTransferConfirmation: Identifiable {
     /// Balance-to-balance route; `nil` exactly when one of the identity
     /// transfers below is set.
     let route: InternalTransferRoute?
-    let dashDuffs: Int64
     let amountDuffsUnsigned: UInt64
     let creditsAmount: UInt64
     let fiatText: String
-    let networkFeeCredits: UInt64?
-    let totalDuffs: Int64?
+    let cost: TransferCost
     let coreToPlatformLockDuffs: UInt64?
     /// Core-funded routes: the asset lock's miner fee the sheet shows, which
     /// the SDK takes as the lock's fee ceiling.
     let coreAssetLockFeeDuffs: UInt64?
+    /// `.platformToCore`: the transition fee the SDK reported for the amount,
+    /// which the withdrawal is held to.
+    let platformFeeLimitCredits: UInt64?
+    /// Transfers that spend the shielded pool: the plan behind `cost`, which
+    /// the spend runs.
+    let shieldedQuote: ShieldedSpendQuote?
     let isFullShieldedSweep: Bool
     let platformShieldAmountWasMax: Bool
     let coreShieldedDrain: CoreShieldedDrainConfirmation?
@@ -172,20 +176,21 @@ struct InternalTransferScreen: View {
                 localized: "Wait until the chain is fully synced to make transfers",
                 comment: "Payments › Internal transfer: notice over the keypad while a restored wallet is still syncing; transfers are blocked until it finishes."))
         .sheet(item: $confirmation, onDismiss: {
+            viewModel.recheckPlatformWithdrawalAmount()
             guard leavesAfterConfirmation else { return }
             leavesAfterConfirmation = false
             onCompleted()
         }) { submission in
             InternalTransferConfirmSheet(
                 route: submission.route,
-                dashDuffs: submission.dashDuffs,
                 amountDuffsUnsigned: submission.amountDuffsUnsigned,
                 creditsAmount: submission.creditsAmount,
                 fiatText: submission.fiatText,
-                networkFeeCredits: submission.networkFeeCredits,
-                totalDuffs: submission.totalDuffs,
+                cost: submission.cost,
                 coreToPlatformLockDuffs: submission.coreToPlatformLockDuffs,
                 coreAssetLockFeeDuffs: submission.coreAssetLockFeeDuffs,
+                platformFeeLimitCredits: submission.platformFeeLimitCredits,
+                shieldedQuote: submission.shieldedQuote,
                 isFullShieldedSweep: submission.isFullShieldedSweep,
                 platformShieldAmountWasMax: submission.platformShieldAmountWasMax,
                 coreShieldedDrain: submission.coreShieldedDrain,
@@ -255,13 +260,25 @@ struct InternalTransferScreen: View {
             showDecimalSeparator: true,
             actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             actionEnabled: viewModel.canContinue,
-            inProgress: viewModel.isCoreDrainLoading,
+            inProgress: viewModel.isCoreDrainLoading || viewModel.isPricingShieldedSpend,
             actionHandler: presentConfirmation
         )
     }
 
     private func presentConfirmation() {
-        guard viewModel.canContinue else { return }
+        guard viewModel.canContinue, !viewModel.isPricingShieldedSpend else { return }
+        guard viewModel.spendsShieldedPool else {
+            presentConfirmation(shieldedQuote: nil)
+            return
+        }
+        // The sheet opens with the exact fee and total, or not at all.
+        Task {
+            guard let quote = await viewModel.priceShieldedSpend() else { return }
+            presentConfirmation(shieldedQuote: quote)
+        }
+    }
+
+    private func presentConfirmation(shieldedQuote: ShieldedSpendQuote?) {
         // Either identity side: no route describes it — the sheet runs the
         // identity transfer captured here instead.
         let identityTopUp = viewModel.identityTopUpTransfer
@@ -271,14 +288,14 @@ struct InternalTransferScreen: View {
         confirmation = viewModel.withOneCoinSnapshot {
             InternalTransferConfirmation(
                 route: isIdentityTransfer ? nil : viewModel.route,
-                dashDuffs: viewModel.dashDuffs,
                 amountDuffsUnsigned: viewModel.dashDuffsUnsigned,
                 creditsAmount: viewModel.creditsPreview,
                 fiatText: viewModel.fiatAmountString,
-                networkFeeCredits: viewModel.confirmNetworkFeeCredits,
-                totalDuffs: viewModel.confirmTotalDuffs,
+                cost: viewModel.confirmCost(shieldedQuote: shieldedQuote),
                 coreToPlatformLockDuffs: viewModel.coreToPlatformLockValueDuffs,
                 coreAssetLockFeeDuffs: viewModel.coreAssetLockFeeDuffs,
+                platformFeeLimitCredits: viewModel.platformFeeLimitCredits,
+                shieldedQuote: shieldedQuote,
                 isFullShieldedSweep: viewModel.isFullShieldedSweep,
                 platformShieldAmountWasMax: viewModel.platformShieldAmountWasMax,
                 coreShieldedDrain: viewModel.coreShieldedDrainConfirmation,
@@ -344,8 +361,9 @@ struct InternalTransferScreen: View {
     private var keypadBinding: Binding<String> {
         Binding(
             get: { viewModel.amountText == "0" ? "" : viewModel.amountText },
-            set: { newValue in
-                if newValue.isEmpty {
+            set: { typed in
+                let newValue = InternalTransferViewModel.keypadText(typed)
+                if typed.isEmpty {
                     viewModel.amountText = "0"
                 // Shorter text always passes: a unit switch can leave more decimals than
                 // the new unit allows, and refusing backspace would lock the field.

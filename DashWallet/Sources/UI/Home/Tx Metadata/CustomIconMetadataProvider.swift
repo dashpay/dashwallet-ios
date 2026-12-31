@@ -125,7 +125,7 @@ class CustomIconMetadataProvider: MetadataProvider, @unchecked Sendable {
         }
     }
     
-    func updateIcon(txId: Data, iconUrl: String) {
+    func updateIcon(txId: Data, walletId: Data?, iconUrl: String) {
         Task {
             do {
                 guard let url = URL(string: iconUrl) else {
@@ -160,7 +160,7 @@ class CustomIconMetadataProvider: MetadataProvider, @unchecked Sendable {
                 
                 await iconBitmapDao.addBitmap(bitmap: iconBitmap)
                 
-                var metadata = TransactionMetadata(txHash: txId)
+                var metadata = TransactionMetadata(txHash: txId, walletId: walletId)
                 metadata.customIconId = hashData
                 metadataDao.update(dto: metadata)
                 

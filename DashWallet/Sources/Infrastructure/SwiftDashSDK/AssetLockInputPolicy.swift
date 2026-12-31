@@ -518,9 +518,12 @@ enum AssetLockFeeQuote {
 /// an unclassified failure may have sent. Neither does a not-sent refusal that
 /// another payment may have caused (`PlatformWalletError.mayBeBlockedByAnotherPayment`):
 /// that payment may be this same one and may still pay the recipient, so every
-/// screen shows it in progress (ADR-0040).
+/// screen shows it in progress (ADR-0040). One such refusal is exact and proves it: a registration or top-up refused
+/// beside an earlier unfinished asset lock (`UnfinishedLocksRefusal`) names that lock, so it is read before the class,
+/// which may be the earlier lock's `.lockHeld`.
 enum SpendFailureProof {
     static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
+        if UnfinishedLocksRefusal.isRefusal(error) { return true }
         if let delivery = rustClass(of: error)?.delivery, delivery != .notSent { return false }
         guard afterSpendCall else { return true }
         switch AssetLockInputLimit.innermost(error) {
@@ -531,6 +534,10 @@ enum SpendFailureProof {
         // The app's own refusal, raised before its SDK call (an unready coordinator, an address it cannot resolve).
         case let refusal as PlatformAddressSyncCoordinator.SendError:
             return refusal.isRaisedBeforeItsSDKCall
+        // The app's refusals of a Platform address by the network's version, raised before their SDK call; the network's
+        // own refusal of a retired type, which moved no credits, reads as the same `Refusal`.
+        case is PlatformRecipientPolicy.OwnFundingRefusal, is PlatformRecipientPolicy.Refusal:
+            return true
         default:
             return false
         }
@@ -574,7 +581,9 @@ enum PossibleSendText {
             comment: "A payment's result is unknown: it may have been sent")
     }
 
-    static func failure(_ text: String, sentNothing: Bool) -> String {
-        sentNothing ? text : message
+    /// `isHeldRefusal`: the network refused the payment and `text` says that
+    /// its funds stay held.
+    static func failure(_ text: String, sentNothing: Bool, isHeldRefusal: Bool = false) -> String {
+        sentNothing || isHeldRefusal ? text : message
     }
 }

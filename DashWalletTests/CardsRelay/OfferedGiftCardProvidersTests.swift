@@ -38,11 +38,13 @@ final class OfferedGiftCardProvidersTests: XCTestCase {
         XCTAssertEqual(offered.providers, [.ctx, .cardsRelay])
     }
 
-    func testCardsRelayIsNeverOfferedOnDevnet() {
-        for restricted in [false, true] {
-            let offered = OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: restricted)
-            XCTAssertFalse(offered.contains(.cardsRelay), "restricted \(restricted)")
-            XCTAssertTrue(offered.contains(.ctx), "restricted \(restricted)")
+    func testCardsRelayIsNeverOfferedOnDevnetOrTheLocalNetwork() {
+        for network in [WalletEnvironment.NetworkKind.devnet, .local] {
+            for restricted in [false, true] {
+                let offered = OfferedGiftCardProviders(network: network, piggyCardsRestricted: restricted)
+                XCTAssertFalse(offered.contains(.cardsRelay), "\(network), restricted \(restricted)")
+                XCTAssertTrue(offered.contains(.ctx), "\(network), restricted \(restricted)")
+            }
         }
     }
 

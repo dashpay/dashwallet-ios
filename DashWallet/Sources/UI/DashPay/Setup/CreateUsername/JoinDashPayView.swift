@@ -93,6 +93,9 @@ struct JoinDashPayCopy {
     /// Can't register username") left the user nothing to act on once the
     /// create screen, whose alert used to carry the reason, had stepped aside.
     var failureReason: String? = nil
+    /// Whether `.creationFailed` carries "Try again"; not beside a reason that
+    /// says not to pay again.
+    var offersRetry = true
     /// The failure record's explanation. When set, `.creationFailed` shows it alone.
     var failureExplanation: String?
 
@@ -280,7 +283,9 @@ struct JoinDashPayCopy {
     /// form, prefilled — so the user can act on the reason shown above it.
     var showsRetryButton: Bool {
         switch state {
-        case .failed, .blocked, .contested, .creationFailed:
+        case .creationFailed:
+            return offersRetry
+        case .failed, .blocked, .contested:
             return true
         default:
             return false
@@ -335,6 +340,7 @@ struct JoinDashPayMenuItem: View {
             shieldedSnapshot: shieldedReadiness.standardSnapshot,
             registrationStep: viewModel.registrationStep,
             failureReason: viewModel.failureReason,
+            offersRetry: viewModel.offersRetry,
             failureExplanation: viewModel.failureExplanation)
     }
 

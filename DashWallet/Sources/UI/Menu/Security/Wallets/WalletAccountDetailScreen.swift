@@ -182,6 +182,11 @@ struct WalletAccountDetailScreen: View {
                     String(localized: "Highest Used",
                         comment: "Wallets › account details › Address Pool: row title; the value is the index of the last address that was used. Highest = largest number."),
                     detail.platformHighestUsed.map { "\($0)" } ?? "—")
+                if detail.hasPostQuantumAddresses {
+                    infoRow(
+                        String(localized: "Highest Used (Post-Quantum)", comment: "Wallets › account details › Address Pool: row title; the value is the index of the last post-quantum address that was used. Highest = largest number. Post-quantum = safe against quantum computers."),
+                        detail.postQuantumHighestUsed.map { "\($0)" } ?? "—")
+                }
             } else {
                 if detail.externalPoolSize > 0 {
                     infoRow(String(localized: "Pool Size (External)",
@@ -209,9 +214,8 @@ struct WalletAccountDetailScreen: View {
 
     private func addressListCard(_ section: AccountAddressSection, isPlatform: Bool) -> some View {
         card(
-            title: String(format: String(localized: "%@ Addresses (%d)",
-                comment: "Menu › Wallets › account details: card title. %@ = an address group (e.g. External), %d = how many addresses."), section.name, section.items.count),
-            systemImage: Self.poolIcon(for: section.name)
+            title: section.title,
+            systemImage: isPlatform ? "creditcard" : Self.poolIcon(for: section.name)
         ) {
             ForEach(Array(section.items.enumerated()), id: \.element.id) { idx, item in
                 addressRow(item, isPlatform: isPlatform)
@@ -225,7 +229,7 @@ struct WalletAccountDetailScreen: View {
     private func addressRow(_ item: AccountAddressItem, isPlatform: Bool) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.address)
+                Text(item.address ?? String(localized: "Not available", comment: ""))
                     .font(.system(.caption, design: .monospaced))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -235,18 +239,23 @@ struct WalletAccountDetailScreen: View {
                     if item.isUsed {
                         Text("• " + String(localized: "used", comment: "Wallet accounts — address flag"))
                     }
-                    if item.balance > 0 {
-                        Text(isPlatform
-                            ? "• " + String(localized: "\(item.balance) credits",
-                                comment: "Menu › Wallets › account details: balance of a Platform address. %llu = the amount in credits, Platform's unit.")
-                            : "• \(item.balance.formattedDashAmount)")
+                    if let balance = item.balance {
+                        if balance > 0 {
+                            Text(isPlatform
+                                ? "• " + String(localized: "\(balance) credits", comment: "Menu › Wallets › account details: balance of a Platform address. %llu = the amount in credits, Platform's unit.")
+                                : "• \(balance.formattedDashAmount)")
+                        }
+                    } else {
+                        Text(verbatim: "• —")
                     }
                 }
                 .font(.caption2)
                 .foregroundColor(.dash.secondaryText)
             }
             Spacer()
-            if copiedAddress == item.address {
+            if item.address == nil {
+                EmptyView()
+            } else if copiedAddress == item.address {
                 Label(String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."), systemImage: "checkmark")
                     .font(.caption2)
                     .foregroundColor(.green)
@@ -258,7 +267,9 @@ struct WalletAccountDetailScreen: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
-        .onTapGesture { copy(item.address) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(item.address == nil ? [] : .isButton)
+        .onTapGesture { item.address.map(copy) }
     }
 
     /// Extended-public-key card for provider key-material accounts
@@ -338,8 +349,6 @@ struct WalletAccountDetailScreen: View {
         switch name {
         case "External": return "arrow.down.circle"
         case "Internal": return "arrow.triangle.2.circlepath"
-        case String(localized: "Platform Addresses",
-            comment: "Menu › Wallets › account details: name of the account's Dash Platform addresses group, shown as a card title."): return "creditcard"
         default: return "square.stack"
         }
     }

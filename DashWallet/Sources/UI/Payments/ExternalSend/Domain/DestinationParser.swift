@@ -178,7 +178,7 @@ enum DestinationParser {
                 return .success(Destination(type: destination.type, text: destination.text,
                                             isScriptForm: destination.isScriptForm, amountDuffs: link.amount,
                                             label: link.label, message: link.message))
-            case .paymentRequest:
+            case .paymentRequest, .dashPayContact:
                 return .failure(.invalid)
             }
         }
@@ -216,7 +216,7 @@ enum DestinationParser {
         if let decoded = DashAddressClassifier.decodeBech32m(text) {
             guard decoded.isMainnet == (network == .mainnet) else { return .failure(.wrongNetwork) }
             switch decoded.form {
-            case .platform(let isScript, _):
+            case .platform(let isScript, _), .postQuantumPlatform(let isScript, _):
                 return .success(Destination(type: .platformAddress, text: text, isScriptForm: isScript))
             case .shielded:
                 return .success(Destination(type: .shieldedAddress, text: text))

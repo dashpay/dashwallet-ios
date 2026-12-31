@@ -247,7 +247,7 @@ final class CoinbaseTransactionMetadataTests: XCTestCase {
     }
 
     private func makeMetadata(txHash: Data, service: String) -> TransactionMetadata {
-        var metadata = TransactionMetadata(txHash: txHash)
+        var metadata = TransactionMetadata(txHash: txHash, walletId: nil)
         metadata.service = service
         return metadata
     }

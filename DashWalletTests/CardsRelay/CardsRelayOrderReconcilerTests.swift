@@ -131,7 +131,7 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
     private struct Icons: GiftCardIconUpdating {
         let world: World
 
-        func updateIcon(txId: Data, iconUrl: String) { world.icons.append(iconUrl) }
+        func updateIcon(txId: Data, walletId: Data?, iconUrl: String) { world.icons.append(iconUrl) }
     }
 
     private func order(_ id: String = "order-1") async throws -> CardsRelaySavedOrder? { try await store.order(id: id) }
@@ -148,7 +148,7 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
         let linked = try await order()
         XCTAssertEqual(linked?.paidAt, world.now)
         XCTAssertEqual(world.records, [GiftCardPurchaseRecord(
-            txidWire: txId, provider: .cardsRelay, merchantName: "Mock Number", merchantUrl: "https://mock.example",
+            txidWire: txId, walletId: wallet, provider: .cardsRelay, merchantName: "Mock Number", merchantUrl: "https://mock.example",
             merchantIconUrl: "https://mock.example/icon.png", price: 25, note: nil)])
         XCTAssertEqual(try purchaseRows(), 1)
         XCTAssertEqual(world.steps, [.linked(order: "order-1", txId: txId)])
@@ -242,7 +242,7 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
     func testARepairFillsAnUnknownCategory() async throws {
         try await store.save(.fixture(txId: txId, paidAt: saved))
         try saveCard()
-        var metadata = TransactionMetadata(txHash: txId, taxCategory: .unknown)
+        var metadata = TransactionMetadata(txHash: txId, walletId: wallet, taxCategory: .unknown)
         metadata.service = "cardsrelay"
         metadata.customIconId = Data([0x01])
         TransactionMetadataDAOImpl(connection: { [db] in db! }).create(dto: metadata)
@@ -255,7 +255,7 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
         try await store.save(.fixture(txId: txId, paidAt: saved))
         try saveCard()
         TransactionMetadataDAOImpl(connection: { [db] in db! })
-            .create(dto: TransactionMetadata(txHash: txId, taxCategory: .transferOut))
+            .create(dto: TransactionMetadata(txHash: txId, walletId: wallet, taxCategory: .transferOut))
         await reconciler.run(.launch)
         let metadata = try XCTUnwrap(try db.pluck(TransactionMetadata.table))
         XCTAssertEqual(metadata[TransactionMetadata.service], "cardsrelay")
@@ -267,12 +267,49 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
         try await store.save(.fixture(txId: txId))
         world.known = [txId]
         TransactionMetadataDAOImpl(connection: { [db] in db! })
-            .create(dto: TransactionMetadata(txHash: txId, taxCategory: .transferOut))
+            .create(dto: TransactionMetadata(txHash: txId, walletId: wallet, taxCategory: .transferOut))
         await reconciler.run(.launch)
         XCTAssertEqual(try purchaseRows(), 1)
         let metadata = try XCTUnwrap(try db.pluck(TransactionMetadata.table))
         XCTAssertEqual(metadata[TransactionMetadata.service], "cardsrelay")
         XCTAssertEqual(metadata[TransactionMetadata.txCategoryColumn], TxMetadataTaxCategory.transferOut.rawValue)
+    }
+
+    /// Another wallet on the device that lists the payment, or the row from before wallets were told apart, describes
+    /// the purchase to nobody but its own reader (ADR-0105).
+    func testARepairWritesTheRowOfTheWalletThatPaid() async throws {
+        try await store.save(.fixture(txId: txId, paidAt: saved))
+        try saveCard()
+        let dao = TransactionMetadataDAOImpl(connection: { [db] in db! })
+        for reader in [nil, otherWallet] {
+            var metadata = TransactionMetadata(txHash: txId, walletId: reader, taxCategory: .income)
+            metadata.memo = reader == nil ? "shared" : "other"
+            if reader != nil { metadata.service = "cardsrelay"; metadata.customIconId = Data([1]) }
+            dao.create(dto: metadata)
+        }
+        await reconciler.run(.launch)
+
+        let own = try XCTUnwrap(try row(of: wallet))
+        XCTAssertEqual(own[TransactionMetadata.service], "cardsrelay")
+        XCTAssertEqual(own[TransactionMetadata.txCategoryColumn], TxMetadataTaxCategory.income.rawValue)
+        XCTAssertEqual(own[TransactionMetadata.memo], "shared", "starts as a copy of the shared row")
+        XCTAssertNil(try row(of: Data())?[TransactionMetadata.service], "the shared row stays as it was")
+        XCTAssertEqual(try row(of: otherWallet)?[TransactionMetadata.memo], "other")
+    }
+
+    func testARepairOfAnUnknownCategoryLeavesTheSharedRow() async throws {
+        try await store.save(.fixture(txId: txId, paidAt: saved))
+        try saveCard()
+        var shared = TransactionMetadata(txHash: txId, walletId: nil, taxCategory: .unknown)
+        shared.service = "cardsrelay"
+        TransactionMetadataDAOImpl(connection: { [db] in db! }).create(dto: shared)
+        await reconciler.run(.launch)
+        XCTAssertEqual(try row(of: wallet)?[TransactionMetadata.txCategoryColumn], TxMetadataTaxCategory.expense.rawValue)
+        XCTAssertEqual(try row(of: Data())?[TransactionMetadata.txCategoryColumn], TxMetadataTaxCategory.unknown.rawValue)
+    }
+
+    private func row(of walletId: Data) throws -> Row? {
+        try db.pluck(TransactionMetadata.table.filter(TransactionMetadata.walletIdColumn == walletId))
     }
 
     func testTheMetadataIsNeverWrittenOnTheMainThread() async throws {
@@ -290,7 +327,7 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
     func testAPurchaseThatLacksNothingIsLeftAlone() async throws {
         try await store.save(.fixture(txId: txId, paidAt: saved))
         try saveCard()
-        var metadata = TransactionMetadata(txHash: txId, taxCategory: .expense)
+        var metadata = TransactionMetadata(txHash: txId, walletId: wallet, taxCategory: .expense)
         metadata.service = "cardsrelay"
         metadata.customIconId = Data([1])
         TransactionMetadataDAOImpl(connection: { [db] in db! }).create(dto: metadata)

@@ -211,7 +211,7 @@ final class CardsRelayOrderReconciler {
     /// again, only its metadata and icon are, once per run.
     private func link(_ order: CardsRelaySavedOrder, txId: Data, _ unlinked: CardsRelayOrderStore.Unlinked) async {
         let purchase = GiftCardPurchaseRecord(
-            txidWire: txId, provider: .cardsRelay, merchantName: order.merchantName, merchantUrl: order.merchantUrl,
+            txidWire: txId, walletId: order.walletId, provider: .cardsRelay, merchantName: order.merchantName, merchantUrl: order.merchantUrl,
             merchantIconUrl: order.merchantIconUrl, price: order.price, note: nil)
         if !unlinked.hasPurchaseRow {
             guard await dependencies.record(purchase) else {

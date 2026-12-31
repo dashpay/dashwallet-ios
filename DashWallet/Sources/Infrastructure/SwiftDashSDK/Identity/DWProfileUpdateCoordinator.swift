@@ -121,7 +121,7 @@ final class DWProfileUpdateCoordinator {
             case .authFailed:
                 return String(localized: "Authentication failed", comment: "DashPay › Edit profile: error when the PIN or Face ID check failed, so the profile was not saved.")
             case .profileWrite(let underlying):
-                return underlying.localizedDescription
+                return PlatformRefusal.text(for: underlying)
             }
         }
     }

@@ -16,6 +16,7 @@
 //
 
 import UIKit
+import struct SwiftDashSDK.AssetLockBuiltOutPoint
 import SwiftUI
 import DashUIKit
 
@@ -117,10 +118,6 @@ class CreateUsernameViewController: UIViewController {
         swiftUIController.view.backgroundColor = UIColor.dw_secondaryBackground()
         self.dw_embedChild(swiftUIController)
     }
-
-    override var preferredStatusBarStyle: UIStatusBarStyle {
-        return .lightContent
-    }
 }
 
 // MARK: - NavigationBarDisplayable
@@ -172,13 +169,26 @@ struct CreateUsernameView: View {
         let source: DWIdentityFundingSource
     }
     @State private var showPlainTopUp = false
-    /// An earlier Core top-up is unfinished: the warning is up, holding what
-    /// to run if the user goes ahead anyway.
-    @State private var unfinishedTopUpContinuation: UnfinishedTopUpContinuation?
-    @State private var showUnfinishedTopUp = false
-    /// `acknowledgedUnfinishedTopUp` lets the submission past the warning once
-    /// the user has chosen to continue.
-    @State private var acknowledgedUnfinishedTopUp = false
+    /// The priced top-up from Shielded, waiting on the user's answer. Kept
+    /// after dismissal, like `sourceQuestion`.
+    @State private var shieldedTopUpQuestion: ShieldedTopUpQuestion?
+    @State private var showShieldedTopUp = false
+
+    private struct ShieldedTopUpQuestion {
+        let price: CreateUsernameViewModel.ShieldedTopUpPrice
+        let temporaryUsername: String?
+    }
+    /// The refusal `UnfinishedLocksWarningSheet` is up for.
+    @State private var unfinishedLocksRefusal: UnfinishedLocksRefusal?
+    /// The refused payment was the purchase of the listed name, which starts
+    /// again at its own step; anything else starts again at Continue.
+    @State private var refusedPurchase = false
+    /// The paid registration lock the user chose to finish in that sheet: the
+    /// submission it starts resumes this lock instead of paying.
+    @State private var resumingLock: AssetLockBuiltOutPoint?
+    /// The sheet's choice waits for the name's check, which a form opened
+    /// again from the status row is still running.
+    @State private var continuesOnceChecked = false
     /// The funding-source question (`fundingSourceNeedsConfirmation`): the source
     /// it names and the submission it gates. Kept after dismissal so the alert
     /// keeps its title while it animates out.
@@ -190,10 +200,6 @@ struct CreateUsernameView: View {
         let temporaryUsername: String?
     }
 
-    private enum UnfinishedTopUpContinuation {
-        case purchase, contested, plain
-        case submit(temporaryUsername: String?, agreedSource: DWIdentityFundingSource?)
-    }
     /// True once a choice made by the user has been adopted; auto-pinning
     /// then leaves the selection alone, even once it can no longer pay.
     @State private var didUserPickFundingSource: Bool = false
@@ -283,6 +289,12 @@ struct CreateUsernameView: View {
     /// at this point — the alert reports the failed request and its OK
     /// finishes the flow (the request is re-sendable from Contacts).
     @State private var inviterContactErrorMessage: String? = nil
+    /// How the request to the inviter ended when it did not simply go out.
+    @State private var inviterContactNotice: ContactActionNotice? = nil
+    /// The inviter, whose contact request the user has to agree to pay for.
+    @State private var inviterToReview: DashPayUserLink? = nil
+    @State private var showInviterReviewQuestion = false
+    @State private var showInviterReview = false
     /// Normalized invitation URI when claiming (invitation mode); nil
     /// for the regular self-funded registration.
     var invitationURI: String? = nil
@@ -362,8 +374,7 @@ struct CreateUsernameView: View {
 
                         DashButton(
                             text: primaryButtonText,
-                            isEnabled: (viewModel.uiState.canContinue || viewModel.canPurchaseListedNameDirectly)
-                                && !screenLockedAfterAuth,
+                            isEnabled: canStart && !screenLockedAfterAuth,
                             isLoading: inProgress
                         ) {
                             isTextInputFocused = false
@@ -380,7 +391,8 @@ struct CreateUsernameView: View {
                             // sheet first so the user explicitly acknowledges the
                             // voting wait and the locked Dash. Non-contested names
                             // submit directly.
-                            acknowledgedUnfinishedTopUp = false
+                            resumingLock = nil
+                            continuesOnceChecked = false
                             beginContinue()
                         }
                         .padding(.top, 20)
@@ -409,7 +421,7 @@ struct CreateUsernameView: View {
                 viewModel.configureInvitationMode(uri: invitationURI, amountDuffs: invitationAmountDuffs, invitation: pendingInvitation)
             }
             viewModel.refreshRegistrationRecoveryState()
-            viewModel.refreshContestedFee()
+            viewModel.refreshNetworkCosts()
             if let definedUsername, !definedUsername.isEmpty, viewModel.username.isEmpty {
                 viewModel.username = definedUsername
             }
@@ -429,6 +441,12 @@ struct CreateUsernameView: View {
             // pin to the highest-priority viable source rather than defaulting
             // to Core on a wallet that has no Core balance.
             syncFundingSourceToViableSource()
+            // An attempt handed off to the status row and refused there.
+            if let refusal = viewModel.lastUnfinishedLocksRefusal {
+                isTextInputFocused = false
+                refusedPurchase = false
+                unfinishedLocksRefusal = refusal
+            }
         }
         .onChange(of: fundingSource) { source in
             // The cost rule is judged against the source that will pay, so the
@@ -471,6 +489,9 @@ struct CreateUsernameView: View {
         .onChange(of: viewModel.identityTopUpDuffs) { _ in
             // Whether Shielded can pay turns on the existing identity's
             // shortfall, which moves without the readiness snapshot changing.
+            syncFundingSourceToViableSource()
+        }
+        .onChange(of: viewModel.shieldedTopUpCapacity) { _ in
             syncFundingSourceToViableSource()
         }
         .sheet(isPresented: $showVotingInfo) {
@@ -651,34 +672,27 @@ struct CreateUsernameView: View {
                 afterAlertDismissal { performSubmit(agreedSource: topUp.source) }
             }
         } message: { topUp in
-            Text(String(localized: "Registering “\(viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines))” first moves \(topUp.duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your \(Self.sourceName(topUp.source)) to your identity’s credits.",
-                comment: "DashPay › Create username › Top up alert: text. First %@ = the username, second %@ = an amount in Dash, third %@ = the source balance's name."))
+            Text(topUpMessage(duffs: topUp.duffs, source: topUp.source))
         }
         .alert(
-            String(localized: "A top-up hasn't finished",
-                comment: "DashPay › Create username: title of the alert when an earlier payment of credits to the user's identity has not arrived yet. Top-up = adding credits."),
-            isPresented: $showUnfinishedTopUp,
-            presenting: unfinishedTopUpContinuation
-        ) { continuation in
+            String(localized: "Top up your identity", comment: "Usernames: plain name on an existing identity"),
+            isPresented: $showShieldedTopUp,
+            presenting: shieldedTopUpQuestion
+        ) { question in
             Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {
                 abandonSubmission()
             }
-            Button(String(localized: "Continue anyway", comment: "DashPay › Create username: button in the alert 'A top-up hasn't finished': go on and pay again.")) {
-                acknowledgedUnfinishedTopUp = true
+            Button(String(localized: "Confirm", comment: "DashPay › Create username: button in the alert that agrees to move Dash to the identity before registering. Verb.")) {
+                viewModel.captureConfirmedTopUp(shownDuffs: question.price.duffs, isCompanionPass: false)
                 afterAlertDismissal {
-                    switch continuation {
-                    case .purchase: showPurchaseConfirmation = true
-                    case .contested: showVerifyOffer = true
-                    case .plain: submitPlainName()
-                    case let .submit(temporaryUsername, agreedSource):
-                        performSubmit(temporaryUsername: temporaryUsername, agreedSource: agreedSource)
-                    }
+                    performSubmit(
+                        temporaryUsername: question.temporaryUsername, agreedSource: .shielded,
+                        confirmedShieldedTopUp: question.price)
                 }
             }
-        } message: { _ in
-            Text(String(
-                localized: "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first.",
-                comment: "DashPay › Create username: text of the alert 'A top-up hasn't finished'. Top-up = adding credits to the identity; Platform = Dash Platform."))
+        } message: { question in
+            Text(topUpMessage(duffs: question.price.duffs, source: .shielded)
+                + "\n\n" + Self.shieldedCostMessage(question.price))
         }
         .alert(
             String(localized: "Username submitted", comment: "DashPay › Create username: title of the alert after a username was sent to a masternode vote."),
@@ -704,6 +718,37 @@ struct CreateUsernameView: View {
             Text(inviterContactErrorMessage ?? "")
         }
         .alert(
+            inviterContactNotice?.title ?? "",
+            isPresented: Binding(
+                get: { inviterContactNotice != nil },
+                set: { if !$0 { inviterContactNotice = nil; finish() } }
+            )
+        ) {
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) {
+                inviterContactNotice = nil
+                finish()
+            }
+        } message: {
+            Text(inviterContactNotice?.message ?? "")
+        }
+        .alert(
+            String(localized: "Private contact request",
+                comment: "DashPay › Create username: title of the alert when the contact request to the person who sent the invitation is a private one, which costs a fee."),
+            isPresented: $showInviterReviewQuestion
+        ) {
+            Button(String(localized: "Review request",
+                comment: "DashPay › Create username: button, a verb: see what the private contact request to the inviter costs before it is sent.")) {
+                showInviterReview = true
+            }
+            Button(String(localized: "Not now", comment: ""), role: .cancel) { finish() }
+        } message: {
+            Text(String(localized: "A contact request to \(inviterToReview?.username ?? "") is private and paid from your Shielded balance. Nothing was sent yet.",
+                comment: "DashPay › Create username: text of the alert when the contact request to the inviter costs a fee. %@ = the inviter's username. Shielded = the wallet's private balance."))
+        }
+        .sheet(isPresented: $showInviterReview, onDismiss: finish) {
+            AddContactScreen(scannedLink: inviterToReview)
+        }
+        .alert(
             registrationRefusalTitle ?? String(localized: "Registration failed",
                 comment: "DashPay › Create username: title of the error when the username could not be registered."),
             isPresented: Binding(
@@ -727,6 +772,26 @@ struct CreateUsernameView: View {
         }
         // Nothing was sent; the user submits again once the coins are combined.
         .coreCoinConsolidationSheet(check: $coinConsolidationCheck)
+        .unfinishedLocksWarningSheet(
+            refusal: $unfinishedLocksRefusal,
+            finishRegistration: { outPoint in
+                resumingLock = outPoint
+                startRefusedPaymentAgain()
+            },
+            payAgain: {
+                resumingLock = nil
+                startRefusedPaymentAgain()
+            })
+        .onChange(of: unfinishedLocksRefusal) { refusal in
+            if refusal == nil { viewModel.unfinishedLocksWarningClosed() }
+        }
+        .onChange(of: canStart) { canStart in
+            guard canStart, continuesOnceChecked else { return }
+            continuesOnceChecked = false
+            beginContinue()
+        }
+        // Another name is another submission: it waits for Continue.
+        .onChange(of: viewModel.username) { _ in continuesOnceChecked = false }
     }
 
     /// Label, field and the rules the field is judged by, in one card.
@@ -739,10 +804,9 @@ struct CreateUsernameView: View {
     private var usernameCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.AddressFieldView(
-                text: $viewModel.username,
+                text: $viewModel.username.onOneLine { isTextInputFocused = false },
                 label: String(localized: "Username", comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."),
-                placeholder: String(localized: "Enter a username",
-                    comment: "DashPay › Create username: placeholder of the username text field."),
+                placeholder: String(localized: "Enter a username", comment: "DashPay › Create username: placeholder of the username text field."),
                 hasError: hasUsernameError,
                 isDisabled: screenLockedAfterAuth,
                 // No `onScanQR`: a username has no QR form, and the field draws
@@ -754,7 +818,6 @@ struct CreateUsernameView: View {
                 isAccepted: isUsernameAccepted
             )
             .submitLabel(.done)
-            .onSubmit { isTextInputFocused = false }
 
             if !usernameCriteria.isEmpty {
                 DashUIKit.Criteria(usernameCriteria)
@@ -989,7 +1052,7 @@ struct CreateUsernameView: View {
     /// refused: nothing it confirmed on the way — the top-up amount, the proof
     /// link, the answers to the warnings — carries over to the next one.
     private func abandonSubmission() {
-        acknowledgedUnfinishedTopUp = false
+        resumingLock = nil
         viewModel.discardConfirmedTopUp()
         clearPendingVerification()
     }
@@ -1210,8 +1273,15 @@ struct CreateUsernameView: View {
             inProgress = true
             defer { inProgress = false }
             do {
-                try await DWInvitationService.shared.sendContactRequestToInviter(username: inviter)
-                finish()
+                switch try await DWInvitationService.shared.sendContactRequestToInviter(username: inviter) {
+                case let .ended(outcome, inviterId):
+                    inviterContactNotice = ContactActionNotice(
+                        outcome: outcome, of: .request, contactId: inviterId, name: inviter.withoutDashSuffix)
+                    if inviterContactNotice == nil { finish() }
+                case .needsAgreement(let link):
+                    inviterToReview = link
+                    showInviterReviewQuestion = true
+                }
             } catch {
                 inviterContactErrorMessage = error.localizedDescription
             }
@@ -1224,10 +1294,12 @@ struct CreateUsernameView: View {
     /// itself; the outcome drives the purchase-success / error alert.
     private func performPurchase() {
         purchasedUsername = viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lock = resumingLock
+        resumingLock = nil
         Task {
             inProgress = true
             screenLockedAfterAuth = viewModel.purchaseSubmissionUnconfirmed
-            let outcome = await viewModel.purchaseListedUsername(name: purchasedUsername)
+            let outcome = await viewModel.purchaseListedUsername(name: purchasedUsername, resumingLock: lock)
             inProgress = false
             switch outcome {
             case .success:
@@ -1249,6 +1321,10 @@ struct CreateUsernameView: View {
             case .needsCoinConsolidation(let check):
                 viewModel.refreshRegistrationRecoveryState()
                 coinConsolidationCheck = check
+            case .refusedBesideUnfinishedLocks(let refusal):
+                viewModel.refreshRegistrationRecoveryState()
+                refusedPurchase = true
+                unfinishedLocksRefusal = refusal
             case .submittedForVoting:
                 // A purchase never enters a vote; the outcome enum is shared
                 // with registration, this arm is unreachable.
@@ -1382,6 +1458,11 @@ struct CreateUsernameView: View {
                 refuseSubmission(Self.noPayableSourceMessage)
                 return
             }
+            // Shielded has its own alert, with the fee; `performSubmit` shows it.
+            if source == .shielded {
+                performSubmit(agreedSource: source)
+                return
+            }
             pendingPlainTopUp = PlainTopUp(duffs: topUp, source: source)
             showPlainTopUp = true
             return
@@ -1396,6 +1477,43 @@ struct CreateUsernameView: View {
                 isCompanionPass: false)
         }
         performSubmit()
+    }
+
+    /// What the amount alerts say a top-up moves, and from which balance.
+    private func topUpMessage(duffs: UInt64, source: DWIdentityFundingSource) -> String {
+        String(localized: "Registering “\(viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines))” first moves \(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your \(Self.sourceName(source)) to your identity’s credits.", comment: "DashPay › Create username › Top up alert: text. First %@ = the username, second %@ = an amount in Dash, third %@ = the source balance's name.")
+    }
+
+    /// The pool fee of a top-up from Shielded and what leaves the balance.
+    private static func shieldedCostMessage(_ price: CreateUsernameViewModel.ShieldedTopUpPrice) -> String {
+        let fee = PlatformWithdrawalAmountPolicy.minimumDuffs(price.feeCredits)
+            .dashAmount.formattedDashAmountWithoutCurrencySymbol
+        let total = price.totalDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
+        return String(
+            localized: "The network fee is \(fee) DASH, so \(total) DASH leaves your Shielded balance.",
+            comment: "DashPay › Create username › Top up alert, when the Shielded balance pays: text. First %@ = the network fee, second %@ = the top-up and the fee together, both numbers of Dash.")
+    }
+
+    /// Prices the top-up from Shielded and asks to confirm it. The spinner
+    /// holds Continue off meanwhile.
+    private func askShieldedTopUp(temporaryUsername: String?, nameCount: UInt64) {
+        inProgress = true
+        Task {
+            let pricing = await viewModel.priceShieldedTopUp(nameCount: nameCount)
+            inProgress = false
+            // The screen left meanwhile, as in `afterAlertDismissal`.
+            guard isOnScreen else {
+                abandonSubmission()
+                return
+            }
+            switch pricing {
+            case .priced(let price):
+                shieldedTopUpQuestion = ShieldedTopUpQuestion(price: price, temporaryUsername: temporaryUsername)
+                showShieldedTopUp = true
+            case .refused(let message):
+                refuseSubmission(message)
+            }
+        }
     }
 
     /// A source as the privacy page names it.
@@ -1417,14 +1535,7 @@ struct CreateUsernameView: View {
     /// Continue's routing. The paying source is settled later, in
     /// `performSubmit` (asked there when the form picked it itself).
     private func beginContinue() {
-        if viewModel.hasUnfinishedCoreTopUp(
-            source: payingSource(agreed: nil), nameCount: 1,
-            isPurchase: viewModel.canPurchaseListedNameDirectly) {
-            unfinishedTopUpContinuation = viewModel.canPurchaseListedNameDirectly
-                ? .purchase
-                : (viewModel.isContestedCandidate ? .contested : .plain)
-            showUnfinishedTopUp = true
-        } else if viewModel.canPurchaseListedNameDirectly {
+        if viewModel.canPurchaseListedNameDirectly {
             showPurchaseConfirmation = true
         } else if viewModel.isContestedCandidate {
             // The verification offer comes first, as on
@@ -1435,6 +1546,30 @@ struct CreateUsernameView: View {
         } else {
             submitPlainName()
         }
+    }
+
+    /// The typed name may be registered or bought.
+    private var canStart: Bool {
+        viewModel.uiState.canContinue || viewModel.canPurchaseListedNameDirectly
+    }
+
+    /// The payment `UnfinishedLocksWarningSheet` was up for, from its start:
+    /// its amounts and the PIN are asked for again.
+    private func startRefusedPaymentAgain() {
+        if refusedPurchase {
+            performPurchase()
+        } else if canStart {
+            beginContinue()
+        } else {
+            // An empty form has nothing to start: the user names it first.
+            continuesOnceChecked = !viewModel.username.isEmpty
+        }
+    }
+
+    /// A paid registration lock pays for the submission: the one the user
+    /// chose to finish, or the one the registration finds itself.
+    private var resumesPaidLock: Bool {
+        resumingLock != nil || viewModel.registrationRecovery == .pendingCoreAssetLock
     }
 
     /// The source a question or the amount alert names for `nameCount`
@@ -1462,9 +1597,9 @@ struct CreateUsernameView: View {
     }
 
     /// Runs `action` once the alert whose button called it has gone. What
-    /// follows can present something itself — the error alert, the unfinished
-    /// top-up warning, the PIN host — and a presentation requested while an
-    /// alert is still animating out is dropped. `.alert` has no `onDismiss`.
+    /// follows can present something itself — the error alert, the PIN host —
+    /// and a presentation requested while an alert is still animating out is
+    /// dropped. `.alert` has no `onDismiss`.
     ///
     /// The wait is a fixed delay — the alert's dismissal animation, with
     /// margin. The spinner holds Continue off meanwhile, so a second tap
@@ -1486,7 +1621,7 @@ struct CreateUsernameView: View {
     /// The source that pays for a submission: Core while a paid Core lock is
     /// resumed, else the source the user agreed to, else the form's pick.
     private func payingSource(agreed agreedSource: DWIdentityFundingSource?) -> DWIdentityFundingSource {
-        viewModel.registrationRecovery == .pendingCoreAssetLock ? .core : (agreedSource ?? fundingSource)
+        resumesPaidLock ? .core : (agreedSource ?? fundingSource)
     }
 
     private static func sourceQuestionTitle(_ source: DWIdentityFundingSource) -> String {
@@ -1505,7 +1640,12 @@ struct CreateUsernameView: View {
     /// single write is the only synchronization needed.
     /// `agreedSource` is the source the user agreed to at the source question;
     /// nil until it was asked, or when it need not be.
-    private func performSubmit(temporaryUsername: String? = nil, agreedSource: DWIdentityFundingSource? = nil) {
+    /// `confirmedShieldedTopUp` is what the user confirmed at the Shielded
+    /// top-up alert; nil until it was shown.
+    private func performSubmit(
+        temporaryUsername: String? = nil, agreedSource: DWIdentityFundingSource? = nil,
+        confirmedShieldedTopUp: CreateUsernameViewModel.ShieldedTopUpPrice? = nil
+    ) {
         // Another registration is running (started from Identities or an
         // invitation): refuse before touching the bridge state it still reads
         // — the funding source, top-up ceiling and companion it was given.
@@ -1515,8 +1655,9 @@ struct CreateUsernameView: View {
         }
         let nameCount: UInt64 = temporaryUsername == nil ? 1 : 2
         viewModel.refreshCoreSpendable()
+        var agreedSource = agreedSource
         // Asked here, right before paying, so it names the source that pays.
-        if agreedSource == nil,
+        if agreedSource == nil, !resumesPaidLock,
            viewModel.fundingSourceNeedsConfirmation(nameCount: nameCount, sourcePickedByUser: didUserPickFundingSource) {
             // The auto-pick judges one name; ask about a source that can pay
             // for the names actually submitted, in the same privacy order.
@@ -1524,47 +1665,41 @@ struct CreateUsernameView: View {
                 refuseSubmission(Self.noPayableSourceMessage)
                 return
             }
-            sourceQuestion = SourceQuestion(source: payable, temporaryUsername: temporaryUsername)
-            showSourceQuestion = true
-            return
+            // The alert with a Shielded top-up's price names the source itself.
+            guard viewModel.needsShieldedTopUp(source: payable, nameCount: nameCount) else {
+                sourceQuestion = SourceQuestion(source: payable, temporaryUsername: temporaryUsername)
+                showSourceQuestion = true
+                return
+            }
+            agreedSource = payable
         }
         let payingSource = payingSource(agreed: agreedSource)
         // Whatever chose it — the privacy page, the question, the amount
         // alert — the source must still cover these names, or the request
         // would fail after the PIN. A resumed Core lock is already paid.
-        if !viewModel.isInvitationMode, viewModel.registrationRecovery != .pendingCoreAssetLock,
+        if !viewModel.isInvitationMode, !resumesPaidLock,
            !viewModel.canPay(from: payingSource, nameCount: nameCount) {
-            // Shielded picked and the identity needs a top-up: the balance may
-            // well hold enough — this flow has no Shielded top-up route. Say
-            // that, with the way out, in the coordinator's own words.
-            if payingSource == .shielded,
-               let neededDuffs = viewModel.existingIdentityTopUpDuffs(
-                   isContested: viewModel.isContestedCandidate, nameCount: nameCount),
-               neededDuffs > 0 {
-                refuseSubmission(DWIdentityRegistrationCoordinator.CoordinatorError
-                    .shieldedTopUpUnavailable(neededDuffs: neededDuffs).localizedDescription)
-            } else {
-                refuseSubmission(String(
-                    localized: "The chosen balance can't pay for this request. Check your balances and try again.",
-                    comment: "Usernames: confirm the funding source"))
-            }
+            refuseSubmission(String(
+                localized: "The chosen balance can't pay for this request. Check your balances and try again.",
+                comment: "Usernames: confirm the funding source"))
             return
         }
-        if let excess = viewModel.fundingExceedingConfirmation(source: payingSource, nameCount: nameCount) {
+        if !resumesPaidLock,
+           let excess = viewModel.fundingExceedingConfirmation(source: payingSource, nameCount: nameCount) {
             refuseSubmission(DWIdentityRegistrationCoordinator.CoordinatorError
                 .topUpExceedsConfirmed(neededDuffs: excess.neededDuffs, confirmedDuffs: excess.confirmedDuffs)
                 .localizedDescription)
             return
         }
-        // The two-name top-up can need Core where the one-name one did not:
-        // warn here too unless the user already chose to go ahead.
-        if !acknowledgedUnfinishedTopUp,
-           viewModel.hasUnfinishedCoreTopUp(source: payingSource, nameCount: nameCount) {
-            unfinishedTopUpContinuation = .submit(temporaryUsername: temporaryUsername, agreedSource: agreedSource)
-            showUnfinishedTopUp = true
+        if viewModel.hasPendingShieldedTopUp(nameCount: nameCount) {
+            refuseSubmission(DWIdentityRegistrationCoordinator.CoordinatorError
+                .shieldedTopUpPending.localizedDescription)
             return
         }
-        acknowledgedUnfinishedTopUp = false
+        if confirmedShieldedTopUp == nil, viewModel.needsShieldedTopUp(source: payingSource, nameCount: nameCount) {
+            askShieldedTopUp(temporaryUsername: temporaryUsername, nameCount: nameCount)
+            return
+        }
         if !viewModel.isInvitationMode {
             // An identity that already exists — resumed or not — is topped up
             // from this source when it holds less than the name needs, so the
@@ -1576,7 +1711,10 @@ struct CreateUsernameView: View {
             // None confirmed means none allowed: the coordinator refuses a
             // top-up it was not given an amount for.
             DWIdentityRegistrationBridge.shared.authorizedTopUpDuffs = viewModel.takeConfirmedTopUpCeiling()
+            DWIdentityRegistrationBridge.shared.authorizedShieldedFeeCredits = confirmedShieldedTopUp?.feeCredits
+            DWIdentityRegistrationBridge.shared.resumingRegistrationLock = resumingLock
         }
+        resumingLock = nil
         // Every submission except an invitation claim reports its progress on
         // the More row and this screen steps aside straight after the PIN.
         // A contested one used to stay here to the end for its voting
@@ -1647,6 +1785,11 @@ struct CreateUsernameView: View {
                 viewModel.refreshRegistrationRecoveryState()
                 screenLockedAfterAuth = viewModel.purchaseSubmissionUnconfirmed
                 coinConsolidationCheck = check
+            case .refusedBesideUnfinishedLocks(let refusal):
+                viewModel.refreshRegistrationRecoveryState()
+                screenLockedAfterAuth = viewModel.purchaseSubmissionUnconfirmed
+                refusedPurchase = false
+                unfinishedLocksRefusal = refusal
             }
         }
     }
@@ -1772,6 +1915,23 @@ struct CreateUsernameView: View {
     }
 }
 
+// MARK: - One-line input
+
+extension Binding where Value == String {
+    /// This text for a field that wraps (`AddressFieldView`), where the return
+    /// key types a line break instead of submitting: line breaks are left out
+    /// of the text, and one in the input calls `onReturn`.
+    func onOneLine(onReturn: @escaping () -> Void) -> Binding<String> {
+        Binding(
+            get: { wrappedValue },
+            set: { input in
+                let line = input.filter { !$0.isNewline }
+                wrappedValue = line
+                if line != input { onReturn() }
+            })
+    }
+}
+
 // MARK: - TemporaryUsernameField
 
 /// Field + single validation rule row for a temporary-username field, bound to
@@ -1785,15 +1945,17 @@ struct CreateUsernameView: View {
 /// reason.
 struct TemporaryUsernameField: View {
     @ObservedObject var model: TemporaryUsernameFieldModel
+    @State private var isFocused = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.AddressFieldView(
-                text: $model.text,
-                label: String(localized: "Temporary username",
-                    comment: "DashPay › Create username › Instant username: label of the text field for the second username, one registered at once without a vote."),
+                text: $model.text.onOneLine { isFocused = false },
+                label: String(localized: "Temporary username", comment: "DashPay › Create username › Instant username: label of the text field for the second username, one registered at once without a vote."),
                 placeholder: String(localized: "Enter a username", comment: "DashPay › Create username: placeholder of the username text field."),
-                hasError: ruleResult == .invalid || ruleResult == .invalidCritical || ruleResult == .error)
+                hasError: ruleResult == .invalid || ruleResult == .invalidCritical || ruleResult == .error,
+                isFocused: $isFocused)
+                .submitLabel(.done)
 
             if ruleResult != .hidden {
                 DashUIKit.Criteria([
@@ -1935,12 +2097,6 @@ extension CreateUsernameViewModel.ShieldedCostBlocker {
 
         case .poolTooSmall(let current):
             return (CreateUsernameViewModel.shieldedPoolTooSmallMessage(current: current), .pending)
-
-        case .cannotTopUp(let topUpDuffs):
-            // The words the registration refuses with, so the row and the
-            // refusal point the same way.
-            let error = DWIdentityRegistrationCoordinator.CoordinatorError.shieldedTopUpUnavailable(neededDuffs: topUpDuffs)
-            return (error.errorDescription ?? "", .failed)
         }
     }
 }

@@ -24,6 +24,7 @@ struct NotificationsScreen: View {
     private static let searchDebounceNanoseconds: UInt64 = 350_000_000
 
     @StateObject private var viewModel = ContactsViewModel()
+    @StateObject private var requestFlow = ContactRequestFlow()
     @State private var selectedContact: ContactItem? = nil
 
     let onBack: () -> Void
@@ -78,12 +79,14 @@ struct NotificationsScreen: View {
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
+        .contactRequestFlow(requestFlow, isCovered: selectedContact != nil)
         .onAppear {
             let options = DWGlobalOptions.sharedInstance()
             lastViewedAtEntry = options.mostRecentViewedNotificationDate
             viewedKeysAtEntry = options.viewedNotificationEventKeys.map(Set.init)
             viewModel.refresh()
         }
+        .task { await viewModel.keepRequestsCurrent() }
         .onDisappear {
             markViewed()
         }
@@ -276,7 +279,8 @@ struct NotificationsScreen: View {
                 text: String(localized: "\(event.item.displayTitle) has sent you a contact request",
                     comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.")
             ) {
-                if viewModel.processingIds.contains(event.item.contactIdentityId) {
+                if viewModel.processingIds.contains(event.item.contactIdentityId)
+                    || requestFlow.busyIds.contains(event.item.contactIdentityId) {
                     HStack(spacing: 4) {
                         Image(systemName: "hourglass").font(.system(size: 12))
                         Text(String(localized: "Accepting",
@@ -284,8 +288,8 @@ struct NotificationsScreen: View {
                             .font(.system(size: 11, weight: .medium))
                     }
                     .foregroundColor(.dashGolden)
-                } else {
-                    AcceptPillButton { viewModel.accept(event.item) }
+                } else if event.item.hold == nil {
+                    AcceptPillButton { requestFlow.accept(ContactCandidate(event.item)) }
                     IgnoreCircleButton { viewModel.ignore(event.item) }
                 }
             }
@@ -357,9 +361,19 @@ struct NotificationsScreen: View {
                     .scaledSystemFont(size: 14, relativeTo: .subheadline)
                     .foregroundColor(.dash.primaryText)
                     .lineLimit(2)
-                Text(Self.timestampFormatter.string(from: event.date))
-                    .font(.system(size: 11))
-                    .foregroundColor(.dash.secondaryText)
+                HStack(spacing: 6) {
+                    Text(Self.timestampFormatter.string(from: event.date))
+                        .font(.system(size: 11))
+                        .foregroundColor(.dash.secondaryText)
+                    if event.kind == .incomingRequest, event.item.requestKind == .keyExchange {
+                        PrivateRequestBadge()
+                    }
+                }
+                if event.kind == .incomingRequest, let hold = event.item.hold {
+                    Text(hold.caption)
+                        .font(.system(size: 11))
+                        .foregroundColor(.dash.secondaryText)
+                }
             }
             Spacer()
             accessory()

@@ -112,6 +112,32 @@ final class WalletProtocolCompatibilityTests: XCTestCase {
         await shared.value
     }
 
+    func testAFailedFirstQueryIsAskedAgainOnlyUntilTheVersionIsVerified() async throws {
+        let controller = WalletProtocolCompatibilityController(foregroundNotification: foreground)
+        controller.refreshIfUnknown() // No runtime yet: nothing to ask.
+        let client = Client(info: try info())
+        let start = controller.attach(client: client, network: "testnet")
+        await client.waitForQuery()
+        controller.refreshIfUnknown() // Shares the query already running.
+        XCTAssertEqual(client.calls, 1)
+        client.finish(.failure(TestError.offline))
+        await start.value
+        XCTAssertNil(controller.snapshot?.verifiedVersion)
+
+        controller.refreshIfUnknown()
+        await client.waitForQuery()
+        XCTAssertEqual(client.calls, 2)
+        client.info = try info(true)
+        let shared = controller.refresh()
+        client.finish(.success(()))
+        await shared.value
+        XCTAssertEqual(controller.snapshot?.verifiedVersion, 16)
+
+        controller.refreshIfUnknown()
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(client.calls, 2, "a verified version is not asked for again")
+    }
+
     func testBannerOnlyShowsVerifiedNewerObservationAndCommonUpdateLink() async throws {
         let controller = WalletProtocolCompatibilityController(foregroundNotification: foreground)
         let model = ProtocolCompatibilityBannerViewModel(controller: controller)

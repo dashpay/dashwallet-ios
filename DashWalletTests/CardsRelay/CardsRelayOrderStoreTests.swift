@@ -195,6 +195,19 @@ final class CardsRelayOrderStoreTests: XCTestCase {
         XCTAssertFalse(found.contains(where: \.hasMetadataAndIcon))
     }
 
+    /// What another wallet on the device keeps about the payment does not describe this wallet's purchase.
+    func testOnlyARowTheWalletReadsDescribesItsPurchase() async throws {
+        try await store.save(.fixture(txId: txId, paidAt: now))
+        try addPurchaseRow(txId)
+        try addMetadata(txId, service: "cardsrelay", icon: Data([1]))
+        let table = TransactionMetadata.table
+        for (reader, isDescribed) in [(otherWallet, false), (Data(), true), (wallet, true)] {
+            try db.run(table.update(TransactionMetadata.walletIdColumn <- reader))
+            let found = try await unlinked()
+            XCTAssertEqual(found.isEmpty, isDescribed, reader.hexEncodedString())
+        }
+    }
+
     func testEachWalletAndNetworkSeesItsOwnOrders() async throws {
         try await store.save(.fixture(id: "mine"))
         try await store.save(.fixture(id: "other-wallet", walletId: otherWallet))
@@ -211,6 +224,9 @@ final class CardsRelayOrderStoreTests: XCTestCase {
         try await store.save(.fixture(id: "unpaid"))
         try await store.save(.fixture(id: "paid", network: .mainnet, txId: txId, paidAt: now))
         try addPurchaseRow(txId)
+        try db.run(TransactionMetadata.table.insert(TransactionMetadata.txHashColumn <- txId,
+                                                    TransactionMetadata.walletIdColumn <- wallet,
+                                                    TransactionMetadata.txCategoryColumn <- 1))
         try await store.save(.fixture(id: "other", walletId: otherWallet, txId: otherTxId, paidAt: now))
         try addPurchaseRow(otherTxId)
         try addPurchaseRow(Data([9])) // a purchase of CTX or PiggyCards

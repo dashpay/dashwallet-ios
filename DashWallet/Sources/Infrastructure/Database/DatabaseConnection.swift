@@ -107,7 +107,8 @@ extension DatabaseConnection {
             MarkRetiredNotificationTopicsSeen(),
             AddCreditSendActivityTable(),
             AddCardsRelayOrdersTable(),
-            AddCardsRelayOrderReadsTable()
+            AddCardsRelayOrderReadsTable(),
+            AddOwnPlatformCreditTable()
         ]
     }
 

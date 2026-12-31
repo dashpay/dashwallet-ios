@@ -144,6 +144,12 @@ class Transaction: TransactionDataItem, Identifiable {
 
     private let snapshot: SDKSnapshot
     var snapshotWalletId: Data? { snapshot.walletId }
+    /// The wallet a synthetic row of a just-broadcast send went out from. Kept
+    /// apart from `snapshotWalletId`, which says whose accounting a row shows.
+    private var sendingWalletId: Data?
+    /// The wallet whose metadata (tax category, rate) belongs to this row; nil
+    /// for a demo row.
+    var metadataWalletId: Data? { snapshotWalletId ?? sendingWalletId }
     /// Available even before accounting establishes the direction.
     var ownedOutputAddresses: [String] { snapshot.outputAddresses }
 
@@ -203,15 +209,21 @@ class Transaction: TransactionDataItem, Identifiable {
 
     var id: String { Self.displayHex(snapshot.txid) }
 
-    /// Live DashPay payment record for this tx (`PersistentDashpayPayment`
-    /// via `DashPayPaymentTxLookup`) — the authoritative direction/amount
-    /// for a DIP-15 contact payment. dash-spv's net-change view misreads an
-    /// outgoing contact payment as an incoming +amount (the jointly-derived
-    /// payment address is watched by our wallet while the spent inputs
-    /// aren't attributed), so the Rust payment history — which records the
-    /// true direction at send/sync time — wins.
+    /// Live DashPay payment record this tx's wallet holds for it
+    /// (`PersistentDashpayPayment` via `DashPayPaymentTxLookup`) — the
+    /// authoritative direction/amount for a DIP-15 contact payment. Another
+    /// wallet on the device may hold the opposite record for the same txid.
+    /// Nil for a synthetic transaction, which carries its own amount.
+    ///
+    /// dash-spv's net-change view misreads an outgoing contact payment as an
+    /// incoming +amount (the jointly-derived payment address is watched by
+    /// our wallet while the spent inputs aren't attributed), so the Rust
+    /// payment history — which records the true direction at send/sync
+    /// time — wins.
     var dashPayPayment: DashPayPaymentTxLookup.PaymentInfo? {
-        DashPayPaymentTxLookup.shared.info(forTxidHex: shieldedDisplayTxid)
+        snapshot.walletId.flatMap {
+            DashPayPaymentTxLookup.shared.info(forTxidHex: shieldedDisplayTxid, walletId: $0)
+        }
     }
 
     /// True when this tx is a recorded DashPay contact payment.
@@ -650,7 +662,7 @@ class Transaction: TransactionDataItem, Identifiable {
     private lazy var storedFiatAmount = userInfo?.fiatAmountString(from: _dashAmount) ?? String(localized: "Not available",
         comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.");
 
-    lazy var userInfo: TransactionMetadata? = TransactionMetadataDAOImpl.shared.get(by: txHashData)
+    lazy var userInfo: TransactionMetadata? = TransactionMetadataDAOImpl.shared.get(by: txHashData, walletId: metadataWalletId)
 
     var transactionType: `Type` { _transactionType }
     private lazy var _transactionType: `Type` = {
@@ -853,12 +865,14 @@ class Transaction: TransactionDataItem, Identifiable {
     ///   - directionRaw: FFI direction encoding (0=incoming, 1=outgoing,
     ///     2=internal, 3=coinjoin).
     ///   - contextRaw: 0=mempool, 1=instantSend, 2=inBlock, 3=chainLocked.
+    ///   - sendingWalletId: the wallet a just-broadcast send went out from.
     ///   - fixedFiatAmount: the fiat text to show instead of looking one
     ///     up — for the onboarding demo, which has no rates or metadata.
     init(syntheticTxid txid: Data, directionRaw: UInt32, netAmount: Int64,
          fee: UInt64?, contextRaw: UInt32, date: Date,
-         externalSentAddresses: [String] = [],
+         externalSentAddresses: [String] = [], sendingWalletId: Data? = nil,
          fixedFiatAmount: String? = nil) {
+        self.sendingWalletId = sendingWalletId
         self.fixedFiatAmount = fixedFiatAmount
         self.snapshot = SDKSnapshot(
             syntheticTxid: txid,

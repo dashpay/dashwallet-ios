@@ -62,6 +62,7 @@ struct ToastView: View {
             if let icon = closeButtonIcon, let action = closeAction {
                 DashButton(leadingIcon: icon, style: .plain, size: .small, stretch: false, action: action)
                     .overrideForegroundColor(Color.dash.primaryBackground)
+                    .accessibilityLabel(String(localized: "Close", comment: "Toast message at the bottom of a screen: VoiceOver label of the X button that closes the message."))
             }
         }
         .padding(.horizontal, 8)

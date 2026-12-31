@@ -146,6 +146,52 @@ final class ContactPaymentReviewTests: XCTestCase {
         XCTAssertNil(SendViewModel.establishedContact(.fixture(relationship: .outgoing, createdAt: date)))
     }
 
+    func testAContactAddedPrivatelyCannotBePaidFromCore() {
+        let date = Date(timeIntervalSince1970: 0)
+        for kind in [ContactRequestKind.older, .unknown] {
+            XCTAssertEqual(
+                ContactItem.fixture(relationship: .established, createdAt: date, requestKind: kind).payability, .payable,
+                "Only a request known to be private takes Pay away")
+        }
+        let broken = ContactItem.fixture(relationship: .established, paymentChannelBroken: true, createdAt: date)
+        XCTAssertEqual(broken.payability, .channelBroken)
+        let hidden = ContactItem.fixture(
+            relationship: .established, paymentChannelBroken: true, createdAt: date, requestKind: .keyExchange)
+        XCTAssertEqual(hidden.payability, .privateOnly, "Another request would not help")
+
+        XCTAssertNil(ContactItem.Payability.payable.unavailableMessage)
+        XCTAssertNil(hidden.payability.unavailableMessage, "paid from Shielded, not refused")
+        XCTAssertNotNil(broken.payability.unavailableMessage)
+    }
+
+    /// The kinds are read anew after every launch; a private address the wallet holds tells it until then.
+    func testAContactWithAPrivateAddressIsPaidPrivatelyBeforeTheRequestKindIsRead() {
+        func payability(_ kind: ContactRequestKind, broken: Bool = false) -> ContactItem.Payability {
+            ContactItem.fixture(
+                relationship: .established, paymentChannelBroken: broken, createdAt: Date(timeIntervalSince1970: 0),
+                requestKind: kind, holdsPrivateAddress: true).payability
+        }
+        XCTAssertEqual(payability(.unknown), .privateOnly)
+        XCTAssertEqual(payability(.unknown, broken: true), .privateOnly)
+        XCTAssertEqual(payability(.keyExchange), .privateOnly)
+        XCTAssertEqual(payability(.older), .payable, "a public request can carry a private address beside its Core one")
+        XCTAssertEqual(payability(.older, broken: true), .channelBroken)
+    }
+
+    @MainActor
+    func testAContactThatBecamePrivateDisablesTheOpenStep() {
+        let date = Date(timeIntervalSince1970: 0)
+        let latest = ContactItem.fixture(relationship: .established, createdAt: date, requestKind: .keyExchange)
+        let viewModel = SendViewModel(contactLookup: { _ in latest })
+
+        viewModel.setContactRecipient(.fixture(relationship: .established, createdAt: date))
+
+        XCTAssertTrue(viewModel.isContactPaymentUnavailable)
+        XCTAssertEqual(
+            viewModel.contactUnavailableMessage, UnavailableReason.onlyShieldedPaysContact.localizedMessage,
+            "this step pays from Core")
+    }
+
     @MainActor
     func testAContactAlreadyGoneOpensTheStepUnavailable() {
         let viewModel = SendViewModel(contactLookup: { _ in nil })

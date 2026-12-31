@@ -40,8 +40,12 @@ extension AppConnect {
         5 * PlatformCreditsFormatter.creditsPerDash,
     ]
 
-    /// The expiry presets, in days.
-    static let expiryPresetDays: [Int] = [30, 90, 365]
+    /// The expiry presets, in days: the short ones that fit, then the longest
+    /// whole number of days `bounds` allow.
+    static func expiryPresetDays(within bounds: TemporaryKeyBounds) -> [Int] {
+        let longest = Int(bounds.lifetimeCap / (24 * 60 * 60))
+        return [3, 7].filter { $0 < longest } + (longest > 0 ? [longest] : [])
+    }
 
     /// What a DashPay profile key gets out of the limit: enough for at least
     /// five profile updates (one costs about 0.0002 DASH, a first profile
@@ -52,17 +56,17 @@ extension AppConnect {
     static let defaultFundingLimit: UInt64 = PlatformCreditsFormatter.creditsPerDash / 2
 
     /// The terms the sheet opens with: the total the app asks for, capped at
-    /// `v2BudgetCapCredits`, or `defaultFundingLimit` when it asks for none
+    /// the plan's `budgetCap`, or `defaultFundingLimit` when it asks for none
     /// (`profileKeyShare` when it asks only for DashPay profile keys); and the
-    /// earliest expiry the plan gives a key (the app's request capped at a
-    /// year, or the default lifetime), so no key lives longer than the app
+    /// earliest expiry the plan gives a key (the app's request capped at
+    /// its `lifetimeCap`, or that cap), so no key lives longer than the app
     /// asked unless the user chooses so. The limit is raised to
     /// `smallestFundingLimit` when that is more, so every key has a budget.
     static func defaultTerms(for plan: GrantPlan, now: Date) -> ConnectionTerms {
         let requested = totalBudget(of: plan)
-        let earliest = plan.auth.map(\.expiresAt).min() ?? milliseconds(now.addingTimeInterval(v2DefaultLifetime))
+        let earliest = plan.auth.map(\.expiresAt).min() ?? milliseconds(now.addingTimeInterval(plan.keyBounds.lifetimeCap))
         let profileOnly = !plan.auth.isEmpty && plan.auth.allSatisfy(isProfileKey)
-        let limit = requested == 0 ? defaultFundingLimit : min(requested, v2BudgetCapCredits)
+        let limit = min(requested == 0 ? defaultFundingLimit : requested, plan.keyBounds.budgetCap)
         let shown = profileOnly ? min(limit, profileKeyShare) : limit
         return ConnectionTerms(
             fundingLimit: max(shown, smallestFundingLimit(for: plan) ?? 0),
@@ -74,7 +78,7 @@ extension AppConnect {
     static func smallestFundingLimit(for plan: GrantPlan) -> UInt64? {
         guard !plan.auth.isEmpty else { return 1 }
         var low: UInt64 = 1
-        var high = v2BudgetCapCredits
+        var high = plan.keyBounds.budgetCap
         guard keyBudgets(for: plan, limit: high) != nil else { return nil }
         while low < high {
             let mid = low + (high - low) / 2
@@ -84,15 +88,15 @@ extension AppConnect {
     }
 
     /// Whether `credits` is a funding limit the user may set: above zero and
-    /// at most `v2BudgetCapCredits`.
-    static func isValidFundingLimit(_ credits: UInt64) -> Bool {
-        credits > 0 && credits <= v2BudgetCapCredits
+    /// at most the `budgetCap` of `bounds`.
+    static func isValidFundingLimit(_ credits: UInt64, within bounds: TemporaryKeyBounds) -> Bool {
+        credits > 0 && credits <= bounds.budgetCap
     }
 
     /// Whether `expiresAt` is an expiry the user may set at `now`: after it
-    /// and at most `v2LifetimeCap` past it.
-    static func isValidExpiry(_ expiresAt: UInt64, now: Date) -> Bool {
-        expiresAt > milliseconds(now) && expiresAt <= milliseconds(now.addingTimeInterval(v2LifetimeCap))
+    /// and at most the `lifetimeCap` of `bounds` past it.
+    static func isValidExpiry(_ expiresAt: UInt64, now: Date, within bounds: TemporaryKeyBounds) -> Bool {
+        expiresAt > milliseconds(now) && expiresAt <= milliseconds(now.addingTimeInterval(bounds.lifetimeCap))
     }
 
     /// The expiry `days` after `now`.
@@ -176,7 +180,8 @@ extension AppConnect {
     /// limit (`keyBudgets`) and the one expiry. Nil when the terms are out
     /// of bounds at `now` or a key would get no budget.
     static func applying(_ terms: ConnectionTerms, to plan: GrantPlan, now: Date) -> GrantPlan? {
-        guard isValidFundingLimit(terms.fundingLimit), isValidExpiry(terms.expiresAt, now: now),
+        guard isValidFundingLimit(terms.fundingLimit, within: plan.keyBounds),
+              isValidExpiry(terms.expiresAt, now: now, within: plan.keyBounds),
               let budgets = keyBudgets(for: plan, limit: terms.fundingLimit) else { return nil }
         var applied = plan
         applied.auth = zip(plan.auth, budgets).map { grant, budget in
@@ -188,18 +193,18 @@ extension AppConnect {
 
     /// Whether every key of `plan` carries terms a user could have set: a
     /// budget, an expiry in bounds at `now`, and a total within
-    /// `v2BudgetCapCredits`. The approval checks the plan it is handed with
+    /// the plan's `budgetCap`. The approval checks the plan it is handed with
     /// this, whatever the sheet did.
     static func hasValidTerms(_ plan: GrantPlan, now: Date) -> Bool {
         var total: UInt64 = 0
         for grant in plan.auth {
             guard let budget = grant.totalBudget, budget > 0,
-                  isValidExpiry(grant.expiresAt, now: now) else { return false }
+                  isValidExpiry(grant.expiresAt, now: now, within: plan.keyBounds) else { return false }
             let (sum, overflow) = total.addingReportingOverflow(budget)
             guard !overflow else { return false }
             total = sum
         }
-        return plan.auth.isEmpty || isValidFundingLimit(total)
+        return plan.auth.isEmpty || isValidFundingLimit(total, within: plan.keyBounds)
     }
 
     /// Why an approval refuses `plan` at `now`, or `nil` when its terms are

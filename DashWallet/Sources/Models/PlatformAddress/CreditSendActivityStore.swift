@@ -387,7 +387,9 @@ enum CreditSendLedger {
         let context = container.mainContext
         switch send.destinationKind {
         case .platform:
-            return SwiftDashSDKWalletSource.isPlatformAddress(send.destination, ofWallet: walletId, in: context)
+            return SwiftDashSDKWalletSource.isPlatformAddress(
+                send.destination, ofWallet: walletId,
+                storageBytes: DashAddressClassifier.decodeBech32m(send.destination)?.platformStorageBytes, in: context)
         case .core:
             return SwiftDashSDKWalletSource.isCoreAddress(send.destination, ofWallet: walletId, in: context)
         case .identity:
@@ -488,7 +490,7 @@ enum CreditSendLedger {
     nonisolated static func settlement(for outcome: SendOutcome) -> CreditSendSettlement {
         switch outcome {
         case .sent: return .sent
-        case .inFlight, .lockHeld: return .pending
+        case .inFlight, .heldRefusal, .lockHeld: return .pending
         case .notSent: return .removed
         }
     }

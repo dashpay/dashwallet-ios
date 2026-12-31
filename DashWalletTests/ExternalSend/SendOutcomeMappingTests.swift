@@ -143,6 +143,12 @@ final class SendOutcomeMappingTests: XCTestCase {
         assertInFlight(PlatformWalletError.masternodeWithdrawalUnconfirmed(Self.rawSdkText))
     }
 
+    func testAnUnconfirmedResultIsInFlightWithOrWithoutAReceipt() {
+        let receipt = VerifiedTransactionReceipt(blockHeight: 14_000, code: 40_105, gasUsed: 5_000_000)
+        assertInFlight(SDKError.stateTransitionResultUnconfirmed(Self.rawSdkText))
+        assertInFlight(SDKError.stateTransitionResultUnconfirmed(Self.rawSdkText, receipt: receipt))
+    }
+
     func testAssetLockAlreadyConsumedIsInFlight() {
         // The SDK documents it as not proving the operation did not complete.
         assertInFlight(PlatformWalletError.assetLockAlreadyConsumed(Self.rawSdkText))
@@ -468,6 +474,7 @@ final class SendOutcomeMappingTests: XCTestCase {
         let capacityErrors: [CoordinatorError] = [
             .platformShieldCapacityChanged(maxShieldableCredits: 5), .platformShieldCapacityChanged(maxShieldableCredits: nil),
             .platformShieldPreflightFailed(NSError(domain: "preflight", code: 1)),
+            .platformFeeUnavailable, .platformFeeRose(feeCredits: 5),
         ]
         for error in capacityErrors {
             XCTAssertEqual(assertNotSent(error), .failed, "a typed amount: \(error)")
@@ -483,6 +490,29 @@ final class SendOutcomeMappingTests: XCTestCase {
         let auth = LiveShieldedPlatformSend.maxRead(
             CoordinatorError.authCancelled, route: .platformToShielded, isMax: true)
         XCTAssertEqual(assertNotSent(auth), .failed)
+    }
+
+    /// A Shielded spend the network refused while the SDK keeps its notes held is never "nothing was sent", however the
+    /// error arrives; its code stays, for the notice.
+    func testARefusedShieldedSpendWithHeldNotesKeepsItsCode() {
+        let refused = CoordinatorError.shieldedSpendRefused(code: 10_500)
+        let read = LiveCoreTwoStepSend.verdictRead(refused, sentNothing: false)
+        for error in [refused as Error, PaymentMayHaveLeft(underlying: refused), read,
+                      TransferStoppedBeforeLock(underlying: refused)] {
+            guard case .heldRefusal(10_500) = SendOutcome(error: error) else {
+                XCTFail("\(error): \(SendOutcome(error: error))")
+                continue
+            }
+        }
+        XCTAssertEqual(SendOutcome(error: refused).logName, "heldRefusal(10500)")
+    }
+
+    /// Refusals of the coordinator before a Shielded spend reserves or sends anything.
+    func testAShieldedSpendRefusedBeforeItStartsIsNotSent() {
+        for error in [CoordinatorError.shieldedPlanChanged, .shieldedPoolTooSmall(current: 3)] {
+            XCTAssertEqual(assertNotSent(error), .failed, "\(error)")
+            XCTAssertEqual(assertNotSent(TransferStoppedBeforeLock(underlying: error)), .failed, "\(error)")
+        }
     }
 
     /// A Shielded spend's SDK plan that no longer holds at send (`shieldedPlanChanged`), read as the base reads every
@@ -643,6 +673,26 @@ final class SendOutcomeMappingTests: XCTestCase {
         guard case .failed? = assertNotSent(error) else { return XCTFail("expected reason .failed") }
         XCTAssertEqual(
             SendDecision.errorName(error), "PlatformPaymentIdentityFundingPolicy.PlanningError.insufficient")
+    }
+
+    /// The refusal of a Platform recipient by the network's version (ADR-0102) is not sent, in its own words, bare or
+    /// in the coordinator's wrapper; a lock whose own remainder address needs the unknown version is the same refusal.
+    func testARefusedPlatformRecipientIsNotSentWithItsReason() {
+        typealias Refusal = PlatformRecipientPolicy.Refusal
+        let table: [(Error, Refusal)] = [
+            (Refusal.retired, .retired), (Refusal.notActiveYet, .notActiveYet), (Refusal.versionUnknown, .versionUnknown),
+            (PlatformRecipientPolicy.OwnFundingRefusal.versionUnknown, .versionUnknown)
+        ]
+        for (error, refusal) in table {
+            for thrown in [error, CoordinatorError.transferFailed(error)] {
+                guard case .platformRecipient(refusal)? = assertNotSent(thrown) else {
+                    return XCTFail("expected platformRecipient(\(refusal)) for \(thrown)")
+                }
+                XCTAssertTrue(SpendFailureProof.sentNothing(thrown, afterSpendCall: true), "\(thrown)")
+            }
+            XCTAssertEqual(NotSentReason.platformRecipient(refusal).localizedMessage, refusal.localizedDescription)
+        }
+        XCTAssertEqual(NotSentReason.platformRecipient(.retired).category, "platformRecipient.retired")
     }
 
     func testTheLineOfAnOutcomeWithoutAnErrorHasNoCause() {

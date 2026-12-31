@@ -13,6 +13,10 @@ import SwiftDashSDK
 /// fee. Every amount here is what the Core recipient receives: the app
 /// submits it plus the Core fee (`WithdrawalCoreFee`), and translates the
 /// SDK's figures, which are about that gross amount, back.
+///
+/// The same answer serves a transfer to another Platform address
+/// (`init(transferCredits:preflight:)`): the amount is then what the
+/// destination is credited, and there is no Core fee and no minimum.
 struct PlatformWithdrawalAmountCheck: Equatable {
     /// The amount this answer is about, in credits: what the recipient receives.
     let amountCredits: UInt64
@@ -20,7 +24,12 @@ struct PlatformWithdrawalAmountCheck: Equatable {
     /// The transition fee paid on top of the amount plus the Core fee taken
     /// out of what leaves Platform. `0` when `canWithdraw` is false.
     let estimatedFeeCredits: UInt64
-    /// The SDK's own explanation when `canWithdraw` is false.
+    /// The Platform fee the SDK reported for this spend, which the spend is
+    /// held to (`maxFeeCredits`): a withdrawal's transition fee, a
+    /// transfer's fee reserve. `nil` when `canWithdraw` is false.
+    let feeLimitCredits: UInt64?
+    /// Why `canWithdraw` is false: the SDK's own explanation, or the app's
+    /// sentence for a balance an earlier payment holds (`shownReason`).
     let reason: String?
     /// Smallest and largest amount the recipient can receive, from the SDK's
     /// range less the Core fee. `nil` when the SDK could not tell (the
@@ -33,6 +42,7 @@ struct PlatformWithdrawalAmountCheck: Equatable {
         amountCredits: UInt64,
         canWithdraw: Bool,
         estimatedFeeCredits: UInt64,
+        feeLimitCredits: UInt64? = nil,
         reason: String?,
         minWithdrawableCredits: UInt64?,
         maxWithdrawableCredits: UInt64?
@@ -40,6 +50,7 @@ struct PlatformWithdrawalAmountCheck: Equatable {
         self.amountCredits = amountCredits
         self.canWithdraw = canWithdraw
         self.estimatedFeeCredits = estimatedFeeCredits
+        self.feeLimitCredits = feeLimitCredits
         self.reason = reason
         self.minWithdrawableCredits = minWithdrawableCredits
         self.maxWithdrawableCredits = maxWithdrawableCredits
@@ -60,19 +71,81 @@ struct PlatformWithdrawalAmountCheck: Equatable {
             amountCredits: recipientCredits,
             canWithdraw: canWithdraw,
             estimatedFeeCredits: canWithdraw ? transitionFeeCredits + WithdrawalCoreFee.feeCredits : 0,
+            feeLimitCredits: canWithdraw ? transitionFeeCredits : nil,
             reason: reason,
             minWithdrawableCredits: grossMinWithdrawableCredits.map(WithdrawalCoreFee.recipientCredits(fromGrossCredits:)),
             maxWithdrawableCredits: grossMaxWithdrawableCredits.map(WithdrawalCoreFee.recipientCredits(fromGrossCredits:)))
     }
 
-    init(recipientCredits: UInt64, grossPreflight preflight: ManagedPlatformAddressWallet.WithdrawalPreflight) {
+    init(
+        recipientCredits: UInt64,
+        grossPreflight preflight: ManagedPlatformAddressWallet.WithdrawalPreflight,
+        operationIds: @autoclosure () -> [String]
+    ) {
         self.init(
             recipientCredits: recipientCredits,
             canWithdraw: preflight.canWithdraw,
             transitionFeeCredits: preflight.estimatedFee,
-            reason: preflight.reason,
+            reason: Self.shownReason(preflight.reason, operationIds: operationIds()),
             grossMinWithdrawableCredits: preflight.minWithdrawable,
             grossMaxWithdrawableCredits: preflight.maxWithdrawable)
+    }
+
+    /// The answer for a transfer that credits `amountCredits` to another
+    /// Platform address. The fee is the SDK's reserve, the most the transfer
+    /// can be charged, paid on top of the amount.
+    init(
+        transferCredits: UInt64,
+        canTransfer: Bool,
+        feeReserveCredits: UInt64,
+        reason: String?,
+        maxSendableCredits: UInt64?
+    ) {
+        self.init(
+            amountCredits: transferCredits,
+            canWithdraw: canTransfer,
+            estimatedFeeCredits: canTransfer ? feeReserveCredits : 0,
+            feeLimitCredits: canTransfer ? feeReserveCredits : nil,
+            reason: reason,
+            minWithdrawableCredits: nil,
+            maxWithdrawableCredits: maxSendableCredits)
+    }
+
+    init(
+        transferCredits: UInt64,
+        preflight: ManagedPlatformAddressWallet.TransferPreflight,
+        operationIds: @autoclosure () -> [String]
+    ) {
+        self.init(
+            transferCredits: transferCredits,
+            canTransfer: preflight.canTransfer,
+            feeReserveCredits: preflight.feeReserve,
+            reason: Self.shownReason(preflight.reason, operationIds: operationIds()),
+            maxSendableCredits: preflight.maxSendable)
+    }
+
+    /// `reason` as the amount screens show it. A preflight answers beside an
+    /// earlier payment that has not settled with the text of
+    /// `PlatformWalletError.pendingOperationInProgress`, no error and no code.
+    /// That text names the operation, so a reason that holds an id from
+    /// `operationIds`, the wallet's operations as the SDK lists them, is that
+    /// refusal. Every other reason is shown as the SDK worded it.
+    static func shownReason(_ reason: String?, operationIds: @autoclosure () -> [String]) -> String? {
+        guard let reason, operationIds().contains(where: { reason.contains($0) }) else { return reason }
+        return NotSentReason.earlierPaymentPending.localizedMessage
+    }
+
+    /// Asks the SDK whether the wallet can transfer `amountCredits` to the
+    /// Platform address `destination`.
+    @MainActor
+    static func transferPreflight(
+        destination: String, amountCredits: UInt64
+    ) async throws -> PlatformWithdrawalAmountCheck {
+        let preflight = try await PlatformAddressSyncCoordinator.shared.preflightTransfer(
+            destination: destination, amount: amountCredits)
+        return PlatformWithdrawalAmountCheck(
+            transferCredits: amountCredits, preflight: preflight,
+            operationIds: PlatformAddressSyncCoordinator.shared.pendingOperationIds())
     }
 
     /// Asks the SDK whether the wallet can withdraw so that the Core
@@ -82,7 +155,9 @@ struct PlatformWithdrawalAmountCheck: Equatable {
     static func preflight(recipientCredits: UInt64) async throws -> PlatformWithdrawalAmountCheck {
         let preflight = try await PlatformAddressSyncCoordinator.shared.preflightWithdrawal(
             amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: recipientCredits))
-        return PlatformWithdrawalAmountCheck(recipientCredits: recipientCredits, grossPreflight: preflight)
+        return PlatformWithdrawalAmountCheck(
+            recipientCredits: recipientCredits, grossPreflight: preflight,
+            operationIds: PlatformAddressSyncCoordinator.shared.pendingOperationIds())
     }
 }
 
@@ -109,9 +184,54 @@ enum PlatformWithdrawalMaxProbe: Equatable {
 }
 
 /// Reads the amount check for the Platform → Core amount screens (internal
-/// transfer and external Send). Every answer is tied to the amount it was
-/// asked about, so a check of an earlier amount never opens Continue.
+/// transfer and external Send) and for Send's Platform → Platform one. Every
+/// answer is tied to the amount it was asked about, so a check of an earlier
+/// amount never opens Continue.
 enum PlatformWithdrawalAmountPolicy {
+    /// What the checked spend is, for the wording of its lines.
+    enum Subject {
+        case withdrawal
+        case transfer
+    }
+
+    /// The line for a preflight that threw instead of answering.
+    @MainActor
+    static func unavailableMessage(subject: Subject) -> String {
+        switch subject {
+        case .withdrawal:
+            return InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage
+        case .transfer:
+            return String(
+                localized: "Could not check this amount against your Platform balance. Sync and try again.",
+                comment: "Send from Platform: the transfer preflight failed")
+        }
+    }
+
+    /// The fee limit to submit the amount on screen with, once the SDK
+    /// confirmed it.
+    static func feeLimitCredits(
+        requestedCredits: UInt64,
+        state: PlatformWithdrawalAmountCheckState
+    ) -> UInt64? {
+        guard case .resolved(let check) = state,
+              check.amountCredits == requestedCredits,
+              check.canWithdraw
+        else { return nil }
+        return check.feeLimitCredits
+    }
+
+    /// The fee a confirmation shows for a spend held to `feeLimitCredits`: a
+    /// withdrawal pays the Core fee as well. `nil` on overflow.
+    static func shownFeeCredits(feeLimitCredits: UInt64, subject: Subject) -> UInt64? {
+        switch subject {
+        case .transfer:
+            return feeLimitCredits
+        case .withdrawal:
+            let sum = feeLimitCredits.addingReportingOverflow(WithdrawalCoreFee.feeCredits)
+            return sum.overflow ? nil : sum.partialValue
+        }
+    }
+
     /// Unknown, in-flight and failed checks are unaffordable.
     static func canSubmit(
         requestedCredits: UInt64,
@@ -159,7 +279,8 @@ enum PlatformWithdrawalAmountPolicy {
         requestedCredits: UInt64,
         state: PlatformWithdrawalAmountCheckState,
         localShortfallMessage: String?,
-        unavailableMessage: String
+        unavailableMessage: String,
+        subject: Subject = .withdrawal
     ) -> String? {
         switch state {
         case .idle, .checking:
@@ -177,13 +298,28 @@ enum PlatformWithdrawalAmountPolicy {
             }
             if let maximum = check.maxWithdrawableCredits, requestedCredits > maximum {
                 let formatted = "\(maximumDuffs(maximum).formattedDashAmountWithoutCurrencySymbol) DASH"
-                return String(
-                    localized: "The most you can withdraw is \(formatted).",
-                    comment: "Internal transfer, Platform to Core: error, amount above the largest allowed withdrawal. %@ = an amount with DASH (e.g. 12.5 DASH).")
+                switch subject {
+                case .withdrawal:
+                    return String(
+                        localized: "The most you can withdraw is \(formatted).",
+                        comment: "Internal transfer, Platform to Core: error, amount above the largest allowed withdrawal. %@ = an amount with DASH (e.g. 12.5 DASH).")
+                case .transfer:
+                    return String(
+                        localized: "The most you can send is \(formatted).",
+                        comment: "Send › Enter amount, from the Platform balance: error, the amount is above the largest one that can be sent. %@ = an amount with DASH (e.g. 12.5 DASH).")
+                }
             }
-            return check.reason ?? String(
-                localized: "This amount cannot be withdrawn right now.",
-                comment: "Platform to Core withdrawal refused without a reason")
+            if let reason = check.reason { return reason }
+            switch subject {
+            case .withdrawal:
+                return String(
+                    localized: "This amount cannot be withdrawn right now.",
+                    comment: "Platform to Core withdrawal refused without a reason")
+            case .transfer:
+                return String(
+                    localized: "This amount cannot be sent right now.",
+                    comment: "Send from Platform refused without a reason")
+            }
         }
     }
 
@@ -216,13 +352,21 @@ enum PlatformWithdrawalAmountPolicy {
     static func maxUnavailableNotice(
         probe: PlatformWithdrawalMaxProbe,
         noReasonMessage: String,
-        unavailableMessage: String
+        unavailableMessage: String,
+        subject: Subject = .withdrawal
     ) -> String {
         switch probe {
         case .idle, .asking:
-            return String(
-                localized: "Still calculating the withdrawable amount. Tap Max again in a moment.",
-                comment: "Platform withdrawal preflight not resolved")
+            switch subject {
+            case .withdrawal:
+                return String(
+                    localized: "Still calculating the withdrawable amount. Tap Max again in a moment.",
+                    comment: "Platform withdrawal preflight not resolved")
+            case .transfer:
+                return String(
+                    localized: "Still calculating the largest amount you can send. Tap Max again in a moment.",
+                    comment: "Send from Platform: transfer preflight not resolved")
+            }
         case .failed:
             return unavailableMessage
         case .answered(let check):
@@ -237,11 +381,13 @@ enum PlatformWithdrawalAmountPolicy {
         probe: PlatformWithdrawalMaxProbe,
         amountState: PlatformWithdrawalAmountCheckState,
         noReasonMessage: String,
-        unavailableMessage: String
+        unavailableMessage: String,
+        subject: Subject = .withdrawal
     ) -> String? {
         guard latestMaximumDuffs(probe: probe, amountState: amountState) == nil else { return nil }
         return maxUnavailableNotice(
-            probe: probe, noReasonMessage: noReasonMessage, unavailableMessage: unavailableMessage)
+            probe: probe, noReasonMessage: noReasonMessage, unavailableMessage: unavailableMessage,
+            subject: subject)
     }
 
     /// An answer about the amount on screen replaces the line Max left: that
@@ -285,9 +431,12 @@ final class PlatformWithdrawalAmountChecker {
     struct Request: Equatable {
         let amountCredits: UInt64
         let balanceCredits: UInt64
+        /// A Platform address when the question is a transfer to it; `nil`
+        /// for a withdrawal, whose answer does not depend on the Core address.
+        var transferDestination: String? = nil
     }
 
-    typealias Preflight = (_ amountCredits: UInt64) async throws -> PlatformWithdrawalAmountCheck
+    typealias Preflight = (_ request: Request) async throws -> PlatformWithdrawalAmountCheck
 
     private let debounce: Duration
     private let preflight: Preflight
@@ -348,7 +497,7 @@ final class PlatformWithdrawalAmountChecker {
             guard let self, !Task.isCancelled, self.request == newRequest else { return }
             let call = Task { () -> PlatformWithdrawalAmountCheckState in
                 do {
-                    return .resolved(try await preflight(amountCredits))
+                    return .resolved(try await preflight(newRequest))
                 } catch {
                     return .failed(amountCredits: amountCredits)
                 }

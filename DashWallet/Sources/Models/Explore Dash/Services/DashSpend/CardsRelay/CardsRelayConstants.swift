@@ -55,7 +55,7 @@ enum CardsRelayConstants {
             return URL(string: "https://api-staging1.cardsrelay.com")
         case .mainnet:
             return URL(string: "https://api.cardsrelay.com")
-        case .devnet:
+        case .devnet, .local:
             return nil
         }
     }

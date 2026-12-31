@@ -369,8 +369,8 @@ final class CardsRelaySignInLogTests: XCTestCase {
 
         let lines = await capturedLines { await cleanup.signOutEverywhere(walletId: wallet) }
 
-        XCTAssertEqual(lines.count, 3, "lines: \(lines)")
-        for name in ["mainnet", "testnet", "devnet"] {
+        XCTAssertEqual(lines.count, 4, "lines: \(lines)")
+        for name in ["mainnet", "testnet", "devnet", "local"] {
             XCTAssertEqual(lines.filter { $0 == "call=signOut network=\(name) outcome=success" }.count, 1,
                            "lines: \(lines)")
         }

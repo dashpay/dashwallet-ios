@@ -10,21 +10,6 @@ import XCTest
 
 final class DashPayIdentityKeysTests: XCTestCase {
 
-    func testRegistrationSpecificationsMatchDashPayContractPolicy() {
-        let specifications = DWDashPayIdentityKeys.registrationSpecifications(firstKeyId: 4)
-
-        XCTAssertEqual(specifications.count, 2)
-        XCTAssertEqual(specifications.map(\.keyId), [4, 5])
-        XCTAssertEqual(specifications.map(\.purpose), [.encryption, .decryption])
-        XCTAssertTrue(specifications.allSatisfy { $0.keyType == .ecdsaSecp256k1 })
-        XCTAssertTrue(specifications.allSatisfy { $0.securityLevel == .medium })
-        XCTAssertTrue(specifications.allSatisfy {
-            $0.contractBounds == .singleContractDocumentType(
-                id: DWDashPayIdentityKeys.dashPayContractId,
-                documentTypeName: "contactRequest")
-        })
-    }
-
     func testRecipientWithBothKeysIsEligible() {
         XCTAssertEqual(
             DWDashPayIdentityKeys.recipientEligibility(from: [

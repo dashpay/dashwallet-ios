@@ -38,32 +38,43 @@ protocol SendFeeEstimating {
 }
 
 extension SendRoute {
-    /// The routes whose `ExternalSendFeeEstimator` fee ignores the amount: the fixed Platform transfer, top-up and
-    /// Identity fees. Core, Shielded, the asset-lock routes and the Platform withdrawal (its SDK preflight plans the
-    /// inputs, and so the fee, for the exact amount) are left out.
+    /// The routes whose `ExternalSendFeeEstimator` fee ignores the amount: the fixed top-up and Identity fees. Core,
+    /// Shielded, the asset-lock routes, Platform to Shielded (its reserve follows the addresses' balances) and the
+    /// routes the SDK preflight prices for the exact amount are left out.
     var hasAmountIndependentFee: Bool {
         switch self {
-        case .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
+        case .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return true
         case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
-             .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToCore:
+             .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToCore,
+             .platformToPlatform:
             return false
+        }
+    }
+
+    /// The spend the SDK preflights for one exact amount, as its lines word it; nil on the routes it does not.
+    var checkedPlatformSpend: PlatformWithdrawalAmountPolicy.Subject? {
+        switch self {
+        case .platformToCore:
+            return .withdrawal
+        case .platformToPlatform:
+            return .transfer
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
+             .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
+            return nil
         }
     }
 
     /// The routes whose fee and whether an amount fits are the SDK preflight's answer for that exact amount, in
     /// credits. Send and preparation take that answer alone: the aggregate balance in duffs (rounded down, the fee
     /// rounded up, read once) would refuse an amount that fits. With no amount there is nothing to ask.
-    var isDecidedBySDKPreflight: Bool {
-        switch self {
-        case .platformToCore:
-            return true
-        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
-             .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity,
-             .identityToCore, .identityToPlatform, .identityToIdentity:
-            return false
-        }
-    }
+    var isDecidedBySDKPreflight: Bool { checkedPlatformSpend != nil }
+
+    /// Platform to Shielded: whether an amount fits is the SDK's shield capacity's answer, in credits, with the fee
+    /// reserve already taken off. The aggregate balance in duffs less that reserve is not asked either: rounding could
+    /// refuse the Max by one duff.
+    var isFundedByShieldCapacity: Bool { self == .platformToShielded }
 }
 
 /// The SDK and wallet edge of the estimate. Every method throws when it cannot answer.
@@ -72,6 +83,8 @@ protocol SendFeeSourcing: Sendable {
     func shieldedFeeCredits(kind: PlatformWalletManager.ShieldedFeeKind, numActions: Int) async throws -> UInt64
     /// The fee of a Platform to Core withdrawal of exactly `amountCredits`.
     func platformWithdrawalFeeCredits(amountCredits: UInt64) async throws -> UInt64
+    /// What the SDK keeps on the paying address for the fee of a shield from Platform addresses, the most it can cost.
+    func platformShieldReserveCredits() async throws -> UInt64
     /// Platform's minimum fee for an address funding from an asset lock with two outputs (the recipient and the
     /// sender's remainder), in credits.
     func addressFundingFeeCredits() async throws -> UInt64
@@ -110,14 +123,14 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
         return .fee(total, assetLockMinerFee: minerFee)
     }
 
-    /// `nil` when the sum of the parts overflows.
+    /// `nil` when the sum of the parts overflows, or when the route has no estimate.
     private func fee(route: SendRoute, amount: UInt64) async throws -> UInt64? {
         switch route {
         case .coreToCore:
             return try await sources.coreSendFeeDuffs(amountDuffs: amount)
         case .coreToShielded, .coreToIdentity, .coreToPlatform:
             preconditionFailure("\(route) is estimated by assetLockEstimate")
-        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
+        case .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity:
             return try await shieldedSourceFee(route: route)
         case .platformToCore:
             let (credits, overflow) = amount.multipliedReportingOverflow(
@@ -125,16 +138,19 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
             guard !overflow else { return nil }
             return try await Self.duffs(sources.platformWithdrawalFeeCredits(amountCredits: credits))
         case .platformToShielded:
-            return try await Self.duffs(shieldedFee(.transfer))
+            return try await Self.duffs(sources.platformShieldReserveCredits())
         case .platformToPlatform:
-            return Self.duffs(SendViewModel.platformTransferFeeReserveCredits)
+            // Priced for its destination, which an estimate does not know: Send and preparation ask the SDK's preflight
+            // (`PlatformSendFundingChecking.sdkCheck`) instead of this estimate.
+            return nil
         case .platformToIdentity:
             return Self.duffs(IdentityTopUpViewModel.observedTopUpTransitionFeeCredits)
         case .identityToCore:
             // The transition fee and the Core fee the withdrawal carries on top (`WithdrawalCoreFee`).
-            return IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent)
+            return IdentityWithdrawViewModel.estimatedWithdrawalFeeCredits
         case .identityToPlatform:
-            return IdentityWithdrawViewModel.minimumFeeCredits(target: .platform)
+            // The reserve the internal transfer shows and keeps for it: the network charges more than its minimum fee.
+            return IdentityWithdrawViewModel.feeReserveCredits(target: .platform)
         case .identityToIdentity:
             return IdentityWithdrawViewModel.identityCreditTransferMinimumFeeCredits
         }
@@ -208,7 +224,7 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
 }
 
 /// The live fee edge: the pool-sized Core fee of the transaction sender, the shielded fee
-/// estimate of the running `PlatformWalletManager`, and the Platform withdrawal preflight.
+/// estimate of the running `PlatformWalletManager`, and the Platform withdrawal and shield preflights.
 struct LiveSendFeeSources: SendFeeSourcing {
     private struct Unavailable: Error {}
 
@@ -232,6 +248,10 @@ struct LiveSendFeeSources: SendFeeSourcing {
         let check = try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amountCredits)
         guard check.canWithdraw else { throw Unavailable() }
         return check.estimatedFeeCredits
+    }
+
+    func platformShieldReserveCredits() async throws -> UInt64 {
+        try await PlatformAddressSyncCoordinator.shared.preflightShield().feeReserveCredits
     }
 
     func addressFundingFeeCredits() async throws -> UInt64 {

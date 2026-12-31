@@ -123,6 +123,7 @@ struct RequestAmountScreen: View {
                     addressRow(
                         caption: addressCaption,
                         value: paymentAddress,
+                        copyLabel: String(localized: "Copy address", comment: "Accessibility: copies the receive address"),
                         action: onCopyAddress)
                 }
 
@@ -130,6 +131,7 @@ struct RequestAmountScreen: View {
                     addressRow(
                         caption: String(localized: "Username", comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."),
                         value: username,
+                        copyLabel: String(localized: "Copy username", comment: "Payments › Receive: VoiceOver label of the button that copies the user's DashPay username."),
                         action: onCopyUsername)
                 }
 
@@ -219,7 +221,9 @@ struct RequestAmountScreen: View {
     /// a single row and can let the pair sit centred; this screen can show two
     /// (address and username), and centred rows of different lengths would put
     /// their copy pills at different x.
-    private func addressRow(caption: String, value: String, action: @escaping () -> Void) -> some View {
+    private func addressRow(
+        caption: String, value: String, copyLabel: String, action: @escaping () -> Void
+    ) -> some View {
         HStack(spacing: 40) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(caption)
@@ -237,6 +241,7 @@ struct RequestAmountScreen: View {
                 leadingIcon: .custom(DashIcon.Icons.copyOutline.rawValue, bundle: .dashUIKit),
                 size: .medium,
                 style: .tintedGray,
+                accessibilityLabel: copyLabel,
                 action: action
             )
         }

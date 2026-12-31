@@ -129,6 +129,25 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         return ExternalSendHostController(flow: flow)
     }
 
+    /// The host of a payment to a contact, open at Send: `address` is their private address as it was just read.
+    static func contactHost(contact: ContactTarget, address: String) -> ExternalSendHostController {
+        let flow = makeFlow()
+        flow.start(contact: contact, address: address)
+        return ExternalSendHostController(flow: flow)
+    }
+
+    /// Opens Send for a contact over the topmost screen above `screen`, the one the holder tapped on. Refused with a
+    /// Toast while another payment runs; opens nothing when that screen is gone by now.
+    static func present(contact: ContactTarget, address: String, from screen: UIViewController?) {
+        guard let presenter = screen?.topController() else { return }
+        guard !refusedWhileASendRuns(over: presenter, entry: "a contact payment") else { return }
+        guard presenter.view.window != nil, !presenter.isInDismissal else {
+            DWLogger.log("External send: a contact payment was not opened, its screen is gone")
+            return
+        }
+        presenter.present(contactHost(contact: contact, address: address), animated: true)
+    }
+
     /// The host of the last scan or link; while its flow is opening, another scan read on a screen opens nothing.
     /// It stops opening once the input reached a screen, its request failed, or the flow ended with its host.
     private static weak var openingHost: ExternalSendHostController?
@@ -252,8 +271,10 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             leave()
         case .closed:
             switch flow.step {
+            // The contact cannot be paid as opened: back to their screen, where the payment is opened anew.
+            case .sendFailed(let content) where !content.offersRetry: leave()
             // A held-lock sheet ends as `leftHeldLock`, never `.closed` (`ExternalSendFlow.finish`).
-            case .sent, .sendFailed, .lockHeld: dismissAll()
+            case .sent, .sendFailed, .lockHeld, .unfinishedLocks: dismissAll()
             case .none, .address, .send, .selectSource, .confirm: leave()
             }
         case let .toast(title, message):
@@ -394,12 +415,12 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         return navigationController.viewControllers.first !== self
     }
 
-    /// Back to where the flow was opened: pops the step, or dismisses the presented host.
+    /// Back to where the flow was opened: pops the step, or dismisses the presented host with a sheet still over it.
     private func leave() {
         if isPushed {
             navigationController?.popViewController(animated: true)
         } else {
-            dismiss(animated: true)
+            (presentingViewController ?? self).dismiss(animated: true)
         }
     }
 

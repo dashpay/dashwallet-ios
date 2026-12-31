@@ -118,6 +118,7 @@ final class CreditSendHistoryTests: XCTestCase {
         let table: [(outcome: SendOutcome, statuses: [CreditSendStatus])] = [
             (.sent, [.sent]),
             (.inFlight, [.pending]),
+            (.heldRefusal(code: 1), [.pending]),
             (.lockHeld(lock), [.pending]),
             (.notSent(.failed), []),
             (.notSent(.balanceChanged), []),
@@ -263,6 +264,27 @@ final class CreditSendHistoryTests: XCTestCase {
             upper, ofWallet: walletId, in: container.mainContext), true)
     }
 
+    /// The wallet's own post-quantum address keeps a hash and no text in its store: the ledger finds it by its bytes,
+    /// so a send to it is told own, and one to another wallet's is not.
+    @MainActor
+    func testAPostQuantumAddressIsToldOwnByItsHash() throws {
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        container.mainContext.insert(PersistentPlatformP2pqkhAddress(
+            networkRaw: Network.testnet.rawValue, walletId: walletId, accountIndex: 0, keyClass: 0, keyType: 5,
+            addressIndex: 0, addressHash: PlatformAddressSample.hash32, balance: 0, isUsed: false))
+        try container.mainContext.save()
+        func pays(_ address: String, _ wallet: Data) -> Bool? {
+            CreditSendLedger.paysSpendingWallet(
+                CreditSend(source: .identity, destinationKind: .platform, destination: address, amountCredits: 1),
+                walletId: wallet, in: container)
+        }
+        let own = PlatformAddressSample.p2pqkh(isMainnet: false)
+        XCTAssertEqual(pays(own, walletId), true)
+        XCTAssertEqual(pays(own.uppercased(), walletId), true)
+        XCTAssertEqual(pays(own, otherWalletId), false)
+        XCTAssertEqual(pays(PlatformAddressSample.p2pqsh(isMainnet: false), walletId), false, "a script, not its key")
+    }
+
     // MARK: - Removal
 
     /// Makes every delete from the ledger fail, as a failing disk would.
@@ -367,7 +389,8 @@ final class CreditSendHistoryTests: XCTestCase {
         let container = try ShieldedWithdrawalHistoryFixture.makeContainer()
         let wallet = PersistentWallet(walletId: walletId)
         let account = PersistentAccount(wallet: wallet, accountType: 0, accountIndex: 0, accountTypeName: "BIP44")
-        let core = PersistentCoreAddress(address: ownCoreAddress, poolTypeTag: 0, addressIndex: 0, derivationPath: "t")
+        let core = PersistentCoreAddress(
+            address: ownCoreAddress, poolTypeTag: 0, addressIndex: 0, derivationPath: "t", walletId: walletId)
         core.account = account
         wallet.accounts = [account]
         account.coreAddresses = [core]
@@ -381,6 +404,30 @@ final class CreditSendHistoryTests: XCTestCase {
         let context = CreditSendLedger.Context(
             network: .testnet, modelContainer: container, dao: dao, now: { self.sentAt })
         return (context, container)
+    }
+
+    /// The SDK keeps one row per account for an address two accounts of a wallet hold (dashpay/platform#7890).
+    @MainActor
+    func testAnAddressTwoAccountsHoldIsStillTheWalletsOwn() throws {
+        let container = try ShieldedWithdrawalHistoryFixture.makeContainer()
+        let context = container.mainContext
+        let wallet = PersistentWallet(walletId: walletId)
+        context.insert(wallet)
+        for index: UInt32 in 0..<2 {
+            let account = PersistentAccount(
+                wallet: wallet, accountType: 0, accountIndex: index, accountTypeName: "BIP44")
+            context.insert(account)
+            let row = PersistentCoreAddress(
+                address: ownCoreAddress, poolTypeTag: 0, addressIndex: 0, derivationPath: "t", walletId: walletId)
+            row.account = account
+            context.insert(row)
+        }
+        try context.save()
+
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<PersistentCoreAddress>()), 2)
+        XCTAssertEqual(SwiftDashSDKWalletSource.isCoreAddress(ownCoreAddress, ofWallet: walletId, in: context), true)
+        XCTAssertEqual(
+            SwiftDashSDKWalletSource.isCoreAddress(ownCoreAddress, ofWallet: Data(repeating: 9, count: 32), in: context), false)
     }
 
     /// One recording site: runs it for `walletId` with `spend` and the destination `destination`.
@@ -672,8 +719,8 @@ final class CreditSendHistoryTests: XCTestCase {
     /// Every site that tells the ledger a destination is a wallet's own passes the id of the wallet its address or
     /// identity was read for, read in the same step: the receive address with its wallet (Internal Transfer's and the
     /// identity withdrawal's Transparent target), the Platform snapshot with the wallet it was read for (the identity
-    /// withdrawal's Platform target), the wallet the Top Up sheet proved manages the identity (Platform and Shielded
-    /// routes) and Send's read of the Current identity (the new Send). No other site passes one.
+    /// withdrawal's Platform target, of either address type), the wallet the Top Up sheet proved manages the identity
+    /// (its Platform route) and Send's read of the Current identity (the new Send). No other site passes one.
     func testEveryOwnDestinationHintCarriesTheWalletItWasReadFor() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -686,14 +733,14 @@ final class CreditSendHistoryTests: XCTestCase {
              [".spendingWallet(own.walletId)"],
              ["let own = SwiftDashSDKReceiveAddressReader.receiveDestination()", "coreAddress = own.address"]),
             ("UI/Payments/InternalTransfer/IdentityWithdrawViewModel.swift",
-             [".spendingWallet(own.walletId)", ".spendingWallet(addressesWalletId)"],
+             [".spendingWallet(own.walletId)", ".spendingWallet(addressesWalletId)",
+              ".spendingWallet(addressesWalletId)"],
              ["let own = SwiftDashSDKReceiveAddressReader.receiveDestination()", "toCoreAddress: own.address",
-              "guard let destination = coordinator.derivedAddresses.nextReceiveAddress?.address,\n"
-                + "            let addressesWalletId = coordinator.derivedAddressesWalletId,"]),
+              "guard let addressesWalletId = coordinator.derivedAddressesWalletId else {",
+              "destination = try coordinator.ownFundingAddress("]),
             ("UI/DashPay/Profile/SDKIdentityProfileSheet.swift",
-             [".spendingWallet(wallet.walletId)", ".spendingWallet(wallet.walletId)"],
-             ["try IdentityCreditsTopUp.requireActiveWallet(wallet, manages: identityId)",
-              "try Self.requireActiveWallet(wallet, manages: identityId)"]),
+             [".spendingWallet(wallet.walletId)"],
+             ["try IdentityCreditsTopUp.requireActiveWallet(wallet, manages: identityId)"]),
             ("UI/Payments/ExternalSend/Send/SendAmountViewModel.swift",
              [".spendingWallet($0)"],
              ["ownIdentityWalletId: pairFacts.ownIdentityWalletId"]),
@@ -729,12 +776,12 @@ final class CreditSendHistoryTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DashWallet/Sources")
         let calls: [(pattern: String, allowed: [String: Int])] = [
-            (#"addressWallet\.transfer\("#, ["PlatformAddressSyncCoordinator.swift": 1]),
-            (#"addressWallet\.withdraw\("#, ["PlatformAddressSyncCoordinator.swift": 1]),
-            (#"\.topUpIdentityFromAddresses\("#,
+            (#"addressWallet\.transfer(WithP2pqkh)?\("#, ["PlatformAddressSyncCoordinator.swift": 1]),
+            (#"addressWallet\.withdraw(WithP2pqkh)?\("#, ["PlatformAddressSyncCoordinator.swift": 1]),
+            (#"\.topUpIdentityFrom(Account)?Addresses\("#,
              ["SDKIdentityProfileSheet.swift": 1, "DWIdentityRegistrationCoordinator.swift": 1]),
             (#"\.withdrawCredits\("#, ["IdentityWithdrawViewModel.swift": 1]),
-            (#"\.transferCreditsToAddresses\("#, ["IdentityWithdrawViewModel.swift": 1]),
+            (#"\.transferCreditsToAddresses\("#, ["IdentityWithdrawViewModel.swift": 2]),
             (#"\.transferCredits\("#, ["IdentityWithdrawViewModel.swift": 1]),
         ]
         var found: [String: [String: Int]] = [:]

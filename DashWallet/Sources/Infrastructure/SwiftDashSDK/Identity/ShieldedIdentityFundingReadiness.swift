@@ -62,7 +62,7 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
     /// Consensus minimum pool size for outgoing shielded transitions
     /// (`minimum_pool_notes_for_outgoing`). Mirrored here only to show
     /// progress before submit; Drive enforces the real rule.
-    static let minimumPoolNotes: UInt64 = 250
+    nonisolated static let minimumPoolNotes: UInt64 = 250
 
     /// Smallest consensus exit denomination — 0.03 DASH in credits, the
     /// same figure the transparent funding paths provision for a standard
@@ -127,7 +127,8 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
     /// nil while the SDK host has no hydrated wallet.
     @Published private(set) var standardSnapshot: Snapshot?
 
-    /// See gate 3 above. Kept latched (not zeroed between passes).
+    /// See gate 3 above. Kept latched (not zeroed between passes) until the
+    /// active wallet or network changes.
     @Published private(set) var latchedPoolNoteCount: UInt64?
 
     private var managerCancellables = Set<AnyCancellable>()
@@ -142,7 +143,9 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 // The runtime rebuild may have replaced the manager —
-                // re-wire the sync-event subscriptions to the new one.
+                // re-wire the sync-event subscriptions to the new one. The
+                // network may have changed too, and with it the pool.
+                self?.latchedPoolNoteCount = nil
                 self?.wireManagerIfNeeded(rewire: true)
                 self?.refresh()
             }
@@ -221,8 +224,8 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
                 }
             }
             state = .maturing(readyAt: readyAt)
-        } else if let poolNoteCount, poolNoteCount < Self.minimumPoolNotes {
-            state = .poolTooSmall(current: poolNoteCount)
+        } else if let current = Self.poolCountBelowMinimum(poolNoteCount) {
+            state = .poolTooSmall(current: current)
         } else {
             state = .ready
         }
@@ -235,6 +238,18 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
             poolNoteCount: poolNoteCount,
             nextMaturityAt: notes.first { $0.createdAt > maturityCutoff }?
                 .createdAt.addingTimeInterval(Self.maturityWindow))
+    }
+
+    /// `count` when the pool is known to hold too few notes for a transition
+    /// out of it; `nil` when it holds enough or the count is unknown.
+    nonisolated static func poolCountBelowMinimum(_ count: UInt64?) -> UInt64? {
+        count.flatMap { $0 < minimumPoolNotes ? $0 : nil }
+    }
+
+    /// The sentence for a transition out of the pool the wallet does not
+    /// send because the pool is too small.
+    nonisolated static func poolTooSmallMessage(current: UInt64) -> String {
+        String(localized: "The shared privacy pool is still growing (\(Int(current)) of \(Int(minimumPoolNotes)) deposits). Try again once it reaches the minimum.", comment: "DashPay › Username registration: error, the shared private pool has too few deposits. First %lld = deposits so far, second %lld = needed.")
     }
 
     /// The pool count to latch from a sync report: a new positive total

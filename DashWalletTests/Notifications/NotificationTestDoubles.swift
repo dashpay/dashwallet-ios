@@ -220,9 +220,13 @@ extension ContactItem {
                         username: String? = "alice",
                         profileDisplayName: String? = nil,
                         alias: String? = nil,
+                        paymentChannelBroken: Bool = false,
                         createdAt: Date,
                         incomingCreatedAt: Date? = nil,
-                        outgoingCreatedAt: Date? = nil) -> ContactItem {
+                        outgoingCreatedAt: Date? = nil,
+                        requestKind: ContactRequestKind = .older,
+                        hold: ContactHold? = nil,
+                        holdsPrivateAddress: Bool = false) -> ContactItem {
         ContactItem(
             contactIdentityId: Data(repeating: idByte, count: 32),
             relationship: relationship,
@@ -231,12 +235,15 @@ extension ContactItem {
             alias: alias,
             note: nil,
             isHidden: false,
-            paymentChannelBroken: false,
+            paymentChannelBroken: paymentChannelBroken,
             avatarURL: nil,
             publicMessage: nil,
             createdAt: createdAt,
             incomingCreatedAt: incomingCreatedAt,
-            outgoingCreatedAt: outgoingCreatedAt)
+            outgoingCreatedAt: outgoingCreatedAt,
+            requestKind: requestKind,
+            hold: hold,
+            holdsPrivateAddress: holdsPrivateAddress)
     }
 }
 

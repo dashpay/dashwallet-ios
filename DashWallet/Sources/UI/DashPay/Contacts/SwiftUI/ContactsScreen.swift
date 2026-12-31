@@ -13,6 +13,7 @@
 //  outgoing rows.
 //
 
+import Combine
 import SwiftDashSDK
 import SwiftUI
 import DashUIKit
@@ -24,21 +25,30 @@ final class ContactsViewModel: ObservableObject {
     @Published var contacts: [ContactItem] = []
     @Published var incomingRequests: [ContactItem] = []
     @Published var outgoingRequests: [ContactItem] = []
+    /// Requests that are on their way, or may be, and have no stored row yet.
+    @Published var unsettledRequests: [ContactItem] = []
 
-    /// Contact ids with an in-flight accept/ignore so their buttons
-    /// disable instead of double-submitting.
+    /// Contact ids with an in-flight ignore so their buttons disable
+    /// instead of double-submitting. `ContactRequestFlow` accepts.
     @Published var processingIds: Set<Data> = []
     @Published var errorMessage: String? = nil
 
     /// True while the main identity's persisted key set lacks the DIP-15
-    /// ENCRYPTION/DECRYPTION pair — without it nobody can send this
-    /// identity a contact request. Drives the "Enable DashPay" intro.
+    /// ENCRYPTION/DECRYPTION pair. Without it only private requests, which
+    /// come through key exchanges, reach this identity.
     @Published var needsDashPayEnable = false
     @Published var isEnablingDashPay = false
 
-    /// How many of the pair are missing (1 or 2 while
-    /// `needsDashPayEnable`); sizes the fee estimate.
-    private var missingDashPayKeyCount = 0
+    /// Whether the tab is the "Enable DashPay" intro instead of the contacts.
+    /// Never over a private request or contact, which need no such keys.
+    var showsDashPayIntro: Bool {
+        needsDashPayEnable && isEmpty
+    }
+
+    /// Whether the list of contacts offers "Enable DashPay" itself.
+    var listOffersDashPayEnable: Bool {
+        needsDashPayEnable && !isEmpty
+    }
 
     /// Own-identity snapshot for the banner (display name, @username,
     /// avatar, and the id that seeds the initials placeholder), refreshed
@@ -84,7 +94,7 @@ final class ContactsViewModel: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             let results = (try? await service.searchUsernames(prefix: trimmed, limit: 12)) ?? []
             guard !Task.isCancelled else { return }
-            let known = Set((contacts + incomingRequests + outgoingRequests).map(\.contactIdentityId))
+            let known = Set((contacts + incomingRequests + outgoingRequests + unsettledRequests).map(\.contactIdentityId))
             let ownId = DWCurrentUserIdentityInfo.shared.identityId
             networkSearchResults = results.filter {
                 !known.contains($0.identityId) && $0.identityId != ownId
@@ -94,23 +104,34 @@ final class ContactsViewModel: ObservableObject {
     }
 
     private let service = SwiftDashSDKContactsService.shared
+    private var cancellables = Set<AnyCancellable>()
 
-    init() {
+    /// `ownIdentityId` is injected so tests run without an identity.
+    init(ownIdentityId: @escaping @MainActor () -> Data? = { DWCurrentUserIdentityInfo.shared.identityId }) {
         // Republish the service snapshots. Direct assign is safe:
         // both objects are main-actor and the service publishes on main.
         service.$contacts.assign(to: &$contacts)
         service.$incomingRequests.assign(to: &$incomingRequests)
         service.$outgoingRequests.assign(to: &$outgoingRequests)
+        service.$unsettledRequests.assign(to: &$unsettledRequests)
+        // Another screen can add the pair (Send to a username does) while this
+        // tab stays on screen under its sheet.
+        service.$platformConfirmedDashPayIdentities
+            .sink { [weak self] confirmed in
+                guard let self, needsDashPayEnable,
+                      let ownId = ownIdentityId(), confirmed.contains(ownId) else { return }
+                needsDashPayEnable = false
+            }
+            .store(in: &cancellables)
     }
 
     var isEmpty: Bool {
-        contacts.isEmpty && incomingRequests.isEmpty && outgoingRequests.isEmpty
+        contacts.isEmpty && incomingRequests.isEmpty && outgoingRequests.isEmpty && unsettledRequests.isEmpty
     }
 
     func refresh() {
         service.refresh()
-        missingDashPayKeyCount = service.missingDashPayKeyCount()
-        needsDashPayEnable = missingDashPayKeyCount > 0
+        needsDashPayEnable = service.lacksDashPayKeysLocally()
         reconcileDashPayEnableWithPlatform()
         let info = DWCurrentUserIdentityInfo.shared
         ownDisplayName = info.displayName
@@ -136,26 +157,21 @@ final class ContactsViewModel: ObservableObject {
               let ownerId = DWCurrentUserIdentityInfo.shared.identityId else { return }
         platformKeyCheckInFlight = true
         Task {
-            let missing = await service.missingDashPayKeyCountOnPlatform(identityId: ownerId)
+            let lacksKeys = await service.lacksDashPayKeysOnPlatform(identityId: ownerId)
             platformKeyCheckInFlight = false
             guard DWCurrentUserIdentityInfo.shared.identityId == ownerId else {
                 reconcileDashPayEnableWithPlatform()
                 return
             }
-            guard let missing else { return }
-            missingDashPayKeyCount = missing
-            needsDashPayEnable = missing > 0
+            guard lacksKeys == false else { return }
+            needsDashPayEnable = false
         }
     }
 
-    /// Estimated IdentityUpdate fee for the confirm sheet, sized to the
-    /// keys actually missing: "~0.000131 DASH (≈ THB 0.13)" in the user's
-    /// local currency.
-    var enableDashPayEstimatedCostText: String {
-        let duffs = SwiftDashSDKContactsService.enableDashPayEstimatedFeeDuffs(
-            missingKeyCount: missingDashPayKeyCount)
-        return String(localized: "~\(duffs.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)))",
-            comment: "DashPay: estimated network fee. First %@ = amount in Dash (e.g. 0.0001), second %@ = the same in local currency. ~ = about.")
+    /// The IdentityUpdate fee's limit for the confirm sheet, with its
+    /// equivalent in the user's local currency: "Up to 0.002 DASH (≈ THB 2.10)".
+    var enableDashPayFeeText: String {
+        SwiftDashSDKContactsService.identityKeysFeeText
     }
 
     /// True right after a successful enable — drives the one-off success
@@ -172,7 +188,6 @@ final class ContactsViewModel: ObservableObject {
             defer { isEnablingDashPay = false }
             do {
                 _ = try await service.enableDashPay()
-                missingDashPayKeyCount = 0
                 needsDashPayEnable = false
                 showEnableSuccess = true
             } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
@@ -187,10 +202,9 @@ final class ContactsViewModel: ObservableObject {
         await service.syncNow()
     }
 
-    func accept(_ item: ContactItem) {
-        runAction(on: item) { service in
-            try await service.acceptContactRequest(from: item.contactIdentityId)
-        }
+    /// Reads requests that come through key exchanges while the screen is shown.
+    func keepRequestsCurrent() async {
+        await service.keepRequestsCurrent()
     }
 
     func ignore(_ item: ContactItem) {
@@ -257,9 +271,13 @@ private struct ContactListEntry: Identifiable {
 
 struct ContactsScreen: View {
     @StateObject private var viewModel = ContactsViewModel()
+    @StateObject private var requestFlow = ContactRequestFlow()
     @State private var filterText = ""
     @State private var showingAddContact = false
     @State private var showingEnableDashPay = false
+    /// Set by the confirm sheet's "Enable"; consumed on its dismissal to
+    /// start the action.
+    @State private var pendingEnableDashPay = false
     /// Set by the success sheet's CTA; consumed on its dismissal to open
     /// the add-contact sheet.
     @State private var pendingFirstContactRequest = false
@@ -289,6 +307,32 @@ struct ContactsScreen: View {
                 // delegate wiring); TODO(dashpay-banner-edit): present the
                 // editor from here once that wiring has a shared owner.
                 SDKIdentityProfileSheet()
+            }
+            // Here and not on the intro, which a request that arrives while
+            // the sheet is open replaces with the list.
+            .sheet(
+                isPresented: $showingEnableDashPay,
+                onDismiss: {
+                    // The action begins with the PIN prompt, which cannot
+                    // be presented while this sheet is still leaving.
+                    if pendingEnableDashPay {
+                        pendingEnableDashPay = false
+                        viewModel.enableDashPay()
+                    }
+                }
+            ) {
+                DashUIKit.BottomSheet(showBackButton: .constant(false)) {
+                    EnableDashPayConfirmSheet(
+                        viewModel: viewModel,
+                        onEnable: {
+                            pendingEnableDashPay = true
+                            showingEnableDashPay = false
+                        })
+                }
+                // .medium can clip at large Dynamic Type sizes; the sheet
+                // content scrolls and .large stays reachable.
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.hidden)
             }
             .sheet(
                 isPresented: $viewModel.showEnableSuccess,
@@ -326,17 +370,23 @@ struct ContactsScreen: View {
             } message: {
                 Text(viewModel.errorMessage ?? "")
             }
+            .contactRequestFlow(requestFlow, isCovered: isCovered)
             .onAppear { viewModel.refresh() }
+            .task { await viewModel.keepRequestsCurrent() }
         }
+    }
+
+    private var isCovered: Bool {
+        showingAddContact || showingOwnProfile || showingEnableDashPay || viewModel.showEnableSuccess
+            || selectedContact != nil
     }
 
     @ViewBuilder
     private var content: some View {
-        if viewModel.needsDashPayEnable {
-            // Until the identity has its contact-key pair the tab is the
-            // DashPay pitch: what it is, why enable it, and the one CTA.
-            // The contacts UI (and its add affordances) appear only once
-            // requests can actually be exchanged.
+        if viewModel.showsDashPayIntro {
+            // Until the identity has its contact-key pair, or a private
+            // request or contact, the tab is the DashPay pitch: what it is,
+            // why enable it, and the one CTA.
             VStack(spacing: 0) {
                 DashUIKit.NavigationBar(central: {
                     Text(String(localized: "DashPay", comment: "DashPay tab: title in the navigation bar before DashPay is set up. Product name."))
@@ -347,15 +397,6 @@ struct ContactsScreen: View {
                     viewModel: viewModel,
                     showingEnableDashPay: $showingEnableDashPay)
             }
-                .sheet(isPresented: $showingEnableDashPay) {
-                    DashUIKit.BottomSheet(showBackButton: .constant(false)) {
-                        EnableDashPayConfirmSheet(viewModel: viewModel)
-                    }
-                        // .medium can clip at large Dynamic Type sizes; the
-                        // sheet content scrolls and .large stays reachable.
-                        .presentationDetents([.medium, .large])
-                        .presentationDragIndicator(.hidden)
-                }
         } else {
             VStack(spacing: 0) {
                 dashPayBanner
@@ -455,6 +496,11 @@ struct ContactsScreen: View {
                     .padding(.horizontal, 15)
                     .padding(.top, 12)
 
+                if viewModel.listOffersDashPayEnable && trimmedFilter.isEmpty {
+                    enableDashPayRow
+                        .padding(.top, 12)
+                }
+
                 if !filteredIncoming.isEmpty {
                     sectionHeader(
                         String(format: String(localized: "Contact Requests (%d)",
@@ -465,8 +511,9 @@ struct ContactsScreen: View {
                         cardRow {
                             IncomingRequestRow(
                                 item: item,
-                                isProcessing: viewModel.processingIds.contains(item.contactIdentityId),
-                                onAccept: { viewModel.accept(item) },
+                                isProcessing: viewModel.processingIds.contains(item.contactIdentityId)
+                                    || requestFlow.busyIds.contains(item.contactIdentityId),
+                                onAccept: { requestFlow.accept(ContactCandidate(item)) },
                                 onIgnore: { viewModel.ignore(item) })
                         }
                         .onTapGesture { selectedContact = item }
@@ -491,7 +538,7 @@ struct ContactsScreen: View {
                     ForEach(entries(filteredOutgoing, section: .outgoing)) { entry in
                         let item = entry.item
                         cardRow {
-                            ContactRow(item: item, showPendingBadge: true)
+                            ContactRow(item: item, showPendingBadge: item.hold == nil)
                         }
                         .onTapGesture { selectedContact = item }
                         .onAppear { viewModel.resolveUsernameIfNeeded(item) }
@@ -520,6 +567,38 @@ struct ContactsScreen: View {
         .onChange(of: filterText) { _, newValue in
             viewModel.updateNetworkSearch(query: newValue)
         }
+    }
+
+    /// The way to "Enable DashPay" for someone whose private request or
+    /// contact took the place of the intro.
+    private var enableDashPayRow: some View {
+        Button {
+            showingEnableDashPay = true
+        } label: {
+            cardRow {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(String(localized: "Enable DashPay", comment: "DashPay: add the identity keys other users need to send contact requests"))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.dash.blue)
+                        Text(String(localized: "People with an older app can only send you contact requests after you enable DashPay.",
+                            comment: "DashPay › Contacts: text under the button 'Enable DashPay' above the list of contacts. Older app = an older version of a Dash wallet app."))
+                            .font(.system(size: 13))
+                            .foregroundColor(.dash.secondaryText)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.dash.tertiaryText)
+                        .accessibilityHidden(true)
+                }
+                .padding(14)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.isEnablingDashPay)
     }
 
     /// Discovery teaser under the local sections while the user types:
@@ -657,7 +736,9 @@ struct ContactsScreen: View {
     private var filteredContacts: [ContactItem] { viewModel.contacts.filter { !$0.isHidden && matches($0) } }
     private var filteredHidden: [ContactItem] { viewModel.contacts.filter { $0.isHidden && matches($0) } }
     private var filteredIncoming: [ContactItem] { viewModel.incomingRequests.filter(matches) }
-    private var filteredOutgoing: [ContactItem] { viewModel.outgoingRequests.filter(matches) }
+    private var filteredOutgoing: [ContactItem] {
+        (viewModel.unsettledRequests + viewModel.outgoingRequests).filter(matches)
+    }
 
     private func entries(
         _ items: [ContactItem],
@@ -671,8 +752,7 @@ struct ContactsScreen: View {
 
 /// The Contacts tab's pre-enable takeover: pitches DashPay, links the
 /// FAQ, and carries the single Enable CTA. Shown while the main identity
-/// lacks the DIP-15 contact-key pair (it can neither send nor receive
-/// contact requests until then).
+/// lacks the DIP-15 contact-key pair and has no private request or contact.
 private struct DashPayIntroView: View {
     @ObservedObject var viewModel: ContactsViewModel
     @Binding var showingEnableDashPay: Bool
@@ -726,8 +806,8 @@ private struct DashPayIntroView: View {
                             icon: "sparkles",
                             title: String(localized: "Coming soon",
                                 comment: "DashPay › Contacts › DashPay intro: title of the list item about features that are not available yet."),
-                            body: String(localized: "Private contact requests, Shielded DashPay, and paying people who aren't contacts yet.",
-                                comment: "DashPay › Contacts › DashPay intro: text under 'Coming soon'. Shielded = the app's private balance; Shielded DashPay is a feature name."))
+                            body: String(localized: "Paying people who aren't contacts yet.",
+                                comment: "DashPay › Contacts › DashPay intro: text under 'Coming soon': a feature the app does not have yet, sending a payment to a user who is not in the contacts."))
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 20)
@@ -822,13 +902,13 @@ private struct DashPayFAQSheet: View {
             Item(
                 question: String(localized: "How private is DashPay?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
-                    localized: "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests themselves are currently NOT private: anyone can see that two identities are connected. Private contact requests are a feature coming soon. Your username and profile are also public on Dash Platform.",
-                    comment: "DashPay › About DashPay: answer to 'How private is DashPay?'. NOT is stressed. Shielded DashPay is a feature name.")),
+                    localized: "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests marked Private hide who you connect with. With any other contact request, anyone can see that two identities are connected. Your username and profile are also public on Dash Platform.",
+                    comment: "DashPay › About DashPay: answer to 'How private is DashPay?'. Private = the mark on a contact request that was sent privately. Shielded DashPay is a feature name.")),
             Item(
-                question: String(localized: "When will contact requests become private?", comment: "DashPay › About DashPay: question in the FAQ list."),
+                question: String(localized: "When is a contact request private?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
-                    localized: "Private contact requests are in development and expected around September–October 2026. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted. Once private contact requests ship, you will have the choice of having your friendship be public or private.",
-                    comment: "DashPay › About DashPay: answer to 'When will contact requests become private?'. Friendship = being each other's contacts.")),
+                    localized: "The app sends a request privately when the network supports it and you or the other person use the newer keys for it. It tells you before you confirm, because a private request is paid from your Shielded balance. Any other request is public: anyone can see that two identities are connected, even though the payment details inside it are encrypted.",
+                    comment: "DashPay › About DashPay: answer to 'When is a contact request private?'. Shielded = the private balance. Identity = a user's account on Dash Platform.")),
             Item(
                 question: String(localized: "How does this compare to Bitcoin in terms of privacy?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
@@ -854,7 +934,7 @@ private struct DashPayFAQSheet: View {
             Item(
                 question: String(localized: "What's coming next?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
-                    localized: "Private contact requests (so who you connect with stays private), Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are all coming soon.",
+                    localized: "Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are both coming soon.",
                     comment: "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance.")),
         ]
     }
@@ -969,11 +1049,13 @@ private struct EnableDashPaySuccessSheet: View {
 
 /// Fee-confirm sheet for the "Enable DashPay" banner: explains that
 /// confirming adds the contact-request key pair to the identity via one
-/// IdentityUpdate, shows the schedule-derived fee estimate in DASH and
-/// local currency, and hands off to the PIN gate on confirm. The
-/// transition is paid from the identity's credit balance.
+/// IdentityUpdate, shows the limit of its fee in DASH and local
+/// currency, and hands off to the PIN gate on confirm: the
+/// presenter starts it once this sheet is gone. The transition is paid
+/// from the identity's credit balance.
 private struct EnableDashPayConfirmSheet: View {
     @ObservedObject var viewModel: ContactsViewModel
+    let onEnable: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1010,10 +1092,10 @@ private struct EnableDashPayConfirmSheet: View {
                 .padding(.top, 8)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(String(localized: "Estimated network fee", comment: "DashPay: fee line of the Enable DashPay confirmation"))
+                Text(String(localized: "Network fee", comment: "DashPay: fee line of the Enable DashPay confirmation"))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
-                Text(viewModel.enableDashPayEstimatedCostText)
+                Text(viewModel.enableDashPayFeeText)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1031,10 +1113,7 @@ private struct EnableDashPayConfirmSheet: View {
                 .foregroundColor(.dash.tertiaryText)
                 .padding(.top, 6)
 
-            Button {
-                dismiss()
-                viewModel.enableDashPay()
-            } label: {
+            Button(action: onEnable) {
                 Text(String(localized: "Enable", comment: "DashPay: confirm button of the Enable DashPay sheet"))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(Color.dash.whiteText)
@@ -1099,9 +1178,10 @@ struct ContactRow: View {
         .frame(height: 70)
     }
 
-    /// Show the username as the second line when the first line is the
+    /// What holds the pair, else the username when the first line is the
     /// profile display name or alias (both known and different).
     private var secondaryLine: String? {
+        if let hold = item.hold { return hold.caption }
         guard let username = item.username?.withoutDashSuffix,
               !username.isEmpty,
               username != item.displayTitle else { return nil }
@@ -1127,11 +1207,16 @@ struct IncomingRequestRow: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                     .lineLimit(1)
-                if let username = item.username?.withoutDashSuffix, !username.isEmpty, username != item.displayTitle {
-                    Text(username)
-                        .font(.system(size: 12))
-                        .foregroundColor(.dash.tertiaryText)
-                        .lineLimit(1)
+                HStack(spacing: 6) {
+                    if item.requestKind == .keyExchange {
+                        PrivateRequestBadge()
+                    }
+                    if let secondaryLine {
+                        Text(secondaryLine)
+                            .font(.system(size: 12))
+                            .foregroundColor(.dash.tertiaryText)
+                            .lineLimit(item.hold == nil ? 1 : 2)
+                    }
                 }
             }
             Spacer()
@@ -1146,12 +1231,41 @@ struct IncomingRequestRow: View {
                 }
                 .foregroundColor(.dashGolden)
                 .padding(.trailing, 12)
-            } else {
+            } else if item.hold == nil {
                 AcceptPillButton(action: onAccept)
                 IgnoreCircleButton(action: onIgnore)
                     .padding(.trailing, 12)
             }
         }
         .frame(height: 70)
+    }
+
+    private var secondaryLine: String? {
+        if let hold = item.hold { return hold.caption }
+        guard let username = item.username?.withoutDashSuffix,
+              !username.isEmpty, username != item.displayTitle else { return nil }
+        return username
+    }
+}
+
+/// Marks a request that came through a key exchange: nothing on chain links
+/// the two people.
+struct PrivateRequestBadge: View {
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 9, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(String(
+                localized: "Private (contact request)", defaultValue: "Private",
+                comment: "DashPay › Contacts and Notifications: badge on a contact request that nothing on the blockchain links to the two people. Adjective; keep it short."))
+                .font(.system(size: 11, weight: .medium))
+        }
+        .foregroundColor(.dash.blue)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(Color.dash.blue.opacity(0.1)))
+        .fixedSize()
+        .accessibilityElement(children: .combine)
     }
 }

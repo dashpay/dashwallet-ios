@@ -57,6 +57,78 @@ final class PlatformBalanceReaderTests: XCTestCase {
         XCTAssertEqual(try PlatformBalanceReader.read(container: container, walletId: walletId, network: .testnet)?.credits, 0)
     }
 
+    private func addPostQuantumAddress(
+        to container: ModelContainer, walletId: Data, network: Network = .testnet,
+        account: UInt32 = 0, index: UInt32, credits: UInt64?
+    ) {
+        container.mainContext.insert(PersistentPlatformP2pqkhAddress(
+            networkRaw: network.rawValue, walletId: walletId, accountIndex: account,
+            keyClass: 0, keyType: 0, addressIndex: index,
+            addressHash: Data([walletId.first!, UInt8(account), UInt8(index)] + [UInt8](repeating: 9, count: 29)),
+            balance: credits))
+    }
+
+    func testCountsClassicalAndPostQuantumAddressesTogether() throws {
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        let selected = addWallet(to: container, id: walletId)
+        addAddress(to: container, wallet: selected, index: 0, credits: 30)
+        addAddress(to: container, wallet: selected, index: 1, credits: 0)
+        addPostQuantumAddress(to: container, walletId: walletId, index: 0, credits: 500)
+        addPostQuantumAddress(to: container, walletId: walletId, account: 1, index: 0, credits: 20)
+        // No proof has spoken for this one yet: it adds nothing.
+        addPostQuantumAddress(to: container, walletId: walletId, index: 1, credits: nil)
+        // Another wallet's, and this wallet's on another network.
+        addPostQuantumAddress(to: container, walletId: Data(repeating: 2, count: 32), index: 0, credits: 7_000)
+        addPostQuantumAddress(to: container, walletId: walletId, network: .mainnet, index: 5, credits: 9_000)
+        try container.mainContext.save()
+
+        let snapshot = try XCTUnwrap(PlatformBalanceReader.read(container: container, walletId: walletId, network: .testnet))
+        XCTAssertEqual(snapshot.credits, 550)
+        XCTAssertEqual(snapshot.postQuantumCredits, 520)
+        XCTAssertEqual(snapshot.activeAddressCount, 3)
+        XCTAssertEqual(snapshot.classical, [.init(accountIndex: 0, balance: 30), .init(accountIndex: 0, balance: 0)])
+        XCTAssertEqual(
+            Set(snapshot.postQuantum.map { [UInt64($0.accountIndex), $0.balance] }),
+            [[0, 500], [1, 20], [0, 0]])
+    }
+
+    func testPostQuantumCreditsOfOneAccountLeaveOutOtherAccountsWalletsAndNetworks() throws {
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        _ = addWallet(to: container, id: walletId)
+        addPostQuantumAddress(to: container, walletId: walletId, index: 0, credits: 500)
+        addPostQuantumAddress(to: container, walletId: walletId, index: 1, credits: 40)
+        addPostQuantumAddress(to: container, walletId: walletId, index: 2, credits: nil)
+        addPostQuantumAddress(to: container, walletId: walletId, account: 1, index: 0, credits: 20)
+        addPostQuantumAddress(to: container, walletId: Data(repeating: 2, count: 32), index: 0, credits: 7_000)
+        addPostQuantumAddress(to: container, walletId: walletId, network: .mainnet, index: 5, credits: 9_000)
+        try container.mainContext.save()
+
+        func credits(account: UInt32, networkRaw: UInt32?, keyClass: UInt32 = 0) throws -> UInt64 {
+            try PlatformBalanceReader.postQuantumCredits(
+                context: container.mainContext, walletId: walletId,
+                networkRaw: networkRaw, accountIndex: account, keyClass: keyClass)
+        }
+        XCTAssertEqual(try credits(account: 0, networkRaw: Network.testnet.rawValue), 540)
+        XCTAssertEqual(try credits(account: 1, networkRaw: Network.testnet.rawValue), 20)
+        XCTAssertEqual(try credits(account: 2, networkRaw: Network.testnet.rawValue), 0)
+        XCTAssertEqual(try credits(account: 0, networkRaw: Network.testnet.rawValue, keyClass: 1), 0)
+        // A wallet row without network metadata counts what the container holds.
+        XCTAssertEqual(try credits(account: 0, networkRaw: nil), 9_540)
+    }
+
+    func testAWalletFundedOnlyOnPostQuantumAddressesHasThatBalance() throws {
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        _ = addWallet(to: container, id: walletId)
+        addPostQuantumAddress(to: container, walletId: walletId, index: 0, credits: 1_234)
+        try container.mainContext.save()
+
+        let snapshot = try XCTUnwrap(PlatformBalanceReader.read(container: container, walletId: walletId, network: .testnet))
+        XCTAssertEqual(snapshot.credits, 1_234)
+        XCTAssertEqual(snapshot.postQuantumCredits, 1_234)
+        XCTAssertEqual(snapshot.activeAddressCount, 1)
+        XCTAssertTrue(snapshot.addresses.isEmpty)
+    }
+
     func testEmptyAccountIsKnownZero() throws {
         let container = try DashModelContainer.inMemoryWithoutCloudKit()
         _ = addWallet(to: container, id: walletId)

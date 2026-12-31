@@ -25,7 +25,8 @@
 //
 //  Kinds whose Core leg is already a history row are not projected twice:
 //  ShieldFromAssetLock is always omitted because its Core asset-lock spend
-//  renders via `Transaction.isShieldedTransfer`. A Pending or Confirmed internal
+//  renders via `Transaction.isShieldedTransfer`, and so is the Received row a
+//  restore makes of the same transfer. A Pending or Confirmed internal
 //  Withdrawal is shown as Pending until its Core receipt appears, then
 //  matched by destination, amount, and time and replaced by that receipt.
 //
@@ -54,6 +55,17 @@ struct ShieldedActivityItem: Identifiable {
         case shieldedSpend = 7       // restore-path residual
         case shieldFromIdentity = 8  // identity credits → shielded
         case identityTopUp = 9       // shielded → identity credits
+        case privateDocumentCreate = 13 // a private document, paid from shielded
+        case privateContactRequest = 14 // a private contact request or answer, paid from shielded
+        /// A kind this app has no name for. No row the SDK stores carries it.
+        case unknown = -1
+        /// The user's own move from the identity's private balance to the
+        /// Shielded balance. The SDK stores it as `sent`; `ShieldedOwnMovePairing` tells it.
+        case moveToShielded = -2
+
+        /// The kinds that pay the network's fee and nothing else: the row's
+        /// amount is that fee.
+        var paysOnlyFee: Bool { self == .privateDocumentCreate || self == .privateContactRequest }
     }
 
     enum Direction: Int {
@@ -71,12 +83,17 @@ struct ShieldedActivityItem: Identifiable {
 
     let entryId: Data
     let accountIndex: UInt32
+    /// The commitments of the row's notes.
+    let noteCommitments: Set<Data>
     let kind: Kind
     let direction: Direction
     let status: Status
     /// Principal in duffs (the store keeps credits; 1000 credits = 1 duff).
-    let amountDuffs: UInt64
-    /// Exact fee in duffs, when the entry recorded one.
+    /// `nil` when the wallet does not know it: a restore finds a spend's
+    /// change on chain, not what the spend paid.
+    let amountDuffs: UInt64?
+    /// The fee the entry recorded, if any, rounded up to a whole duff as the
+    /// confirmation shows it.
     let feeDuffs: UInt64?
     let blockHeight: UInt64?
     /// Sort/grouping key. `Date.distantPast` when `hasKnownDate == false`
@@ -97,12 +114,13 @@ struct ShieldedActivityItem: Identifiable {
     let minNotePosition: UInt64?
     /// Decoded UTF-8 text memo, when the 36-byte Dash memo is kind-1 text.
     let memoText: String?
-    /// Created identity id (hex) for `identityCreate` entries.
-    let createdIdentityIdHex: String?
+    /// The created or topped-up identity's id (hex).
+    let identityIdHex: String?
     /// Decoded destination, when the entry's counterparty names one:
     /// the Base58Check Core address for a withdrawal, the bech32m
-    /// Platform address for an unshield. Nil for other kinds and for
-    /// undecodable counterparties.
+    /// Platform address for an unshield, and the base58 identity id for an
+    /// identity top-up or a private contact request. Nil for other kinds and
+    /// for undecodable counterparties.
     let destinationAddress: String?
     /// True when the destination is NOT one of the active wallet's own
     /// addresses — the operation is money leaving the wallet, not an
@@ -125,6 +143,21 @@ struct ShieldedActivityItem: Identifiable {
         "shielded-" + entryId.map { String(format: "%02x", $0) }.joined() + "-\(accountIndex)"
     }
 
+    /// The amount the SDK recorded for `row`, or `nil` when it knows none: it
+    /// stores zero then. For a spend it could not tell from a transfer to the
+    /// wallet itself it stores the sum of the wallet's own notes, which is no
+    /// spent amount either. A kind this app does not know has no amount: a
+    /// token's is counted in the token's own unit, not in credits.
+    static func recordedAmountCredits(of row: PersistentShieldedActivity) -> UInt64? {
+        guard row.amount > 0, let kind = Kind(rawValue: row.kindTag), kind != .unknown,
+              kind != .shieldedSpend || row.direction != Direction.selfTransfer.rawValue
+        else { return nil }
+        return row.amount
+    }
+
+    /// `amountCreditsOverride` takes precedence over the recorded amount; with
+    /// neither, the amount is unknown.
+    ///
     /// Projects the current persisted status. Only Pending and Confirmed entries
     /// can be shown as awaiting a Core receipt; Failed and Unknown remain explicit.
     init(
@@ -140,27 +173,38 @@ struct ShieldedActivityItem: Identifiable {
         let storedStatus = Status(rawValue: row.status) ?? .unknown
         let awaitingReceipt = isAwaitingTransparentReceipt && (storedStatus == .pending || storedStatus == .confirmed)
         self.isAwaitingTransparentReceipt = awaitingReceipt
-        let effectiveKind = kindOverride ?? Kind(rawValue: row.kindTag) ?? .shieldedSpend
+        let effectiveKind = kindOverride ?? Kind(rawValue: row.kindTag) ?? .unknown
         entryId = row.entryId
         accountIndex = row.accountIndex
+        noteCommitments = SwiftDashSDKWalletSource.noteCmxs(of: row)
         kind = effectiveKind
-        direction = Direction(rawValue: row.direction) ?? .selfTransfer
+        direction = effectiveKind == .moveToShielded
+            ? .selfTransfer : Direction(rawValue: row.direction) ?? .selfTransfer
         status = awaitingReceipt ? .pending : storedStatus
-        amountDuffs = (amountCreditsOverride ?? row.amount) / 1000
-        feeDuffs = row.hasFee ? row.fee / 1000 : nil
-        blockHeight = row.hasBlockHeight ? row.blockHeight : nil
+        amountDuffs = (amountCreditsOverride ?? Self.recordedAmountCredits(of: row)).map { $0 / 1000 }
+        // The fee is the whole amount of these kinds, so it is not listed again.
+        feeDuffs = row.hasFee && !effectiveKind.paysOnlyFee ? PlatformWithdrawalAmountPolicy.minimumDuffs(row.fee) : nil
+        // A row that keeps a note position was found by a sync: its height only
+        // bounds the payment's block from above, so it is not shown as one.
+        blockHeight = row.hasBlockHeight && !row.hasMinNotePosition ? row.blockHeight : nil
         hasKnownDate = row.createdAtMs > 0
         date = hasKnownDate
             ? Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0)
             : .distantPast
         minNotePosition = row.hasMinNotePosition ? row.minNotePosition : nil
         memoText = Self.decodeTextMemo(row.memo)
-        createdIdentityIdHex = effectiveKind == .identityCreate && row.identityId.count == 32
+        identityIdHex = [.identityCreate, .identityTopUp].contains(effectiveKind) && row.identityId.count == 32
             ? row.identityId.map { String(format: "%02x", $0) }.joined()
             : nil
     }
 
     // MARK: Display
+
+    /// Whether the payment came to the private balance of the user's identity,
+    /// which is not the Shielded balance (account 0, the only other one the app has).
+    var isIdentityReceipt: Bool {
+        kind == .received && accountIndex != ShieldedOwnMovePairing.shieldedAccount
+    }
 
     var title: String {
         if isAwaitingTransparentReceipt || (kind == .withdrawal && !isExternalDestination) {
@@ -180,10 +224,25 @@ struct ShieldedActivityItem: Identifiable {
             return isExternalDestination
                 ? String(localized: "Sent", comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.")
                 : String(localized: "Unshielded", comment: "Shielded activity: funds moved out of the private shielded balance")
+        case .moveToShielded:
+            return String(localized: "Moved to Shielded",
+                comment: "Home › history row title: the user's own move from the Identity Shielded balance to the Shielded balance. Past participle, not a command.")
         case .identityCreate:
             return String(localized: "Identity registration", comment: "Asset lock funding a DashPay identity registration")
         case .shieldedSpend:
             return String(localized: "Shielded Spend", comment: "Shielded activity: a spend restored from on-chain data whose exact type is unknown")
+        case .privateDocumentCreate:
+            return String(
+                localized: "Private document",
+                comment: "Shielded activity: title of a row for a fee paid to store a private document on Dash Platform. A noun.")
+        case .privateContactRequest:
+            return String(
+                localized: "Private contact request",
+                comment: "Shielded activity: title of a row for the fee of a private DashPay contact request, or of the answer to one. A noun.")
+        case .unknown:
+            return String(
+                localized: "Shielded activity",
+                comment: "Shielded activity: title of a row for an operation of the private Shielded balance that this version of the app has no name for. A noun.")
         case .shieldFromIdentity, .identityTopUp:
             return isExternalDestination
                 ? String(localized: "Sent", comment: "")
@@ -229,7 +288,15 @@ struct ShieldedActivityItem: Identifiable {
                 return String(localized: "Shielded",
                     comment: "Home › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.")
             }
-        case .received, .identityCreate, .shieldedSpend:
+        case .moveToShielded:
+            return IdentityShieldedBalance.name
+        case .privateDocumentCreate, .privateContactRequest:
+            return String(
+                localized: "Network fee",
+                comment: "Home › Shielded activity › details: row label: the fee paid to the network for this operation.")
+        case .received where isIdentityReceipt:
+            return IdentityShieldedBalance.name
+        case .received, .identityCreate, .shieldedSpend, .unknown:
             return String(localized: "Shielded",
                 comment: "Home › Shielded activity: Type value of a row and its details; names the private Shielded balance the funds belong to. Used as a name; keep it short.")
         }
@@ -251,17 +318,19 @@ struct ShieldedActivityItem: Identifiable {
         case .withdrawal:
             return isExternalDestination ? "arrow.up" : "d.circle.fill"
         case .identityCreate: return "person.crop.circle.fill"
-        case .shieldedSpend: return "questionmark"
+        case .shieldedSpend, .unknown: return "questionmark"
+        case .privateDocumentCreate: return "doc.fill"
+        case .privateContactRequest: return "person.crop.circle.badge.plus"
         case .identityTopUp:
             return isExternalDestination ? "arrow.up" : "person.crop.circle.fill"
         case .shieldFromIdentity:
             return isExternalDestination ? "arrow.up" : nil
-        case .shield, .shieldFromAssetLock: return nil
+        case .shield, .shieldFromAssetLock, .moveToShielded: return nil
         }
     }
 
     /// Internal moves between the user's own balances (Platform ↔
-    /// Shielded). The recorded direction reflects the shielded pool's
+    /// Shielded, the identity's private balance → Shielded). The recorded direction reflects the shielded pool's
     /// perspective (a shield is "incoming"), but no funds were gained
     /// or lost — these render signless, like self-transfers. An
     /// unshield or withdrawal to an EXTERNAL address is real money
@@ -269,11 +338,11 @@ struct ShieldedActivityItem: Identifiable {
     /// being an own-initiated one.
     var isInternalMove: Bool {
         switch kind {
-        case .shield, .shieldFromAssetLock:
+        case .shield, .shieldFromAssetLock, .moveToShielded:
             return true
         case .unshield, .withdrawal, .shieldFromIdentity, .identityTopUp:
             return !isExternalDestination
-        case .received, .sent, .identityCreate, .shieldedSpend:
+        case .received, .sent, .identityCreate, .shieldedSpend, .privateDocumentCreate, .privateContactRequest, .unknown:
             return false
         }
     }
@@ -296,6 +365,7 @@ struct ShieldedActivityItem: Identifiable {
         switch kind {
         case .shield: return (platform, shielded)
         case .shieldFromAssetLock: return (transparent, shielded)
+        case .moveToShielded: return (IdentityShieldedBalance.name, shielded)
         case .unshield, .withdrawal:
             if isExternalDestination {
                 let fallback = String(localized: "External address", comment: "Shielded activity: destination outside this wallet whose exact address is unknown")
@@ -322,22 +392,48 @@ struct ShieldedActivityItem: Identifiable {
             guard isExternalDestination else { return (identity, shielded) }
             guard let destinationAddress else { return nil }
             return (identity, destinationAddress)
-        case .received, .identityCreate, .shieldedSpend: return nil
+        case .privateContactRequest:
+            guard let destinationAddress else { return nil }
+            return (shielded, destinationAddress)
+        case .received, .identityCreate, .shieldedSpend, .privateDocumentCreate, .unknown: return nil
         }
     }
 
-    /// Signed duffs for the row amount label. Internal moves and
-    /// self-transfers stay positive (and render signless via
-    /// `showsDirectionSign`) — own funds moved, not gained or lost.
-    var signedDashAmount: Int64 {
-        let magnitude = amountDuffs > UInt64(Int64.max) ? Int64.max : Int64(amountDuffs)
-        // An identity's credits shielded to someone else leave the wallet whatever direction the pool recorded.
-        let leaves = direction == .outgoing || (kind == .shieldFromIdentity && isExternalDestination)
-        return leaves && showsDirectionSign ? -magnitude : magnitude
+    /// Signed duffs for the row amount label, `nil` for an unknown amount.
+    /// Internal moves and self-transfers stay positive (and render signless
+    /// via `showsDirectionSign`) — own funds moved, not gained or lost.
+    var signedDashAmount: Int64? {
+        amountDuffs.map {
+            let magnitude = Int64(clamping: $0)
+            // An identity's credits shielded to someone else leave the wallet whatever direction the pool recorded.
+            let leaves = direction == .outgoing || (kind == .shieldFromIdentity && isExternalDestination)
+            return leaves && showsDirectionSign ? -magnitude : magnitude
+        }
     }
 
-    var fiatAmount: String {
-        CurrencyExchanger.shared.fiatAmountString(for: amountDuffs.dashAmount)
+    var fiatAmount: String? {
+        amountDuffs.map { CurrencyExchanger.shared.fiatAmountString(for: $0.dashAmount) }
+    }
+
+    /// Shown in place of an amount the wallet does not know.
+    static var unknownAmountText: String {
+        String(localized: "Amount unknown", comment: "Shielded activity: a restored operation whose amount is not recoverable")
+    }
+
+    /// Why the details can be incomplete, for an entry a restore rebuilt.
+    var restoredNote: String? {
+        if kind == .unknown {
+            return String(
+                localized: "This version of the app does not know this type of operation. Update the app to see its details.",
+                comment: "Shielded activity › details: note on an operation of the private Shielded balance the app has no name for")
+        }
+        if amountDuffs == nil {
+            return String(
+                localized: "Restored wallets can't always recover the type and amount of an operation. This entry was reconstructed from on-chain note data and can stand for several operations.",
+                comment: "Shielded activity: a restored entry without an amount")
+        }
+        guard kind == .shieldedSpend else { return nil }
+        return String(localized: "Restored wallets can't always recover the operation type. This entry was reconstructed from on-chain note data.", comment: "Home › Shielded activity › details: note on an entry rebuilt after a wallet restore. Note = an encrypted Shielded payment record.")
     }
 
     var trailingStatusText: String? {
@@ -379,20 +475,112 @@ struct ShieldedActivityHistoryRow: View {
     let onSelect: () -> Void
 
     var body: some View {
-        DashUIKit.TransactionView(
-            iconView: icon,
-            secondaryIcon: item.secondarySystemIcon.map { DashIconSource.system($0) },
-            title: item.title,
-            subtitle: item.shortTimeString,
-            details: item.detailsText,
-            dashAmount: item.signedDashAmount,
-            amountSign: item.showsDirectionSign ? .always : .none,
-            amountAccessorySystemImage: item.showsDirectionSign ? nil : "arrow.triangle.2.circlepath",
-            fiat: item.fiatAmount,
-            trailingStatusText: item.trailingStatusText
-        ) { onSelect() }
+        if item.isIdentityReceipt {
+            // Closes most of the room the row leaves under its own texts.
+            VStack(alignment: .leading, spacing: -10) {
+                row
+                PrivatePaymentOriginLines(notes: item.noteCommitments)
+                    // Under the row's texts, past its icon.
+                    .padding(EdgeInsets(top: 0, leading: 56, bottom: 12, trailing: 10))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onSelect) // a11y-ignore: A11Y012 VoiceOver reads this text as part of the row's button; a second button would be left out of it
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
+        Group {
+            if let amount = item.signedDashAmount {
+                DashUIKit.TransactionView(
+                    iconView: icon,
+                    secondaryIcon: item.secondarySystemIcon.map { DashIconSource.system($0) },
+                    title: item.title,
+                    subtitle: item.shortTimeString.isEmpty ? nil : item.shortTimeString,
+                    details: item.detailsText,
+                    dashAmount: amount,
+                    amountSign: item.showsDirectionSign ? .always : .none,
+                    amountAccessorySystemImage: item.showsDirectionSign ? nil : "arrow.triangle.2.circlepath",
+                    fiat: item.fiatAmount,
+                    trailingStatusText: item.trailingStatusText
+                ) { onSelect() }
+            } else {
+                ShieldedUnknownAmountRow(item: item, icon: icon, onSelect: onSelect)
+            }
+        }
         .frame(minHeight: 66)
         .accessibilityIdentifier(item.id)
+    }
+}
+
+/// `DashUIKit.TransactionView` for an item whose amount is unknown: that view
+/// always draws a figure, zero when it is given none.
+private struct ShieldedUnknownAmountRow: View {
+    let item: ShieldedActivityItem
+    let icon: AnyView
+    let onSelect: () -> Void
+
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 16) {
+                icon
+                    .overlay(alignment: .bottomTrailing) { badge }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title)
+                        .dashFont(.footnoteMedium)
+                        .foregroundStyle(Color.dash.primaryText)
+                    HStack(spacing: 8) {
+                        if !item.shortTimeString.isEmpty {
+                            Text(item.shortTimeString)
+                                .dashFont(.footnote)
+                                .foregroundStyle(Color.dash.secondaryText)
+                        }
+                        if let details = item.detailsText {
+                            Text(details)
+                                .dashFont(.caption1Medium)
+                                .foregroundStyle(Color.dash.blueText)
+                                .padding(.horizontal, 4)
+                                .background(Color.dash.blueAlpha10)
+                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .trailing, spacing: 1) {
+                    if let status = item.trailingStatusText {
+                        Text(status)
+                            .dashFont(.caption1Medium)
+                            .foregroundStyle(Color.dash.orange)
+                    }
+                    Text(ShieldedActivityItem.unknownAmountText)
+                        .dashFont(.footnote)
+                        .foregroundStyle(Color.dash.secondaryText)
+                }
+            }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 10)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var badge: some View {
+        if let symbol = item.secondarySystemIcon {
+            Image(systemName: symbol)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+                .padding(2)
+                .background(Circle().fill(Color.dash.secondaryBackground))
+                .offset(x: 5, y: 5)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -427,12 +615,25 @@ struct ShieldedActivityDetailsView: View {
                 .foregroundColor(.dash.primaryText)
                 .padding(.top, 12)
 
-            DashAmount(amount: item.signedDashAmount, font: .title2, showDirection: item.showsDirectionSign)
-                .padding(.top, 4)
-            Text(item.fiatAmount)
-                .font(.footnote)
-                .foregroundColor(.dash.tertiaryText)
-                .padding(.top, 2)
+            if let amount = item.signedDashAmount, let fiat = item.fiatAmount {
+                DashAmount(amount: amount, font: .title2, showDirection: item.showsDirectionSign)
+                    .padding(.top, 4)
+                Text(fiat)
+                    .font(.footnote)
+                    .foregroundColor(.dash.tertiaryText)
+                    .padding(.top, 2)
+            } else {
+                Text(ShieldedActivityItem.unknownAmountText)
+                    .font(.title2)
+                    .foregroundColor(.dash.secondaryText)
+                    .padding(.top, 4)
+            }
+
+            if item.isIdentityReceipt {
+                PrivatePaymentOriginLines(notes: item.noteCommitments, alignment: .center)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 8)
+            }
 
             VStack(spacing: 0) {
                 if let details = item.detailsText {
@@ -478,9 +679,8 @@ struct ShieldedActivityDetailsView: View {
                     }
                     .padding(.vertical, 10)
                 }
-                if let identityId = item.createdIdentityIdHex {
-                    copyableRow(String(localized: "Identity ID",
-                        comment: "Home › Shielded activity › details: row label: the ID of the DashPay identity (account on Dash Platform) this operation created."), identityId)
+                if let identityId = item.identityIdHex {
+                    copyableRow(String(localized: "Identity ID", comment: "Home › Shielded activity › details: row label: the ID of the DashPay identity (account on Dash Platform) this operation created."), identityId)
                 }
                 infoRow(
                     String(localized: "Date", comment: "Transaction details: row title, the date and time of the transaction. Noun."),
@@ -495,9 +695,8 @@ struct ShieldedActivityDetailsView: View {
             .padding(.horizontal, 20)
             .padding(.top, 24)
 
-            if item.kind == .shieldedSpend {
-                Text(String(localized: "Restored wallets can't always recover the operation type. This entry was reconstructed from on-chain note data.",
-                    comment: "Home › Shielded activity › details: note on an entry rebuilt after a wallet restore. Note = an encrypted Shielded payment record."))
+            if let note = item.restoredNote {
+                Text(note)
                     .font(.caption)
                     .foregroundColor(.dash.tertiaryText)
                     .multilineTextAlignment(.center)

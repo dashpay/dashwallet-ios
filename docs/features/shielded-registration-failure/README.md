@@ -7,7 +7,8 @@
 A username registration paid from Shielded creates the identity with one Type-20 transition. When
 the network rejects it in a block over a paid check (a public key already registered), the exit
 has already left the shared pool: the network keeps a penalty and sends the rest (about 0.0285 DASH
-for a 0.03 standard exit) to the wallet's lowest Platform Payment address. A free rejection spends
+for a 0.03 standard exit) to the wallet's lowest Platform Payment address (from
+protocol 16, to its next post-quantum receiving address). A free rejection spends
 nothing. Until now the wallet showed the SDK's raw error, never said that the money came back or
 where, and a retry from Platform Payment failed because 0.0285 is below the 0.032 a standard name
 needs from there. The money was safe but looked lost.

@@ -33,7 +33,7 @@ final class CardsRelayPurchaseInterruptionTests: XCTestCase {
     }
 
     private struct NoIcons: GiftCardIconUpdating {
-        func updateIcon(txId: Data, iconUrl: String) {}
+        func updateIcon(txId: Data, walletId: Data?, iconUrl: String) {}
     }
 
     private let txId = Data(repeating: 1, count: 32)

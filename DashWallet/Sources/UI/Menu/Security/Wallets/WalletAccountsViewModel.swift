@@ -47,8 +47,8 @@ struct WalletAccountRow: Identifiable, Equatable {
     /// Derived-and-used receive / change address counts for the footer.
     let receiveAddressCount: Int
     let changeAddressCount: Int
-    /// PlatformPayment only: total balance in credits and the flat DIP-17
-    /// pool's used/total counts. Zero elsewhere.
+    /// PlatformPayment only: total balance in credits and the used/total
+    /// address counts, over both address types. Zero elsewhere.
     let platformCredits: UInt64
     let platformAddressesUsed: Int
     let platformAddressesTotal: Int
@@ -74,10 +74,28 @@ final class WalletAccountsViewModel: ObservableObject {
 
     let walletName: String
     private let walletId: Data
+    private var versionObservation: AnyCancellable?
 
     init(walletId: Data, walletName: String) {
         self.walletId = walletId
         self.walletName = walletName
+        versionObservation = Self.verifiedVersionChanges { [weak self] in self?.reload() }
+    }
+
+    /// The protocol version the network proved, or nil until it has.
+    static var verifiedVersion: UInt32? {
+        SwiftDashSDKHost.shared.protocolCompatibility.snapshot?.verifiedVersion
+    }
+
+    /// Calls `reload` when `verifiedVersion` changes: it decides whether the
+    /// post-quantum addresses are listed.
+    static func verifiedVersionChanges(_ reload: @escaping @MainActor () -> Void) -> AnyCancellable {
+        SwiftDashSDKHost.shared.protocolCompatibility.$snapshot
+            .map { $0?.verifiedVersion }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { _ in MainActor.assumeIsolated { reload() } }
     }
 
     /// Rebuild `rows` from the wallet's persisted accounts joined with the
@@ -106,33 +124,88 @@ final class WalletAccountsViewModel: ObservableObject {
 
         let liveBalances = SwiftDashSDKHost.shared.manager?.accountBalances(for: walletId) ?? []
 
-        rows = accounts
-            .filter { $0.accountType != 12 && $0.accountType != 13 }
-            .map { account in
-                // Live in-memory balance when the manager tracks this account,
-                // else the persisted snapshot (kept current by the SDK's
-                // persistence handler).
-                let live = liveBalances.first { entry in
-                    UInt32(entry.typeTag) == account.accountType &&
-                        entry.standardTag == account.standardTag &&
-                        entry.index == account.accountIndex
+        // A balance that cannot be read in full is not shown in part.
+        let projected: [WalletAccountRow]
+        do {
+            projected = try accounts
+                .filter { $0.accountType != 12 && $0.accountType != 13 }
+                .map { account in
+                    // Live in-memory balance when the manager tracks this account,
+                    // else the persisted snapshot (kept current by the SDK's
+                    // persistence handler).
+                    let live = liveBalances.first { entry in
+                        UInt32(entry.typeTag) == account.accountType &&
+                            entry.standardTag == account.standardTag &&
+                            entry.index == account.accountIndex
+                    }
+                    return try Self.row(
+                        for: account, live: live, verifiedVersion: Self.verifiedVersion, context: context)
                 }
-                return WalletAccountRow(
-                    accountType: account.accountType,
-                    standardTag: account.standardTag,
-                    accountIndex: account.accountIndex,
-                    typeName: account.accountTypeName,
-                    confirmed: live?.confirmed ?? account.balanceConfirmed,
-                    unconfirmed: live?.unconfirmed ?? account.balanceUnconfirmed,
-                    receiveAddressCount: max(Int(account.externalHighestUsed) + 1, 0),
-                    changeAddressCount: max(Int(account.internalHighestUsed) + 1, 0),
-                    platformCredits: account.platformAddresses.reduce(0) { $0 + $1.balance },
-                    platformAddressesUsed: account.platformAddresses.filter { $0.isUsed }.count,
-                    platformAddressesTotal: account.platformAddresses.count,
-                    registrationIndex: account.registrationIndex,
-                    keyClass: account.keyClass)
-            }
+        } catch {
+            Self.logger.error("platform credits fetch failed: \(error)")
+            rows = []
+            return
+        }
+        rows = projected
             .sorted { Self.sortKey(for: $0) < Self.sortKey(for: $1) }
+    }
+
+    static func row(
+        for account: PersistentAccount, live: PlatformWalletManager.AccountBalance?, verifiedVersion: UInt32?,
+        context: ModelContext
+    ) throws -> WalletAccountRow {
+        let postQuantum = try postQuantumAddresses(of: account, verifiedVersion: verifiedVersion, context: context)
+        return WalletAccountRow(
+            accountType: account.accountType,
+            standardTag: account.standardTag,
+            accountIndex: account.accountIndex,
+            typeName: account.accountTypeName,
+            confirmed: live?.confirmed ?? account.balanceConfirmed,
+            unconfirmed: live?.unconfirmed ?? account.balanceUnconfirmed,
+            receiveAddressCount: max(Int(account.externalHighestUsed) + 1, 0),
+            changeAddressCount: max(Int(account.internalHighestUsed) + 1, 0),
+            platformCredits: try platformCredits(of: account, context: context),
+            platformAddressesUsed: account.platformAddresses.filter { $0.isUsed }.count
+                + postQuantum.filter { $0.isUsed }.count,
+            platformAddressesTotal: account.platformAddresses.count + postQuantum.count,
+            registrationIndex: account.registrationIndex,
+            keyClass: account.keyClass)
+    }
+
+    /// The account's post-quantum addresses to list and count at
+    /// `verifiedVersion` (`PlatformRecipientPolicy`). Only a Platform payment
+    /// account has any; throws when they cannot be read.
+    static func postQuantumAddresses(
+        of account: PersistentAccount, verifiedVersion: UInt32?, context: ModelContext
+    ) throws -> [PersistentPlatformP2pqkhAddress] {
+        guard account.accountType == 14 else { return [] }
+        return PlatformRecipientPolicy.listedPostQuantumAddresses(
+            try PlatformBalanceReader.postQuantumAddresses(
+                context: context,
+                walletId: account.wallet.walletId,
+                networkRaw: account.wallet.networkRaw,
+                accountIndex: account.accountIndex,
+                keyClass: account.keyClass),
+            verifiedVersion: verifiedVersion)
+    }
+
+    /// The account's Platform credits over both address types. Only a
+    /// Platform payment account has post-quantum addresses; throws when
+    /// theirs cannot be read.
+    static func platformCredits(of account: PersistentAccount, context: ModelContext) throws -> UInt64 {
+        let classical = account.platformAddresses.reduce(UInt64(0)) { total, address in
+            let sum = total.addingReportingOverflow(address.balance)
+            return sum.overflow ? .max : sum.partialValue
+        }
+        guard account.accountType == 14 else { return classical }
+        let postQuantum = try PlatformBalanceReader.postQuantumCredits(
+            context: context,
+            walletId: account.wallet.walletId,
+            networkRaw: account.wallet.networkRaw,
+            accountIndex: account.accountIndex,
+            keyClass: account.keyClass)
+        let sum = classical.addingReportingOverflow(postQuantum)
+        return sum.overflow ? .max : sum.partialValue
     }
 
     /// Stable display order — grouped by logical priority rather than by raw

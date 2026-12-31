@@ -76,9 +76,10 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
             })
     }
 
-    /// Lets the screen's and the watch's tasks run.
-    private func settle() async throws {
+    /// Lets the screen's and the watch's tasks run, on a busy machine for up to 5 s more until `condition` holds.
+    private func settle(until condition: () -> Bool = { true }) async throws {
         try await Task.sleep(for: .milliseconds(150))
+        for _ in 0 ..< 100 where !condition() { try await Task.sleep(for: .milliseconds(50)) }
     }
 
     private func record(_ order: CardsRelayOrder) async throws {
@@ -366,13 +367,13 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         XCTAssertEqual(orders.calls.count, 0, "not opened")
 
         screen.appear()
-        try await settle()
+        try await settle(until: { orders.calls.count >= 1 })
         XCTAssertEqual(orders.calls.count, 1, "at once on opening")
 
         screen.setAppActive(false)
         try await settle()
         screen.setAppActive(true)
-        try await settle()
+        try await settle(until: { orders.calls.count >= 2 })
         XCTAssertEqual(orders.calls.count, 2, "one at once on return")
 
         screen.disappear()
@@ -382,7 +383,7 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         XCTAssertEqual(orders.calls.count, 2, "closed")
 
         screen.appear()
-        try await settle()
+        try await settle(until: { orders.calls.count >= 3 })
         XCTAssertEqual(orders.calls.count, 3, "back from the transaction details")
     }
 
@@ -666,7 +667,7 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         isAppActive = true
         details.cardViewDisappeared()
         details.cardViewAppeared()
-        try await settle()
+        try await settle(until: { orders.calls.count >= 1 })
         XCTAssertEqual(orders.calls.count, 1)
         details.cardViewDisappeared()
         details.stopObserving()
@@ -719,7 +720,7 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
                               cardsRelayScreen: { [unowned self] _, _ in makeScreen() })
         details.cardViewAppeared()
         details.startObserving()
-        try await settle()
+        try await settle(until: { orders.calls.count >= 1 })
         XCTAssertEqual(orders.calls.count, 1)
         details.cardViewDisappeared()
         details.stopObserving()

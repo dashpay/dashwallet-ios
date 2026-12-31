@@ -100,6 +100,10 @@ final class ConfirmViewModelTests: XCTestCase {
         switch route {
         case .coreToShielded, .shieldedToShielded, .platformToShielded:
             return shieldedDestination
+        case .shieldedToContact:
+            return Destination(
+                type: .dashPayContact(ContactTarget(identityId: Data([7]), username: "bob", name: "Bob")),
+                text: shieldedDestination.text)
         case .coreToIdentity, .shieldedToIdentity, .platformToIdentity, .identityToIdentity:
             return Destination(type: .identityID, text: "7Zp3MqIdentityIDxxxxxxxxxxxxxxxxxxxxxxoVyBn")
         case .coreToPlatform, .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
@@ -195,17 +199,18 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(vm.totalText, "~ " + (oneDash + feeDuffs).formattedDashAmount)
     }
 
-    // MARK: - Exact or estimated fee (ADR-0043)
+    // MARK: - An exact fee, a limit or an estimate (ADR-0043, ADR-0125)
 
     private let estimateRoutes: [SendRoute] = [
-        .coreToShielded, .coreToIdentity, .coreToPlatform,
-        .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-        .identityToCore, .identityToPlatform, .identityToIdentity
+        .coreToShielded, .coreToIdentity, .coreToPlatform, .platformToIdentity, .identityToCore, .identityToIdentity
+    ]
+    private let limitRoutes: [SendRoute] = [
+        .platformToCore, .platformToShielded, .platformToPlatform, .identityToPlatform
     ]
 
     func testCoreToCoreFeeIsExactWithoutTildeOrNote() async {
         let vm = await readyVM(route: .coreToCore, amount: 2 * oneDash)
-        XCTAssertTrue(vm.isFeeExact)
+        XCTAssertEqual(vm.feePrecision, .exact)
         XCTAssertEqual(vm.feeText, fee.formattedDashAmount)
         XCTAssertEqual(vm.totalText, (2 * oneDash + fee).formattedDashAmount)
         XCTAssertEqual(vm.feeAccessibilityValue, fee.formattedDashAmount)
@@ -215,7 +220,7 @@ final class ConfirmViewModelTests: XCTestCase {
         let request = Destination(type: .paymentRequest, text: "",
                                   paymentRequestURL: URL(string: "https://merchant.example/r/1"))
         let vm = await readyVM(route: .coreToCore, destination: request)
-        XCTAssertTrue(vm.isFeeExact)
+        XCTAssertEqual(vm.feePrecision, .exact)
         XCTAssertFalse(vm.feeText?.hasPrefix("~") ?? true, vm.feeText ?? "nil")
         XCTAssertFalse(vm.totalText?.hasPrefix("~") ?? true, vm.totalText ?? "nil")
     }
@@ -224,7 +229,7 @@ final class ConfirmViewModelTests: XCTestCase {
         for route in estimateRoutes {
             let vm = await readyVM(route: route, amount: oneDash)
             let feeDuffs = route.source == .identity ? AmountRules.dashValue(of: fee) : fee
-            XCTAssertFalse(vm.isFeeExact, "\(route)")
+            XCTAssertEqual(vm.feePrecision, .estimate, "\(route)")
             XCTAssertEqual(vm.feeText, "~ " + feeDuffs.formattedDashAmount, "\(route)")
             XCTAssertEqual(vm.totalText, "~ " + (oneDash + feeDuffs).formattedDashAmount, "\(route)")
             XCTAssertEqual(vm.feeAccessibilityValue, "about " + feeDuffs.formattedDashAmount, "\(route)")
@@ -233,9 +238,26 @@ final class ConfirmViewModelTests: XCTestCase {
         }
     }
 
-    func testAnEstimateRouteShowsNoTildeOrNoteWhilePreparing() {
-        let vm = makeVM(route: .platformToCore)
-        XCTAssertNil(vm.feeText)
+    /// A send that is refused when it would keep more for its fee, and Identity to Platform's reserve, show the figure
+    /// as the most it can cost, visible and spoken alike.
+    func testARouteHeldToItsFeeShowsTheFeeAndTotalAsALimit() async {
+        for route in limitRoutes {
+            executor = FakeExecutor()
+            let vm = await readyVM(route: route, amount: oneDash)
+            let feeDuffs = route.source == .identity ? AmountRules.dashValue(of: fee) : fee
+            XCTAssertEqual(vm.feePrecision, .limit, "\(route)")
+            XCTAssertEqual(vm.feeText, "Up to " + feeDuffs.formattedDashAmount, "\(route)")
+            XCTAssertEqual(vm.totalText, "Up to " + (oneDash + feeDuffs).formattedDashAmount, "\(route)")
+            XCTAssertEqual(vm.feeAccessibilityValue, vm.feeText, "\(route)")
+            XCTAssertEqual(vm.totalAccessibilityValue, vm.totalText, "\(route)")
+            XCTAssertEqual(vm.sentDetails(at: Date()).feeText, vm.feeText, "\(route): the same on the success screen")
+        }
+    }
+
+    func testAnUnpreparedFeeShowsNoMark() {
+        for route in [SendRoute.platformToCore, .coreToShielded] {
+            XCTAssertNil(makeVM(route: route).feeText, "\(route)")
+        }
     }
 
     /// Closed while the warnings read the identity balance: the prepared send is released and Confirm never turns ready.
@@ -411,12 +433,13 @@ final class ConfirmViewModelTests: XCTestCase {
     /// A Shielded spend runs the SDK plan made at Continue, so the amount, its pool fee and the total are exact. A
     /// withdrawal's Core fee is only the plan's quote: Confirm says what the recipient receives after it, "about".
     func testAShieldedSpendShowsThePlansExactFee() async {
-        for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
+        for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform,
+                      .shieldedToIdentity] {
             executor = FakeExecutor()
             executor.prepareResults = [.success(fee)]
             let vm = makeVM(route: route)
             await vm.start()
-            XCTAssertTrue(vm.isFeeExact, "\(route)")
+            XCTAssertEqual(vm.feePrecision, .exact, "\(route)")
             XCTAssertEqual(vm.amountDuffs, Int64(oneDash), "\(route)")
             XCTAssertEqual(vm.feeText, fee.formattedDashAmount, "\(route)")
             XCTAssertEqual(vm.totalText, (oneDash + fee).formattedDashAmount, "\(route)")
@@ -452,7 +475,7 @@ final class ConfirmViewModelTests: XCTestCase {
     func testARoundedShieldedPlanShowsAsAnEstimate() async {
         executor.isRounded = true
         let vm = await readyVM(route: .shieldedToPlatform)
-        XCTAssertFalse(vm.isFeeExact)
+        XCTAssertEqual(vm.feePrecision, .estimate)
         XCTAssertEqual(vm.feeText, "~ " + fee.formattedDashAmount)
         XCTAssertEqual(vm.totalText, "~ " + (oneDash + fee).formattedDashAmount)
         XCTAssertEqual(vm.feeAccessibilityValue, "about " + fee.formattedDashAmount)
@@ -467,7 +490,7 @@ final class ConfirmViewModelTests: XCTestCase {
         executor.isAmountRounded = false
         executor.isRounded = false
         let exact = await readyVM(route: .shieldedToPlatform)
-        XCTAssertTrue(exact.isFeeExact)
+        XCTAssertEqual(exact.feePrecision, .exact)
         XCTAssertFalse(exact.isAmountEstimate)
     }
 
@@ -549,7 +572,7 @@ final class ConfirmViewModelTests: XCTestCase {
     }
 
     func testEveryShieldedRouteShowsFromShieldedBalance() async {
-        for route in [SendRoute.shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
+        for route in [SendRoute.shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity] {
             let vm = await readyVM(route: route)
             XCTAssertEqual(vm.fromText, "Shielded balance", "\(route)")
         }
@@ -876,7 +899,7 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(details.feeAccessibilityText, vm.feeAccessibilityValue)
         XCTAssertEqual(details.date, date)
         XCTAssertEqual(details.dateText, DWDateFormatter.sharedInstance.longString(from: date))
-        XCTAssertFalse(vm.isFeeExact)
+        XCTAssertEqual(vm.feePrecision, .estimate)
         XCTAssertEqual(details.feeText?.hasPrefix("~"), true, details.feeText ?? "nil")
     }
 
@@ -885,7 +908,7 @@ final class ConfirmViewModelTests: XCTestCase {
     /// on top, and a Platform Max goes only at the amount Confirm showed), pays the amount shown.
     func testTheRecipientGetsAnEstimateOnlyWhereThePayoutDiffersFromTheAmount() {
         for route in [SendRoute.coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
-                      .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded,
+                      .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded,
                       .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform,
                       .identityToIdentity] {
             let always = route == .coreToIdentity
@@ -1017,9 +1040,9 @@ final class ConfirmViewModelTests: XCTestCase {
 
     func testNoOtherRouteMentionsTheUnusedPlatformFee() async {
         let routes: [SendRoute] = [
-            .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-            .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-            .identityToCore, .identityToPlatform, .identityToIdentity
+            .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToContact,
+            .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
+            .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity
         ]
         for route in routes {
             let vm = await readyVM(route: route)

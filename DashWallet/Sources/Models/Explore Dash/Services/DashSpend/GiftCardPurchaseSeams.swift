@@ -75,6 +75,8 @@ extension SendCoinsService: GiftCardPaying {}
 struct GiftCardPurchaseRecord: Equatable {
     /// Wire-order txid (`Transaction.txHashData` convention): the key of every row written.
     let txidWire: Data
+    /// The wallet that paid.
+    let walletId: Data?
     let provider: GiftCardProvider
     let merchantName: String
     let merchantUrl: String?
@@ -93,7 +95,7 @@ protocol GiftCardPurchaseRecording {
 
 /// Sets the merchant icon a purchase's transaction shows.
 protocol GiftCardIconUpdating {
-    func updateIcon(txId: Data, iconUrl: String)
+    func updateIcon(txId: Data, walletId: Data?, iconUrl: String)
 }
 
 extension CustomIconMetadataProvider: GiftCardIconUpdating {}
@@ -120,7 +122,8 @@ final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
 
     func record(_ purchase: GiftCardPurchaseRecord) {
         txMetadataDao.update(dto: Self.metadata(of: purchase))
-        customIconProvider.updateIcon(txId: purchase.txidWire, iconUrl: purchase.merchantIconUrl)
+        customIconProvider.updateIcon(
+            txId: purchase.txidWire, walletId: purchase.walletId, iconUrl: purchase.merchantIconUrl)
         Self.logSaved(purchase)
         let giftCard = Self.giftCard(of: purchase)
         let giftCardsDao = giftCardsDao
@@ -148,7 +151,7 @@ final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
         let txMetadataDao = txMetadataDao
         let lacksIcon = await Task.detached {
             // Not from the cache: it also keeps a row whose write failed.
-            guard let stored = txMetadataDao.get(by: purchase.txidWire, ignoreCache: true) else {
+            guard let stored = txMetadataDao.get(by: purchase.txidWire, walletId: purchase.walletId, ignoreCache: true) else {
                 txMetadataDao.createIfMissing(dto: Self.metadata(of: purchase))
                 return true
             }
@@ -158,18 +161,21 @@ final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
                 txMetadataDao.update(dto: missing)
             } else if stored.taxCategory == .unknown {
                 var categorised = stored
+                // Not the shared row, which other wallets read too.
+                categorised.walletId = purchase.walletId
                 categorised.taxCategory = .expense
                 txMetadataDao.update(dto: categorised)
             }
             return stored.customIconId == nil
         }.value
         if lacksIcon, !purchase.merchantIconUrl.isEmpty {
-            customIconProvider.updateIcon(txId: purchase.txidWire, iconUrl: purchase.merchantIconUrl)
+            customIconProvider.updateIcon(
+                txId: purchase.txidWire, walletId: purchase.walletId, iconUrl: purchase.merchantIconUrl)
         }
     }
 
     private nonisolated static func metadata(of purchase: GiftCardPurchaseRecord) -> TransactionMetadata {
-        var txMetadata = TransactionMetadata(txHash: purchase.txidWire)
+        var txMetadata = TransactionMetadata(txHash: purchase.txidWire, walletId: purchase.walletId)
         txMetadata.taxCategory = TxMetadataTaxCategory.expense
         switch purchase.provider {
         case .ctx:

@@ -137,15 +137,15 @@ private func previewDetails(
     SendSuccessDetailsView(details: previewDetails()) {}
 }
 
-#Preview("Platform, estimated fee") {
+#Preview("Platform, fee limit") {
     SendSuccessDetailsView(details: previewDetails(
-        from: "Platform balance", to: "dash1kz8mq0w3hc2vlfh7t6m9d2r5u8yqe4pz0xn3j7", fee: "~ 0.00002 DASH")) {}
+        from: "Platform balance", to: "dash1kz8mq0w3hc2vlfh7t6m9d2r5u8yqe4pz0xn3j7", fee: "Up to 0.0026 DASH")) {}
 }
 
 #Preview("Platform → Core Max, estimated amount") {
     SendSuccessDetailsView(details: previewDetails(
         amount: 123_456_789_012, isEstimate: true, fiat: "€ 30,864.20", from: "Platform balance",
-        to: "XpESxaUmonkq8RaLLp46Brx2K39ggQe226", fee: "~ 0.00002 DASH")) {}
+        to: "XpESxaUmonkq8RaLLp46Brx2K39ggQe226", fee: "Up to 0.0026 DASH")) {}
 }
 
 #Preview("No fiat rate") {

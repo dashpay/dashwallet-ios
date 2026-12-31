@@ -416,11 +416,11 @@ final class CardsRelayPurchase {
                     try self.refuseIfSwitched(quote)
                     try self.refuseIfExpired(quote)
                 }))
-            await finish(id, card, txId: txId)
+            await finish(id, card, txId: txId, walletId: quote.attempt.session.walletId)
             dependencies.log(.paid(order: id, txId: txId))
             return .paid(txId: txId)
         } catch DashSpendError.paymentStatusUnknown(let txId, _) {
-            await finish(id, card, txId: txId)
+            await finish(id, card, txId: txId, walletId: quote.attempt.session.walletId)
             dependencies.log(.outcomeUnknown(order: id, txId: txId))
             return .paidOutcomeUnknown(txId: txId)
         } catch {
@@ -437,14 +437,14 @@ final class CardsRelayPurchase {
     }
 
     /// The payment is out: a write that fails now changes nothing for the wallet user, the reconciler repairs it.
-    private func finish(_ id: String, _ card: Card, txId: Data) async {
+    private func finish(_ id: String, _ card: Card, txId: Data, walletId: Data) async {
         do {
             try await dependencies.store.markPaid(order: id)
         } catch {
             dependencies.log(.storageFailed(order: id, .markPaid, .purchase))
         }
         let isRecorded = await dependencies.record(GiftCardPurchaseRecord(
-            txidWire: txId, provider: .cardsRelay, merchantName: card.merchantName, merchantUrl: card.merchantUrl,
+            txidWire: txId, walletId: walletId, provider: .cardsRelay, merchantName: card.merchantName, merchantUrl: card.merchantUrl,
             merchantIconUrl: card.merchantIconUrl, price: card.price, note: nil))
         if !isRecorded { dependencies.log(.storageFailed(order: id, .record, .purchase)) }
         // The wallet can be removed while the payment is finishing: what came back after the deletion goes again.

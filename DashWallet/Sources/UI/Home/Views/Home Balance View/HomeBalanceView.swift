@@ -29,7 +29,8 @@ enum HomeBalanceViewState: Int {
 
 /// Home header: the hero waits for the transparent balance, then sums the known
 /// balances. Each balance has a row with its fiat value; missing amounts stay
-/// unavailable and label an otherwise known total partial.
+/// unavailable and label an otherwise known total partial. The identity's private
+/// balance is in the total without a row: More shows it.
 /// Advanced mode controls whether Platform credits are included.
 ///
 /// The rows are a readout, not a control surface. They used to carry an
@@ -40,6 +41,7 @@ struct HomeBalanceView: View {
     @ObservedObject var viewModel: BalanceModel
     @ObservedObject private var platformSync = PlatformAddressSyncCoordinator.shared
     @ObservedObject private var shieldedSync = ShieldedSyncMonitor.shared
+    @ObservedObject private var identityShielded = PlatformAddressSyncCoordinator.shared.identityShielded
     @State private var opacity: Double = 0.3
     var onLongPress: () -> Void
     /// Tap on a row: opens the what-is-this-balance info sheet.
@@ -75,7 +77,10 @@ struct HomeBalanceView: View {
             transparentDuffs: viewModel.value,
             platformState: platformSync.platformBalanceState,
             shieldedCredits: platformSync.shieldedBalanceState.credits,
-            showsPlatformBalance: showsPlatformBalance)
+            shieldedHeldCredits: platformSync.shieldedHeldCredits,
+            showsPlatformBalance: showsPlatformBalance,
+            platformMayMissCredits: platformSync.platformBalanceMayMissCredits,
+            identityShielded: .init(identityShielded.state))
     }
 
     var body: some View {
@@ -248,6 +253,7 @@ struct HomeBalanceView: View {
                     icon: "cloud",
                     title: ChainNetwork.platform.balanceName,
                     duffs: balance.platformDuffs,
+                    note: balance.platformNoteText,
                     infoAction: { onInfo(.platform) })
             }
             rowDivider
@@ -257,6 +263,7 @@ struct HomeBalanceView: View {
                 duffs: balance.shieldedDuffs,
                 isSyncing: !isOnboardingDemo
                     && (shieldedSync.isSyncing || platformSync.isShieldedBalanceReconciling),
+                note: balance.shieldedHeldText,
                 infoAction: { onInfo(.shielded) })
         }
         .padding(.horizontal, 12)
@@ -265,7 +272,7 @@ struct HomeBalanceView: View {
     }
 
     /// Unmissable "these are not real funds" marker while the wallet runs
-    /// on a test network (TESTNET/DEVNET).
+    /// on a test network (TESTNET/DEVNET/LOCAL).
     private func networkBadge(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 11, weight: .bold))
@@ -293,6 +300,7 @@ struct HomeBalanceView: View {
         title: String,
         duffs: UInt64?,
         isSyncing: Bool = false,
+        note: String? = nil,
         infoAction: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 8) {
@@ -327,6 +335,12 @@ struct HomeBalanceView: View {
                     )
                         .font(.caption2)
                         .foregroundColor(.white.opacity(0.7))
+                    if let note {
+                        Text(note)
+                            .font(.caption2)
+                            .foregroundColor(.white.opacity(0.7))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 8)
                 if let duffs {

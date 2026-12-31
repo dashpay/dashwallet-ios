@@ -43,13 +43,11 @@ struct AddressScreen: View {
                 VStack(alignment: .leading, spacing: 20) {
                     addressCard
 
-                    if viewModel.state == .checkFailed {
+                    if let retryMessage {
                         DashUIKit.SystemMessageView(
-                            title: String(
-                                localized: "Couldn't check the identity. Check your connection and try again.",
-                                comment: "Send › Address step: error message when an Identity ID could not be looked up because of the connection."),
+                            title: retryMessage,
                             backgroundColor: Color.dash.redAlpha5,
-                            buttonName: String(localized: "Try again", comment: "Send › Address step: button, a verb: repeat the identity lookup that failed."),
+                            buttonName: String(localized: "Try again", comment: "Send › Address step: button, a verb: repeat the check of the entered address or Identity ID that failed."),
                             onAction: { Task { await viewModel.retry() } })
                     }
                 }
@@ -111,9 +109,20 @@ struct AddressScreen: View {
             return String(localized: "Not a valid address for this network", comment: "Send › Address step: error under the address field: the text is not an address of the current network.")
         case .notFound:
             return String(localized: "Identity not found", comment: "Send › Address step: error under the address field: no Dash Platform identity exists for the entered Identity ID.")
-        case .initial, .entered, .checking, .checkFailed:
+        case .refused(let refusal) where !viewModel.canRetry:
+            return refusal.localizedDescription
+        case .initial, .entered, .checking, .checkFailed, .refused:
             return nil
         }
+    }
+
+    /// The message beside Try again: the check gave no answer about these contents (`AddressViewModel.canRetry`).
+    private var retryMessage: String? {
+        guard viewModel.canRetry else { return nil }
+        if case .refused(let refusal) = viewModel.state { return refusal.localizedDescription }
+        return String(
+            localized: "Couldn't check the identity. Check your connection and try again.",
+            comment: "Send › Address step: error message when an Identity ID could not be looked up because of the connection.")
     }
 
     /// The Show clipboard button, or what the tap found, in the same place.
@@ -254,6 +263,10 @@ private extension AddressViewModel {
 #Preview("Not found") { previewScreen(.notFound, text: previewIdentityID) }
 
 #Preview("Could not check") { previewScreen(.checkFailed, text: previewIdentityID) }
+
+#Preview("Platform address retired") { previewScreen(.refused(.retired), text: previewLongAddress) }
+
+#Preview("Platform address, version unknown") { previewScreen(.refused(.versionUnknown), text: previewLongAddress) }
 
 #Preview("Long text, large Dynamic Type") {
     previewScreen(clipboard: previewFound(Destination(type: .platformAddress, text: previewLongAddress)))

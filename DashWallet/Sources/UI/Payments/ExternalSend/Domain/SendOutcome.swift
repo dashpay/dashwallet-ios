@@ -71,6 +71,10 @@ enum SendOutcome {
     case sent
     /// Submitted, its result unknown: it settles with sync.
     case inFlight
+    /// The network refused a spend from the Shielded balance with this consensus code while the SDK keeps its notes
+    /// held and may send it again: the result is unknown, and the notice says why
+    /// (`PlatformRefusal.heldSpendMessage(code:)`).
+    case heldRefusal(code: UInt32)
     /// The money left the source into an asset lock that is recorded, and the Platform step did not finish: it stays
     /// in the lock until the lock is resumed.
     case lockHeld(HeldAssetLock)
@@ -95,10 +99,19 @@ enum SendOutcome {
             self = .notSent(.balanceChanged)
         } else if let refused = error as? ShieldedSpendPlanRefused {
             self = .notSent(refused.reason)
+        } else if let refused = error as? UnfinishedLocksRefused {
+            self = .notSent(.earlierPaymentUnfinished(refused.refusal))
+        } else if let refusal = PlatformRecipientPolicy.Refusal(refusing: error) {
+            self = .notSent(.platformRecipient(refusal))
         } else if error is MinimumAmountRefusal {
             self = .notSent(.belowMinimum)
-        } else if error is PaymentMayHaveLeft {
-            self = .inFlight
+        } else if let mayHaveLeft = error as? PaymentMayHaveLeft {
+            // The coordinator never proves a held refusal sent nothing, so its code arrives wrapped here.
+            if case ShieldedTransferCoordinator.CoordinatorError.shieldedSpendRefused(let code) = mayHaveLeft.underlying {
+                self = .heldRefusal(code: code)
+            } else {
+                self = .inFlight
+            }
         } else if let stopped = error as? TransferStoppedBeforeLock {
             self = Self.outcome(beforeLock: stopped.underlying)
         } else if error is AssetLockInputLimit.TooManyInputsError {
@@ -120,6 +133,7 @@ enum SendOutcome {
         switch self {
         case .sent: return "sent"
         case .inFlight: return "inFlight"
+        case .heldRefusal(let code): return "heldRefusal(\(code))"
         case .lockHeld(let lock): return "lockHeld(type=\(lock.fundingTypeRaw))"
         case .notSent(let reason): return "notSent(\(reason.category))"
         }
@@ -133,6 +147,7 @@ enum SendOutcome {
         // progress.
         guard SpendFailureProof.sentNothing(error, afterSpendCall: false) else { return .inFlight }
         if case CoreShieldedDrainFileStore.StoreError.pendingOperation = error { return .notSent(.earlierPaymentPending) }
+        if let refusal = PlatformRecipientPolicy.Refusal(refusing: error) { return .notSent(.platformRecipient(refusal)) }
         guard let error = error as? ShieldedTransferCoordinator.CoordinatorError else { return .notSent(.failed) }
         switch error {
         // Thrown only for a Max (a drain's quote moved or could not be read again, a sweep re-priced): a Max not
@@ -149,8 +164,11 @@ enum SendOutcome {
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .platformShieldPreflightFailed,
              .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight,
              .walletReloading, .drainRecipientUnknown, .drainRecipientUnavailable, .assetLockRowMissing,
-             .resumeRecipientMismatch, .assetLockFeeRose, .transferFailed:
+             .resumeRecipientMismatch, .assetLockFeeRose, .platformFeeUnavailable, .platformFeeRose,
+             .shieldedFeeChanged, .shieldedPlanChanged, .shieldedPoolTooSmall, .transferFailed:
             return .notSent(.failed)
+        case .shieldedSpendRefused(let code):
+            return .heldRefusal(code: code)
         }
     }
 
@@ -193,6 +211,15 @@ enum SendOutcome {
         // The asset lock's build would pay more miner fee than confirmed: refused before the lock was built.
         case .assetLockFeeRose:
             return .notSent(.failed)
+        // The Platform fee was not known or rose above the confirmed one: refused before anything was signed.
+        case .platformFeeUnavailable, .platformFeeRose:
+            return .notSent(.failed)
+        // Another total, other notes or a pool too small for a Shielded spend: refused before anything was reserved or
+        // sent.
+        case .shieldedFeeChanged, .shieldedPlanChanged, .shieldedPoolTooSmall:
+            return .notSent(.failed)
+        case .shieldedSpendRefused(let code):
+            return .heldRefusal(code: code)
         case .transferFailed(let inner):
             return SendOutcome(error: inner)
         // A lock may exist or a drain may already be paying: recovery finishes it.
@@ -202,15 +229,11 @@ enum SendOutcome {
         }
     }
 
-    /// The identity top-up from credits (`IdentityCreditsTopUp`): the wallet that changed and the missing address are
-    /// raised before any SDK call; the shielded route's second leg moved the money to Platform first, so it is in
-    /// progress whatever follows.
+    /// The identity top-up from credits (`IdentityCreditsTopUp`): the wallet that changed is raised before any SDK call.
     private static func outcome(for error: IdentityTopUpViewModel.TopUpError) -> SendOutcome {
         switch error {
-        case .walletChanged, .noPlatformReceiveAddress:
+        case .walletChanged:
             return .notSent(.failed)
-        case .movedToPlatform, .secondLegCancelled:
-            return .inFlight
         }
     }
 
@@ -243,7 +266,8 @@ enum SendOutcome {
     /// case (a Retry could fund a second lock). Not sent never left and can never execute, and Retry starts a new
     /// attempt from Send (AC-19), so it is not sent, with the words of its case, unless another payment may block it
     /// (`PlatformWalletError.mayBeBlockedByAnotherPayment`): that payment may be this same one and may still pay the recipient, so it is
-    /// in progress (ADR-0040: doubt is `inFlight`). An unclassified error (`nil`) proves nothing (`SpendFailureProof`):
+    /// in progress (ADR-0040: doubt is `inFlight`). A refusal beside an earlier unfinished asset lock is not sent in
+    /// either class: it names the earlier lock (`UnfinishedLocksRefusal`). An unclassified error (`nil`) proves nothing (`SpendFailureProof`):
     /// in progress, whatever its case.
     private static func outcome(for error: PlatformWalletError) -> SendOutcome {
         // The one proof every screen reads (`SpendFailureProof`): only Rust's not-sent class, and not a refusal another
@@ -283,6 +307,9 @@ enum SendOutcome {
         // The SDK documents it as definitively not executed, with any note reservations released and retry safe.
         case .shieldedBroadcastFailed:
             return .notSent(.failed)
+        // An earlier top-up of the same identity is unfinished: refused before anything was built.
+        case .unfinishedAssetLocks:
+            return .notSent(.earlierPaymentUnfinished(nil))
         // In progress when unclassified: the wallet classes a nonce mismatch maybe sent.
         case .addressNonceMismatch:
             return .inFlight
@@ -315,7 +342,8 @@ enum SendOutcome {
              .keyExchangeRecipientUnavailable, .keyExchangeAlreadyEstablished, .keyExchangeReadNotSettled,
              .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
              .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
-             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged:
+             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged, .keyExchangeRequestsUsedUp,
+             .contactInfoNotFullyReadable, .shieldedBalanceHeld, .publicContactRequestAlreadyDelivered:
             return .inFlight
         }
     }
@@ -425,10 +453,14 @@ struct SendDecision {
     }
 }
 
-enum NotSentReason {
+enum NotSentReason: Equatable {
     case offline
     case rejected
     case earlierPaymentPending
+    /// An earlier asset lock for the same purpose is unfinished (`UnfinishedLocksRefusal`), so the payment was
+    /// refused before anything was built. Waiting does not lift it: the earlier payment has to be finished, or the
+    /// holder agrees to pay beside it. Carries the refusal where the identity it topped up is known.
+    case earlierPaymentUnfinished(UnfinishedLocksRefusal?)
     case signingKeyUnavailable
     case identityNotFound
     case belowMinimum
@@ -449,6 +481,12 @@ enum NotSentReason {
     /// context not ready, the Current identity moved or still loading). Nothing was sent; the holder is back on Send
     /// with its line and Try again.
     case identityUnverified
+    /// The network does not credit the recipient's type of Platform address, or its version is not known
+    /// (`PlatformRecipientPolicy`): refused before anything was built, or by the network with no credits moved.
+    case platformRecipient(PlatformRecipientPolicy.Refusal)
+    /// A contact who is paid privately must not be paid now, as the wallet's own state says: refused before anything
+    /// was built, with nothing sent.
+    case contact(ContactPaymentRefusal)
     case failed
 
     var category: String {
@@ -456,6 +494,7 @@ enum NotSentReason {
         case .offline: return "offline"
         case .rejected: return "rejected"
         case .earlierPaymentPending: return "earlierPaymentPending"
+        case .earlierPaymentUnfinished: return "earlierPaymentUnfinished"
         case .signingKeyUnavailable: return "signingKeyUnavailable"
         case .identityNotFound: return "identityNotFound"
         case .belowMinimum: return "belowMinimum"
@@ -465,6 +504,8 @@ enum NotSentReason {
         case .expired: return "expired"
         case .balanceChanged: return "balanceChanged"
         case .identityUnverified: return "identityUnverified"
+        case .platformRecipient(let refusal): return "platformRecipient.\(refusal)"
+        case .contact(let refusal): return "contact.\(refusal)"
         case .failed: return "failed"
         }
     }
@@ -480,9 +521,16 @@ enum NotSentReason {
                 localized: "The network rejected the payment. Your funds were not sent.",
                 comment: "Send › Send failed sheet: message when the network rejected the payment.")
         case .earlierPaymentPending:
+            // The earlier payment can be the one the user is trying again, so this never says to try again.
+            // swiftlint:disable line_length
             return String(
-                localized: "An earlier payment is still being processed. Try again in a moment.",
-                comment: "Send › Send failed sheet: message when an earlier payment blocks this one.")
+                localized: "An earlier payment is still being processed, so this one can't be sent yet. The earlier one may be the same payment. Check History before you pay again.",
+                comment: "Send › Enter amount and Send failed sheet, identity top-up and transfer: message when an earlier payment blocks this one, and a warning against paying twice. 'one' = payment. 'History' = the list of transactions on the home screen; use the same word as its title.")
+            // swiftlint:enable line_length
+        case .earlierPaymentUnfinished:
+            return String(
+                localized: "An earlier payment for the same is unfinished, so this one was not sent. You can finish it from your transaction history.",
+                comment: "Send › Send failed sheet, identity top-up and username registration: message when an earlier top-up or registration payment from Core was paid but did not finish, so the wallet refused to pay a second time. 'finish it' = finish the earlier payment.")
         case .signingKeyUnavailable:
             return String(
                 localized: "The signing key is unavailable. Your funds were not sent.",
@@ -517,6 +565,10 @@ enum NotSentReason {
                 comment: "Send › Send failed sheet: message when the Max amount could not be confirmed at send. Max = the largest possible amount.")
         case .identityUnverified:
             return String(localized: "Can't check this identity right now. Try again.", comment: "Send › Enter amount or Confirm: message when the app cannot yet tell whose the recipient identity is, so nothing was sent; Try again checks it again.")
+        case .platformRecipient(let refusal):
+            return refusal.localizedDescription
+        case .contact(let refusal):
+            return refusal.localizedMessage
         case .failed:
             return String(
                 localized: "The payment failed. Your funds were not sent.",

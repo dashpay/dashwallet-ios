@@ -178,6 +178,7 @@ public struct JoinDashPayScreen: View {
         let note = CreateUsernameViewModel.joinBalanceNote(
             canProceed: canProceed,
             transparentCoversEveryName: viewModel.hasRecommendedBalance,
+            transparentPays: viewModel.hasMinimumRequiredCoreBalance || viewModel.canOfferPlatformFunding,
             shieldedOnlyFunding: viewModel.shieldedOnlyFunding)
         switch note {
         case .minimum:

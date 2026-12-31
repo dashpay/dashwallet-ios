@@ -129,4 +129,41 @@ final class HomeBalancePresentationTests: XCTestCase {
         XCTAssertEqual(balance.totalDuffs, 30)
         XCTAssertTrue(balance.isPartial)
     }
+
+    func testMissingPlatformCreditsAreNamedOnlyBesideAKnownBalance() {
+        func note(_ platform: PlatformBalanceState, mayMiss: Bool) -> String? {
+            HomeBalancePresentation(transparentDuffs: 10, platformState: platform, shieldedCredits: 0, showsPlatformBalance: true, platformMayMissCredits: mayMiss).platformNoteText
+        }
+        XCTAssertNotNil(note(.available(0), mayMiss: true))
+        XCTAssertNil(note(.available(0), mayMiss: false))
+        XCTAssertNil(note(.unavailable, mayMiss: true))
+    }
+
+    func testHeldShieldedCreditsAreNamedAndInNoTotal() {
+        func balance(held: UInt64) -> HomeBalancePresentation {
+            HomeBalancePresentation(transparentDuffs: 10, platformState: .available(0), shieldedCredits: 30_000, shieldedHeldCredits: held, showsPlatformBalance: false)
+        }
+        XCTAssertNil(balance(held: 0).shieldedHeldText)
+        XCTAssertNil(balance(held: 999).shieldedHeldText, "less than one duff")
+        let held = balance(held: 50_000_000_000)
+        XCTAssertEqual(held.shieldedDuffs, 30)
+        XCTAssertEqual(held.totalDuffs, 40)
+        XCTAssertTrue(held.shieldedHeldText?.contains(UInt64(50_000_000).formattedDashAmountWithoutCurrencySymbol) == true)
+    }
+
+    func testTheIdentitysPrivateBalanceIsInTheTotalAndInNoRow() {
+        func balance(_ state: IdentityShieldedState) -> HomeBalancePresentation {
+            HomeBalancePresentation(transparentDuffs: 10, platformState: .available(20_000), shieldedCredits: 30_000, showsPlatformBalance: true, identityShielded: .init(state))
+        }
+        let known = balance(.available(credits: 40_999))
+        XCTAssertEqual(known.totalDuffs, 100)
+        XCTAssertEqual(known.shieldedDuffs, 30)
+        XCTAssertFalse(known.isPartial)
+        XCTAssertEqual(balance(.noIdentity).totalDuffs, 60)
+        XCTAssertFalse(balance(.noIdentity).isPartial)
+        for unknown in [IdentityShieldedState.unresolved, .syncing, .unknown] {
+            XCTAssertEqual(balance(unknown).totalDuffs, 60)
+            XCTAssertTrue(balance(unknown).isPartial, "a balance that is not known is not zero")
+        }
+    }
 }

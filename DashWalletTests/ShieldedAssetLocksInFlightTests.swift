@@ -491,13 +491,14 @@ final class ShieldedAssetLocksInFlightTests: XCTestCase {
     }
 
     @MainActor
-    func testFailureArmsTryAgainUnlessTheBroadcastWasRejected() {
+    func testFailureArmsTryAgainUnlessItRemovedTheLock() {
         let registry = ShieldedAssetLocksInFlight.shared
 
         for (failure, armed) in [
             (PlatformWalletError.transactionBroadcastUnconfirmed("timeout") as Error, true),
             (PlatformWalletError.walletOperation("proof wait failed") as Error, true),
             (PlatformWalletError.transactionBroadcastRejected("bad-txns") as Error, false),
+            (PlatformWalletError.assetLockAbandonedBeforeSend("recipient not stored") as Error, false),
         ] {
             let coordinator = ShieldedTransferCoordinator()
             let capture = NewAssetLockCapture(initialState: nil)

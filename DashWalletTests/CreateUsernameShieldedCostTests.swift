@@ -55,25 +55,27 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
             .poolTooSmall(current: 120))
     }
 
-    /// Only a new identity is paid by the Shielded exit. Another source, or
-    /// an identity the registration reuses with nothing to add, leaves the
-    /// row to the price; one that needs a top-up says Shielded cannot do it.
-    func testBlockerOnlyForShieldedFundingANewIdentity() {
+    /// The exit's readiness counts for a new identity only. An identity the
+    /// registration reuses is judged by its top-up: covered, or how much is
+    /// missing in Shielded.
+    func testReadinessBlocksOnlyANewIdentity() {
         let maturing = ShieldedIdentityFundingReadiness.State.maturing(readyAt: Date(timeIntervalSince1970: 0))
         XCTAssertEqual(
             CreateUsernameViewModel.shieldedCostBlocker(
-                source: .shielded, identityTopUpDuffs: nil, readiness: maturing),
+                source: .shielded, identityTopUpDuffs: nil, topUpCapacity: .withoutFee(duffs: 0), readiness: maturing),
             .resting(readyAt: Date(timeIntervalSince1970: 0)))
         XCTAssertNil(CreateUsernameViewModel.shieldedCostBlocker(
-            source: .core, identityTopUpDuffs: nil, readiness: maturing))
+            source: .core, identityTopUpDuffs: nil, topUpCapacity: .withoutFee(duffs: 0), readiness: maturing))
         XCTAssertNil(CreateUsernameViewModel.shieldedCostBlocker(
-            source: .shielded, identityTopUpDuffs: 0, readiness: maturing))
+            source: .shielded, identityTopUpDuffs: 0, topUpCapacity: .withoutFee(duffs: 0), readiness: maturing))
+        XCTAssertNil(CreateUsernameViewModel.shieldedCostBlocker(
+            source: .shielded, identityTopUpDuffs: 50_000, topUpCapacity: .withoutFee(duffs: 50_000), readiness: maturing))
         XCTAssertEqual(
             CreateUsernameViewModel.shieldedCostBlocker(
-                source: .shielded, identityTopUpDuffs: 50_000, readiness: maturing),
-            .cannotTopUp(topUpDuffs: 50_000))
+                source: .shielded, identityTopUpDuffs: 50_000, topUpCapacity: .withoutFee(duffs: 20_000), readiness: maturing),
+            .short(shortfallDuffs: 30_000))
         XCTAssertNil(CreateUsernameViewModel.shieldedCostBlocker(
-            source: .shielded, identityTopUpDuffs: nil, readiness: nil))
+            source: .shielded, identityTopUpDuffs: nil, topUpCapacity: .withoutFee(duffs: 0), readiness: nil))
     }
 
     func testRestingTodayNamesTheTimeWithoutAnError() {
@@ -108,16 +110,6 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
         let (text, state) = Blocker.short(shortfallDuffs: 5_000_000).criterion()
         XCTAssertEqual(text, "Add \(amount) Dash to your Shielded balance to create this username")
         XCTAssertFalse(text.contains("Dash balance"))
-        XCTAssertEqual(state, .failed)
-    }
-
-    /// The row says what the registration would refuse with.
-    func testTopUpSaysWhatTheRegistrationRefusesWith() {
-        let (text, state) = Blocker.cannotTopUp(topUpDuffs: 50_000).criterion()
-        XCTAssertEqual(
-            text,
-            DWIdentityRegistrationCoordinator.CoordinatorError.shieldedTopUpUnavailable(neededDuffs: 50_000).errorDescription)
-        XCTAssertTrue(text.contains(UInt64(50_000).dashAmount.formattedDashAmountWithoutCurrencySymbol))
         XCTAssertEqual(state, .failed)
     }
 
@@ -161,8 +153,8 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
             reusesIdentity: false, dashBalanceCovers: false, shieldedReady: false, matureCredits: 3_000_000_000))
     }
 
-    /// An existing identity is never funded from Shielded, so the sheet
-    /// does not name Shielded as what pays.
+    /// An existing identity pays only its shortfall, so the sheet does not
+    /// say which names the Shielded balance covers.
     func testShieldedOnlyFundingSaysNothingForAnExistingIdentity() {
         XCTAssertNil(CreateUsernameViewModel.shieldedOnlyFunding(
             reusesIdentity: true, dashBalanceCovers: false, shieldedReady: true, matureCredits: 3_000_000_000))
@@ -170,21 +162,28 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
             reusesIdentity: true, dashBalanceCovers: false, shieldedReady: true, matureCredits: 25_000_000_000))
     }
 
-    func testUnpayableTopUpIsOnlyAPositiveTopUp() {
-        XCTAssertNil(CreateUsernameViewModel.shieldedUnpayableTopUp(identityTopUpDuffs: nil))
-        XCTAssertNil(CreateUsernameViewModel.shieldedUnpayableTopUp(identityTopUpDuffs: 0))
-        XCTAssertEqual(CreateUsernameViewModel.shieldedUnpayableTopUp(identityTopUpDuffs: 50_000), 50_000)
+    func testTopUpShortfallIsWhatTheCeilingLacks() {
+        func shortfall(_ topUp: UInt64?, _ ceiling: UInt64) -> UInt64? {
+            CreateUsernameViewModel.shieldedTopUpShortfallDuffs(identityTopUpDuffs: topUp, topUpCapacity: .withoutFee(duffs: ceiling))
+        }
+        XCTAssertNil(shortfall(nil, 0))
+        XCTAssertNil(shortfall(0, 0))
+        XCTAssertNil(shortfall(50_000, 50_000))
+        XCTAssertEqual(shortfall(50_000, 49_999), 1)
     }
 
-    /// An existing identity that needs nothing passes with Shielded chosen,
-    /// whatever Shielded's readiness; a new identity waits for it.
-    func testShieldedPaysWhenNothingIsOwed() {
-        XCTAssertTrue(CreateUsernameViewModel.shieldedPays(identityTopUpDuffs: 0, shieldedReady: false))
-        XCTAssertFalse(CreateUsernameViewModel.shieldedPays(identityTopUpDuffs: nil, shieldedReady: false))
-        XCTAssertTrue(CreateUsernameViewModel.shieldedPays(identityTopUpDuffs: nil, shieldedReady: true))
-        XCTAssertFalse(CreateUsernameViewModel.shieldedPays(identityTopUpDuffs: 50_000, shieldedReady: false))
-        // Ready notes do not top up an identity.
-        XCTAssertFalse(CreateUsernameViewModel.shieldedPays(identityTopUpDuffs: 50_000, shieldedReady: true))
+    /// An existing identity passes with Shielded chosen when Shielded covers
+    /// its top-up, whatever the exit's readiness; a new identity waits for it.
+    func testShieldedPaysForACoveredTopUp() {
+        func pays(_ topUp: UInt64?, ready: Bool, ceiling: UInt64) -> Bool {
+            CreateUsernameViewModel.shieldedPays(
+                identityTopUpDuffs: topUp, shieldedReady: ready, topUpCapacity: .withoutFee(duffs: ceiling))
+        }
+        XCTAssertTrue(pays(0, ready: false, ceiling: 0))
+        XCTAssertFalse(pays(nil, ready: false, ceiling: 50_000))
+        XCTAssertTrue(pays(nil, ready: true, ceiling: 0))
+        XCTAssertTrue(pays(50_000, ready: false, ceiling: 50_000))
+        XCTAssertFalse(pays(50_000, ready: true, ceiling: 49_999))
     }
 
     /// A cached resting state is evaluated again once its ready time comes.
@@ -221,12 +220,15 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
             CreateUsernameViewModel.joinBalanceNote(
                 canProceed: true, transparentCoversEveryName: false, shieldedOnlyFunding: nil),
             .dashBalance)
+        // Only Shielded covers an existing identity's top-up.
+        XCTAssertNil(CreateUsernameViewModel.joinBalanceNote(
+            canProceed: true, transparentCoversEveryName: false, transparentPays: false, shieldedOnlyFunding: nil))
     }
 
     /// The Join DashPay sheet comes before any name is typed: an existing
-    /// identity already counts there, and one short of a standard name
-    /// cannot be topped up from Shielded.
-    func testJoinSheetKnowsTheExistingIdentityBeforeANameIsTyped() {
+    /// identity already counts there, and Shielded pays for one short of a
+    /// standard name once it covers the shortfall.
+    func testJoinSheetKnowsTheExistingIdentityBeforeANameIsTyped() throws {
         let ready = ShieldedIdentityFundingReadiness.Snapshot(
             state: .ready,
             requiredCredits: ShieldedIdentityFundingReadiness.standardDenominationCredits,
@@ -245,9 +247,16 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
             shieldedReadiness: ready, existingIdentityCredits: 0)
         XCTAssertNil(short.shieldedOnlyFunding)
         XCTAssertFalse(short.hasReadyShieldedFunding)
-        // The privacy page reads the same figure for its refusal text.
-        XCTAssertNotNil(CreateUsernameViewModel.shieldedUnpayableTopUp(
-            identityTopUpDuffs: short.identityTopUpDuffsOrStandard))
+        // The privacy page reads the same figure for its text.
+        let needed = try XCTUnwrap(short.identityTopUpDuffsOrStandard)
+        XCTAssertGreaterThan(needed, 0)
+        XCTAssertEqual(short.shieldedTopUpShortfallDuffs, needed)
+
+        let covered = CreateUsernameViewModel.makeForPreview(
+            shieldedReadiness: nil, existingIdentityCredits: 0, shieldedTopUpCapacity: .withoutFee(duffs: needed))
+        XCTAssertTrue(covered.hasReadyShieldedFunding)
+        XCTAssertNil(covered.shieldedTopUpShortfallDuffs)
+        XCTAssertNil(covered.shieldedOnlyFunding)
 
         let none = CreateUsernameViewModel.makeForPreview(shieldedReadiness: ready)
         XCTAssertEqual(

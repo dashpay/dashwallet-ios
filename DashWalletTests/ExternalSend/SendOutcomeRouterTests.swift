@@ -25,13 +25,17 @@ final class SendOutcomeRouterTests: XCTestCase {
     private let router = SendOutcomeRouter()
 
     private let allReasons: [NotSentReason] = [
-        .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .belowMinimum, .failed
+        .offline, .rejected, .earlierPaymentPending, .earlierPaymentUnfinished(nil), .signingKeyUnavailable, .belowMinimum,
+        .platformRecipient(.retired), .platformRecipient(.notActiveYet), .platformRecipient(.versionUnknown), .failed
+    ]
+    private let contactReasons: [NotSentReason] = [
+        .contact(.addressChanged), .contact(.noAddress), .contact(.requestsNotRead), .contact(.earlierPaymentConfirming)
     ]
 
     // `SendRoute` is not `CaseIterable`; the list is explicit so a new route is a conscious test change.
     private let allRoutes: [SendRoute] = [
         .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform,
-        .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+        .shieldedToCore, .shieldedToShielded, .shieldedToContact, .shieldedToPlatform, .shieldedToIdentity,
         .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
         .identityToCore, .identityToPlatform, .identityToIdentity
     ]
@@ -54,6 +58,19 @@ final class SendOutcomeRouterTests: XCTestCase {
             return nil
         }
         return content
+    }
+
+    // MARK: - refused beside unfinished earlier payments
+
+    /// The warning takes the place of Send failed; the words of Send failed go along for a host that is gone.
+    func testARefusalThatNamesItsLocksOpensTheWarning() throws {
+        let refusal = UnfinishedLocksRefusal(
+            payment: .topUp(identityId: Data(count: 32)), walletId: Data(count: 32), outPoints: [])
+        let request = request(.coreToIdentity)
+        let content = try XCTUnwrap(failed(.earlierPaymentUnfinished(nil), request))
+        XCTAssertEqual(
+            router.destination(for: .notSent(.earlierPaymentUnfinished(refusal)), request: request),
+            .unfinishedLocks(refusal, content))
     }
 
     // MARK: - sent
@@ -112,7 +129,7 @@ final class SendOutcomeRouterTests: XCTestCase {
 
     func testOnlyASentOutcomeShowsASuccessScreen() {
         for route in allRoutes {
-            for outcome in [SendOutcome.inFlight, .notSent(.failed)] {
+            for outcome in [SendOutcome.inFlight, .heldRefusal(code: 1), .notSent(.failed)] {
                 let destination = router.destination(
                     for: outcome, request: request(route), hasTransaction: true, sentDetails: details)
                 if case .success = destination { XCTFail("\(route) \(outcome): \(destination)") }
@@ -122,7 +139,7 @@ final class SendOutcomeRouterTests: XCTestCase {
 
     /// Retry lives only on Send failed (ADR-0040).
     private func offersRetry(_ destination: SendOutcomeDestination) -> Bool {
-        if case .sendFailed = destination { return true }
+        if case .sendFailed(let content) = destination { return content.offersRetry }
         return false
     }
 
@@ -137,6 +154,13 @@ final class SendOutcomeRouterTests: XCTestCase {
             router.destination(for: .inFlight, request: request()),
             .infoToast(title: "Send in progress",
                        message: "Don't send it again. It can take a few minutes to finish."))
+    }
+
+    /// A Shielded spend the network refused while its notes stay held: the notice says why, and offers no Retry.
+    func testAHeldRefusalSaysWhyAndNeverOffersRetry() {
+        let destination = router.destination(for: .heldRefusal(code: 10_500), request: request(.shieldedToCore))
+        XCTAssertEqual(destination, .infoToast(title: "", message: PlatformRefusal.heldSpendMessage(code: 10_500)))
+        XCTAssertFalse(offersRetry(destination))
     }
 
     func testInFlightNeverOffersRetryOnAnyRoute() {
@@ -173,7 +197,7 @@ final class SendOutcomeRouterTests: XCTestCase {
     // MARK: - notSent
 
     func testNotSentShowsSendFailedWithTheReasonsMessage() {
-        for reason in allReasons {
+        for reason in allReasons + contactReasons {
             let content = failed(reason, request())
             XCTAssertEqual(content?.title, "Send failed", "\(reason)")
             XCTAssertEqual(content?.reason, reason.localizedMessage, "\(reason)")
@@ -188,6 +212,36 @@ final class SendOutcomeRouterTests: XCTestCase {
     func testNotSentOffersRetry() {
         for reason in allReasons {
             XCTAssertTrue(offersRetry(router.destination(for: .notSent(reason), request: request())), "\(reason)")
+        }
+    }
+
+    /// The payment is opened anew from the contact, which reads their address again (ADR-0129).
+    func testAContactWhoCannotBePaidNowOffersNoRetry() {
+        for reason in contactReasons {
+            let content = failed(reason, request(.shieldedToContact))
+            XCTAssertEqual(content?.offersRetry, false, "\(reason)")
+            XCTAssertEqual(content?.info, "Nothing was sent. Your money is still in your Shielded balance.", "\(reason)")
+        }
+        XCTAssertEqual(Set(contactReasons.map(\.localizedMessage)).count, contactReasons.count)
+        XCTAssertEqual(failed(.failed, request(.shieldedToContact))?.offersRetry, true, "another failure of the same payment")
+    }
+
+    /// The sheet's own line says it below the reason.
+    func testARefusedContactPaymentSaysOnceThatNothingWasSent() throws {
+        for reason in contactReasons {
+            let content = try XCTUnwrap(failed(reason, request(.shieldedToContact)))
+            let shown = "\(content.reason) \(content.info)"
+            XCTAssertEqual(shown.components(separatedBy: "Nothing was sent").count, 2, shown)
+        }
+    }
+
+    /// The earlier payment can be the very one the user is trying again.
+    func testAnEarlierPaymentNeverInvitesASecondOne() {
+        for reason in [NotSentReason.earlierPaymentPending, .contact(.earlierPaymentConfirming)] {
+            let message = reason.localizedMessage
+            XCTAssertFalse(message.localizedCaseInsensitiveContains("try again"), message)
+            XCTAssertTrue(message.contains("may be the same payment"), message)
+            XCTAssertTrue(message.contains("Check History before you pay again"), message)
         }
     }
 

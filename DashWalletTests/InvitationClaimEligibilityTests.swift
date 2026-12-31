@@ -164,6 +164,21 @@ final class InvitationClaimEligibilityTests: XCTestCase {
         }
     }
 
+    /// A restore rebuilds a registration lock without the slot it was made for.
+    func testARebuiltRegistrationLockWithAnUnknownSlotCounts() throws {
+        let container = try makeContainer()
+        try insertWallet(container)
+        try insertLock(container, status: 5, fundingType: 1, index: -1) // a top-up
+        try insertLock(container, status: 4, index: -1) // spent
+        XCTAssertFalse(try readFacts(container).hasPaidRegistrationLock)
+
+        try insertLock(container, status: 5, index: -1)
+        let lock = try IdentityRegistrationLocks.unfinished(
+            walletId: walletId, identityIndex: pinned, in: container.mainContext)
+        XCTAssertEqual(lock?.identityIndexRaw, -1)
+        XCTAssertTrue(try readFacts(container).hasPaidRegistrationLock)
+    }
+
     func testOnlyThisWalletsRegistrationLockAtThePinnedIndexCounts() throws {
         let container = try makeContainer()
         try insertWallet(container)

@@ -92,6 +92,7 @@ where they disagree, ADR-0001 wins.
 | [0088](0088-download-through-the-tx-client-and-upload-the-source-through-the-rest-api.md) | Download through the tx client with a per-run configuration, upload the source through the REST API | l10n | Superseded | [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) |
 | [0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md) | Hold a login while the username is unknown, and answer it once the names are read | ui | Accepted | |
 | [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) | Download through the tx client and upload the source through the REST API, with the credentials read once per run | l10n | Accepted | |
+| [0091](0091-register-app-connect-keys-as-the-point-with-an-expiry.md) | Register App Connect session keys and fences as ECDSA_SECP256K1 with an expiry | platform | Proposed | |
 | [0092](0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md) | Build external send as a new module over the existing spend seams | payments | Proposed | |
 | [0093](0093-ask-for-the-pin-on-the-confirmations-send-for-the-whole-debit.md) | Ask for the PIN on the confirmation's Send, for the whole debit | payments | Accepted | |
 | [0094](0094-own-cardsrelay-session-renewal-in-one-actor-per-network.md) | Own CardsRelay session renewal in one actor per network | payments | Proposed | |
@@ -101,6 +102,10 @@ where they disagree, ADR-0001 wins.
 | [0098](0098-retire-unremovable-sessions-in-a-list-outside-the-keychain.md) | Retire unremovable CardsRelay sessions in a list outside the Keychain | storage | Proposed | |
 | [0099](0099-sign-out-of-cardsrelay-through-its-own-throwing-call.md) | Sign out of CardsRelay through its own throwing call | payments | Proposed | |
 | [0101](0101-redeem-ctx-link-gift-cards-in-a-restricted-in-app-web-view.md) | Redeem CTX link gift cards in a restricted in-app web view, with the system browser as the fallback | ui | Proposed | |
+| [0102](0102-judge-a-platform-recipients-address-type-by-the-proved-protocol-version.md) | Judge a Platform recipient's address type by the proved protocol version | payments | Proposed | |
+| [0103](0103-spend-from-own-post-quantum-platform-addresses-before-showing-them.md) | Spend from the wallet's own post-quantum Platform addresses before showing them | payments | Proposed | |
+| [0104](0104-price-a-spend-from-the-shielded-pool-with-its-plan-before-the-confirmation.md) | Price a spend from the shielded pool with its plan before the confirmation | payments | Proposed | |
+| [0105](0105-keep-transaction-metadata-per-wallet.md) | Keep a transaction's metadata per wallet | storage | Proposed | |
 | [0109](0109-decide-merchant-and-provider-visibility-from-one-set-of-offered-providers.md) | Decide merchant and provider visibility from one set of offered providers | payments | Proposed | |
 | [0110](0110-turn-the-live-merchant-details-into-one-pure-cardsrelay-offer.md) | Turn the live merchant details into one pure CardsRelay offer | payments | Proposed | |
 | [0111](0111-gate-cardsrelays-pay-on-a-load-state-of-its-own-and-re-read-it-on-every-appearance.md) | Gate CardsRelay's Pay on a load state of its own and re-read it on every appearance | payments | Proposed | |
@@ -113,6 +118,12 @@ where they disagree, ADR-0001 wins.
 | [0118](0118-check-the-order-in-its-own-object-that-writes-to-the-store-the-screen-reads.md) | Check the order in its own object that writes to the store the screen reads | payments | Proposed | |
 | [0119](0119-derive-the-refund-label-from-the-stored-read-through-its-own-provider.md) | Derive the refund label from the stored read through its own history provider | payments | Proposed | |
 | [0120](0120-encode-itf-code-39-ean-13-and-upc-a-in-the-app.md) | Encode ITF, Code 39, EAN-13 and UPC-A in the app | payments | Proposed | |
+| [0124](0124-read-key-exchange-contact-requests-before-every-classical-one.md) | Read the contact requests that came through key exchanges before every classical one | platform | Superseded | [0126](0126-send-contact-requests-by-the-sdks-route-and-pay-private-ones-from-shielded.md) |
+| [0125](0125-hold-a-send-from-platform-addresses-to-the-fee-shown-on-confirm.md) | Hold a send from Platform addresses to the fee shown on Confirm | payments | Proposed | |
+| [0126](0126-send-contact-requests-by-the-sdks-route-and-pay-private-ones-from-shielded.md) | Send contact requests by the SDK's route and pay for private ones from Shielded, only after the user agrees | platform | Proposed | |
+| [0127](0127-let-only-the-sdks-refusal-warn-about-an-unfinished-identity-payment.md) | Let only the SDK's refusal warn about an unfinished identity payment, and always offer to pay anyway | payments | Proposed | |
+| [0128](0128-keep-the-identitys-private-balance-apart-and-move-it-only-when-the-user-says-so.md) | Keep the identity's private balance apart from Shielded and move it only when the user says so | payments | Proposed | |
+| [0129](0129-pay-a-private-contact-from-shielded-alone-at-the-address-their-latest-request-gave.md) | Pay a private contact from Shielded alone, at the address their latest request gave | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

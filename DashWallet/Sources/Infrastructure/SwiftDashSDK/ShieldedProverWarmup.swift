@@ -180,6 +180,7 @@ enum ShieldedProofOperation: String {
     case shieldedToIdentity = "shielded-to-identity"
     case identityFromShieldedPool = "identity-from-shielded-pool"
     case identityTopUpFromShieldedPool = "identity-top-up-from-shielded-pool"
+    case privateContactRequest = "private-contact-request"
 }
 
 /// One confirmed proving operation. `measure` logs a single line when the

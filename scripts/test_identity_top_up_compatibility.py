@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the production two-leg top-up with deterministic SDK refusals."""
+"""Exercise the production identity top-up routes with deterministic SDK refusals."""
 from pathlib import Path
 import os
 import subprocess
@@ -28,22 +28,33 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
     tests.mkdir(parents=True)
     policy = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockInputPolicy.swift"
     (source / policy.name).write_text(policy.read_text().replace("import SwiftDashSDK\n", ""))
+    # Its reading of a refusal beside an earlier unfinished lock.
+    refusal = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/UnfinishedLocks/UnfinishedLocksRefusal.swift"
+    (source / refusal.name).write_text(refusal.read_text().replace("import SwiftDashSDK\n", ""))
     # The completion event and the in-flight registry the top-up posts to are production code too.
     for name in ("IdentityTopUpDidComplete.swift", "IdentityTopUpsInFlight.swift"):
         event = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity" / name
         (source / name).write_text(event.read_text().replace("import SwiftDashSDK\n", ""))
+    # So are the pricing of a spend from the shielded pool and the step that runs it.
+    for path in ("UI/Payments/InternalTransfer/Shielded/ShieldedPoolSpend.swift",
+                 "Infrastructure/SwiftDashSDK/WithdrawalCoreFee.swift"):
+        spend = repository / "DashWallet/Sources" / path
+        (source / spend.name).write_text(spend.read_text().replace("import SwiftDashSDK\n", ""))
     (source / "ShieldedProverWarmup.swift").symlink_to(
         repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/ShieldedProverWarmup.swift")
     (source / "ShieldedProverWarmupStub.swift").symlink_to(repository / "scripts/fixtures/ShieldedProverWarmupStub.swift")
     # The production control flow and error classification are unchanged.
     # Only the native SDK, persistence, and address-provider boundaries are fakes.
     methods = "\n".join(declaration(marker) for marker in (
-        "    func canTopUp(",
+        "    var canTopUp: Bool",
         "    func topUp(",
-        "    static func suppliedCredits(",
         "    private func executeTopUp(",
         "    enum TopUpError: LocalizedError {",
+        "    nonisolated static func isOutcomeUnknown(",
+        "    private func topUpFromShielded(",
+        "    private func currentShieldedQuote(",
         "    private func noteFailure(",
+        "    func notedHeldRefusal(",
         "    private func logFailure(",
         "    var mayHaveSent: Bool",
     ))

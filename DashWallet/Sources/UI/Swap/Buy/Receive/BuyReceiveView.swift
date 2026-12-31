@@ -104,7 +104,8 @@ struct BuyReceiveView: View {
                 title: String(localized: "URI",
                     comment: "Dash DEX › Buy Dash › Deposit address screen: row title of the payment link with the address. URI = a link, technical term; usually kept as is."),
                 displayValue: addressDisplayValue,
-                copyValue: viewModel.copyText
+                copyValue: viewModel.copyText,
+                copyLabel: String(localized: "Copy address", comment: "Accessibility: copies the receive address")
             )
 
             if let memo = viewModel.memoText {
@@ -114,8 +115,8 @@ struct BuyReceiveView: View {
                         comment: "Dash DEX › Buy Dash › Deposit address screen: title of the row with the memo, a note some networks need with a transfer."),
                     displayValue: memo,
                     copyValue: memo,
-                    helper: String(localized: "Your transfer must include this memo. Funds sent without it cannot be matched to your swap and will be lost.",
-                        comment: "Dash DEX › Buy Dash › Deposit address screen: warning under the memo row. Memo = a note some networks need with a transfer."),
+                    copyLabel: String(localized: "Copy memo", comment: "Dash DEX, accessibility: copies the memo the transfer must include"),
+                    helper: String(localized: "Your transfer must include this memo. Funds sent without it cannot be matched to your swap and will be lost.", comment: "Dash DEX › Buy Dash › Deposit address screen: warning under the memo row. Memo = a note some networks need with a transfer."),
                     helperColor: Color.dash.orange
                 )
             }
@@ -149,6 +150,7 @@ struct BuyReceiveView: View {
         title: String,
         displayValue: String,
         copyValue: String,
+        copyLabel: String,
         helper: String? = nil,
         helperColor: Color = Color.dash.tertiaryText
     ) -> some View {
@@ -177,6 +179,7 @@ struct BuyReceiveView: View {
                 leadingIcon: DashIcon.Icons.copyOutline.source,
                 isEnabled: !copyValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, size: .medium,
                 style: .tintedGray,
+                accessibilityLabel: copyLabel,
                 action: {
                     guard !copyValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                     onCopy(copyValue)

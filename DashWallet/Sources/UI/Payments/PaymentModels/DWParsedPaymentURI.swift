@@ -24,10 +24,19 @@ import SwiftDashSDK
 enum DashAddressClassifier {
     enum Kind: Equatable {
         case core
-        case platform
+        case platform(PlatformGeneration)
         /// Carries the recipient's raw 43-byte Orchard payload so confirm
         /// flows don't re-decode the bech32m.
         case shielded(raw43: Data)
+    }
+
+    /// Which Platform address family an address belongs to. A network credits
+    /// one or the other, by its protocol version (`PlatformRecipientPolicy`).
+    enum PlatformGeneration: Equatable {
+        /// P2PKH or P2SH: a 20-byte hash.
+        case classical
+        /// P2PQKH or P2PQSH: a 32-byte hash.
+        case postQuantum
     }
 
     /// What a bech32m string (HRP `dash`/`tdash`) holds on the wire, with the network its HRP names.
@@ -35,11 +44,32 @@ enum DashAddressClassifier {
         enum Form: Equatable {
             /// `isScript`: 0x80 (P2SH) rather than 0xb0 (P2PKH); `hash`: the 20-byte key or script hash.
             case platform(isScript: Bool, hash: Data)
+            /// `isScript`: 0xd8 (P2PQSH) rather than 0x00 (P2PQKH); `hash`: the 32-byte key or script hash.
+            case postQuantumPlatform(isScript: Bool, hash: Data)
             case shielded(raw43: Data)
         }
 
         let isMainnet: Bool
         let form: Form
+
+        /// The address family of a Platform address; nil for a Shielded one.
+        var platformGeneration: PlatformGeneration? {
+            switch form {
+            case .platform: return .classical
+            case .postQuantumPlatform: return .postQuantum
+            case .shielded: return nil
+            }
+        }
+
+        /// A Platform address as the bytes the SDK takes (rs-dpp's `PlatformAddress::to_bytes`): the type byte 0x00
+        /// P2PKH, 0x01 P2SH, 0x02 P2PQKH or 0x03 P2PQSH, then the hash; nil for a Shielded address.
+        var platformStorageBytes: Data? {
+            switch form {
+            case .platform(let isScript, let hash): return Data([isScript ? 0x01 : 0x00]) + hash
+            case .postQuantumPlatform(let isScript, let hash): return Data([isScript ? 0x03 : 0x02]) + hash
+            case .shielded: return nil
+            }
+        }
     }
 
     /// The longest bech32m text a destination can have: a testnet Shielded address, the `tdash` HRP, the `1`
@@ -48,6 +78,7 @@ enum DashAddressClassifier {
 
     /// Decode a DIP-0018 bech32m string without reading the global network:
     /// - 21-byte payload with a wire type byte (0xb0 P2PKH / 0x80 P2SH) → `.platform`
+    /// - 33-byte payload with a wire type byte (0x00 P2PQKH / 0xd8 P2PQSH) → `.postQuantumPlatform`
     /// - 44-byte payload `0x10` + 43 raw Orchard bytes → `.shielded`
     /// Anything else (a broken checksum, another HRP, another payload) → nil. A text longer than
     /// `maxBech32mLength` or with a non-ASCII character is refused before `decode` reads it, so a long pasted or
@@ -55,28 +86,39 @@ enum DashAddressClassifier {
     /// all lowercase or all uppercase (BIP-173), so a text with both is refused before it is lowercased.
     static func decodeBech32m(_ text: String,
                               decode: (String) -> Bech32m.DecodeResult? = Bech32m.decode) -> Bech32mAddress? {
-        guard text.utf8.count <= maxBech32mLength, text.utf8.allSatisfy({ $0 < 128 }),
-              !isMixedCase(text),
-              let decoded = decode(text.lowercased()) else { return nil }
-        let isMainnet: Bool
-        switch decoded.hrp {
-        case Bech32m.platformHrp(mainnet: true): isMainnet = true
-        case Bech32m.platformHrp(mainnet: false): isMainnet = false
-        default: return nil
-        }
+        guard let decoded = networkPayload(of: text, decode: decode), let form = form(ofPayload: decoded.payload)
+        else { return nil }
+        return Bech32mAddress(isMainnet: decoded.isMainnet, form: form)
+    }
 
-        if decoded.data.count == 21,
-           decoded.data[0] == 0xb0 || decoded.data[0] == 0x80 {
-            return Bech32mAddress(isMainnet: isMainnet, form: .platform(isScript: decoded.data[0] == 0x80,
-                                                                        hash: decoded.data.subdata(in: 1..<21)))
+    private static func form(ofPayload payload: Data) -> Bech32mAddress.Form? {
+        if payload.count == 21, payload[0] == 0xb0 || payload[0] == 0x80 {
+            return .platform(isScript: payload[0] == 0x80, hash: payload.subdata(in: 1..<21))
+        }
+        if payload.count == 33, payload[0] == p2pqkhTypeByte || payload[0] == p2pqshTypeByte {
+            return .postQuantumPlatform(isScript: payload[0] == p2pqshTypeByte, hash: payload.subdata(in: 1..<33))
         }
         // DIP-0018 shielded display form: 0x10 type byte + 43 raw Orchard
         // bytes (the encoding `PaymentsLandingViewModel.reloadShieldedAddress`
         // produces for our own address).
-        if decoded.data.count == 44, decoded.data[0] == 0x10 {
-            return Bech32mAddress(isMainnet: isMainnet, form: .shielded(raw43: decoded.data.subdata(in: 1..<44)))
+        if payload.count == 44, payload[0] == 0x10 {
+            return .shielded(raw43: payload.subdata(in: 1..<44))
         }
         return nil
+    }
+
+    /// The payload of a bech32m text with the HRP `dash` or `tdash`, and the network that HRP names.
+    private static func networkPayload(
+        of text: String, decode: (String) -> Bech32m.DecodeResult?
+    ) -> (isMainnet: Bool, payload: Data)? {
+        guard text.utf8.count <= maxBech32mLength, text.utf8.allSatisfy({ $0 < 128 }),
+              !isMixedCase(text),
+              let decoded = decode(text.lowercased()) else { return nil }
+        switch decoded.hrp {
+        case Bech32m.platformHrp(mainnet: true): return (true, decoded.data)
+        case Bech32m.platformHrp(mainnet: false): return (false, decoded.data)
+        default: return nil
+        }
     }
 
     /// True when an ASCII text has both an uppercase and a lowercase letter.
@@ -86,7 +128,11 @@ enum DashAddressClassifier {
     }
 
     /// - Base58Check L1 address (network-checked) → `.core`
-    /// - bech32m Platform / Shielded form (`decodeBech32m`) on the current network
+    /// - bech32m HRP `dash`/`tdash` (current network), 21-byte payload with a
+    ///   DIP-0018 wire type byte (0xb0 P2PKH / 0x80 P2SH) → `.platform(.classical)`
+    /// - the same HRP, 33-byte payload with the type byte 0x00 (P2PQKH) or
+    ///   0xd8 (P2PQSH) → `.platform(.postQuantum)`
+    /// - bech32m, 44-byte payload `0x10` + 43 raw Orchard bytes → `.shielded`
     /// Anything else (wrong-network HRP included) → nil.
     static func classify(_ text: String) -> Kind? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -96,12 +142,37 @@ enum DashAddressClassifier {
             return .core
         }
 
+        return classifyBech32m(trimmed, isMainnet: WalletEnvironment.isMainnet)
+    }
+
+    /// The bech32m forms of `classify(_:)`, judged for the given network.
+    /// Text that mixes upper and lower case is no address (BIP-173): the SDK
+    /// refuses it too.
+    static func classifyBech32m(_ text: String, isMainnet: Bool) -> Kind? {
         // Mainnet HRP only on mainnet — devnet parses with the testnet HRP.
-        guard let decoded = decodeBech32m(trimmed), decoded.isMainnet == WalletEnvironment.isMainnet else { return nil }
+        guard let decoded = decodeBech32m(text), decoded.isMainnet == isMainnet else { return nil }
         switch decoded.form {
-        case .platform: return .platform
+        case .platform: return .platform(.classical)
+        case .postQuantumPlatform: return .platform(.postQuantum)
         case .shielded(let raw43): return .shielded(raw43: raw43)
         }
+    }
+
+    private static let p2pqkhTypeByte: UInt8 = 0x00
+    private static let p2pqshTypeByte: UInt8 = 0xd8
+
+    /// The bech32m text of a Platform address held as its storage bytes
+    /// (rs-dpp's `PlatformAddress::to_bytes`: type byte 0x00 P2PKH, 0x01 P2SH,
+    /// 0x02 P2PQKH, 0x03 P2PQSH, then the hash), or `nil` for other bytes.
+    static func platformAddressText(storageBytes: Data, isMainnet: Bool) -> String? {
+        let payload: Data?
+        switch (storageBytes.count, storageBytes.first) {
+        case (21, _): payload = Bech32m.bech32mPayload(fromStorageBytes: storageBytes)
+        case (33, 0x02): payload = Data([p2pqkhTypeByte]) + storageBytes.dropFirst()
+        case (33, 0x03): payload = Data([p2pqshTypeByte]) + storageBytes.dropFirst()
+        default: payload = nil
+        }
+        return payload.flatMap { Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: isMainnet), data: $0) }
     }
 }
 

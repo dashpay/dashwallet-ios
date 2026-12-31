@@ -97,6 +97,7 @@ extension CardsRelayAPI {
         case .mainnet: paymentNetwork = .mainnet
         case .testnet: paymentNetwork = .testnet
         case .devnet: paymentNetwork = .devnet
+        case .local: paymentNetwork = .regtest
         }
         return ScriptAddressCodec.scriptPubKey(forAddress: address, network: paymentNetwork) != nil
     }

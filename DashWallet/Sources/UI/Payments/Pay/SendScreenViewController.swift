@@ -37,9 +37,12 @@ final class SendScreenViewController: DWBasePayViewController {
     /// the flow past this step (`makeSourceStep`) needs the destination — and
     /// therefore the valid sources — resolved in the same turn.
     ///
-    /// False means the address did not decode, which only this screen can say
-    /// (it draws the invalid-address message), so the caller must not skip it.
-    @objc var hasResolvedDestination: Bool { sendViewModel.destination != nil }
+    /// False means the address did not decode or the network does not credit
+    /// it, which only this screen can say (it draws the message), so the caller
+    /// must not skip it.
+    @objc var hasResolvedDestination: Bool {
+        sendViewModel.destination != nil && sendViewModel.recipientRefusal == nil
+    }
 
     /// The From picker for this screen's flow, for a caller that opens the
     /// stack past the address step: a scan has already named the recipient, so

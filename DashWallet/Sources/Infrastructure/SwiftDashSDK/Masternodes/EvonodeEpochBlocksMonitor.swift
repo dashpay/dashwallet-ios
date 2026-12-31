@@ -71,7 +71,7 @@ final class EvonodeEpochBlocksMonitor: ObservableObject {
     static let retryInterval: TimeInterval = 30
 
     private let provider: EvonodeEpochBlocksProviding
-    private let ownedEvonodes: @MainActor () -> Set<Data>
+    private let ownedEvonodes: @MainActor () throws -> Set<Data>
     private let syncModel: SyncModelImpl
     private var cancellables = Set<AnyCancellable>()
 
@@ -85,7 +85,7 @@ final class EvonodeEpochBlocksMonitor: ObservableObject {
 
     init(
         provider: EvonodeEpochBlocksProviding = EvonodeEpochBlocksService(),
-        ownedEvonodes: @escaping @MainActor () -> Set<Data> = EvonodeEpochBlocksMonitor.activeEvonodeProTxHashes,
+        ownedEvonodes: @escaping @MainActor () throws -> Set<Data> = EvonodeEpochBlocksMonitor.activeEvonodeProTxHashes,
         syncModel: SyncModelImpl = SyncModelImpl()
     ) {
         self.provider = provider
@@ -104,8 +104,9 @@ final class EvonodeEpochBlocksMonitor: ObservableObject {
     }
 
     /// The wallet's evonodes still on the network (not retired), by stored
-    /// proTxHash — the Rust aggregation; local, no network.
-    static func activeEvonodeProTxHashes() -> Set<Data> {
+    /// proTxHash — the Rust aggregation; local, no network. Throws when the
+    /// tracked ones cannot be read, which does not mean that there are none.
+    static func activeEvonodeProTxHashes() throws -> Set<Data> {
         guard let manager = SwiftDashSDKHost.shared.manager,
               let walletId = SwiftDashSDKHost.shared.wallet?.walletId else { return [] }
         let stillListed: (PlatformMasternode) -> Bool = {
@@ -115,7 +116,7 @@ final class EvonodeEpochBlocksMonitor: ObservableObject {
         // range scan is privacy-preserving either way (it never names the
         // nodes), so tracked evonodes ride the same tally.
         return Set(manager.masternodes(for: walletId).filter(stillListed).map(\.proTxHash))
-            .union(manager.trackedMasternodes().filter(stillListed).map(\.proTxHash))
+            .union(try manager.trackedMasternodes().filter(stillListed).map(\.proTxHash))
     }
 
     // MARK: Triggers
@@ -164,7 +165,17 @@ final class EvonodeEpochBlocksMonitor: ObservableObject {
         if !force, let last = lastAttempt, Date().timeIntervalSince(last) < minInterval {
             return
         }
-        let owned = ownedEvonodes()
+        let owned: Set<Data>
+        do {
+            owned = try ownedEvonodes()
+        } catch {
+            // Which evonodes to count is unknown: keep the last tallies and
+            // let the next routine trigger try again.
+            lastAttempt = Date()
+            lastFetchFailed = true
+            logger.warning("EvonodeEpochBlocksMonitor: could not read the evonodes, scan skipped: \(error)")
+            return
+        }
         guard !owned.isEmpty else {
             if blocks != nil {
                 DWLogger.log("EvonodeEpochBlocksMonitor: no active evonodes in the wallet aggregation — clearing")

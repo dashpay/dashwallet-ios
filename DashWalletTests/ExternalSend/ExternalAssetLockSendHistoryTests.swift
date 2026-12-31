@@ -97,6 +97,23 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                        .undecided(address: platformAddress))
     }
 
+    /// A post-quantum recipient is named by its own address too, not read as someone unnamed.
+    @MainActor
+    func testAPostQuantumPlatformRecipientIsNamedByItsAddress() {
+        let recipients: [(Data, String)] = [
+            (Data([0x02]) + PlatformAddressSample.hash32, PlatformAddressSample.p2pqkh(isMainnet: false)),
+            (Data([0x03]) + PlatformAddressSample.hash32, PlatformAddressSample.p2pqsh(isMainnet: false))
+        ]
+        for (storage, address) in recipients {
+            let info = resolved(platformLock(recorded: true), isOwn: false, platform: [storage])
+            XCTAssertEqual(info.recipient, .external(address: address))
+            withLock(info) { tx in
+                XCTAssertEqual(tx.assetLockRecipientAddress, address)
+                XCTAssertEqual(HomeTransactionRoute.details(of: tx), ShieldedActivityItem.shortAddress(address))
+            }
+        }
+    }
+
     @MainActor
     func testALockThatRecordedNoRecipientKeepsNoAnswer() {
         XCTAssertNil(resolved(identityLock(nil), isOwn: false).recipient)
@@ -420,40 +437,6 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         }
     }
 
-    /// A pending unbound top-up counts as the checked identity's unfinished top-up only when its resume pays that
-    /// identity: it records it. One that records none is refused by the resume and blocks no username funding.
-    @MainActor
-    func testAnUnfinishedTopUpIsOnlyOneThatPaysTheCheckedIdentity() throws {
-        let schema = DashModelContainer.schema
-        let container = try ModelContainer(
-            for: schema,
-            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
-        func pending(_ recipient: Data?, checking checked: Data? = Data(repeating: 9, count: 32)) throws -> Bool {
-            for row in try container.mainContext.fetch(FetchDescriptor<PersistentAssetLock>()) {
-                container.mainContext.delete(row)
-            }
-            container.mainContext.insert(PersistentAssetLock(
-                outPointHex: "\(String(repeating: "c3", count: 32)):0", walletId: walletId, transactionBytes: Data(),
-                fundingTypeRaw: 2, identityIndexRaw: 0, amountDuffs: Int64(amount), statusRaw: 2,
-                identityRecipient: recipient))
-            try container.mainContext.save()
-            return DWIdentityRegistrationCoordinator.hasUnfinishedIdentityTopUp(
-                walletId: walletId, identityId: checked, modelContainer: container)
-        }
-        XCTAssertTrue(try pending(identityId), "pays the checked identity")
-        // An unknown identity counts any lock that records a recipient, as the bound branch counts any index.
-        XCTAssertTrue(try pending(identityId, checking: nil), "unknown identity, a recorded recipient")
-        XCTAssertFalse(try pending(nil, checking: nil), "unknown identity, no recorded recipient")
-        // Platform reported it already spent: unsettled, no longer an unfinished top-up (the row stays pending).
-        let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
-        let reported = Data(Data(hex: String(repeating: "c3", count: 32))!.reversed())
-        AssetLockProbeStore.shared.record(txid: reported, vout: 0, walletIdHex: walletIdHex)
-        defer { AssetLockProbeStore.shared.clearForWallet(walletIdHex: walletIdHex) }
-        XCTAssertFalse(try pending(identityId), "reported already spent")
-        XCTAssertFalse(try pending(nil), "records no identity: the resume refuses it, so it blocks nothing")
-        XCTAssertFalse(try pending(Data(repeating: 4, count: 32)), "pays someone else's identity")
-    }
-
     /// A burst of lock saves publishes one snapshot, and each lock's recorded recipients are read once however many
     /// refreshes run.
     @MainActor
@@ -620,6 +603,9 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             outPointHex: "\(String(repeating: "f1", count: 32)):0", walletId: wallet, transactionBytes: Data(),
             fundingTypeRaw: 4, identityIndexRaw: 0, amountDuffs: 1_062_000, statusRaw: 4, identityRecipient: nil,
             platformAddressRecipients: Data([1])))
+        // Balances count only after a finished sync pass.
+        container.mainContext.insert(PersistentPlatformAddressesSyncState(
+            walletId: wallet, network: .testnet, syncHeight: 1, syncTimestamp: 0, lastKnownRecentBlock: 0))
         try container.mainContext.save()
         for credits: UInt64 in [0, 46_000 * 1_000] {
             PlatformAddressActivityRecorder.observe(

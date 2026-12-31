@@ -91,6 +91,19 @@ final class AddCardsRelayOrderReadsTableTests: XCTestCase {
         XCTAssertEqual(try db.scalar("SELECT count(*) FROM cardsrelay_order_reads") as? Int64, 0)
     }
 
+    func testADatabaseWithLaterMigrationsStillGetsTheTable() throws {
+        let db = try previousVersion()
+        let manager = SQLiteMigrationManager(db: db, migrations: DatabaseConnection.migrations(),
+                                             bundle: DatabaseConnection.migrationsBundle())
+        XCTAssertGreaterThan(manager.currentVersion(), AddCardsRelayOrderReadsTable().version)
+        XCTAssertEqual(manager.pendingMigrations().map(\.version), [AddCardsRelayOrderReadsTable().version])
+
+        try manager.migrateDatabase()
+
+        XCTAssertEqual(try columns(db).count, 14)
+        XCTAssertFalse(manager.needsMigration())
+    }
+
     func testRunningTheMigrationTwiceChangesNothing() throws {
         let db = try CardsRelayTestDatabase.migrated()
         let before = try columns(db)
@@ -100,7 +113,7 @@ final class AddCardsRelayOrderReadsTableTests: XCTestCase {
 
     func testTheAppRunsItAfterTheOrdersMigration() throws {
         let versions = DatabaseConnection.migrations().map(\.version)
-        XCTAssertEqual(versions.last, AddCardsRelayOrderReadsTable().version)
+        XCTAssertTrue(versions.contains(AddCardsRelayOrderReadsTable().version))
         XCTAssertEqual(Set(versions).count, versions.count)
         XCTAssertGreaterThan(AddCardsRelayOrderReadsTable().version, AddCardsRelayOrdersTable().version)
     }

@@ -26,6 +26,9 @@ enum SettingsMenuNavigationDestination {
     case about
     case exportCSV
     case devnetSettings
+    #if DASH_LOCALNET
+    case localNetworkSettings
+    #endif
 }
 
 @MainActor
@@ -229,6 +232,21 @@ class SettingsMenuViewModel: ObservableObject {
             )
         }
 
+        // The page and its row are compiled only where the local network is —
+        // see `WalletEnvironment.isLocalAvailable`.
+        #if DASH_LOCALNET
+        items.append(
+            MenuItemModel(
+                title: String(localized: "Local Network Settings", comment: "Settings: row that opens the settings of the local network, a private test network on the developer's own computer (internal builds only)."),
+                subtitle: String(localized: "Quorum list URL and chain label", comment: "Settings: subtitle of the Local Network Settings row, the values it sets. Quorum list URL is a technical term; chain label = a name for the local network's blockchain."),
+                icon: .custom("image.network.monitor", maxHeight: 30),
+                action: { [weak self] in
+                    self?.navigationDestination = .localNetworkSettings
+                }
+            )
+        )
+        #endif
+
         items.append(
             MenuItemModel(
                 title: String(localized: "About", comment: "Settings: row that opens the About screen with the app version and technical info. A noun: About the app."),
@@ -403,6 +421,10 @@ class SettingsMenuViewModel: ObservableObject {
 
     func switchToDevnet() async -> Bool {
         await switchNetwork(to: .devnet)
+    }
+
+    func switchToLocal() async -> Bool {
+        await switchNetwork(to: .local)
     }
 
     /// Route through the runtime's managed switch: strict teardown → rebuild

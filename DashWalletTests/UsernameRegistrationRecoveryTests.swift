@@ -27,6 +27,59 @@ final class UsernameRegistrationRecoveryTests: XCTestCase {
         }
     }
 
+    private let refusedTopUp = PlatformWalletError.consensusRejection(
+        PlatformConsensusError(code: 40_603, kind: .state), "x",
+        payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false, isPlatformRefusal: true))
+
+    func testATopUpRefusedOnArrivalKeepsItsReasonAndMayStillGoThrough() {
+        typealias Coordinator = DWIdentityRegistrationCoordinator
+        let failure = Coordinator.identityTopUpFailure(refusedTopUp)
+        guard case .identityTopUp(let underlying) = failure,
+              case Coordinator.CoordinatorError.identityTopUpRefused(let code) = underlying else {
+            return XCTFail("\(failure)")
+        }
+        XCTAssertEqual(code, 40_603)
+        XCTAssertTrue(failure.isIdentityTopUp, "nothing reached DPNS")
+        XCTAssertTrue(failure.isSubmissionUnconfirmed)
+        XCTAssertTrue(failure.isRefusedTopUp)
+        XCTAssertEqual(
+            UsernameRegistrationFailureWording.message(for: failure, username: "alice", paidFromShielded: false),
+            PlatformRefusal.refusedTopUpMessage(code: 40_603))
+    }
+
+    func testOnlyARefusedTopUpIsReportedAsOne() {
+        typealias Coordinator = DWIdentityRegistrationCoordinator
+        let unconfirmed = Coordinator.identityTopUpFailure(PlatformWalletError.transactionBroadcastUnconfirmed("x"))
+        XCTAssertTrue(unconfirmed.isSubmissionUnconfirmed)
+        XCTAssertFalse(unconfirmed.isRefusedTopUp)
+        XCTAssertFalse(Coordinator.identityTopUpFailure(PlatformWalletError.unknown("x")).isSubmissionUnconfirmed)
+        XCTAssertFalse(Coordinator.CoordinatorError.dpnsRegistration(refusedTopUp).isRefusedTopUp)
+    }
+
+    func testARefusedTopUpLeavesNoSecondTry() {
+        let failure = DWIdentityRegistrationCoordinator.identityTopUpFailure(refusedTopUp)
+        // As the form receives it, through the bridge.
+        let outcome = CreateUsernameViewModel.registrationFailureOutcome(
+            failure as NSError, username: "alice", paidFromShielded: false)
+        guard case .submittedUnconfirmed(let message) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(message, PlatformRefusal.refusedTopUpMessage(code: 40_603))
+
+        let definite = CreateUsernameViewModel.registrationFailureOutcome(
+            Failure.unavailable, username: "alice", paidFromShielded: false)
+        guard case .failure = definite else { return XCTFail("\(definite)") }
+    }
+
+    func testTheRowOfARefusedTopUpHasNoTryAgain() {
+        func copy(offersRetry: Bool) -> JoinDashPayCopy {
+            JoinDashPayCopy(
+                state: .creationFailed, username: "alice", shieldedSnapshot: nil,
+                failureReason: "reason", offersRetry: offersRetry)
+        }
+        XCTAssertFalse(copy(offersRetry: false).showsRetryButton)
+        XCTAssertTrue(copy(offersRetry: false).subtitle.hasSuffix("\nreason"))
+        XCTAssertTrue(copy(offersRetry: true).showsRetryButton)
+    }
+
     func testUnconfirmedPurchaseKeepsFormBlockedAfterItsWarning() async {
         typealias Error = DWIdentityRegistrationCoordinator.CoordinatorError
         let model = CreateUsernameViewModel.makeForPreview()
@@ -272,6 +325,95 @@ final class UsernameRegistrationRecoveryTests: XCTestCase {
             XCTFail("Expected insufficient credits")
         } catch Failure.insufficientCredits {} catch { XCTFail("Unexpected \(error)") }
         XCTAssertEqual(broadcasts, 1)
+    }
+
+    // MARK: - An identity the asked node does not know yet
+
+    /// What a node behind the one that created the identity answers.
+    private let identityNotFound = PlatformWalletError.consensusRejection(
+        PlatformConsensusError(code: 20_000, kind: .signature), "Identity 4Ab…9 not found")
+
+    /// Runs a registration that fails with `errors`, one per try, then goes
+    /// through; returns its tries and pauses, and the error it ended with.
+    private func register(
+        failingWith errors: [Error], validateContext: () throws -> Void = {}
+    ) async -> (tries: Int, pauses: [Duration], error: Error?) {
+        var tries = 0
+        var pauses: [Duration] = []
+        do {
+            try await UsernameRegistrationRecoveryFlow.registerOnceIdentityIsSeen(
+                sleep: { pauses.append($0) },
+                validateContext: validateContext,
+                register: {
+                    tries += 1
+                    if tries <= errors.count { throw errors[tries - 1] }
+                })
+            return (tries, pauses, nil)
+        } catch {
+            return (tries, pauses, error)
+        }
+    }
+
+    func testARegistrationWaitsUntilTheNodeKnowsTheIdentity() async {
+        let result = await register(failingWith: [identityNotFound, identityNotFound])
+        XCTAssertNil(result.error)
+        XCTAssertEqual(result.tries, 3)
+        XCTAssertEqual(result.pauses, [.seconds(2), .seconds(4)])
+    }
+
+    func testAnIdentityThatStaysUnknownIsReported() async {
+        let result = await register(failingWith: Array(repeating: identityNotFound, count: 10))
+        XCTAssertEqual(result.tries, 5)
+        XCTAssertEqual(result.pauses, UsernameRegistrationRecoveryFlow.identityNotSeenPauses)
+        XCTAssertEqual(result.error.flatMap(PlatformRefusal.of), .identityNotFound)
+    }
+
+    func testOtherFailuresAreNotTriedAgain() async {
+        let others: [Error] = [
+            PlatformWalletError.consensusRejection(PlatformConsensusError(code: 40_105, kind: .state), "Identity 4Ab…9 not found"),
+            PlatformWalletError.identityNotFound("Identity not found: 4Ab…9"),
+            PlatformWalletError.transactionBroadcastUnconfirmed("Identity 4Ab…9 not found"),
+            Failure.insufficientCredits
+        ]
+        for other in others {
+            let result = await register(failingWith: [other])
+            XCTAssertEqual(result.tries, 1, "\(other)")
+            XCTAssertEqual(result.pauses, [], "\(other)")
+            XCTAssertNotNil(result.error, "\(other)")
+        }
+    }
+
+    func testAWalletSwitchDuringThePauseEndsTheTries() async {
+        let result = await register(failingWith: [identityNotFound], validateContext: { throw Failure.contextChanged })
+        XCTAssertEqual(result.tries, 1)
+        guard case Failure.contextChanged? = result.error else { return XCTFail("Unexpected \(String(describing: result.error))") }
+    }
+
+    func testAnUnknownIdentityReadsAsAWaitNotAsPlatformText() {
+        typealias CoordinatorError = DWIdentityRegistrationCoordinator.CoordinatorError
+        let expected = "The network does not see your identity yet. Wait a minute, then try again."
+        for paidFromShielded in [false, true] {
+            XCTAssertEqual(
+                UsernameRegistrationFailureWording.message(
+                    for: CoordinatorError.dpnsRegistration(identityNotFound), username: "alice",
+                    paidFromShielded: paidFromShielded),
+                expected)
+        }
+    }
+
+    // MARK: - The name fields
+
+    /// The fields wrap, so the return key types a line break into them.
+    func testTheReturnKeyEndsTheInputAndLeavesNoLineBreak() {
+        for (input, text, returns) in [("alice\n", "alice", 1), ("ali\r\nce", "alice", 1), ("alice", "alice", 0)] {
+            var stored = ""
+            var returned = 0
+            let field = Binding(get: { stored }, set: { stored = $0 }).onOneLine { returned += 1 }
+            field.wrappedValue = input
+            XCTAssertEqual(stored, text)
+            XCTAssertEqual(field.wrappedValue, text)
+            XCTAssertEqual(returned, returns, input.debugDescription)
+        }
     }
 
     /// Wallet deletion drops that wallet's drafts under every network scope —
@@ -794,6 +936,28 @@ extension UsernameRegistrationRecoveryTests {
         XCTAssertNotNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
     }
 
+    /// The SDK selects the Platform addresses itself, so it can still refuse after the clear.
+    @MainActor
+    func testOnlyARefusalBeforeSendingPutsTheClearedRecordBack() throws {
+        let store = try makeFailureStore()
+        saveChargedRecord(store, walletIdHex: recordWalletHex)
+        let coordinator = makeCoordinator(store)
+        let cleared = try XCTUnwrap(coordinator.shieldedChargedFailureRecord(walletId: Data([1]), network: .testnet))
+        func kept(after error: Error) -> ShieldedChargedFailureStore.Record? {
+            store.clear(networkRawValue: recordNetwork, walletIdHex: recordWalletHex)
+            coordinator.restoreShieldedChargedFailureRecord(cleared, after: error)
+            return store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex)
+        }
+
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        XCTAssertEqual(kept(after: PlatformWalletError.unknown("refused", payment: notSent)), cleared.record)
+        XCTAssertNil(kept(after: PlatformWalletError.unknown("lost", payment: .maybeSent)))
+        XCTAssertNil(kept(after: PlatformWalletError.unknown("unclassified")))
+        // A top-up from Shielded whose notes changed sent nothing either.
+        XCTAssertEqual(
+            kept(after: ShieldedTransferCoordinator.CoordinatorError.shieldedPlanChanged), cleared.record)
+    }
+
     /// The record ends only right before a paid call: every paid call is preceded by a clear,
     /// and no clear stands anywhere else, so a cancelled PIN or any refusal before paying (context
     /// check, Shielded readiness, the name lookup) keeps the explanation.
@@ -801,10 +965,11 @@ extension UsernameRegistrationRecoveryTests {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let paidCalls = [
             "wallet.registerIdentityWithFunding(", "wallet.registerIdentityFromAddresses(",
+            "wallet.registerIdentityFromAccountAddresses(", "wallet.topUpIdentityFromAccountAddresses(",
             "wallet.claimInvitation(", "wallet.resumeIdentityWithAssetLock(",
             "wallet.topUpIdentityWithFunding(", "wallet.topUpIdentityFromAddresses(",
             "wallet.registerDpnsName(", "wallet.purchaseDpnsName(",
-            "manager.shieldedIdentityCreateFromPool(",
+            "manager.shieldedIdentityCreateFromPool(", "ShieldedPoolSpend.topUpIdentity(",
         ]
         // Each clear names the wallet and network the attempt captured, never the selected one,
         // which can change while the attempt waits for its PIN or a sync.

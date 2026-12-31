@@ -102,7 +102,7 @@ final class TxDetailViewModel: ObservableObject {
     @Published private(set) var sections: [SectionContent] = []
     @Published private(set) var header: Header?
     /// The transaction's metadata, read once off the main actor and keyed by
-    /// its txid, so it does not depend on the accounting. The fiat value is
+    /// its txid and wallet, so it does not depend on the accounting. The fiat value is
     /// worked out from it on every rebuild, from the transaction as it is
     /// then: this holds the input, never a value derived from the transaction.
     private var metadata: TransactionMetadata?
@@ -205,11 +205,12 @@ final class TxDetailViewModel: ObservableObject {
     private func loadMetadata() {
         guard model.swapOrderPlaceholder == nil else { return }
         let txHash = model.transaction.txHashData
+        let walletId = model.transaction.metadataWalletId
         metadataReads += 1
         let read = metadataReads
         Task { [weak self] in
             let metadata = await Task.detached(priority: .userInitiated) {
-                TransactionMetadataDAOImpl.shared.get(by: txHash)
+                TransactionMetadataDAOImpl.shared.get(by: txHash, walletId: walletId)
             }.value
             guard let self, read == self.metadataReads else { return }
             self.metadata = metadata
