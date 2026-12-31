@@ -19,7 +19,6 @@
 
 #import "DWAppRootViewController.h"
 #import "DWGlobalOptions.h"
-#import "DWOnboardingViewController.h"
 #import "DWRecoverAction.h"
 #import "DWRecoverWalletCommand.h"
 #import "DWUIKit.h"

@@ -118,14 +118,17 @@ final class HomeHeaderView: UIView {
             stackView.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
 
-        if model.state == .syncFailed || model.state == .noConnection {
+        // The onboarding demo shows no sync failure: that is the app's live state.
+        let showsSyncFailures = !viewModel.isOnboardingDemo
+
+        if showsSyncFailures, model.state == .syncFailed || model.state == .noConnection {
             showSyncView()
         } else {
             hideSyncView()
         }
 
         model.stateDidChage = { [weak self] state in
-            if state == .syncFailed || state == .noConnection {
+            if showsSyncFailures, state == .syncFailed || state == .noConnection {
                 self?.showSyncView()
             } else {
                 self?.hideSyncView()

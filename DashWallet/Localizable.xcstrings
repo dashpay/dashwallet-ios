@@ -31089,6 +31089,17 @@
         }
       }
     },
+    "%lld of %lld" : {
+      "comment" : "Onboarding page dots, VoiceOver value. The first %lld is the current page number, the second %lld is the number of pages.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
     "%lld of %lld digits entered" : {
       "comment" : "PIN entry, VoiceOver value: progress of the PIN being typed. The first %lld is the number of digits entered so far, the second %lld is the total PIN length.",
       "localizations" : {
@@ -372838,6 +372849,9 @@
           }
         }
       }
+    },
+    "Page" : {
+      "comment" : "Onboarding page dots, VoiceOver label: which introduction page is shown."
     },
     "Paid by sender" : {
       "comment" : "Network fee on a received transaction",
