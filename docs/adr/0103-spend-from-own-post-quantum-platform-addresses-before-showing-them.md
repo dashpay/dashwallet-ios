@@ -34,8 +34,10 @@ Credits can reach these addresses before the app shows one: the same seed may be
 The owner accepted that exception on 2026-12-18. It ended on 2026-12-23: the SDK now spends them there, and so does the
 app.
 
-- The manager stores own post-quantum addresses. The Platform address coordinator derives the missing ones after it
-  starts and after each successful sync pass.
+- The manager stores own post-quantum addresses. The Platform address coordinator runs one SDK search for them each time
+  it starts for a wallet (`PostQuantumAddressSearch`). The SDK derives the missing ones and repeats its balance pass until
+  a pass finds no further address used. A failed search runs once more after a successful sync pass; if the balance may
+  still be short, Home says so.
 - The Platform balance counts both address types. A post-quantum address no proof has spoken for adds nothing.
 - A transfer and a withdrawal to Core use the SDK calls that select among both types, from the account holding the most
   credits over both (`OwnPlatformFunds`).
