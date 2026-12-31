@@ -4119,7 +4119,8 @@ final class SendAmountViewModelTests: XCTestCase {
     func testATypedAmountThatLeavesLessThanTheReserveWarnsButCanBeSent() async {
         let vm = await identityVM()
         let aboveMax = AmountRules.dashValue(of: identityCredits - identityFeeCredits - reserveCredits) + 500
-        await vm.setAmountText(InternalTransferViewModel.formatTyped(aboveMax.dashAmount, fractionDigits: 8))
+        await vm.setAmountText(InternalTransferViewModel.formatTyped(
+            aboveMax.dashAmount, fractionDigits: 8, decimalSeparator: "."))
         XCTAssertEqual(vm.amountDuffs, aboveMax)
         XCTAssertEqual(vm.state, .ready)
         XCTAssertNotNil(vm.reserveWarning)

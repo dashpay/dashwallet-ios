@@ -1790,6 +1790,34 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
         XCTAssertFalse(InternalTransferViewModel.typedTextFitsPrecision("12,345", unit: .fiat))
     }
 
+    func testTypedAmountIsWrittenWithTheGivenSeparatorOnly() {
+        for separator in [".", ","] {
+            func typed(_ value: String, _ digits: Int) -> String {
+                InternalTransferViewModel.formatTyped(
+                    Decimal(string: value)!, fractionDigits: digits, decimalSeparator: separator)
+            }
+            XCTAssertEqual(typed("17.41", 2), "17\(separator)41")
+            XCTAssertEqual(typed("1234567.5", 2), "1234567\(separator)5", "no grouping, no trailing zero")
+            XCTAssertEqual(typed("3", 2), "3")
+            XCTAssertEqual(typed("0.00000001", 8), "0\(separator)00000001")
+        }
+    }
+
+    func testTypedDecimalSeparatorIsTheRegionsWhenTheFieldsCanReadIt() {
+        XCTAssertEqual(InternalTransferViewModel.typedDecimalSeparator(for: Locale(identifier: "en_US")), ".")
+        XCTAssertEqual(InternalTransferViewModel.typedDecimalSeparator(for: Locale(identifier: "be_BY")), ",")
+        XCTAssertEqual(InternalTransferViewModel.typedDecimalSeparator(for: Locale(identifier: "ar_EG")), ".")
+    }
+
+    /// A converted amount shares the field with what the keypad types and is compared with Confirm, so it is written
+    /// with the region's separator. Run with `-testRegion BY` to check a comma region.
+    func testConvertedAmountUsesTheRegionsDecimalSeparator() throws {
+        let separator = try XCTUnwrap(Locale.current.decimalSeparator)
+        try XCTSkipUnless([".", ","].contains(separator), "the amount fields read only a dot and a comma")
+        XCTAssertEqual(
+            InternalTransferViewModel.formatTyped(Decimal(string: "17.41")!, fractionDigits: 2), "17\(separator)41")
+    }
+
     func testPlatformShieldScreenshotRegressionUsesSDKSelectableCapacity() {
         let capacity = PlatformShieldCapacity(
             canShield: true,

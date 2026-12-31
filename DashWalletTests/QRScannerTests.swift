@@ -637,7 +637,7 @@ final class QRScannerTests: XCTestCase {
         let shown = send.amountText
         send.unit = .fiat
         XCTAssertEqual(send.unit, .fiat)
-        XCTAssertEqual(send.amountText, "37.04")
+        XCTAssertEqual(send.amountText, "37\(InternalTransferViewModel.typedDecimalSeparator())04")
         XCTAssertEqual(send.dashDuffsUnsigned, 123_456_789)
         send.unit = .dash
         XCTAssertEqual(send.amountText, shown, "drawn from the duffs, not from the fiat reading")
