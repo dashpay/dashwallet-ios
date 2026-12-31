@@ -9,8 +9,9 @@ import Foundation
 /// `WalletStorage` whose mnemonic is held in memory: the members overridden
 /// here never touch the app's Keychain, so a stopped test leaves no phrase
 /// behind. Wallets with a passphrase are not supported: storing one throws, and
-/// no passphrase is ever returned. Every member not overridden here (holds,
-/// biometric protection, metadata, stamps, wallet listing) is the real
+/// no passphrase is ever returned. `retrieveMnemonic` and `hasMnemonic` answer
+/// from memory through these overrides. The other inherited members (holds,
+/// biometric protection, metadata, stamps, wallet listing) are the real
 /// `WalletStorage` on the app's service; a test must not call them.
 final class InMemoryWalletStorage: WalletStorage {
     struct PassphraseNotSupported: Error {}
