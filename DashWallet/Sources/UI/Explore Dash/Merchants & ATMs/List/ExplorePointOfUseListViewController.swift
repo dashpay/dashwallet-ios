@@ -246,7 +246,8 @@ class ExplorePointOfUseListViewController: UIViewController, NavigationBarDispla
                                           isShowAllHidden: request.isShowAllHidden,
                                           searchRadius: request.searchRadius,
                                           searchCenterCoordinate: request.searchCenterCoordinate,
-                                          currentFilters: request.filters)
+                                          currentFilters: request.filters,
+                                          hidesDistance: request.hidesDistance)
         vc.payWithDashHandler = payWithDashHandler
         vc.sellDashHandler = sellDashHandler
         vc.onGiftCardPurchased = onGiftCardPurchased

@@ -73,6 +73,9 @@ class HomeViewModel: ObservableObject {
     }()
 
     private let transactionSource: TransactionSource
+
+    /// The onboarding carousel's demo wallet, which shows fixed amounts.
+    var isOnboardingDemo: Bool { transactionSource is StubTransactionSource }
     private var txByHash: [String: TransactionListDataItem] = [:]
     private var coinJoinTxSets: [String: CoinJoinMixingTxSet] = [:] // Grouped by date
     private var coinJoinWithdrawalSet = CoinJoinWithdrawalTxSet() // Single combined "CoinJoin Withdrawals" group (app's sweep tx)
@@ -466,6 +469,8 @@ class HomeViewModel: ObservableObject {
     
     @MainActor
     func checkTimeSkew(force: Bool = false) {
+        // The dialog would cover the whole screen, onboarding included.
+        guard transactionSource.isLiveWalletSource else { return }
         Task {
             let (isTimeSkewed, timeSkew) = await getDeviceTimeSkew(force: force)
             self.timeSkew = timeSkew
@@ -1373,7 +1378,8 @@ class HomeViewModel: ObservableObject {
         var height = kBaseBalanceHeaderHeight
         let hasNetwork = syncModel.networkStatus == .online
 
-        if !hasNetwork {
+        // Room for the sync failure card, which the onboarding demo never shows.
+        if !hasNetwork, !isOnboardingDemo {
             height += 85
         }
 
@@ -1743,7 +1749,8 @@ extension HomeViewModel {
     @MainActor
     func checkShortcutBanner() {
         let options = DWGlobalOptions.sharedInstance()
-        let newValue = (options.shortcutBannerState == 2 && options.shortcuts == nil)
+        // The onboarding demo shows the home screen as it is once set up.
+        let newValue = !isOnboardingDemo && options.shortcutBannerState == 2 && options.shortcuts == nil
         if newValue != shouldShowShortcutBanner {
             shouldShowShortcutBanner = newValue
             recalculateHeight()

@@ -76,6 +76,8 @@ class Transaction: TransactionDataItem, Identifiable {
         /// intentionally keeps its existing net-change presentation.
         let ownedInputAmount: UInt64
         let ownedOutputAmount: UInt64
+        /// What each of the wallet's own output addresses received, in duffs.
+        let ownedAmountByAddress: [String: UInt64]
         /// External recipient addresses of a *sent* tx. Persisted rows can't
         /// recover these (persistence stores owned outputs only), so this is
         /// always empty for them; only synthetic snapshots populate it, from
@@ -102,6 +104,8 @@ class Transaction: TransactionDataItem, Identifiable {
             inputCount = ownedInputs.count
             ownedInputAmount = Self.totalAmount(ownedInputs)
             ownedOutputAmount = Self.totalAmount(ownedOutputs)
+            ownedAmountByAddress = Dictionary(grouping: ownedOutputs.filter { !$0.address.isEmpty }, by: \.address)
+                .mapValues(Self.totalAmount)
             externalSentAddresses = []
         }
 
@@ -125,6 +129,7 @@ class Transaction: TransactionDataItem, Identifiable {
             inputCount = 0
             ownedInputAmount = 0
             ownedOutputAmount = 0
+            ownedAmountByAddress = [:]
             self.externalSentAddresses = externalSentAddresses
         }
 
@@ -260,6 +265,9 @@ class Transaction: TransactionDataItem, Identifiable {
             return netAmount >= 0 ? .received : .sent
         }
     }()
+
+    /// What each of the wallet's own addresses received in this transaction, in duffs.
+    var receivedAmountByAddress: [String: UInt64] { snapshot.ownedAmountByAddress }
 
     var outputReceiveAddresses: [String] { _outputReceiveAddresses }
     private lazy var _outputReceiveAddresses: [String] = {
@@ -624,6 +632,9 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     var fiatAmount: String {
+        if let fixedFiatAmount {
+            return fixedFiatAmount
+        }
         if isAwaitingAccounting { return String(localized: "Not available", comment: "") }
         // The shielded / DashPay-payment amount is read live (see
         // `dashAmount`), so compute its fiat live too; other rows keep the
@@ -727,6 +738,9 @@ class Transaction: TransactionDataItem, Identifiable {
     /// is mined. A row written anew — the wallet restored, the transaction dropped and
     /// seen again — carries the time of that instead.
     let firstStored: Date?
+    /// Fiat text fixed at construction, read before any lookup: only the
+    /// onboarding demo's synthetic rows carry one.
+    private let fixedFiatAmount: String?
 
     var shortDateString: String {
         _shortDateString
@@ -845,6 +859,7 @@ class Transaction: TransactionDataItem, Identifiable {
             ? Date()
             : Date(timeIntervalSince1970: TimeInterval(ts))
         self.firstStored = p.createdAt
+        self.fixedFiatAmount = nil
     }
 
     /// Synthetic wrapper for a transaction that has no persisted row: the
@@ -857,10 +872,16 @@ class Transaction: TransactionDataItem, Identifiable {
     ///   - directionRaw: FFI direction encoding (0=incoming, 1=outgoing,
     ///     2=internal, 3=coinjoin).
     ///   - contextRaw: 0=mempool, 1=instantSend, 2=inBlock, 3=chainLocked.
+    ///   - outputAddresses: the wallet's own addresses it pays.
+    ///   - typeKind: a `TransactionTypeKind` raw value; 0xFF = not known.
+    ///   - fixedFiatAmount: the fiat text to show instead of looking one
+    ///     up — for the onboarding demo, which has no rates or metadata.
     init(syntheticTxid txid: Data, directionRaw: UInt32, netAmount: Int64,
          fee: UInt64?, contextRaw: UInt32, date: Date,
          externalSentAddresses: [String] = [], outputAddresses: [String] = [],
-         typeKind: UInt8 = TransactionTypeKind.standard.rawValue) {
+         typeKind: UInt8 = TransactionTypeKind.standard.rawValue,
+         fixedFiatAmount: String? = nil) {
+        self.fixedFiatAmount = fixedFiatAmount
         self.snapshot = SDKSnapshot(
             syntheticTxid: txid,
             direction: directionRaw,

@@ -30,7 +30,6 @@ typedef NS_ENUM(NSUInteger, DWPressedAnimationStrength) {
 
 @interface UIView (DWAnimations)
 
-- (void)dw_shakeViewWithCompletion:(void (^)(void))completion;
 - (void)dw_shakeView;
 
 - (void)dw_pressedAnimation:(DWPressedAnimationStrength)strength pressed:(BOOL)pressed;
