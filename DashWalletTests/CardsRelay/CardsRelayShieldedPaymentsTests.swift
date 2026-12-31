@@ -278,7 +278,7 @@ final class CardsRelayShieldedPaymentsTests: XCTestCase {
             let paying = CardsRelayShieldedPayments.payingRows(among: rows, match: \.match) {
                 self.payments.purchase(paidBy: $0)
             }
-            XCTAssertEqual(paying.mapValues(\.entryId), ["order": first.entryId])
+            XCTAssertEqual(paying.mapValues(\.row.entryId), ["order": first.entryId])
         }
     }
 

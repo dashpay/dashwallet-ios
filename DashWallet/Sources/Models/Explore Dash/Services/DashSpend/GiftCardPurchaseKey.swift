@@ -26,3 +26,9 @@ enum GiftCardPurchaseKey: Hashable {
     /// CardsRelay's order id.
     case shieldedOrder(String)
 }
+
+/// The merchant's icon of a purchase, as the header of the card screen and the history row read it.
+enum GiftCardMerchantIcon {
+    /// - Returns: `nil` for a merchant without an icon, whose saved address is empty.
+    static func url(_ address: String?) -> URL? { address.flatMap(URL.init(string:)) }
+}

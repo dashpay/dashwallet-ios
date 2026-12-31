@@ -34,6 +34,20 @@ struct CardsRelayCardState: Equatable {
     var refundTxId: String?
     /// CardsRelay's id of the order; `nil` while the device holds none.
     var orderId: String?
+    /// What the saved order of a purchase paid from the shielded balance holds; `nil` for a Core purchase and until
+    /// the order was read.
+    var shielded: Shielded?
+
+    struct Shielded: Equatable {
+        /// `nil` for a payment that was never started: nothing is said of it.
+        let payment: CardsRelayPaymentState?
+        let merchantName: String
+        let merchantIconUrl: String?
+        let price: Decimal
+        let startedAt: Date?
+        /// The payment in the history; `nil` while there is none.
+        var paymentRow: ShieldedActivityItem?
+    }
 
     /// The help page of this order, offered in every state once its id is known.
     var orderHelpUrl: URL? { orderId.flatMap(CardsRelayConstants.orderHelpUrl) }
@@ -52,19 +66,13 @@ struct CardsRelayCardState: Equatable {
                            lines: [String(localized: "Contact Support if it stays like this.", comment: "DashSpend › Gift card details: second line under the heading about a purchase that cannot be shown. Contact Support is a verb phrase.")])
         }
         guard cards.isEmpty, let order else { return nil }
-        let lines = [order.detail(takingLonger: isTakingLonger)].compactMap { $0 }
-        switch notice {
-        case .otherAccount:
-            return Message(title: String(localized: "This account doesn't have this purchase", comment: "DashSpend › Gift card details: heading shown when the signed-in CardsRelay account is not the one that bought this gift card."),
-                           lines: [String(localized: "Sign in with the email you bought it with.",
-                                          comment: "DashSpend › Gift card details: second line under the heading about another account. Sign in is a verb phrase; the email is the sign-in address of the account.")])
-        case .signInRequired:
-            let signIn = String(localized: "Sign in to CardsRelay on the merchant's screen to see your card.",
-                                comment: "DashSpend › Gift card details: text shown when the user is signed out of CardsRelay. CardsRelay is a provider name; the merchant's screen is the screen of the store.")
-            return Message(title: order.title, lines: lines + [signIn])
-        case nil:
-            return Message(title: order.title, lines: lines)
+        if let shielded {
+            return shielded.payment.map {
+                CardsRelayPaymentMessage.message(payment: $0, order: order, takingLonger: isTakingLonger,
+                                                 notice: notice)
+            }
         }
+        return CardsRelayPaymentMessage.paid(order, takingLonger: isTakingLonger, notice: notice)
     }
 
     /// In the device's number format; an answer that is not a number shows no amount. Another account is shown nothing
@@ -151,12 +159,13 @@ struct CardsRelayCardContent {
 final class CardsRelayCardScreen: ObservableObject {
     @Published private(set) var state = CardsRelayCardState()
 
-    private let payment: Data
+    private let key: GiftCardPurchaseKey
     /// The wallet and network the card screen was opened under; the purchase's own when nothing is stored of it.
     private let openedUnder: CardsRelayCallContext
     private let store: CardsRelayOrderStore
     private let callContext: CardsRelayCallContextSource
     private let transactionDate: (Data) async -> Date?
+    private let paymentRow: (CardsRelaySavedOrder) async -> CardsRelayShieldedPayments.Row
     private let now: () -> Date
     private let sleep: (TimeInterval) async -> Void
     private let makeWatch: (CardsRelayOrderWatch.Purchase) -> CardsRelayOrderWatch
@@ -169,6 +178,10 @@ final class CardsRelayCardScreen: ObservableObject {
     private var reloading: Task<Void, Never>?
     private var isAppActive = true
     private var purchase: CardsRelayOrderWatch.Purchase?
+    /// The wallet and network of the shielded order that `state` shows.
+    private var shownOrderContext: CardsRelayCallContext?
+    /// `nil` while the purchase is not known to be paid.
+    private var paidAt: Date?
     private var watch: CardsRelayOrderWatch?
     private var isResolved = false
     private var resolving: Task<Void, Never>?
@@ -176,11 +189,18 @@ final class CardsRelayCardScreen: ObservableObject {
     private var condition: CardsRelayOrderWatch.Condition?
     private var cancellableBag = Set<AnyCancellable>()
 
-    init(payment: Data, store: CardsRelayOrderStore, callContext: CardsRelayCallContextSource,
+    /// - Parameters:
+    ///   - paymentRow: the payment of a shielded order in the history.
+    ///   - changes: tells that the shielded history, the active wallet or the network changed.
+    init(key: GiftCardPurchaseKey, store: CardsRelayOrderStore, callContext: CardsRelayCallContextSource,
          openedUnder: CardsRelayCallContext? = nil,
          transactionDate: @escaping (Data) async -> Date? = { payment in
              await Task.detached { SwiftDashSDKWalletSource.fetch(txid: payment)?.date }.value
          },
+         paymentRow: @escaping (CardsRelaySavedOrder) async -> CardsRelayShieldedPayments.Row = { _ in
+             .init(state: .unknown, item: nil)
+         },
+         changes: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher(),
          now: @escaping () -> Date = { Date() },
          email: @escaping () -> String? = { nil }, openURL: @escaping (URL) async -> Bool = { _ in false },
          didReadStore: @escaping () async -> Void = {},
@@ -189,11 +209,12 @@ final class CardsRelayCardScreen: ObservableObject {
          },
          log: @escaping @Sendable (String) -> Void = { DWLogger.log(CardsRelayLog.prefix + $0) },
          makeWatch: @escaping (CardsRelayOrderWatch.Purchase) -> CardsRelayOrderWatch) {
-        self.payment = payment
+        self.key = key
         self.store = store
         self.callContext = callContext
         self.openedUnder = openedUnder ?? callContext.current()
         self.transactionDate = transactionDate
+        self.paymentRow = paymentRow
         self.now = now
         self.email = email
         self.openURL = openURL
@@ -201,8 +222,14 @@ final class CardsRelayCardScreen: ObservableObject {
         self.sleep = sleep
         self.log = log
         self.makeWatch = makeWatch
+        switch key {
+        case .transaction: break
+        case .shieldedOrder(let id): state.orderId = id
+        }
 
         NotificationCenter.default.publisher(for: CardsRelayOrderStore.readsDidChange)
+            .map { _ in () }
+            .merge(with: changes)
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in await self?.reload() }
             }
@@ -212,7 +239,7 @@ final class CardsRelayCardScreen: ObservableObject {
             // Held only for one attempt, so that a store that stays unreadable does not keep the screen alive.
             while await self?.resolve() == false {
                 if !isSaid {
-                    log(CardsRelayLog.watchLine(.storeNotRead, orderId: nil, purchase: .transaction(payment)))
+                    log(CardsRelayLog.watchLine(.storeNotRead, orderId: nil, purchase: key))
                 }
                 isSaid = true
                 await sleep(Self.resolveRetry)
@@ -226,18 +253,44 @@ final class CardsRelayCardScreen: ObservableObject {
 
     /// Opens the email draft to support, describing the order with what the device holds; nothing is sent without
     /// the wallet user.
+    /// - Parameters:
+    ///   - merchant: of a Core purchase. A shielded one is described by its saved order.
+    ///   - amount: likewise.
     /// - Returns: `false` when the device has no app for it.
     func contactSupport(merchant: String, amount: Decimal) async -> Bool {
-        let saved = try? await store.order(payment: payment)
-        let read = try? await store.read(purchase: .transaction(payment))
+        var saved: CardsRelaySavedOrder?
+        var isGone = false
+        do {
+            saved = try await savedOrder()
+            isGone = saved == nil
+        } catch {
+            // An order that cannot be read is not known to be gone.
+        }
+        let read = try? await store.read(purchase: key)
+        // The stored answer names its wallet itself, also when the saved order cannot be read.
+        let isHidden = isOrderHidden(ownedBy: saved.map(Self.context) ?? read.map {
+            CardsRelayCallContext(walletId: $0.walletId, network: $0.network)
+        })
         // Another account is told nothing of the order's state.
-        let isOtherAccount = condition == .otherAccount
-        let reason = isOtherAccount ? nil : read?.reason
-        let order = CardsRelaySupportDraft.Order(id: saved?.id ?? read?.orderId,
-                                                 paymentTxId: CardsRelayTransactionId.text(of: payment),
-                                                 status: isOtherAccount ? nil : read?.status)
-        let draft = CardsRelaySupportDraft(merchant: merchant, amount: amount,
-                                           code: reason ?? watch?.lastFailure?.wireCode, order: order)
+        let isUntold = isHidden || condition == .otherAccount
+        let reason = isUntold ? nil : read?.reason
+        let status = isUntold ? nil : read?.status
+        let code = isHidden ? nil : reason ?? watch?.lastFailure?.wireCode
+        let draft: CardsRelaySupportDraft
+        switch key {
+        case .transaction(let txId):
+            draft = CardsRelaySupportDraft(
+                merchant: merchant, amount: amount, code: code,
+                order: .init(id: saved?.id ?? read?.orderId,
+                             payment: .transaction(CardsRelayTransactionId.text(of: txId)), status: status))
+        case .shieldedOrder(let id):
+            // Its own wallet names the order by the purchase key, whatever could be read.
+            let isNamed = !isHidden && !isGone
+            draft = CardsRelaySupportDraft(
+                merchant: isNamed ? saved?.merchantName ?? state.shielded?.merchantName : nil,
+                amount: isNamed ? saved?.price ?? state.shielded?.price : nil, code: code,
+                order: .init(id: isNamed ? id : nil, payment: .shieldedBalance, status: status))
+        }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
         // The signed-in email is the active wallet's, which may no longer be the purchase's.
         let isPurchaseActive = purchase.map {
@@ -250,10 +303,20 @@ final class CardsRelayCardScreen: ObservableObject {
     /// Opens CardsRelay's help page of this order in the browser.
     /// - Returns: the page's address when the device could not open it.
     func openOrderHelp() async -> URL? {
-        guard let url = state.orderHelpUrl else { return nil }
+        guard !isOrderHidden(), let url = state.orderHelpUrl else { return nil }
         let isOpened = await openURL(url)
         log("order help opened=\(isOpened)")
-        return isOpened ? nil : url
+        return isOpened || isOrderHidden() ? nil : url
+    }
+
+    /// Whether another wallet or network than the shielded order's is active: the email and the help page name nothing
+    /// of the order then, also before the switch has reached `state`.
+    /// - Parameter owner: `nil` when it was not read now: the one shown last, else the one the screen was opened under.
+    private func isOrderHidden(ownedBy owner: CardsRelayCallContext? = nil) -> Bool {
+        switch key {
+        case .transaction: return false
+        case .shieldedOrder: return callContext.current() != owner ?? shownOrderContext ?? openedUnder
+        }
     }
 
     /// The card view is on screen.
@@ -286,22 +349,38 @@ final class CardsRelayCardScreen: ObservableObject {
         let saved: CardsRelaySavedOrder?
         let read: CardsRelayOrderRead?
         do {
-            saved = try await store.order(payment: payment)
-            read = try await store.read(purchase: .transaction(payment))
+            saved = try await savedOrder()
+            read = try await store.read(purchase: key)
         } catch {
             return false
         }
-        var paidAt = saved?.paidAt
-        if paidAt == nil { paidAt = await transactionDate(payment) }
-        if let walletId = saved?.walletId ?? read?.walletId ?? openedUnder.walletId {
-            purchase = CardsRelayOrderWatch.Purchase(
-                key: .transaction(payment), walletId: walletId,
-                network: saved?.network ?? read?.network ?? openedUnder.network, paidAt: paidAt ?? now())
+        switch key {
+        case .transaction(let txId):
+            paidAt = saved?.paidAt
+            if paidAt == nil { paidAt = await transactionDate(txId) }
+            if let walletId = saved?.walletId ?? read?.walletId ?? openedUnder.walletId {
+                paidAt = paidAt ?? now()
+                purchase = CardsRelayOrderWatch.Purchase(
+                    key: key, walletId: walletId, network: saved?.network ?? read?.network ?? openedUnder.network,
+                    paidAt: paidAt)
+            }
+        case .shieldedOrder:
+            // Its wallet was wiped when it is gone: there is nothing to check.
+            purchase = saved.map {
+                CardsRelayOrderWatch.Purchase(key: key, walletId: $0.walletId, network: $0.network, paidAt: nil)
+            }
         }
         await reload()
         isResolved = true
         update()
         return true
+    }
+
+    private func savedOrder() async throws -> CardsRelaySavedOrder? {
+        switch key {
+        case .transaction(let txId): return try await store.order(payment: txId)
+        case .shieldedOrder(let id): return try await store.order(id: id)
+        }
     }
 
     private func update() {
@@ -327,12 +406,12 @@ final class CardsRelayCardScreen: ObservableObject {
         }
         // The watch itself stops on a stored card and on a refund that needs no more asking.
         watch?.start()
-        awaitSlowPoint(purchase)
+        awaitSlowPoint()
     }
 
     /// A waiting order starts to take longer without any answer changing.
-    private func awaitSlowPoint(_ purchase: CardsRelayOrderWatch.Purchase) {
-        guard let paidAt = purchase.paidAt else { return }
+    private func awaitSlowPoint() {
+        guard let paidAt else { return }
         let left = CardsRelayOrderState.slowPoint - now().timeIntervalSince(paidAt)
         guard slowPoint == nil, left > 0 else {
             if left <= 0 { Task { await reload() } }
@@ -358,13 +437,20 @@ final class CardsRelayCardScreen: ObservableObject {
     }
 
     private func readAndShow() async {
+        switch key {
+        case .transaction: await readAndShowCoreOrder()
+        case .shieldedOrder(let id): await readAndShowShieldedOrder(id)
+        }
+    }
+
+    private func readAndShowCoreOrder() async {
         // Saved at the purchase, so it is known before CardsRelay was asked, and whatever the read says.
         var savedOrderId = state.orderId
         do {
-            savedOrderId = try await store.order(payment: payment)?.id
+            savedOrderId = try await savedOrder()?.id
         } catch {}
         do {
-            let read = try await store.read(purchase: .transaction(payment))
+            let read = try await store.read(purchase: key)
             await didReadStore()
             show(read, savedOrderId: savedOrderId)
         } catch {
@@ -374,13 +460,76 @@ final class CardsRelayCardScreen: ObservableObject {
         }
     }
 
-    private func show(_ read: CardsRelayOrderRead?, savedOrderId: String?) {
+    /// The stored state is brought up to date with the history first, so the screen never shows an older one.
+    private func readAndShowShieldedOrder(_ id: String) async {
+        do {
+            guard let found = try await store.order(id: id) else { return showNothing() }
+            let row = await paymentRow(found)
+            if row.isRead { await apply(row.state, order: id) }
+            guard let order = try await store.order(id: id) else { return showNothing() }
+            let read = try await store.read(purchase: key)
+            await didReadStore()
+            // Asked last, so that a switch during the reads is seen; the next switch reads again.
+            guard isActive(order) else { return showNothing() }
+            let isPaidNow = paidAt == nil && order.paidAt != nil
+            paidAt = order.paidAt
+            shownOrderContext = Self.context(of: order)
+            show(read, savedOrderId: id, shielded: CardsRelayCardState.Shielded(
+                payment: order.shielded?.state, merchantName: order.merchantName,
+                merchantIconUrl: order.merchantIconUrl, price: order.price,
+                startedAt: order.shielded?.startedAtMs.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) },
+                paymentRow: row.isRead ? row.item : state.shielded?.paymentRow))
+            if isPaidNow {
+                watch?.orderIsPaid(at: order.paidAt)
+                if isOpen { awaitSlowPoint() }
+            }
+        } catch {
+            // A read that fails keeps what the screen shows, but only under the order's own wallet and network; with
+            // nothing shown yet, nothing is said of the order.
+            if isOrderHidden() {
+                showNothing()
+            } else if state.shielded == nil {
+                state.isUnreadable = true
+                // Taken away while another wallet or network was active.
+                state.orderId = id
+            }
+        }
+    }
+
+    /// A state that cannot be written stays as it is stored; the next change of the history or the store tries again.
+    private func apply(_ row: CardsRelayPaymentState.Row, order id: String) async {
+        do {
+            try await store.apply(.row(row), order: id)
+        } catch CardsRelayOrderStore.StoreError.orderNotInExpectedState {
+            // Its wallet was wiped meanwhile.
+        } catch {
+            log(CardsRelayLog.shieldedLine(.storageFailed(order: id, .row)))
+        }
+    }
+
+    private func isActive(_ order: CardsRelaySavedOrder) -> Bool {
+        callContext.current() == Self.context(of: order)
+    }
+
+    private static func context(of order: CardsRelaySavedOrder) -> CardsRelayCallContext {
+        CardsRelayCallContext(walletId: order.walletId, network: order.network)
+    }
+
+    /// The order went with its wallet, or another wallet or network is active: nothing of it is shown.
+    private func showNothing() {
+        paidAt = nil
+        state = CardsRelayCardState(isUnreadable: true)
+    }
+
+    private func show(_ read: CardsRelayOrderRead?, savedOrderId: String?,
+                      shielded: CardsRelayCardState.Shielded? = nil) {
         var next = CardsRelayCardState(notice: condition, cards: read?.cards ?? [])
         next.orderId = read?.orderId ?? savedOrderId
+        next.shielded = shielded
         if next.cards.isEmpty {
             let order = CardsRelayOrderState(status: read?.status, reason: read?.reason)
             next.order = order
-            next.isTakingLonger = order == .waiting && purchase?.paidAt.map {
+            next.isTakingLonger = order == .waiting && paidAt.map {
                 CardsRelayOrderState.isTakingLonger(paidAt: $0, now: now())
             } == true
             if order == .refunded {

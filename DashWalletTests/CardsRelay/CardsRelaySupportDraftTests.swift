@@ -71,9 +71,10 @@ final class CardsRelaySupportDraftTests: XCTestCase {
     private let payment = String(repeating: "ab", count: 32)
 
     private func cardDraft(orderId: String? = "order-1", status: String? = "rejected",
-                           code: String? = "UNDERPAID") -> CardsRelaySupportDraft {
+                           code: String? = "UNDERPAID",
+                           way: CardsRelaySupportDraft.Order.Payment? = nil) -> CardsRelaySupportDraft {
         CardsRelaySupportDraft(merchant: "Mock Fail", amount: 25, code: code,
-                               order: .init(id: orderId, paymentTxId: payment, status: status))
+                               order: .init(id: orderId, payment: way ?? .transaction(payment), status: status))
     }
 
     func testTheCardScreensDraftNamesTheOrderAndItsPayment() throws {
@@ -100,6 +101,35 @@ final class CardsRelaySupportDraftTests: XCTestCase {
         }
     }
 
+    func testAShieldedOrdersDraftNamesTheShieldedBalanceInPlaceOfTheTransaction() throws {
+        let mail = try fields(cardDraft(way: .shieldedBalance), email: "reader@example.com")
+        XCTAssertEqual(mail.subject, "CardsRelay Issue: Gift Card Order")
+        XCTAssertEqual(mail.body, """
+        Merchant: Mock Fail
+        Amount: 25 USD
+        Order id: order-1
+        Payment method: shielded balance
+        Order state: rejected
+        Error code: UNDERPAID
+        App version: 9.2.0
+        CardsRelay sign-in email: reader@example.com
+        """)
+    }
+
+    func testAShieldedOrderCardsRelayNeverAnsweredAboutKeepsItsPaymentLine() throws {
+        let mail = try fields(cardDraft(status: nil, code: nil, way: .shieldedBalance), email: nil)
+        XCTAssertEqual(mail.body, """
+        Merchant: Mock Fail
+        Amount: 25 USD
+        Order id: order-1
+        Payment method: shielded balance
+        Order state: unknown
+        Error code: none
+        App version: 9.2.0
+        CardsRelay sign-in email: unknown
+        """)
+    }
+
     func testNoFieldOfTheDraftCanHoldACardSecretOrAnAddress() throws {
         let order = CardsRelaySavedOrder.fixture(txId: Data(repeating: 0x11, count: 32))
         let body = try XCTUnwrap(fields(cardDraft(), email: nil).body)
@@ -108,6 +138,6 @@ final class CardsRelaySupportDraftTests: XCTestCase {
         }
         let names = Mirror(reflecting: cardDraft()).children.compactMap(\.label)
             + Mirror(reflecting: try XCTUnwrap(cardDraft().order)).children.compactMap(\.label)
-        XCTAssertEqual(names, ["merchant", "amount", "code", "order", "id", "paymentTxId", "status"])
+        XCTAssertEqual(names, ["merchant", "amount", "code", "order", "id", "payment", "status"])
     }
 }

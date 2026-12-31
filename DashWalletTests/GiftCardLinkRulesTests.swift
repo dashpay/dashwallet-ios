@@ -275,7 +275,7 @@ final class GiftCardLinkRulesTests: XCTestCase {
 
     @MainActor
     func testBlankStoredBarcodeDrawsNoImage() {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false)
+        let viewModel = GiftCardDetailsViewModel(purchase: .transaction(Data()), shouldLoadTransaction: false)
 
         XCTAssertNil(viewModel.imageFromBarcode(value: nil, format: nil))
         XCTAssertNil(viewModel.imageFromBarcode(value: "", format: nil))

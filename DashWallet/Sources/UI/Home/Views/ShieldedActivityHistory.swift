@@ -41,7 +41,7 @@ import DashUIKit
 /// Immutable projection of one `PersistentShieldedActivity` row,
 /// captured at reload time so the list never holds live `@Model`
 /// references (same contract as the `Transaction` snapshot wrapper).
-struct ShieldedActivityItem: Identifiable {
+struct ShieldedActivityItem: Identifiable, Equatable {
 
     enum Kind: Int {
         case shield = 0              // platform transparent → shielded
@@ -116,6 +116,8 @@ struct ShieldedActivityItem: Identifiable {
     let isAwaitingTransparentReceipt: Bool
     /// Tells which saved payment this entry is.
     let match: ShieldedPaymentMatch
+    /// The gift card this entry paid; `nil` for any other entry.
+    let purchase: CardsRelayShieldedPayments.Purchase?
 
     var id: String {
         Self.id(entryId: entryId, accountIndex: accountIndex)
@@ -135,8 +137,10 @@ struct ShieldedActivityItem: Identifiable {
         amountCreditsOverride: UInt64? = nil,
         destinationAddress: String? = nil,
         isExternalDestination: Bool = false,
-        isAwaitingTransparentReceipt: Bool = false
+        isAwaitingTransparentReceipt: Bool = false,
+        purchase: CardsRelayShieldedPayments.Purchase? = nil
     ) {
+        self.purchase = purchase
         self.destinationAddress = destinationAddress
         self.isExternalDestination = isExternalDestination
         let storedStatus = Status(rawValue: row.status) ?? .unknown
@@ -166,6 +170,10 @@ struct ShieldedActivityItem: Identifiable {
     // MARK: Display
 
     var title: String {
+        if let purchase {
+            return String(localized: "Gift card · \(purchase.merchantName)",
+                comment: "Home › transaction list: title of a transaction that bought a DashSpend gift card. %@ = the merchant's name (e.g. Amazon).")
+        }
         if isAwaitingTransparentReceipt || (kind == .withdrawal && !isExternalDestination) {
             return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
         }
@@ -198,7 +206,12 @@ struct ShieldedActivityItem: Identifiable {
     /// Route/context pill under the time — mirrors the Core internal-
     /// transfer rows' "Transparent → Shielded" wording. The memo wins
     /// when present (it's the sender's message, strictly more useful).
+    /// A gift card purchase names neither its memo nor the address.
     var detailsText: String? {
+        if purchase != nil {
+            return String(localized: "Shielded",
+                comment: "Home › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.")
+        }
         if let memoText { return memoText }
         switch kind {
         case .shield, .shieldFromAssetLock:
@@ -242,6 +255,12 @@ struct ShieldedActivityItem: Identifiable {
     static func shortAddress(_ address: String) -> String {
         String(address.prefix(6)) + "…" + String(address.suffix(6))
     }
+
+    /// What a tap on a gift card purchase opens.
+    var giftCardPurchase: GiftCardPurchaseKey? { purchase.map { .shieldedOrder($0.orderId) } }
+
+    /// The merchant's icon of a gift card purchase; `nil` also when the merchant has none.
+    var merchantIconUrl: URL? { GiftCardMerchantIcon.url(purchase?.merchantIconUrl) }
 
     /// Corner-badge SF symbol next to the shield primary icon; nil keeps
     /// the plain shield (the details pill already carries the route).
@@ -379,12 +398,13 @@ struct ShieldedActivityItem: Identifiable {
 struct ShieldedActivityHistoryRow: View {
     let item: ShieldedActivityItem
     let icon: AnyView
+    let badge: DashIconSource?
     let onSelect: () -> Void
 
     var body: some View {
         DashUIKit.TransactionView(
             iconView: icon,
-            secondaryIcon: item.secondarySystemIcon.map { DashIconSource.system($0) },
+            secondaryIcon: badge,
             title: item.title,
             subtitle: item.shortTimeString,
             details: item.detailsText,
@@ -549,4 +569,49 @@ struct ShieldedActivityDetailsView: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+// MARK: - Previews
+
+private struct ShieldedRowsPreview: View {
+    let purchase: CardsRelayShieldedPayments.Purchase?
+
+    private func item(_ status: ShieldedActivityItem.Status, entry: UInt8) -> ShieldedActivityItem {
+        ShieldedActivityItem(row: PersistentShieldedActivity(
+            walletId: Data(), accountIndex: 0, entryId: Data([entry]), kindTag: ShieldedActivityItem.Kind.sent.rawValue,
+            direction: ShieldedActivityItem.Direction.outgoing.rawValue, status: status.rawValue,
+            amount: 50_000_000_000, fee: 0, hasFee: false, blockHeight: 0, hasBlockHeight: false,
+            createdAtMs: 1_713_657_600_000, identityId: Data(), counterparty: Data(), memo: Data(), noteCmxs: Data(),
+            spentNullifiers: Data()), purchase: purchase)
+    }
+
+    /// As the home screen draws them: the gift card stands for a merchant without an icon.
+    private var icon: AnyView {
+        guard purchase != nil else { return AnyView(Image(systemName: "shield.fill")) }
+        return AnyView(Image("image.explore.dash.wts.payment.gift-card").resizable().scaledToFit())
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach([item(.confirmed, entry: 0), item(.pending, entry: 1), item(.failed, entry: 2)]) { item in
+                ShieldedActivityHistoryRow(
+                    item: item, icon: icon,
+                    badge: purchase == nil ? item.secondarySystemIcon.map { .system($0) } : nil) {}
+            }
+        }
+        .padding()
+        .background(Color.dash.primaryBackground)
+    }
+}
+
+#Preview("Sent") { ShieldedRowsPreview(purchase: nil) }
+
+#Preview("Gift card") {
+    ShieldedRowsPreview(purchase: .init(orderId: "ord_preview", merchantName: "Mock Number", merchantIconUrl: nil))
+}
+
+#Preview("Gift card, long merchant name") {
+    ShieldedRowsPreview(purchase: .init(
+        orderId: "ord_preview", merchantName: "The Mock Number Department Store and Garden Centre",
+        merchantIconUrl: nil))
 }

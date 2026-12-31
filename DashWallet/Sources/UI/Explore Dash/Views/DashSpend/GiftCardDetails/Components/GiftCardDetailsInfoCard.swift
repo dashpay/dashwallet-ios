@@ -19,7 +19,9 @@ import SwiftUI
 import DashUIKit
 
 struct GiftCardDetailsInfoCard: View {
-    let formattedPrice: String
+    /// `nil` hides the row: the price is not known yet.
+    let formattedPrice: String?
+    var isPaidFromShieldedBalance = false
     let card: GiftCardDetailsCardItem?
     let isLoadingCardDetails: Bool
     let hasBeenPollingForLongTime: Bool
@@ -143,7 +145,7 @@ struct GiftCardDetailsInfoCard: View {
                 cardsRelayBarcode(content)
             }
 
-            textValueRow(title: String(localized: "Original Price", comment: "DashSpend › Gift card details: row title, the gift card's value before the discount."), value: formattedPrice)
+            priceRows
 
             cardsRelayLink(content)
 
@@ -254,6 +256,27 @@ struct GiftCardDetailsInfoCard: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder private var originalPriceRow: some View {
+        if let formattedPrice {
+            textValueRow(
+                title: String(localized: "Original Price", comment: "DashSpend › Gift card details: row title, the gift card's value before the discount."),
+                value: formattedPrice
+            )
+        }
+    }
+
+    /// The way of payment is named for a shielded purchase only, and says nothing of whether it went through.
+    @ViewBuilder private var priceRows: some View {
+        originalPriceRow
+
+        if isPaidFromShieldedBalance {
+            textValueRow(
+                title: String(localized: "Payment method", comment: "DashSpend › Gift card details: row title, the balance the gift card is paid from."),
+                value: String(localized: "Shielded balance", comment: "DashSpend › Gift card details: value of the Payment method row, the private Shielded balance.")
+            )
+        }
+    }
+
     @ViewBuilder private var refundRows: some View {
         if let amount = cardsRelay?.shownRefundAmount {
             textValueRow(title: String(localized: "Refunded amount", comment: "DashSpend › Gift card details: row title, a noun: the amount of Dash returned to the wallet for a refunded order."), value: "\(amount) DASH")
@@ -269,10 +292,7 @@ struct GiftCardDetailsInfoCard: View {
     private var detailsRowsSection: some View {
         if isClaimLink {
             VStack(spacing: 20) {
-                textValueRow(
-                    title: String(localized: "Original Price", comment: "DashSpend › Gift card details: row title, the gift card's value before the discount."),
-                    value: formattedPrice
-                )
+                originalPriceRow
 
                 if let challengeCode = card?.challengeCode {
                     cardValueRow(
@@ -301,10 +321,7 @@ struct GiftCardDetailsInfoCard: View {
             .padding(.bottom, 20)
         } else {
             VStack(spacing: 2) {
-                textValueRow(
-                    title: String(localized: "Original Price", comment: "DashSpend › Gift card details: row title, the gift card's value before the discount."),
-                    value: formattedPrice
-                )
+                priceRows
 
                 if let cardNumber = card?.cardNumber {
                     cardValueRow(

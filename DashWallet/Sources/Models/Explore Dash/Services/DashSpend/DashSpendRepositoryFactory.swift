@@ -117,7 +117,8 @@ class DashSpendRepositoryFactory {
     /// The CardsRelay branch of one card screen. Its checks go through a client of their own, whose log line is
     /// written when it changes and not at every check.
     @MainActor
-    func cardsRelayCardScreen(payment: Data, openedUnder: CardsRelayCallContext) -> CardsRelayCardScreen {
+    func cardsRelayCardScreen(purchase key: GiftCardPurchaseKey,
+                              openedUnder: CardsRelayCallContext) -> CardsRelayCardScreen {
         let callContext = cardsRelayAPI.callContext
         let store = cardsRelayOrderStore
         let lines = CardsRelayChangedLines { DWLogger.log(CardsRelayLog.prefix + $0) }
@@ -125,8 +126,10 @@ class DashSpendRepositoryFactory {
                                    log: { lines.write($0) })
         let wait = cardsRelayCheckWait
         let repository = cardsRelayRepository
+        let payments = cardsRelayShieldedPayments
         return CardsRelayCardScreen(
-            payment: payment, store: store, callContext: callContext, openedUnder: openedUnder,
+            key: key, store: store, callContext: callContext, openedUnder: openedUnder,
+            paymentRow: { await payments.row(of: $0) }, changes: CardsRelayShieldedPayments.historyAndWalletChanges(),
             email: { repository.signInEmail }, openURL: { await UIApplication.shared.open($0) },
             makeWatch: { purchase in
                 CardsRelayOrderWatch(

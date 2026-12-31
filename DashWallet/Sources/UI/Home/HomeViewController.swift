@@ -275,7 +275,7 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
     
     func showGiftCardDetails(txId: Data) {
         let presentGiftCardSheet: () -> Void = { [weak self] in
-            self?.viewModel.giftCardTxId = txId
+            self?.viewModel.giftCardPurchase = .transaction(txId)
         }
 
         if let presentedViewController {
