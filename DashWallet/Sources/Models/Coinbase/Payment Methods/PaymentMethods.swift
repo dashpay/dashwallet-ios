@@ -19,6 +19,8 @@ import Foundation
 
 actor PaymentMethods {
     var methods: [CoinbasePaymentMethod]!
+    /// The session `methods` belongs to.
+    private var methodsGeneration: Int?
 
     private weak var authInterop: CBAuthInterop?
 
@@ -27,12 +29,23 @@ actor PaymentMethods {
     }
 
     public func fetchPaymentMethods() async throws -> [CoinbasePaymentMethod] {
-        guard let methods, !methods.isEmpty else {
-            let result: CoinbasePaymentMethodsResponse = try await CoinbaseAPI.shared.request(.activePaymentMethods)
-            methods = result.paymentMethods
-            return methods!
+        let generation = await sessionGeneration()
+        if let methods, !methods.isEmpty, generation == methodsGeneration {
+            return methods
         }
 
-        return methods
+        let result: CoinbasePaymentMethodsResponse = try await CoinbaseAPI.shared.request(.activePaymentMethods)
+        guard generation == (await sessionGeneration()) else {
+            DWLogger.log("Coinbase: payment methods answer dropped, its session ended")
+            throw Coinbase.Error.userSessionRevoked
+        }
+
+        methods = result.paymentMethods
+        methodsGeneration = generation
+        return result.paymentMethods
+    }
+
+    private func sessionGeneration() async -> Int? {
+        await MainActor.run { [weak authInterop] in authInterop?.sessionGeneration }
     }
 }

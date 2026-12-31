@@ -102,6 +102,13 @@ final class PiggyCardsTokenService {
 actor TokenRefreshActor {
     private var refreshTask: Task<Void, Error>?
 
+    /// Returns once a refresh already running has finished. Starts and
+    /// registers nothing, so no later refresh can join this wait instead of
+    /// refreshing.
+    func waitForRunningRefresh() async {
+        _ = try? await refreshTask?.value
+    }
+
     /// - Parameters:
     ///   - label: service name, used for the log line when a caller joins a
     ///     refresh that is already running.

@@ -23,12 +23,18 @@ class ServiceOverviewScreenModel {
 
     var serviceType: Service
 
+    private var isSigningIn = false
+
     init(serviceType: Service) {
         self.serviceType = serviceType
     }
 
     public func initiateCoinbaseAuthorization(with context: ASWebAuthenticationPresentationContextProviding) {
+        guard !isSigningIn else { return }
+        isSigningIn = true
+
         Task { [weak self] in
+            defer { self?.isSigningIn = false }
             do {
                 try await Coinbase.shared.signIn(with: context)
                 self?.delegate?.didSignIn()

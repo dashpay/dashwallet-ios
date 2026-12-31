@@ -16,6 +16,7 @@
 //
 
 import AuthenticationServices
+import CryptoKit
 import Foundation
 
 // MARK: - CBAuth
@@ -39,13 +40,37 @@ class CBAuth {
         }
     }
 
+    /// Grows at every session boundary: sign-out and sign-in. A request that
+    /// started under an older value belongs to an ended session and stores nothing.
+    private(set) var sessionGeneration = 0
+
+    /// Grows on every sign-out, which cancels a sign-in still in progress.
+    private var signOutCount = 0
+
+    /// The sign-in in progress, and the sign-out count it started under.
+    private var signInAttempt: (task: Task<Void, Swift.Error>, signOuts: Int)?
+
+    /// Runs at every session boundary, also with no user, so that whatever an
+    /// earlier session left behind is dropped.
+    var onSessionEnd: (@MainActor () -> Void)?
+
+    /// The revoke started last; nothing in the app waits for it.
+    private(set) var lastRevoke: Task<Void, Never>?
+
+    /// Shows Coinbase's sign-in page and returns the URL it redirects to.
+    var webAuthentication: @MainActor (URL, ASWebAuthenticationPresentationContextProviding) async throws -> URL = CBAuth.openWebAuthentication
+
     private var httpClient: CoinbaseAPI { CoinbaseAPI.shared }
     private lazy var userManager = CBUserManager()
+
+    /// What the keychain holds: the tokens and the send limit.
+    private var storedState: String?
 
     private var listeners: [UserDidChangeListenerHandle] = []
 
     init() {
         currentUser = userManager.storedUser
+        storedState = currentUser.map(Self.state(of:))
 
         guard currentUser != nil else {
             return
@@ -57,30 +82,74 @@ class CBAuth {
         }
     }
 
+    /// One sign-in runs at a time: a second call joins the one in progress, so two
+    /// token exchanges never race for the session.
     @MainActor
     public func signIn(with presentationContext: ASWebAuthenticationPresentationContextProviding) async throws {
-        let signInURL: URL = oAuth2URL
-        let callbackURLScheme = Coinbase.callbackURLScheme
+        if let running = signInAttempt, running.signOuts == signOutCount {
+            return try await running.task.value
+        }
 
-        let code = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Swift.Error>) in
+        let signOuts = signOutCount
+        let task = Task { @MainActor in
+            try await performSignIn(with: presentationContext, signOutsAtStart: signOuts)
+        }
+        signInAttempt = (task, signOuts)
+        defer {
+            if signInAttempt?.task == task {
+                signInAttempt = nil
+            }
+        }
+        try await task.value
+    }
+
+    @MainActor
+    private func performSignIn(with presentationContext: ASWebAuthenticationPresentationContextProviding,
+                               signOutsAtStart: Int) async throws {
+        let request = CBAuthorizationRequest()
+
+        let callbackURL = try await webAuthentication(request.url, presentationContext)
+        let code = try request.code(from: callbackURL)
+
+        let token = try await authorize(with: code, codeVerifier: request.codeVerifier)
+        let tokenService = CBSecureTokenService(accessToken: token.accessToken,
+                                                refreshToken: token.refreshToken,
+                                                accessTokenExpirationDate: token.expirationDate)
+
+        guard signOutsAtStart == signOutCount else {
+            DWLogger.log("Coinbase: sign-in dropped, signed out while it was in progress")
+            revoke { try await tokenService.revokeAccessToken() }
+            throw Coinbase.Error.userSessionRevoked
+        }
+
+        if let previous = clearSession() {
+            revoke { try await previous.revokeAccessToken() }
+        }
+
+        let user = CBUser(tokenService: tokenService)
+        currentUser = user
+        save(user: user)
+    }
+
+    @MainActor
+    private static func openWebAuthentication(_ url: URL,
+                                              presentationContext: ASWebAuthenticationPresentationContextProviding) async throws -> URL {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Swift.Error>) in
             var didResume = false
 
-            func resumeOnce(_ result: Result<String, Swift.Error>) {
+            func resumeOnce(_ result: Result<URL, Swift.Error>) {
                 guard !didResume else { return }
                 didResume = true
                 continuation.resume(with: result)
             }
 
-            let authenticationSession = ASWebAuthenticationSession(url: signInURL,
-                                                                   callbackURLScheme: callbackURLScheme) { callbackURL, error in
-                guard error == nil,
-                      let callbackURL,
-                      let queryItems = URLComponents(string: callbackURL.absoluteString)?.queryItems,
-                      let code = queryItems.first(where: { $0.name == "code" })?.value else {
+            let authenticationSession = ASWebAuthenticationSession(url: url,
+                                                                   callbackURLScheme: Coinbase.callbackURLScheme) { callbackURL, error in
+                guard error == nil, let callbackURL else {
                     resumeOnce(.failure(Coinbase.Error.authFailed(.failedToRetrieveCode)))
                     return
                 }
-                resumeOnce(.success(code))
+                resumeOnce(.success(callbackURL))
             }
 
             authenticationSession.presentationContextProvider = presentationContext
@@ -90,31 +159,63 @@ class CBAuth {
                 resumeOnce(.failure(Coinbase.Error.authFailed(.failedToStartAuthSession)))
             }
         }
-
-        let token = try await authorize(with: code)
-        let tokenService = CBSecureTokenService(accessToken: token.accessToken,
-                                                refreshToken: token.refreshToken,
-                                                accessTokenExpirationDate: token.expirationDate)
-
-        let user = CBUser(tokenService: tokenService)
-        currentUser = user
-        save(user: user)
     }
 
-    func authorize(with code: String) async throws -> CoinbaseTokenResponse {
-        try await httpClient.request(.getToken(code))
+    func authorize(with code: String, codeVerifier: String) async throws -> CoinbaseTokenResponse {
+        try await httpClient.request(.getToken(code, codeVerifier: codeVerifier))
     }
 
+    @MainActor
     public func signOut() async throws {
-        guard let user = currentUser else { return }
-
-        // Detach task to avoid waiting for a response
-        Task.detached(priority: .background) {
-            try? await user.revokeAccessToken()
+        signOutCount += 1
+        if let user = clearSession() {
+            revoke { try await user.revokeAccessToken() }
         }
+    }
 
+    /// The one place a session ends. Returns the user it ended, if any.
+    @MainActor
+    private func clearSession() -> CBUser? {
+        let user = currentUser
+        if user != nil {
+            DWLogger.log("Coinbase: session ended")
+        }
+        sessionGeneration += 1
         currentUser = nil
         save(user: nil)
+        onSessionEnd?()
+        return user
+    }
+
+    /// Ends the session only if `token` is still its access token once a refresh
+    /// in flight has landed. Unlike a sign-out, it leaves a sign-in in progress
+    /// alone.
+    @MainActor
+    func endRevokedSession(answeredFor token: String) async {
+        guard let user = currentUser else { return }
+        await user.waitForTokenRefresh()
+        guard currentUser === user, user.accessToken == token else { return }
+        endRevoked()
+    }
+
+    @MainActor
+    private func endRevoked() {
+        DWLogger.log("Coinbase: session revoked by Coinbase")
+        if let user = clearSession() {
+            revoke { try await user.revokeAccessToken() }
+        }
+    }
+
+    /// Not awaited: signing out does not depend on the network.
+    private func revoke(_ request: @escaping () async throws -> Void) {
+        lastRevoke = Task.detached(priority: .userInitiated) {
+            do {
+                try await request()
+                DWLogger.log("Coinbase: token revoke sent")
+            } catch {
+                DWLogger.log("Coinbase: token revoke failed: \(type(of: error))")
+            }
+        }
     }
 
     public func addUserDidChangeListener(_ listener: @escaping UserDidChangeListenerBlock) -> UserDidChangeListenerHandle {
@@ -144,20 +245,75 @@ extension CBAuth {
 }
 
 extension CBAuth {
-    nonisolated
-    private var oAuth2URL: URL {
-        var queryItems = [
-            URLQueryItem(name: "response_type", value: Coinbase.responseType),
-            URLQueryItem(name: "client_id", value: Coinbase.clientID),
-            URLQueryItem(name: "redirect_uri", value: Coinbase.redirectUri),
-            URLQueryItem(name: "scope", value: Coinbase.scope),
-        ]
+    @MainActor
+    func refreshUserToken() async throws {
+        guard let user = currentUser else {
+            throw Coinbase.Error.general(.noActiveUser)
+        }
 
+        do {
+            try await user.refreshAccessToken()
+            // Every request comes through here; write only what the keychain lacks.
+            guard currentUser === user, Self.state(of: user) != storedState else { return }
+            save(user: user)
+        } catch Coinbase.Error.userSessionRevoked {
+            // The refused refresh speaks for this user's tokens.
+            guard currentUser === user else { return }
+            endRevoked()
+        }
+    }
+
+    @MainActor
+    func refreshAccount() async throws {
+        guard let user = currentUser else {
+            throw Coinbase.Error.general(.noActiveUser)
+        }
+
+        try await user.refreshUser()
+        guard currentUser === user else { return }
+        save(user: user)
+    }
+
+    private static func state(of user: CBUser) -> String {
+        "\(user.accessToken)|\(user.refreshToken)|\(user.sendLimit)|\(user.sendLimitCurrency)"
+    }
+
+    @discardableResult
+    private func save(user: CBUser?) -> Bool {
+        // Read before the write: an answer landing in between is then written next time.
+        let state = user.map(Self.state(of:))
+        let saved = user.map { userManager.store(user: $0) } ?? userManager.removeUser()
+        if saved {
+            storedState = state
+        } else {
+            DWLogger.log("Coinbase: could not \(user == nil ? "remove" : "store") the user in the keychain")
+        }
+        return saved
+    }
+}
+
+// MARK: - CBAuthorizationRequest
+
+/// One sign-in attempt: the `state` its callback must repeat and the PKCE
+/// verifier its code is exchanged with.
+struct CBAuthorizationRequest {
+    let state = CBAuthorizationRequest.randomToken()
+    let codeVerifier = CBAuthorizationRequest.randomToken()
+
+    var url: URL {
         var urlComponents = URLComponents()
         urlComponents.scheme = "https"
         urlComponents.host = "login.coinbase.com"
         urlComponents.path = "/oauth2/auth"
-        urlComponents.queryItems = queryItems
+        urlComponents.queryItems = [
+            URLQueryItem(name: "response_type", value: Coinbase.responseType),
+            URLQueryItem(name: "client_id", value: Coinbase.clientID),
+            URLQueryItem(name: "redirect_uri", value: Coinbase.redirectUri),
+            URLQueryItem(name: "scope", value: Coinbase.scope),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "code_challenge", value: Self.codeChallenge(for: codeVerifier)),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+        ]
 
         guard let url = urlComponents.url else {
             fatalError("URL must be valid")
@@ -166,34 +322,37 @@ extension CBAuth {
         return url
     }
 
-    func refreshUserToken() async throws {
-        guard let currentUser else {
-            throw Coinbase.Error.general(.noActiveUser)
+    /// The code from a callback that belongs to this attempt.
+    func code(from callbackURL: URL) throws -> String {
+        let queryItems = URLComponents(string: callbackURL.absoluteString)?.queryItems ?? []
+        func value(_ name: String) -> String? {
+            queryItems.first { $0.name == name }?.value
         }
 
-        do {
-            try await currentUser.refreshAccessToken()
-            save(user: currentUser)
-        } catch Coinbase.Error.userSessionRevoked {
-            try await signOut()
+        guard value("state") == state else {
+            DWLogger.log("Coinbase: sign-in callback rejected, state does not match")
+            throw Coinbase.Error.authFailed(.failedToRetrieveCode)
         }
+        guard let code = value("code") else {
+            throw Coinbase.Error.authFailed(.failedToRetrieveCode)
+        }
+        return code
     }
 
-    func refreshAccount() async throws {
-        guard let currentUser else {
-            throw Coinbase.Error.general(.noActiveUser)
-        }
-
-        try await currentUser.refreshUser()
-        save(user: currentUser)
+    static func codeChallenge(for verifier: String) -> String {
+        base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
     }
 
-    @discardableResult
-    private func save(user: CBUser?) -> Bool {
-        if let user {
-            return userManager.store(user: user)
-        } else {
-            return userManager.removeUser()
-        }
+    /// 32 random bytes as 43 URL-safe characters.
+    private static func randomToken() -> String {
+        var generator = SystemRandomNumberGenerator()
+        return base64URL(Data((0..<32).map { _ in UInt8.random(in: .min ... .max, using: &generator) }))
+    }
+
+    private static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
     }
 }

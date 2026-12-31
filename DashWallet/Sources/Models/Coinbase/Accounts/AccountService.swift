@@ -22,6 +22,7 @@ import Foundation
 class AccountService {
     private let accountRepository: AccountRepository
     private weak var authInterop: CBAuthInterop?
+    @MainActor private var restoringGeneration: Int?
 
     init(authInterop: CBAuthInterop) {
         self.authInterop = authInterop
@@ -33,9 +34,38 @@ class AccountService {
         try await refresh(account: account)
     }
 
+    /// One fetch per session at a time, so an ended session's slow fetch does not
+    /// block the next one.
+    @MainActor
+    func restoreDashAccountIfMissing() async {
+        let generation = authInterop?.sessionGeneration
+        guard dashAccount == nil, generation != restoringGeneration else { return }
+        restoringGeneration = generation
+        defer {
+            if restoringGeneration == generation {
+                restoringGeneration = nil
+            }
+        }
+
+        do {
+            let account = try await account(by: kDashAccount)
+            // The fetch posted its change before the account was kept; screens read it now.
+            NotificationCenter.default.post(name: .accountDidChangeNotification, object: account)
+        } catch {
+            DWLogger.log("Coinbase: could not fetch the Dash account: \(type(of: error))")
+        }
+    }
+
     public func refresh(account: CBAccount) async throws {
+        let generation = await MainActor.run { authInterop?.sessionGeneration }
         try await account.refreshAccount()
-        CBAccountManager.shared.store(account: account)
+        await MainActor.run {
+            guard generation == authInterop?.sessionGeneration else {
+                DWLogger.log("Coinbase: account answer dropped, its session ended")
+                return
+            }
+            accountRepository.store(account: account)
+        }
     }
 
     public func account(by name: String) async throws -> CBAccount {
@@ -77,7 +107,7 @@ class AccountService {
     }
 
     func removeStoredAccount() {
-        CBAccountManager.shared.removeAccount()
+        accountRepository.removeAll()
     }
 }
 

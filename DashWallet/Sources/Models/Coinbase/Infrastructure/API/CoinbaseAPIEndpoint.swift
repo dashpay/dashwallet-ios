@@ -141,7 +141,7 @@ public enum CoinbaseEndpoint {
     case sendCoinsToWallet(accountId: String, verificationCode: String?, dto: CoinbaseTransactionsRequest)
     case accountAddress(String)
     case createCoinbaseAccountAddress(String, network: String?)
-    case getToken(String)
+    case getToken(String, codeVerifier: String)
     case revokeToken(token: String)
     case refreshToken(refreshToken: String)
     case signIn
@@ -153,7 +153,9 @@ public enum CoinbaseEndpoint {
 extension CoinbaseEndpoint: TargetType, AccessTokenAuthorizable {
     public var authorizationType: Moya.AuthorizationType? {
         switch self {
-        case .signIn, .getToken, .refreshToken, .exchangeRates:
+        // A revoke carries the token of the session being ended (see `headers`),
+        // not the one of whoever is signed in by now.
+        case .signIn, .getToken, .refreshToken, .revokeToken, .exchangeRates:
             return nil
         default:
             return .bearer
@@ -210,11 +212,12 @@ extension CoinbaseEndpoint: TargetType, AccessTokenAuthorizable {
 
     public var task: Moya.Task {
         switch self {
-        case .getToken(let code):
+        case .getToken(let code, let codeVerifier):
             var queryItems: [String: Any] = [
                 "redirect_uri": Coinbase.redirectUri,
                 "code": code,
                 "grant_type": Coinbase.grantType,
+                "code_verifier": codeVerifier,
             ]
 
             queryItems["client_id"] = Coinbase.clientID
@@ -232,7 +235,12 @@ extension CoinbaseEndpoint: TargetType, AccessTokenAuthorizable {
 
             return .requestParameters(parameters: queryItems, encoding: URLEncoding.httpBody)
         case .revokeToken(let token):
-            return .requestParameters(parameters: ["token": token], encoding: URLEncoding.httpBody)
+            let parameters: [String: Any] = [
+                "token": token,
+                "client_id": Coinbase.clientID,
+                "client_secret": Coinbase.clientSecret,
+            ]
+            return .requestParameters(parameters: parameters, encoding: URLEncoding.httpBody)
         case .sendCoinsToWallet(_, _, let dto):
             return .requestJSONEncodable(dto)
         case .placeBuyOrder(let dto):
@@ -259,6 +267,8 @@ extension CoinbaseEndpoint: TargetType, AccessTokenAuthorizable {
         switch self {
         case .sendCoinsToWallet(_, let verificationCode, _):
             headers["CB-2FA-TOKEN"] = verificationCode
+        case .revokeToken(let token):
+            headers["Authorization"] = "Bearer \(token)"
         default:
             break
         }

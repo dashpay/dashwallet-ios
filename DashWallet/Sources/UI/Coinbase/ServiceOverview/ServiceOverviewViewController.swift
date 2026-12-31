@@ -112,11 +112,14 @@ extension ServiceOverviewViewController: ASWebAuthenticationPresentationContextP
 
 extension ServiceOverviewViewController: ServiceOverviewScreenModelDelegate {
     func didSignIn() {
+        // This screen can come back after a sign-out; its button must work then.
+        hideActivityIndicator()
         let vc = IntegrationViewController.controller(model: CoinbaseEntryPointModel())
         navigationController?.pushViewController(vc, animated: true)
     }
 
     func signInDidFail(error: Error) {
+        hideActivityIndicator()
         navigationController?.popViewController(animated: true)
     }
 }

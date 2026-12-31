@@ -92,6 +92,9 @@ final class CoinbaseEntryPointModel: BaseIntegrationModel {
 
     init() {
         super.init(service: .coinbase)
+
+        // The screen leaves when this turns false, so it must not start false.
+        isLoggedIn = Coinbase.shared.isAuthorized
     
         userDidChangeListenerHandle = Coinbase.shared.addUserDidChangeListener { [weak self] user in
             self?.isLoggedIn = user != nil
@@ -109,6 +112,11 @@ final class CoinbaseEntryPointModel: BaseIntegrationModel {
             let paymentMethods = try await Coinbase.shared.paymentMethods
             hasPaymentMethods = !paymentMethods.isEmpty
         }
+    }
+
+    override func refresh() {
+        super.refresh()
+        Coinbase.shared.restoreDashAccountIfMissing()
     }
 
     override func logOut() {

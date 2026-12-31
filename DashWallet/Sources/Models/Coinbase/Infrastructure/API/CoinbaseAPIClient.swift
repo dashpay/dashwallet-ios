@@ -23,6 +23,9 @@ protocol CoinbaseAPIAccessTokenProvider: AnyObject {
     var accessToken: String? { get }
 
     func refreshTokenIfNeeded() async throws
+
+    /// Coinbase answered that the token a request carried is revoked.
+    func endRevokedSession(answeredFor token: String) async
 }
 
 // MARK: - CoinbaseAPI
@@ -31,40 +34,41 @@ final class CoinbaseAPI: HTTPClient<CoinbaseEndpoint> {
     weak var coinbaseAPIAccessTokenProvider: CoinbaseAPIAccessTokenProvider!
 
     override func request(_ target: CoinbaseEndpoint) async throws {
-        do {
+        try await endingRevokedSession(for: target) {
             try checkAccessTokenIfNeeded(for: target)
             try await refreshTokenIfNeeded(for: target)
             try await super.request(target)
-        } catch HTTPClientError.statusCode(let r) where r.statusCode == 401 {
-            if let error = r.error?.errors.first,
-               error.id == .invalidToken || error.id == .revokedToken || error.id == .invalidGrant {
-                throw Coinbase.Error.userSessionRevoked
-            }
-
-            if let url = r.request?.url?.absoluteString, url == "https://api.coinbase.com/oauth/token" {
-                throw Coinbase.Error.userSessionRevoked
-            }
-
-            throw HTTPClientError.statusCode(r)
         }
     }
 
     override func request<R>(_ target: CoinbaseEndpoint) async throws -> R where R : Decodable {
-        do {
+        try await endingRevokedSession(for: target) {
             try checkAccessTokenIfNeeded(for: target)
             try await refreshTokenIfNeeded(for: target)
             return try await super.request(target)
+        }
+    }
+
+    /// The one place a "revoked" answer is read, so every caller ends the session
+    /// it asked in, whatever it then does with the error.
+    /// The answer speaks only for the token the request carried: a refreshed or
+    /// newly linked session has another one.
+    private func endingRevokedSession<T>(for target: CoinbaseEndpoint, _ request: () async throws -> T) async throws -> T {
+        do {
+            return try await request()
         } catch HTTPClientError.statusCode(let r) where r.statusCode == 401 {
-            if let error = r.error?.errors.first,
-               error.id == .invalidToken || error.id == .revokedToken || error.id == .invalidGrant {
-                throw Coinbase.Error.userSessionRevoked
+            let revokedIds = r.error?.errors.first.map { $0.id == .invalidToken || $0.id == .revokedToken || $0.id == .invalidGrant } ?? false
+            guard revokedIds || r.request?.url?.absoluteString == "https://api.coinbase.com/oauth/token" else {
+                throw HTTPClientError.statusCode(r)
             }
 
-            if let url = r.request?.url?.absoluteString, url == "https://api.coinbase.com/oauth/token" {
-                throw Coinbase.Error.userSessionRevoked
+            // Only a request made with the session's own token speaks for the session.
+            let header = r.request?.value(forHTTPHeaderField: "Authorization") ?? ""
+            let token = header.replacingOccurrences(of: "Bearer ", with: "")
+            if target.authorizationType == .bearer, !token.isEmpty {
+                await coinbaseAPIAccessTokenProvider?.endRevokedSession(answeredFor: token)
             }
-
-            throw HTTPClientError.statusCode(r)
+            throw Coinbase.Error.userSessionRevoked
         }
     }
 

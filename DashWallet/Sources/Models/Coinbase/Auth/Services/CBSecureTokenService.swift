@@ -29,6 +29,13 @@ class CBSecureTokenService: Codable {
     /// parallel requests reach this service at once; the actor keeps them to
     /// one refresh and owns the task this class cannot hold safely.
     private let tokenRefreshActor = TokenRefreshActor()
+    /// Set when the session ends; a late request must not mint tokens after the revoke.
+    private var isRevoked: Bool {
+        get { revokedLock.withLock { revoked } }
+        set { revokedLock.withLock { revoked = newValue } }
+    }
+    private let revokedLock = NSLock()
+    private var revoked = false
 
     init(accessToken: String, refreshToken: String, accessTokenExpirationDate: Date) {
         self.accessToken = accessToken
@@ -41,23 +48,52 @@ class CBSecureTokenService: Codable {
     }
 
     func refreshAccessToken() async throws {
+        guard !isRevoked else { return }
+
         if hasValidAccessToken &&
             accessTokenExpirationDate.timeIntervalSince1970 - Date().timeIntervalSince1970 > 300 {
             return
         }
 
         try await tokenRefreshActor.refreshToken(label: "Coinbase") { [weak self] in
-            guard let self else { return }
-
-            let result: CoinbaseTokenResponse = try await self.httpClient.request(.refreshToken(refreshToken: self.refreshToken))
-            self.accessToken = result.accessToken
-            self.refreshToken = result.refreshToken
-            self.accessTokenExpirationDate = result.expirationDate
+            // Registered in the actor before this runs, so a revoke that finds the
+            // flag unset here joins this refresh.
+            guard let self, !self.isRevoked else { return }
+            try await self.requestNewTokens()
         }
     }
 
+    /// Returns once a refresh already running has stored its tokens.
+    func waitForRefresh() async {
+        await tokenRefreshActor.waitForRunningRefresh()
+    }
+
+    /// Revoking an access token also invalidates its refresh token, so this
+    /// revokes the newest pair: it waits for a refresh already running, and
+    /// refreshes an expired token first.
     func revokeAccessToken() async throws {
+        isRevoked = true
+
+        // None starts a request after this wait, so only the line below can
+        // still mint tokens.
+        await waitForRefresh()
+
+        if !hasValidAccessToken {
+            do {
+                try await requestNewTokens()
+            } catch {
+                DWLogger.log("Coinbase: refresh before revoke failed: \(type(of: error))")
+            }
+        }
+
         try await httpClient.request(.revokeToken(token: accessToken))
+    }
+
+    private func requestNewTokens() async throws {
+        let result: CoinbaseTokenResponse = try await httpClient.request(.refreshToken(refreshToken: refreshToken))
+        accessToken = result.accessToken
+        refreshToken = result.refreshToken
+        accessTokenExpirationDate = result.expirationDate
     }
 
     enum CodingKeys: String, CodingKey {

@@ -58,15 +58,28 @@ final class IntegrationViewController: BaseViewController, NetworkReachabilityHa
         }
     }
 
+    /// Leaves a signed-out screen by the route it was opened on.
     private func popIntegrationFlow() {
-        userSignedOutBlock?(isNeedToShowSignOutError)
+        reloadView()
+
+        if let userSignedOutBlock {
+            userSignedOutBlock(isNeedToShowSignOutError)
+        } else if let stack = navigationController?.viewControllers,
+                  let index = stack.firstIndex(of: self), index > 0 {
+            navigationController?.popToViewController(stack[index - 1], animated: true)
+        } else {
+            navigationController?.presentingViewController?.dismiss(animated: true)
+        }
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         configureHierarchy()
 
-        networkStatusDidChange = { [weak self] _ in
+        networkStatusDidChange = { [weak self] status in
+            if status == .online, self?.model.service == .coinbase {
+                self?.model.refresh()
+            }
             self?.reloadView()
         }
         startNetworkMonitoring()
