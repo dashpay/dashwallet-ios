@@ -226,12 +226,14 @@ final class DashSpendPurchaseTests: XCTestCase {
     }
 
     /// A view model on the stubs, at $40 per Dash.
-    private func viewModelOnTheStubs(provider: GiftCardProvider) -> DashSpendPayViewModel {
+    private func viewModelOnTheStubs(provider: GiftCardProvider,
+                                     walletRefusal: SendAmountError? = nil) -> DashSpendPayViewModel {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: ctx, piggyCards: piggyCards, cardsRelay: cardsRelay, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
             payments: payments, purchases: recorder,
-            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") },
+            walletRefusal: { _ in walletRefusal })
         let viewModel = DashSpendPayViewModel(
             merchant: merchant, provider: provider, exchangeRate: { rate }, dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
@@ -240,9 +242,9 @@ final class DashSpendPurchaseTests: XCTestCase {
     }
 
     /// A view model on the stubs, with the Confirm sheet open for a $25 card.
-    private func viewModelWithConfirmSheet(provider: GiftCardProvider) throws
+    private func viewModelWithConfirmSheet(provider: GiftCardProvider, walletRefusal: SendAmountError? = nil) throws
         -> (DashSpendPayViewModel, GiftCardPurchaseSnapshot) {
-        let viewModel = viewModelOnTheStubs(provider: provider)
+        let viewModel = viewModelOnTheStubs(provider: provider, walletRefusal: walletRefusal)
 
         try viewModel.beginPurchase(price: 25)
         guard case .confirm(let snapshot)? = viewModel.purchaseSheet else {
@@ -370,6 +372,69 @@ final class DashSpendPurchaseTests: XCTestCase {
             merchantIconUrl: "", price: 25, note: StubCTXRepository.orderId)])
         XCTAssertNil(viewModel.purchaseSheet)
         XCTAssertFalse(viewModel.isProcessingPayment)
+    }
+
+    // MARK: - The wallet is asked before the provider holds an order
+
+    /// Fails when a CTX order is created that the wallet cannot pay: it would be left unpaid at CTX.
+    func testCTXOrderIsNotCreatedWhenTheWalletCannotPay() async throws {
+        let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .ctx, walletRefusal: .insufficientFunds)
+
+        do {
+            _ = try await viewModel.purchaseGiftCardAndPay(snapshot)
+            XCTFail("the purchase went on")
+        } catch DashSpendError.purchaseCancelled {}
+
+        XCTAssertTrue(ctx.orders.isEmpty)
+        XCTAssertTrue(payments.urlPayments.isEmpty)
+        XCTAssertTrue(recorder.records.isEmpty)
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+        XCTAssertNil(viewModel.purchaseSheet)
+        XCTAssertFalse(viewModel.isProcessingPayment)
+    }
+
+    func testPiggyCardsOrderIsNotCreatedWhenTheWalletCannotPay() async throws {
+        let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .piggyCards, walletRefusal: .syncingChain)
+
+        do {
+            _ = try await viewModel.purchaseGiftCardAndPay(snapshot)
+            XCTFail("the purchase went on")
+        } catch DashSpendError.purchaseCancelled {}
+
+        XCTAssertTrue(piggyCards.orders.isEmpty)
+        XCTAssertTrue(payments.addressPayments.isEmpty)
+        XCTAssertEqual(viewModel.error as? SendAmountError, .syncingChain)
+    }
+
+    /// The wallet is asked for the Dash amount the Confirm sheet showed.
+    func testTheWalletIsAskedForTheConfirmedDashAmount() async throws {
+        var asked: [UInt64] = []
+        let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
+        let dependencies = DashSpendPayViewModel.Dependencies(
+            ctx: ctx, piggyCards: piggyCards, cardsRelay: cardsRelay, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
+            payments: payments, purchases: recorder,
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") },
+            walletRefusal: { asked.append($0); return nil })
+        let viewModel = DashSpendPayViewModel(
+            merchant: merchant, provider: .ctx, exchangeRate: { rate }, dependencies: dependencies)
+        viewModel.sheetDismissalWait = 0.01
+        try viewModel.beginPurchase(price: 25)
+        guard case .confirm(let snapshot)? = viewModel.purchaseSheet else { return XCTFail("no Confirm sheet") }
+        payments.requestedByURL = Self.confirmedDuffs
+
+        _ = try await finish(startPurchase(snapshot, on: viewModel), on: viewModel)
+
+        XCTAssertEqual(asked, [Self.confirmedDuffs])
+        XCTAssertEqual(ctx.orders.count, 1)
+    }
+
+    /// A CTX order holds one card: two cards of a fixed value used to be ordered as one card of the total.
+    func testCTXRefusesACartOfMoreThanOneCard() throws {
+        let viewModel = viewModelOnTheStubs(provider: .ctx)
+
+        XCTAssertThrowsError(try viewModel.beginPurchase(price: 50, quantities: [25: 2]))
+        XCTAssertNil(viewModel.purchaseSheet)
+        XCTAssertNoThrow(try viewModel.beginPurchase(price: 25, quantities: [25: 1]))
     }
 
     /// Fails when the CTX path pays a payment request without comparing its amount.

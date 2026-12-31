@@ -169,6 +169,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         var cardsRelayEmail: @MainActor () -> String? = { nil }
         /// Opens a link in another app; `false` when no app can.
         var openURL: @MainActor (URL) async -> Bool = { await UIApplication.shared.open($0) }
+        /// Why the wallet cannot start sending this many duffs now; `nil` when it can. Asked before a CTX or
+        /// PiggyCards order is created. `live()` passes the wallet's check; the default refuses nothing.
+        var walletRefusal: @MainActor (UInt64) -> SendAmountError? = { _ in nil }
 
         /// The app's shared repositories, a send service of its own and the app's stores.
         @MainActor
@@ -179,14 +182,16 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                                 cardsRelayCatalogue: DashSpendRepositoryFactory.shared.cardsRelayAPI,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore(),
                                 makeCardsRelayPurchase: DashSpendRepositoryFactory.shared.makeCardsRelayPurchase,
-                                cardsRelayEmail: { DashSpendRepositoryFactory.shared.cardsRelayRepository.signInEmail })
+                                cardsRelayEmail: { DashSpendRepositoryFactory.shared.cardsRelayRepository.signInEmail },
+                                walletRefusal: { DashSpendPayViewModel.walletRefusal(sending: $0) })
             #else
             return Dependencies(ctx: CTXSpendRepository.shared,
                                 cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
                                 cardsRelayCatalogue: DashSpendRepositoryFactory.shared.cardsRelayAPI,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore(),
                                 makeCardsRelayPurchase: DashSpendRepositoryFactory.shared.makeCardsRelayPurchase,
-                                cardsRelayEmail: { DashSpendRepositoryFactory.shared.cardsRelayRepository.signInEmail })
+                                cardsRelayEmail: { DashSpendRepositoryFactory.shared.cardsRelayRepository.signInEmail },
+                                walletRefusal: { DashSpendPayViewModel.walletRefusal(sending: $0) })
             #endif
         }
     }
@@ -546,13 +551,14 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// (only the SDK sweep survives), so no mix is ever in progress here.
     var isMixing: Bool { false }
 
-    /// The most cards one order may hold: one for CardsRelay, no cap for CTX and PiggyCards.
+    /// The most cards one order may hold: one for CardsRelay and CTX, no cap for PiggyCards.
+    /// A CTX order is one card: two cards of a fixed value were ordered as one card of the total.
     var cartTotalCap: Int? {
         switch provider {
         case .cardsRelay:
             return 1
         case .ctx:
-            return nil
+            return 1
         #if PIGGYCARDS_ENABLED
         case .piggyCards:
             return nil
@@ -789,7 +795,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             throw DashSpendError.merchantUnavailable
         }
         if let cap = cartTotalCap, quantities.values.reduce(0, +) > cap {
-            DWLogger.log("\(CardsRelayLog.prefix)purchase not opened: more cards than one order holds")
+            DWLogger.log("\(provider == .cardsRelay ? CardsRelayLog.prefix : "")purchase not opened: more cards than one order holds")
             throw DashSpendError.merchantUnavailable
         }
         let discount = displaySavingsFraction
@@ -973,6 +979,17 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             if snapshot.cardsRelayCard != nil { cardsRelayPurchase.stopForStaleRate() }
             purchaseSheet = nil
             throw GiftCardPaymentGuard.rateUnavailableError
+        }
+
+        // The wallet must be able to pay before a provider holds an order for it: an order the
+        // wallet then cannot pay is left unpaid at the provider. The rate may have dropped, or
+        // the balance changed, since the amount was typed. CardsRelay asks the same inside its
+        // own purchase, before reading the sign-in.
+        if provider != .cardsRelay, let refusal = dependencies.walletRefusal(approval.amount) {
+            logger.error("Gift card purchase not started: \(refusal, privacy: .public)")
+            purchaseSheet = nil
+            error = refusal
+            throw DashSpendError.purchaseCancelled
         }
 
         isProcessingPayment = true
