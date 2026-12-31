@@ -393,6 +393,19 @@ actor CardsRelayOrderStore {
         return result.isNamed
     }
 
+    enum RefundNaming {
+        case named, heldByAnotherOrder, idUnreadable
+        /// Its wallet was wiped meanwhile.
+        case answerGone
+    }
+
+    /// Names the refund of `purchase` by the transaction id CardsRelay gave. Changes nothing when it carries it already.
+    func nameRefund(by text: String, of purchase: GiftCardPurchaseKey) throws -> RefundNaming {
+        guard let given = CardsRelayTransactionId.wire(of: text) else { return .idUnreadable }
+        if try label(given, asRefundOf: purchase, basis: .txid) { return .named }
+        return try read(purchase: purchase) == nil ? .answerGone : .heldByAnotherOrder
+    }
+
     /// The write rules of `label`, inside a transaction of the caller.
     private func applyLabel(_ refundTx: Data, of purchase: GiftCardPurchaseKey,
                             basis: CardsRelayRefundLabel.Basis) throws -> (isNamed: Bool, isChanged: Bool) {
