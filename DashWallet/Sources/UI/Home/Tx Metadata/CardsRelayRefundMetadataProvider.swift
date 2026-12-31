@@ -20,11 +20,11 @@ import CoreData
 import DashUIKit
 import Foundation
 
-/// A refund payment the store names, with the payment of the order it returns.
+/// A refund payment the store names, with the purchase it returns.
 struct CardsRelayRefundTitle: Equatable {
-    /// Wire order, like `paymentTxId`.
+    /// Wire order.
     let refundTxId: Data
-    let paymentTxId: Data
+    let purchase: GiftCardPurchaseKey
 }
 
 /// Titles the incoming payment CardsRelay returned as the merchant's gift card refund (ADR-0003 of
@@ -41,7 +41,10 @@ final class CardsRelayRefundMetadataProvider: MetadataProvider, @unchecked Senda
             guard let reads = try? await store.labelledReads() else { return nil }
             return CardsRelayRefundMetadataProvider.titles(of: reads, in: context)
         },
-        merchantName: { await GiftCardsDAOImpl.shared.get(byTxId: $0)?.merchantName },
+        merchantName: { purchase in
+            let store = await MainActor.run { DashSpendRepositoryFactory.shared.cardsRelayOrderStore }
+            return await merchantName(of: purchase, in: store)
+        },
         isIncoming: { txId in SwiftDashSDKWalletSource.fetch(txid: txId).map { $0.direction == .received } })
 
     let metadataUpdated = PassthroughSubject<Data, Never>()
@@ -53,7 +56,15 @@ final class CardsRelayRefundMetadataProvider: MetadataProvider, @unchecked Senda
             $0.walletId == context.walletId && $0.network == context.network
                 && CardsRelayOrderState(status: $0.status, reason: $0.reason) == .refunded
         }.compactMap { read in
-            read.refundLabel.map { CardsRelayRefundTitle(refundTxId: $0.txId, paymentTxId: read.txId) }
+            read.refundLabel.map { CardsRelayRefundTitle(refundTxId: $0.txId, purchase: read.purchase) }
+        }
+    }
+
+    /// A shielded order has no `gift_cards` row, so its merchant is the one saved with it.
+    static func merchantName(of purchase: GiftCardPurchaseKey, in store: CardsRelayOrderStore) async -> String? {
+        switch purchase {
+        case .transaction(let txId): return await GiftCardsDAOImpl.shared.get(byTxId: txId)?.merchantName
+        case .shieldedOrder(let id): return try? await store.order(id: id)?.merchantName
         }
     }
 
@@ -65,7 +76,7 @@ final class CardsRelayRefundMetadataProvider: MetadataProvider, @unchecked Senda
 
     /// `nil`: the store cannot be read.
     private let labels: @Sendable () async -> [CardsRelayRefundTitle]?
-    private let merchantName: @Sendable (Data) async -> String?
+    private let merchantName: @Sendable (GiftCardPurchaseKey) async -> String?
     /// `nil`: the wallet does not hold the transaction.
     private let isIncoming: @Sendable (Data) async -> Bool?
     private let lock = NSLock()
@@ -81,7 +92,7 @@ final class CardsRelayRefundMetadataProvider: MetadataProvider, @unchecked Senda
     private var cancellableBag = Set<AnyCancellable>()
 
     init(labels: @escaping @Sendable () async -> [CardsRelayRefundTitle]?,
-         merchantName: @escaping @Sendable (Data) async -> String?,
+         merchantName: @escaping @Sendable (GiftCardPurchaseKey) async -> String?,
          isIncoming: @escaping @Sendable (Data) async -> Bool?, center: NotificationCenter = .default) {
         self.labels = labels
         self.merchantName = merchantName
@@ -161,7 +172,7 @@ final class CardsRelayRefundMetadataProvider: MetadataProvider, @unchecked Senda
                 continue
             }
             guard isIncoming else { continue }
-            guard let merchant = await merchantName(label.paymentTxId) else {
+            guard let merchant = await merchantName(label.purchase) else {
                 loaded[label.refundTxId] = shown
                 continue
             }

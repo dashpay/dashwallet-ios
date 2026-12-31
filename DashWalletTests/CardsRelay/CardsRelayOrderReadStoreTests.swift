@@ -47,12 +47,12 @@ final class CardsRelayOrderReadStoreTests: XCTestCase {
     @discardableResult
     private func record(_ order: CardsRelayOrder, payment: Data? = nil, wallet: Data? = nil) async throws
         -> CardsRelayOrderRead {
-        try await store.record(order, payment: payment ?? self.payment, walletId: wallet ?? self.wallet,
-                               network: .testnet)
+        try await store.record(order, purchase: .transaction(payment ?? self.payment),
+                               walletId: wallet ?? self.wallet, network: .testnet)
     }
 
     private func read(_ payment: Data? = nil) async throws -> CardsRelayOrderRead {
-        let read = try await store.read(payment: payment ?? self.payment)
+        let read = try await store.read(purchase: .transaction(payment ?? self.payment))
         return try XCTUnwrap(read)
     }
 
@@ -132,9 +132,10 @@ final class CardsRelayOrderReadStoreTests: XCTestCase {
 
     // MARK: - Labels
 
+    @discardableResult
     private func label(_ tx: Data, _ basis: CardsRelayRefundLabel.Basis, for payment: Data? = nil) async throws
         -> Bool {
-        try await store.label(tx, asRefundOf: payment ?? self.payment, basis: basis)
+        try await store.label(tx, asRefundOf: .transaction(payment ?? self.payment), basis: basis)
     }
 
     private func twoRefundedOrders(secondRefundTxId: String? = nil) async throws {
@@ -191,13 +192,13 @@ final class CardsRelayOrderReadStoreTests: XCTestCase {
         try await twoRefundedOrders(secondRefundTxId: refundTxText.uppercased())
         let fitted = try await label(refundTx, .fit)
         XCTAssertFalse(fitted)
-        let taken = try await store.refundTransactionsTaken(from: payment)
+        let taken = try await store.refundTransactionsTaken(from: .transaction(payment))
         XCTAssertEqual(taken, [refundTx])
     }
 
     func testTheOrdersOwnRefundTransactionIsNotTakenFromIt() async throws {
         try await record(.fixture(status: .rejected, reason: .refunded, refund: .fixture(txId: refundTxText)))
-        let taken = try await store.refundTransactionsTaken(from: payment)
+        let taken = try await store.refundTransactionsTaken(from: .transaction(payment))
         XCTAssertEqual(taken, [])
     }
 
@@ -224,13 +225,13 @@ final class CardsRelayOrderReadStoreTests: XCTestCase {
         try await store.deleteOrders(ofWallet: wallet)
 
         XCTAssertEqual(try count(), 1)
-        let kept = try await store.read(payment: refundTx)
+        let kept = try await store.read(purchase: .transaction(refundTx))
         XCTAssertNotNil(kept)
     }
 
     func testTheIdCardsRelayGivesNamesThePaymentInTheSameWrite() async throws {
         try await record(.fixture(status: .rejected, reason: .refunded))
-        try await store.label(Data(repeating: 9, count: 32), asRefundOf: payment, basis: .fit)
+        try await store.label(Data(repeating: 9, count: 32), asRefundOf: .transaction(payment), basis: .fit)
 
         let read = try await record(.fixture(status: .rejected, reason: .refunded,
                                              refund: .fixture(txId: refundTxText)))
@@ -240,7 +241,7 @@ final class CardsRelayOrderReadStoreTests: XCTestCase {
 
     func testAnIdThatCannotBeReadTakesTheNameByFitAwayInTheSameWrite() async throws {
         try await record(.fixture(status: .rejected, reason: .refunded))
-        try await store.label(refundTx, asRefundOf: payment, basis: .fit)
+        try await store.label(refundTx, asRefundOf: .transaction(payment), basis: .fit)
 
         let read = try await record(.fixture(status: .rejected, reason: .refunded,
                                              refund: .fixture(txId: "not-a-transaction")))
@@ -334,6 +335,168 @@ final class CardsRelayOrderReadStoreTests: XCTestCase {
                 XCTAssertFalse(text.contains(secret), text)
             }
         }
+    }
+
+    // MARK: - Shielded orders
+
+    private let shielded = GiftCardPurchaseKey.shieldedOrder("shielded-1")
+
+    private func saveStarted(_ id: String = "shielded-1") async throws {
+        try await store.save(.shieldedFixture(id: id, .fixture(startedAtMs: 1, state: .possiblyPaid, source: .start)))
+    }
+
+    @discardableResult
+    private func recordShielded(_ status: CardsRelayOrderStatus, _ reason: CardsRelayOrderReason? = nil,
+                                id: String = "shielded-1", cards: [CardsRelayCard]? = nil,
+                                refundTxId: String? = nil) async throws -> CardsRelayOrderRead {
+        try await store.record(.fixture(id: id, status: status, reason: reason, cards: cards,
+                                        refund: refundTxId.map { .fixture(txId: $0) }),
+                               purchase: .shieldedOrder(id), walletId: wallet, network: .testnet)
+    }
+
+    private func state(_ id: String = "shielded-1") async throws -> CardsRelayPaymentState? {
+        try await store.order(id: id)?.shielded?.state
+    }
+
+    func testAShieldedAnswerIsKeptOncePerOrder() async throws {
+        try await saveStarted()
+        try await saveStarted("shielded-2")
+        try await record(.fixture())
+        try await recordShielded(.unpaid)
+        let written = try await recordShielded(.fulfilled, cards: [.fixture()])
+        try await recordShielded(.unpaid, id: "shielded-2")
+        let first = try await store.read(purchase: shielded)
+        let second = try await store.read(purchase: .shieldedOrder("shielded-2"))
+        let core = try await read()
+        XCTAssertEqual(first, written)
+        XCTAssertNil(first?.txId)
+        XCTAssertEqual(first?.purchase, shielded)
+        XCTAssertEqual(first?.cards.count, 1)
+        XCTAssertEqual(second?.status, "unpaid")
+        XCTAssertEqual(core.purchase, .transaction(payment))
+        XCTAssertEqual(try count(), 3)
+    }
+
+    func testAShieldedCardOutlivesAnAnswerWithoutOne() async throws {
+        try await saveStarted()
+        try await recordShielded(.fulfilled, cards: [.fixture()])
+        try await recordShielded(.paid)
+        let read = try await store.read(purchase: shielded)
+        XCTAssertEqual(read?.cards.map(\.number), ["1111-2222"])
+        XCTAssertEqual(read?.status, "fulfilled", "the card is final")
+    }
+
+    /// A Core answer about an order with the same id is another purchase.
+    func testAnAnswerIsFoundOnlyByItsOwnKindOfKey() async throws {
+        try await record(.fixture(id: "shielded-1"))
+        let read = try await store.read(purchase: shielded)
+        XCTAssertNil(read)
+    }
+
+    func testAnAnswerDecidesThePaymentInTheSameWrite() async throws {
+        try await saveStarted()
+        try await recordShielded(.unpaid)
+        let before = try await state()
+        XCTAssertEqual(before, .possiblyPaid)
+        try await recordShielded(.rejected, .refundPending)
+        let order = try await store.order(id: "shielded-1")
+        XCTAssertEqual(order?.shielded?.state, .paid)
+        XCTAssertEqual(order?.shielded?.stateSource, .cardsRelay)
+        XCTAssertEqual(order?.paidAt, now)
+    }
+
+    func testNeitherTheAnswerNorTheStateIsKeptAlone() async throws {
+        try await saveStarted()
+        for (event, table) in [("INSERT", "cardsrelay_order_reads"), ("UPDATE", "cardsrelay_orders")] {
+            try db.execute("CREATE TRIGGER fail BEFORE \(event) ON \(table) BEGIN SELECT RAISE(ABORT, 'full'); END")
+            do {
+                try await recordShielded(.paid)
+                XCTFail("no error")
+            } catch {}
+            try db.execute("DROP TRIGGER fail")
+            let state = try await state()
+            XCTAssertEqual(state, .possiblyPaid)
+            XCTAssertEqual(try count(), 0)
+        }
+    }
+
+    func testALateAnswerForAWipedOrderIsRefused() async throws {
+        try await saveStarted()
+        try await store.deleteOrders(ofWallet: wallet)
+        do {
+            try await recordShielded(.fulfilled, cards: [.fixture()])
+            XCTFail("no error")
+        } catch {
+            XCTAssertEqual(error as? CardsRelayOrderStore.StoreError, .orderNotInExpectedState)
+        }
+        XCTAssertEqual(try count(), 0)
+    }
+
+    func testAWipeTakesTheShieldedAnswersToo() async throws {
+        try await saveStarted()
+        try await recordShielded(.fulfilled, cards: [.fixture()])
+        try await store.deleteOrders(ofWallet: wallet)
+        XCTAssertEqual(try count(), 0)
+        let wallets = try await store.walletsWithOrders()
+        XCTAssertEqual(wallets, [])
+    }
+
+    func testAShieldedRefundIsNamedByItsIdAndTakesItFromACoreFit() async throws {
+        try await record(.fixture(status: .rejected, reason: .refunded))
+        try await label(refundTx, .fit)
+        try await saveStarted()
+        let read = try await recordShielded(.rejected, .refunded, refundTxId: refundTxText)
+        XCTAssertEqual(read.refundLabel, .init(txId: refundTx, basis: .txid))
+        let core = try await self.read()
+        XCTAssertNil(core.refundLabel)
+        let labelled = try await store.labelledReads()
+        XCTAssertEqual(labelled.map(\.purchase), [shielded])
+    }
+
+    func testAnIdHeldByAnotherOrderNamesNoShieldedRefund() async throws {
+        try await record(.fixture(status: .rejected, reason: .refunded, refund: .fixture(txId: refundTxText)))
+        try await saveStarted()
+        let read = try await recordShielded(.rejected, .refunded, refundTxId: refundTxText)
+        XCTAssertNil(read.refundLabel)
+        XCTAssertEqual(read.refundTxId, refundTxText)
+        let core = try await self.read()
+        XCTAssertEqual(core.refundLabel?.txId, refundTx)
+    }
+
+    func testAShieldedRefundIsNeverNamedByFit() async throws {
+        try await saveStarted()
+        for id in [nil, "not-a-transaction"] {
+            let read = try await recordShielded(.rejected, .refunded, refundTxId: id)
+            XCTAssertNil(read.refundLabel)
+        }
+        let isNamed = try await store.label(refundTx, asRefundOf: shielded, basis: .fit)
+        XCTAssertFalse(isNamed)
+        let read = try await store.read(purchase: shielded)
+        XCTAssertNil(read?.refundLabel)
+    }
+
+    /// The answer of a shielded order has no transaction id, which SQL's `!=` would leave out.
+    func testACoreFitNeverTakesTheRefundOfAShieldedOrder() async throws {
+        try await record(.fixture(status: .rejected, reason: .refunded))
+        try await saveStarted()
+        try await recordShielded(.rejected, .refundPending, refundTxId: refundTxText)
+        let taken = try await store.refundTransactionsTaken(from: .transaction(payment))
+        XCTAssertEqual(taken, [refundTx])
+        let isFitted = try await label(refundTx, .fit)
+        XCTAssertFalse(isFitted)
+        let own = try await store.refundTransactionsTaken(from: shielded)
+        XCTAssertEqual(own, [])
+    }
+
+    func testAChangeOfAShieldedAnswerIsAnnouncedOnce() async throws {
+        let signals = Signals()
+        try await saveStarted()
+        let token = NotificationCenter.default.addObserver(forName: CardsRelayOrderStore.readsDidChange,
+                                                           object: nil, queue: nil) { _ in signals.count += 1 }
+        defer { NotificationCenter.default.removeObserver(token) }
+        try await recordShielded(.paid)
+        try await recordShielded(.paid)
+        XCTAssertEqual(signals.count, 1)
     }
 
     private func dumped(_ value: Any) -> String {

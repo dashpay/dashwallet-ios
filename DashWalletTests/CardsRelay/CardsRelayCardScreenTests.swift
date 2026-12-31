@@ -82,7 +82,7 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
     }
 
     private func record(_ order: CardsRelayOrder) async throws {
-        try await store.record(order, payment: payment, walletId: wallet, network: .testnet)
+        try await store.record(order, purchase: .transaction(payment), walletId: wallet, network: .testnet)
     }
 
     func testTheStoredStateIsShownBeforeAnyCheck() async throws {

@@ -29,7 +29,7 @@ final class CardsRelayRefundMetadataProviderTests: XCTestCase {
         /// `nil`: the store cannot be read.
         var labels: [CardsRelayRefundTitle]? = []
         var incoming: [Data: Bool] = [:]
-        var merchants: [Data: String] = [:]
+        var merchants: [GiftCardPurchaseKey: String] = [:]
     }
 
     private var source: Source!
@@ -40,7 +40,7 @@ final class CardsRelayRefundMetadataProviderTests: XCTestCase {
     override func setUp() {
         super.setUp()
         source = Source()
-        source.merchants = [payment: "Mock Fail"]
+        source.merchants = [.transaction(payment): "Mock Fail"]
         center = NotificationCenter()
         updated = []
     }
@@ -55,7 +55,7 @@ final class CardsRelayRefundMetadataProviderTests: XCTestCase {
         return provider
     }
 
-    private func label(_ tx: Data) { source.labels = [.init(refundTxId: tx, paymentTxId: payment)] }
+    private func label(_ tx: Data) { source.labels = [.init(refundTxId: tx, purchase: .transaction(payment))] }
 
     func testAnIncomingLabelledPaymentIsTitledAsTheMerchantsRefund() async {
         label(refundTx)
@@ -64,6 +64,24 @@ final class CardsRelayRefundMetadataProviderTests: XCTestCase {
         XCTAssertEqual(provider.availableMetadata[refundTx]?.title, "Gift card refund · Mock Fail")
         XCTAssertNotNil(provider.availableMetadata[refundTx]?.secondaryIcon)
         XCTAssertEqual(Array(provider.availableMetadata.keys), [refundTx])
+    }
+
+    func testARefundOfAShieldedOrderIsTitledWithTheMerchantOfThatOrder() async {
+        source.labels = [.init(refundTxId: refundTx, purchase: .shieldedOrder("shielded-1"))]
+        source.merchants[.shieldedOrder("shielded-1")] = "Mock Number"
+        source.incoming = [refundTx: true]
+        let provider = await makeProvider()
+        XCTAssertEqual(provider.availableMetadata[refundTx]?.title, "Gift card refund · Mock Number")
+    }
+
+    func testTheMerchantOfAShieldedOrderIsReadFromTheSavedOrder() async throws {
+        let store = CardsRelayOrderStore(connection: try CardsRelayTestDatabase.migrated(),
+                                         purchaseRowsDeleted: { _ in })
+        try await store.save(.shieldedFixture())
+        let merchant = await CardsRelayRefundMetadataProvider.merchantName(of: .shieldedOrder("shielded-1"), in: store)
+        let gone = await CardsRelayRefundMetadataProvider.merchantName(of: .shieldedOrder("shielded-2"), in: store)
+        XCTAssertEqual(merchant, "Mock Number")
+        XCTAssertNil(gone)
     }
 
     func testAPaymentThatIsNotIncomingIsNeverTitled() async {
@@ -181,7 +199,7 @@ final class CardsRelayRefundMetadataProviderTests: XCTestCase {
                  read(3, wallet: Data(repeating: 0xB2, count: 32), network: .testnet),
                  read(4, wallet: wallet, network: .testnet, reason: "CANCELLED")],
             in: CardsRelayCallContext(walletId: wallet, network: .testnet))
-        XCTAssertEqual(titles.map(\.paymentTxId), [Data(repeating: 1, count: 32)])
+        XCTAssertEqual(titles.map(\.purchase), [.transaction(Data(repeating: 1, count: 32))])
     }
 
     func testASwitchOfNetworkReadsTheLabelsAgain() async throws {

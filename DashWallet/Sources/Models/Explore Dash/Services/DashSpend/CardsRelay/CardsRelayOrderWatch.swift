@@ -54,17 +54,17 @@ final class CardsRelayCheckWait {
     }
 }
 
-/// Checks one paid order while its card screen is open, and writes what CardsRelay answers to the store the screen
+/// Checks one order while its card screen is open, and writes what CardsRelay answers to the store the screen
 /// reads (ADR-0002 of cardsrelay-redemption-details). It ends on a stored card and on a refunded answer.
 @MainActor
 final class CardsRelayOrderWatch: ObservableObject {
-    /// The payment the screen shows, with the wallet and network it was made on.
+    /// The purchase the screen shows, with the wallet and network it was made on.
     struct Purchase: Equatable {
-        /// Wire order.
-        let payment: Data
+        let key: GiftCardPurchaseKey
         let walletId: Data
         let network: WalletEnvironment.NetworkKind
-        let paidAt: Date
+        /// Of a shielded order it is not used: the saved order tells it at each check.
+        let paidAt: Date?
     }
 
     /// What is true of the order only now; it is never written over the stored state.
@@ -95,8 +95,10 @@ final class CardsRelayOrderWatch: ObservableObject {
     private let now: () -> Date
     private let sleep: (TimeInterval) async -> Void
     private let lines: CardsRelayChangedLines
-    /// The payment had a saved order; if it goes, its wallet was wiped.
-    private var hadSavedOrder = false
+    /// The purchase had a saved order; if it goes, its wallet was wiped. A shielded order always had one.
+    private var hadSavedOrder: Bool
+    /// `nil` while the order is not known to be paid.
+    private var paidAt: Date?
 
     private enum State {
         case checking
@@ -112,6 +114,8 @@ final class CardsRelayOrderWatch: ObservableObject {
     /// only one at a time.
     private var committing: Task<Next, Never>?
     private var task: Task<Void, Never>?
+    /// The latest wait for the next check.
+    private var pause: Task<Void, Never>?
 
     init(purchase: Purchase, orders: CardsRelayOrderReading, store: CardsRelayOrderStore,
          refundWallet: CardsRelayRefundWallet = LiveCardsRelayRefundWallet(), wait: CardsRelayCheckWait,
@@ -122,6 +126,14 @@ final class CardsRelayOrderWatch: ObservableObject {
          },
          log: @escaping @Sendable (String) -> Void = { DWLogger.log(CardsRelayLog.prefix + $0) }) {
         self.purchase = purchase
+        switch purchase.key {
+        case .transaction:
+            hadSavedOrder = false
+            paidAt = purchase.paidAt
+        case .shieldedOrder:
+            hadSavedOrder = true
+            paidAt = nil
+        }
         self.orders = orders
         self.store = store
         self.refundWallet = refundWallet
@@ -144,11 +156,22 @@ final class CardsRelayOrderWatch: ObservableObject {
             while !Task.isCancelled {
                 guard let next = await self?.checkOnce(), !Task.isCancelled else { break }
                 switch next {
-                case .after(let seconds): await sleep(seconds)
+                case .after(let seconds):
+                    let pause = Task { await sleep(seconds) }
+                    self?.pause = pause
+                    await withTaskCancellationHandler { await pause.value } onCancel: { pause.cancel() }
                 case .stop: return
                 }
             }
         }
+    }
+
+    /// The wallet decided between two checks that a shielded order is paid: the long wait of an order that is not
+    /// ends, and the pace of a paid one begins.
+    func orderIsPaid(at date: Date?) {
+        guard paidAt == nil, let date else { return }
+        paidAt = date
+        pause?.cancel()
     }
 
     /// The screen is closed or the app is in the background: nothing more is asked.
@@ -175,8 +198,8 @@ final class CardsRelayOrderWatch: ObservableObject {
         let read: CardsRelayOrderRead?
         let saved: CardsRelaySavedOrder?
         do {
-            read = try await store.read(payment: purchase.payment)
-            saved = try await store.order(payment: purchase.payment)
+            read = try await store.read(purchase: purchase.key)
+            saved = try await savedOrder()
         } catch {
             note(.storeNotRead, orderId: nil)
             return .after(pace)
@@ -184,6 +207,7 @@ final class CardsRelayOrderWatch: ObservableObject {
         let orderId = saved?.id ?? read?.orderId
         if isWalletWiped() || (hadSavedOrder && saved == nil) { return wiped(orderId) }
         hadSavedOrder = saved != nil
+        followPaymentTime(of: saved)
 
         let wasRefunded = read.map(Self.isRefunded) ?? false
         if let read, !read.cards.isEmpty || (wasRefunded && read.refundLabel?.basis == .txid) { return .stop }
@@ -207,12 +231,7 @@ final class CardsRelayOrderWatch: ObservableObject {
         guard !Task.isCancelled else { return .stop }
         let own = CardsRelaySessionKey(walletId: purchase.walletId, network: purchase.network)
         do {
-            if let orderId {
-                answer = .success(try await orders.order(id: orderId, expecting: own))
-            } else {
-                let text = CardsRelayTransactionId.text(of: purchase.payment)
-                answer = .success(try await orders.order(paidByTransaction: text, expecting: own))
-            }
+            answer = .success(try await ask(orderId, expecting: own))
         } catch let error as CardsRelayError {
             answer = .failure(error)
         } catch {
@@ -235,10 +254,34 @@ final class CardsRelayOrderWatch: ObservableObject {
             if let orderId, order.id != orderId {
                 return failed(.unexpectedResponse(httpStatus: 200), orderId: orderId)
             }
-            return await commit {
-                await $0.keep(order, saved: saved, previous: read, wasRefunded: wasRefunded)
-            }
+            return await commit { await $0.keep(order, saved: saved, previous: read) }
         case .failure(let error): return failed(error, orderId: orderId)
+        }
+    }
+
+    private func savedOrder() async throws -> CardsRelaySavedOrder? {
+        switch purchase.key {
+        case .transaction(let txId): return try await store.order(payment: txId)
+        case .shieldedOrder(let id): return try await store.order(id: id)
+        }
+    }
+
+    /// The wallet can decide that a shielded order is paid between two checks, and by an answer.
+    private func followPaymentTime(of saved: CardsRelaySavedOrder?) {
+        switch purchase.key {
+        case .transaction: break
+        case .shieldedOrder: paidAt = saved?.paidAt
+        }
+    }
+
+    /// By the order's id as soon as it is known; only a Core order can be looked for by its payment.
+    private func ask(_ orderId: String?, expecting own: CardsRelaySessionKey) async throws -> CardsRelayOrder {
+        switch purchase.key {
+        case .shieldedOrder(let id):
+            return try await orders.order(id: id, expecting: own)
+        case .transaction(let txId):
+            if let orderId { return try await orders.order(id: orderId, expecting: own) }
+            return try await orders.order(paidByTransaction: CardsRelayTransactionId.text(of: txId), expecting: own)
         }
     }
 
@@ -265,29 +308,30 @@ final class CardsRelayOrderWatch: ObservableObject {
         return .stop
     }
 
-    private func keep(_ order: CardsRelayOrder, saved: CardsRelaySavedOrder?, previous: CardsRelayOrderRead?,
-                      wasRefunded: Bool) async -> Next {
+    private func keep(_ order: CardsRelayOrder, saved: CardsRelaySavedOrder?,
+                      previous: CardsRelayOrderRead?) async -> Next {
         condition = nil
         lastFailure = nil
         let read: CardsRelayOrderRead
         do {
-            read = try await store.record(order, payment: purchase.payment, walletId: purchase.walletId,
-                                          network: purchase.network, requiringSavedOrder: hadSavedOrder)
+            read = try await store.record(order, purchase: purchase.key,
+                                          walletId: purchase.walletId, network: purchase.network,
+                                          requiringSavedOrder: hadSavedOrder)
         } catch CardsRelayOrderStore.StoreError.orderNotInExpectedState {
             return wiped(order.id)
         } catch {
             note(.storeNotWritten, orderId: order.id)
             return .after(pace)
         }
+        if let saved = try? await savedOrder() { followPaymentTime(of: saved) }
         let isNew = previous?.status != read.status || previous?.reason != read.reason
             || previous?.cards.count != read.cards.count
         if isNew { lines.write(CardsRelayLog.watchLine(read)) }
+        // A stored refund stays one, so it is asked about until one answer, whatever that answer says.
         if Self.isRefunded(read) {
             return await name(read, address: order.refundAddress ?? saved?.refundAddress)
         }
-        // A stored refund is asked about until one answer, whatever that answer says.
-        if wasRefunded { state = .refundKept(unnamed: nil) }
-        return wasRefunded || !read.cards.isEmpty ? .stop : .after(pace)
+        return !read.cards.isEmpty ? .stop : .after(pace)
     }
 
     /// Names the payment of an answer kept earlier, without asking CardsRelay again.
@@ -298,7 +342,7 @@ final class CardsRelayOrderWatch: ObservableObject {
             return .after(pace)
         }
         // The name may be there already.
-        let kept = try? await store.read(payment: purchase.payment)
+        let kept = try? await store.read(purchase: purchase.key)
         return await name(kept ?? read, address: address)
     }
 
@@ -311,7 +355,7 @@ final class CardsRelayOrderWatch: ObservableObject {
     }
 
     /// Names the refund payment: the transaction CardsRelay gave, now or earlier; with none given, the only incoming
-    /// payment that fits, unless a name was given already.
+    /// payment that fits a Core order, unless a name was given already.
     /// - Returns: `false` when something could not be read or written, so that naming is still to be done.
     @discardableResult
     private func labelRefund(_ read: CardsRelayOrderRead, address: String?) async -> Bool {
@@ -319,11 +363,16 @@ final class CardsRelayOrderWatch: ObservableObject {
             if let text = read.refundTxId {
                 guard let given = CardsRelayTransactionId.wire(of: text) else {
                     // CardsRelay has named a transaction, so no name by fit stands.
-                    try await store.dropFitLabel(of: purchase.payment)
+                    try await store.dropFitLabel(of: purchase.key)
                     note(.refundIdUnreadable, orderId: read.orderId)
                     return true
                 }
-                let isNamed = try await store.label(given, asRefundOf: purchase.payment, basis: .txid)
+                let isNamed = try await store.label(given, asRefundOf: purchase.key, basis: .txid)
+                // The answer is gone when its wallet was wiped meanwhile.
+                if !isNamed, try await store.read(purchase: purchase.key) == nil {
+                    note(.walletWiped, orderId: read.orderId)
+                    return true
+                }
                 note(isNamed ? .refundNamedById : .refundIdHeld, orderId: read.orderId)
             } else if read.refundLabel == nil {
                 guard let isNamed = try await fitRefund(address: address) else {
@@ -341,14 +390,19 @@ final class CardsRelayOrderWatch: ObservableObject {
 
     /// - Returns: `nil` when the wallet could not be looked at.
     private func fitRefund(address: String?) async throws -> Bool? {
+        let payment: Data
+        switch purchase.key {
+        case .transaction(let txId): payment = txId
+        case .shieldedOrder: return false
+        }
         guard let address else { return false }
-        guard let payments = await refundWallet.payments(since: purchase.payment), isPurchaseActive,
+        guard let payments = await refundWallet.payments(since: payment), isPurchaseActive,
               !isWalletWiped() else { return nil }
-        let taken = try await store.refundTransactionsTaken(from: purchase.payment)
+        let taken = try await store.refundTransactionsTaken(from: purchase.key)
         guard let fit = CardsRelayRefundFit.refundTxId(refundAddress: address, paidAmount: payments.paidAmount,
                                                        paidAt: payments.paidAt, incoming: payments.incoming,
                                                        taken: taken) else { return false }
-        return try await store.label(fit, asRefundOf: purchase.payment, basis: .fit)
+        return try await store.label(fit, asRefundOf: purchase.key, basis: .fit)
     }
 
     private func failed(_ error: CardsRelayError, orderId: String?) -> Next {
@@ -374,6 +428,10 @@ final class CardsRelayOrderWatch: ObservableObject {
         // A check that got this far had a session, unless the session itself could not be read; none of these says
         // which account has the order.
         if condition == .signInRequired, error != .sessionStoreFailed { condition = nil }
+        switch purchase.key {
+        case .transaction: break
+        case .shieldedOrder: note(.notAnswered, orderId: orderId)
+        }
         if case .wait(let seconds) = error.kind {
             return .after(max(pace, TimeInterval(min(max(seconds, 1), CardsRelayCheckWait.longest))))
         }
@@ -381,11 +439,12 @@ final class CardsRelayOrderWatch: ObservableObject {
     }
 
     private func note(_ note: CardsRelayLog.WatchNote, orderId: String?) {
-        lines.write(CardsRelayLog.watchLine(note, orderId: orderId, payment: purchase.payment))
+        lines.write(CardsRelayLog.watchLine(note, orderId: orderId, purchase: purchase.key))
     }
 
     private var pace: TimeInterval {
-        CardsRelayOrderState.isTakingLonger(paidAt: purchase.paidAt, now: now()) ? Self.slowPace : Self.quickPace
+        guard let paidAt else { return Self.slowPace }
+        return CardsRelayOrderState.isTakingLonger(paidAt: paidAt, now: now()) ? Self.slowPace : Self.quickPace
     }
 
     private static func isRefunded(_ read: CardsRelayOrderRead) -> Bool {

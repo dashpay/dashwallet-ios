@@ -46,3 +46,7 @@ The card screen must show a received card offline and after a restart (AC-05), k
 - Spec: [spec.md](../spec.md)
 - SAD: [sad.md](../sad.md) §4
 - Related: [ADR-0120](0120-encode-itf-code-39-ean-13-and-upc-a-in-the-app.md); ADR-0114 and ADR-0115 of the repository's log
+
+## Amendment 2026-12-31 — answers without a transaction id
+
+An order paid from the shielded balance has no transaction id, so the transaction id is the key of a Core answer only. `txId` is unique but may be missing; a row without it belongs to a shielded order and is unique by `orderId`. `refundLabelTxId` stays unique over both kinds, so one incoming payment is the refund of at most one order. Decision: [ADR-0136](0136-keep-shielded-answers-in-the-same-table-under-the-order-id.md).

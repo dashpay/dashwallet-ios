@@ -83,8 +83,8 @@ final class CardsRelayWipeRecord {
 
 /// Sets saved CardsRelay orders right after a purchase was cut off: links an order to its payment once the wallet knows
 /// the transaction, writes a purchase row, metadata or icon that is missing, removes an old order that no payment was
-/// handed over for, and finishes the deletion of a wiped wallet's orders. Every pass can be repeated; one that finds
-/// nothing to do writes nothing.
+/// handed over for, and finishes the deletion of a wiped wallet's orders. Of the orders paid from the shielded balance
+/// it only removes those never started. Every pass can be repeated; one that finds nothing to do writes nothing.
 @MainActor
 final class CardsRelayOrderReconciler {
     enum Trigger: Equatable {
@@ -113,6 +113,9 @@ final class CardsRelayOrderReconciler {
         var newTransactions: () -> AnyPublisher<Void, Never>
         var now: () -> Date = { Date() }
         var log: (CardsRelayPurchaseLog.Step) -> Void = { CardsRelayPurchaseLog.write($0) }
+        var logShielded: (CardsRelayLog.ShieldedStep) -> Void = {
+            DWLogger.log(CardsRelayLog.prefix + CardsRelayLog.shieldedLine($0))
+        }
     }
 
     /// An order that holds no txid is kept this long. One that holds a txid may be paid, however old it is: «synced»
@@ -174,6 +177,10 @@ final class CardsRelayOrderReconciler {
                 isWaiting = isWaiting || isLeftWaiting
             }
             follow(isWaiting)
+            for order in try await store.shieldedOrders(walletId: session.walletId, network: session.network)
+                where order.shielded?.startedAtMs == nil {
+                await removeIfOld(order, store)
+            }
         } catch {
             dependencies.log(.storageFailed(order: nil, .read, .background))
         }
@@ -227,9 +234,17 @@ final class CardsRelayOrderReconciler {
         guard dependencies.now().timeIntervalSince(order.createdAt) >= Self.unpaidOrderLifetime else { return }
         do {
             guard try await store.removeUnpaid(order: order.id) else { return }
-            dependencies.log(.removed(order: order.id))
+            if order.shielded == nil {
+                dependencies.log(.removed(order: order.id))
+            } else {
+                dependencies.logShielded(.removed(order: order.id))
+            }
         } catch {
-            dependencies.log(.storageFailed(order: order.id, .remove, .background))
+            if order.shielded == nil {
+                dependencies.log(.storageFailed(order: order.id, .remove, .background))
+            } else {
+                dependencies.logShielded(.storageFailed(order: order.id, .remove))
+            }
         }
     }
 

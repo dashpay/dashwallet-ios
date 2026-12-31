@@ -267,26 +267,33 @@ extension CardsRelayLog {
     /// Why the watch did not ask, or could not keep or use what it was told. The call's own line names a failed call.
     enum WatchNote: String {
         case walletNotActive, askedToWait, signInRequired, otherAccount, notFoundByPayment, walletWiped
+        /// The call about a shielded order failed; its own line does not name the payment network.
+        case notAnswered
         case storeNotRead, storeNotWritten
         /// Whether and how the refund payment was named.
         case refundNamedById, refundNamedByFit, refundNotNamed, refundIdUnreadable, refundIdHeld, refundWalletNotRead
     }
 
-    static func watchLine(_ note: WatchNote, orderId: String?, payment: Data) -> String {
-        "watch \(subject(orderId, payment)) reason=\(note.rawValue)"
+    static func watchLine(_ note: WatchNote, orderId: String?, purchase: GiftCardPurchaseKey) -> String {
+        "watch \(subject(orderId, purchase)) reason=\(note.rawValue)"
     }
 
     /// A change of the order state; no card field is written, only how many cards are stored.
     static func watchLine(_ read: CardsRelayOrderRead) -> String {
-        var tokens = ["watch order=\(clean(read.orderId))",
+        var tokens = ["watch \(subject(read.orderId, read.purchase))",
                       "state=\(name(of: CardsRelayOrderStatus(wire: read.status)))"]
         if let reason = read.reason { tokens.append("reason=\(name(of: CardsRelayOrderReason(wire: reason)))") }
         if !read.cards.isEmpty { tokens.append("cards=\(read.cards.count)") }
         return tokens.joined(separator: " ")
     }
 
-    private static func subject(_ orderId: String?, _ payment: Data) -> String {
-        orderId.map { "order=\(clean($0))" } ?? "paymentTx=\(CardsRelayTransactionId.text(of: payment))"
+    private static func subject(_ orderId: String?, _ purchase: GiftCardPurchaseKey) -> String {
+        switch purchase {
+        case .transaction(let txId):
+            return orderId.map { "order=\(clean($0))" } ?? "paymentTx=\(CardsRelayTransactionId.text(of: txId))"
+        case .shieldedOrder(let id):
+            return "order=\(clean(id)) paymentNetwork=\(name(of: CardsRelayPaymentNetwork.shielded))"
+        }
     }
 }
 
@@ -307,5 +314,57 @@ final class CardsRelayChangedLines: @unchecked Sendable {
         guard line != last else { return }
         last = line
         sink(line)
+    }
+}
+
+// MARK: - Shielded orders
+
+extension CardsRelayLog {
+    /// What was being read or written when the store failed.
+    enum ShieldedAction: String, CaseIterable {
+        case save, start, report, row, answer, remove
+    }
+
+    /// Why an order was not asked about at the app start.
+    enum ShieldedSkip: String, CaseIterable {
+        case signInRequired, startedLongAgo, walletNotActive, askedToWait
+    }
+
+    /// One line per step of a shielded order. A case takes only ids, states, sources and reasons, so no address,
+    /// amount, note, email, card secret or text of an error can be put into a line.
+    enum ShieldedStep {
+        case saved(order: String)
+        /// `from` is `nil` when the payment had no state yet.
+        case stateChanged(order: String, from: CardsRelayPaymentState?, to: CardsRelayPaymentState,
+                          source: CardsRelayPaymentState.Source)
+        case startRefused(order: String, CardsRelayShieldedOrders.Refusal)
+        /// A result was reported for a payment that was never started.
+        case startMissing(order: String, CardsRelaySendResult)
+        /// `order` is `nil` when the orders of a wallet were read together.
+        case storageFailed(order: String?, ShieldedAction)
+        /// The question at the app start waits until the wallet is opened and its history was read.
+        case checkWaiting(order: String)
+        case checkSkipped(order: String, ShieldedSkip)
+        case removed(order: String)
+    }
+
+    static func shieldedLine(_ step: ShieldedStep) -> String {
+        switch step {
+        case .saved(let order): return shielded("saved", order)
+        case let .stateChanged(order, from, to, source):
+            return shielded("state", order, "from=\(from?.rawValue ?? "none")", "to=\(to.rawValue)",
+                            "source=\(source.rawValue)")
+        case let .startRefused(order, refusal): return shielded("startRefused", order, "reason=\(refusal.rawValue)")
+        case let .startMissing(order, result): return shielded("startMissing", order, "result=\(result.rawValue)")
+        case let .storageFailed(order, action): return shielded("storageFailed", order, "action=\(action.rawValue)")
+        case .checkWaiting(let order): return shielded("checkWaiting", order)
+        case let .checkSkipped(order, reason): return shielded("checkSkipped", order, "reason=\(reason.rawValue)")
+        case .removed(let order): return shielded("removed", order)
+        }
+    }
+
+    private static func shielded(_ step: String, _ order: String?, _ rest: String...) -> String {
+        (["shielded=\(step)"] + [order.map { "order=\(clean($0))" }].compactMap { $0 }
+            + ["paymentNetwork=\(name(of: CardsRelayPaymentNetwork.shielded))"] + rest).joined(separator: " ")
     }
 }

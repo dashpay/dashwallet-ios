@@ -634,13 +634,18 @@ class HomeViewModel: ObservableObject {
     /// relevant, so an unexpected notification shape costs a redundant reload
     /// rather than a feed that stops updating.
     static func saveTouchesFeedRows(_ notification: Notification) -> Bool {
+        saveTouches(feedRowEntityNames, notification)
+    }
+
+    /// Whether a SwiftData save touched rows of these entities; also true for a save that cannot be inspected.
+    static func saveTouches(_ entityNames: Set<String>, _ notification: Notification) -> Bool {
         guard let userInfo = notification.userInfo else { return true }
         var sawInspectableChange = false
         for key in [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey, NSRefreshedObjectsKey] {
             guard let objects = userInfo[key] as? Set<NSManagedObject> else { continue }
             guard !objects.isEmpty else { continue }
             sawInspectableChange = true
-            if objects.contains(where: { feedRowEntityNames.contains($0.entity.name ?? "") }) {
+            if objects.contains(where: { entityNames.contains($0.entity.name ?? "") }) {
                 return true
             }
         }
@@ -2863,6 +2868,31 @@ class SwiftDashSDKWalletSource: TransactionSource {
         }
         return DispatchQueue.main.sync {
             MainActor.assumeIsolated(body)
+        }
+    }
+
+    /// The payments this wallet sent from its Shielded balance to a shielded address, whatever their status; `nil`
+    /// when that cannot be told: another wallet or network is active, none is, or the read failed. Safe from any
+    /// thread.
+    static func sentShieldedPayments(walletId: Data, network: WalletEnvironment.NetworkKind)
+        -> [ShieldedActivityItem]? {
+        guard WalletEnvironment.networkKind == network, let (container, activeWalletId) = hostHandles(),
+              activeWalletId == walletId else { return nil }
+        return sentShieldedPayments(container: container, walletId: walletId)
+    }
+
+    static func sentShieldedPayments(container: ModelContainer, walletId: Data) -> [ShieldedActivityItem]? {
+        let sent = ShieldedActivityItem.Kind.sent.rawValue
+        let descriptor = FetchDescriptor<PersistentShieldedActivity>(
+            predicate: #Predicate { $0.walletId == walletId && $0.kindTag == sent })
+        do {
+            return try ModelContext(container).fetch(descriptor).map {
+                let address = shieldedDestinationAddress(counterparty: $0.counterparty)
+                return ShieldedActivityItem(row: $0, destinationAddress: address, isExternalDestination: address != nil)
+            }
+        } catch {
+            DWLogger.log("History: the sent shielded payments could not be read")
+            return nil
         }
     }
 

@@ -75,6 +75,27 @@ class DashSpendRepositoryFactory {
             }))
     }()
 
+    /// The one matcher of shielded payments and saved orders of this run.
+    private(set) lazy var cardsRelayShieldedPayments: CardsRelayShieldedPayments = {
+        let callContext = cardsRelayAPI.callContext
+        return CardsRelayShieldedPayments(
+            context: { callContext.current() }, store: cardsRelayOrderStore,
+            rows: { session in
+                await Task.detached {
+                    SwiftDashSDKWalletSource.sentShieldedPayments(walletId: session.walletId, network: session.network)
+                }.value
+            })
+    }()
+
+    /// The way in for the part that pays a CardsRelay order from the shielded balance.
+    private(set) lazy var cardsRelayShieldedOrders = CardsRelayShieldedOrders(
+        store: cardsRelayOrderStore, payments: cardsRelayShieldedPayments)
+
+    /// The one question about possibly paid shielded orders of this run. `DWCardsRelayLaunch` starts it.
+    private(set) lazy var cardsRelayLaunchCheck = CardsRelayLaunchCheck(
+        context: cardsRelayAPI.callContext, store: cardsRelayOrderStore, orders: cardsRelayAPI,
+        wait: cardsRelayCheckWait, isWalletWiped: { CardsRelayWipeRecord().walletIds.contains($0) })
+
     private init() {}
 
     /// A purchase of its own for one purchase screen, over the shared client, wait and store.

@@ -47,6 +47,7 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
         var whileLookingUp: () async -> Void = {}
         var whileRecording: () async -> Void = {}
         var steps: [CardsRelayPurchaseLog.Step] = []
+        var shieldedLines: [String] = []
         var records: [GiftCardPurchaseRecord] = []
         var repairs: [GiftCardPurchaseRecord] = []
         var icons: [String] = []
@@ -125,7 +126,8 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
                     .eraseToAnyPublisher()
             },
             now: { world.now },
-            log: { world.steps.append($0) }))
+            log: { world.steps.append($0) },
+            logShielded: { world.shieldedLines.append(CardsRelayLog.shieldedLine($0)) }))
     }
 
     private struct Icons: GiftCardIconUpdating {
@@ -325,6 +327,111 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
         order = try await self.order()
         XCTAssertNil(order)
         XCTAssertEqual(world.steps, [.removed(order: "order-1")])
+    }
+
+    // MARK: - Shielded orders
+
+    private let hour: TimeInterval = 60 * 60
+
+    func testAShieldedOrderNeverStartedIsRemovedOnceItIsADayOld() async throws {
+        try await store.save(.shieldedFixture())
+        world.now = saved.addingTimeInterval(23 * hour)
+        await reconciler.run(.syncDone)
+        var order = try await order("shielded-1")
+        XCTAssertNotNil(order)
+
+        world.now = saved.addingTimeInterval(25 * hour)
+        await reconciler.run(.launch)
+        order = try await self.order("shielded-1")
+        XCTAssertNil(order)
+        XCTAssertEqual(world.shieldedLines, ["shielded=removed order=shielded-1 paymentNetwork=shielded"])
+        XCTAssertEqual(world.steps, [], "no line of a Core order")
+    }
+
+    func testAStartedShieldedOrderIsNeverRemovedOrLinked() async throws {
+        var orders: [CardsRelaySavedOrder] = []
+        for state in [CardsRelayPaymentState.possiblyPaid, .notSent, .paid] {
+            for result in [nil, CardsRelaySendResult.sent, .notSent, .unclear] {
+                orders.append(.shieldedFixture(
+                    id: "\(state)-\(result?.rawValue ?? "none")",
+                    .fixture(startedAtMs: 1, sendResult: result, state: state, source: .send),
+                    paidAt: state == .paid ? saved : nil))
+            }
+        }
+        for order in orders { try await store.save(order) }
+        for age in [23 * hour, 25 * hour, 365 * day] {
+            world.now = saved.addingTimeInterval(age)
+            await reconciler.run(.syncDone)
+        }
+        for order in orders {
+            let kept = try await self.order(order.id)
+            XCTAssertEqual(kept, order)
+        }
+        XCTAssertEqual(world.shieldedLines, [])
+        XCTAssertEqual(world.lookups, 0)
+        XCTAssertEqual(world.records, [])
+        XCTAssertEqual(world.newTransactionSubscriptions, 0, "none of them waits for a transaction")
+    }
+
+    func testAnotherWalletsOrNetworksShieldedOrdersAreLeftForTheirOwnPass() async throws {
+        try await store.save(.shieldedFixture(id: "wallet", walletId: otherWallet))
+        try await store.save(.shieldedFixture(id: "network", network: .mainnet))
+        world.wallets = .success([wallet, otherWallet])
+        world.now = saved.addingTimeInterval(25 * hour)
+        await reconciler.run(.syncDone)
+        for id in ["wallet", "network"] {
+            let kept = try await order(id)
+            XCTAssertNotNil(kept, id)
+        }
+        world.context = CardsRelayCallContext(walletId: otherWallet, network: .testnet)
+        await reconciler.run(.walletOrNetworkChanged)
+        let gone = try await order("wallet")
+        XCTAssertNil(gone)
+    }
+
+    func testAShieldedOrderThatCannotBeRemovedIsLoggedAndTriedAgain() async throws {
+        try await store.save(.shieldedFixture())
+        world.now = saved.addingTimeInterval(25 * hour)
+        try db.run("CREATE TRIGGER fail BEFORE DELETE ON cardsrelay_orders BEGIN SELECT RAISE(ABORT, 'disk'); END")
+        await reconciler.run(.launch)
+        XCTAssertEqual(world.shieldedLines,
+                       ["shielded=storageFailed order=shielded-1 paymentNetwork=shielded action=remove"])
+        try db.run("DROP TRIGGER fail")
+        await reconciler.run(.syncDone)
+        let gone = try await order("shielded-1")
+        XCTAssertNil(gone)
+    }
+
+    /// The payment is running while its wallet is wiped; its result and CardsRelay's answer come later.
+    func testAWipeDuringAShieldedPaymentLeavesNothingAndNothingComesBack() async throws {
+        let purchase = GiftCardPurchaseKey.shieldedOrder("shielded-1")
+        for (id, owner) in [("shielded-1", wallet), ("other", otherWallet)] {
+            try await store.save(.shieldedFixture(
+                id: id, .fixture(startedAtMs: 1, state: .possiblyPaid, source: .start), walletId: owner))
+            try await store.record(.fixture(id: id, status: .fulfilled, cards: [.fixture()]),
+                                   purchase: .shieldedOrder(id), walletId: owner, network: .testnet)
+        }
+        world.wallets = .success([wallet, otherWallet])
+        reconciler.recordWipe(ofWallets: [wallet])
+        world.wallets = .success([otherWallet])
+        await reconciler.deleteOrders(ofWallets: [wallet])
+
+        do {
+            try await store.apply(.send(.sent, .none), order: "shielded-1")
+            XCTFail("a late result was kept")
+        } catch {}
+        do {
+            try await store.record(.fixture(id: "shielded-1", status: .fulfilled, cards: [.fixture()]),
+                                   purchase: purchase, walletId: wallet, network: .testnet)
+            XCTFail("a late answer was kept")
+        } catch {}
+        let order = try await order("shielded-1"), read = try await store.read(purchase: purchase)
+        XCTAssertNil(order)
+        XCTAssertNil(read)
+        let others = try await store.read(purchase: .shieldedOrder("other"))
+        XCTAssertEqual(others?.cards.count, 1)
+        let wallets = try await store.walletsWithOrders()
+        XCTAssertEqual(wallets, [otherWallet])
     }
 
     /// Its txid was written after the pass had read the order.
@@ -634,6 +741,37 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
             XCTAssertEqual(left, [])
             XCTAssertEqual(wipes.walletIds, [])
         }
+    }
+
+    func testAFailedDeletionOfAShieldedOrderIsRepeatedAfterTheAppWasClosed() async throws {
+        let file = URL.temporaryDirectory.appending(path: "cardsrelay-wiped-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: file) }
+        func open() throws {
+            db = try CardsRelayTestDatabase.migrated(.uri(file.path))
+            store = CardsRelayOrderStore(connection: db, purchaseRowsDeleted: { _ in })
+            reconciler = makeReconciler(store)
+        }
+        try open()
+        try await store.save(.shieldedFixture(.fixture(startedAtMs: 1, state: .possiblyPaid, source: .start),
+                                              walletId: otherWallet))
+        try await store.record(.fixture(id: "shielded-1", status: .fulfilled, cards: [.fixture()]),
+                               purchase: .shieldedOrder("shielded-1"), walletId: otherWallet, network: .testnet)
+        world.wallets = .success([wallet, otherWallet])
+        reconciler.recordWipe(ofWallets: [otherWallet])
+        world.wallets = .success([wallet])
+        // Of this connection only, so it is gone when the app is opened again.
+        try db.run("""
+        CREATE TEMP TRIGGER fail BEFORE DELETE ON cardsrelay_orders BEGIN SELECT RAISE(ABORT, 'disk'); END
+        """)
+        await reconciler.deleteOrders(ofWallets: [otherWallet])
+        var left = try await store.walletsWithOrders()
+        XCTAssertEqual(left, [otherWallet])
+
+        try open()
+        await reconciler.run(.launch)
+        left = try await store.walletsWithOrders()
+        XCTAssertEqual(left, [])
+        XCTAssertEqual(wipes.walletIds, [])
     }
 
     /// The app was closed after the wallet was deleted and before its orders were.
