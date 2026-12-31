@@ -19,11 +19,19 @@ struct HomeBalancePresentation {
     /// Held by payments in progress: shown beside the Shielded balance, in no total.
     var shieldedHeldCredits: UInt64 = 0
     let showsPlatformBalance: Bool
+    /// The wallet may own Platform credits that `platformState` does not count.
+    var platformMayMissCredits = false
     var identityShielded: IdentityShieldedPart = .none
 
     var platformDuffs: UInt64? { platformState.credits.map { $0 / 1_000 } }
     var shieldedDuffs: UInt64? { shieldedCredits.map { $0 / 1_000 } }
     var shieldedHeldText: String? { ShieldedHeldAmount.text(heldCredits: shieldedHeldCredits) }
+    /// Only beside an amount: a balance that is not known says so itself.
+    var platformNoteText: String? {
+        guard platformMayMissCredits, platformDuffs != nil else { return nil }
+        return String(localized: "This balance may be missing credits",
+            comment: "Home › balance: note under the Platform balance when the search for the wallet's addresses did not finish, so the wallet may own more than the amount shows. Credits = the unit of Dash Platform balances.")
+    }
     var isPartial: Bool {
         transparentDuffs == nil || shieldedDuffs == nil
             || (showsPlatformBalance && platformDuffs == nil)

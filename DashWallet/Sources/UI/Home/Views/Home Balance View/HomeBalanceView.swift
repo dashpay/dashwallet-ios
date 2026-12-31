@@ -79,6 +79,7 @@ struct HomeBalanceView: View {
             shieldedCredits: platformSync.shieldedBalanceState.credits,
             shieldedHeldCredits: platformSync.shieldedHeldCredits,
             showsPlatformBalance: showsPlatformBalance,
+            platformMayMissCredits: platformSync.platformBalanceMayMissCredits,
             identityShielded: .init(identityShielded.state))
     }
 
@@ -252,6 +253,7 @@ struct HomeBalanceView: View {
                     icon: "cloud",
                     title: ChainNetwork.platform.balanceName,
                     duffs: balance.platformDuffs,
+                    note: balance.platformNoteText,
                     infoAction: { onInfo(.platform) })
             }
             rowDivider

@@ -130,6 +130,15 @@ final class HomeBalancePresentationTests: XCTestCase {
         XCTAssertTrue(balance.isPartial)
     }
 
+    func testMissingPlatformCreditsAreNamedOnlyBesideAKnownBalance() {
+        func note(_ platform: PlatformBalanceState, mayMiss: Bool) -> String? {
+            HomeBalancePresentation(transparentDuffs: 10, platformState: platform, shieldedCredits: 0, showsPlatformBalance: true, platformMayMissCredits: mayMiss).platformNoteText
+        }
+        XCTAssertNotNil(note(.available(0), mayMiss: true))
+        XCTAssertNil(note(.available(0), mayMiss: false))
+        XCTAssertNil(note(.unavailable, mayMiss: true))
+    }
+
     func testHeldShieldedCreditsAreNamedAndInNoTotal() {
         func balance(held: UInt64) -> HomeBalancePresentation {
             HomeBalancePresentation(transparentDuffs: 10, platformState: .available(0), shieldedCredits: 30_000, shieldedHeldCredits: held, showsPlatformBalance: false)

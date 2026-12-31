@@ -2033,6 +2033,17 @@ final class SwiftDashSDKHost {
         return KeychainSigner(modelContainer: modelContainer, network: runningNetwork)
     }
 
+    /// Searches for the post-quantum Platform addresses of the active wallet that hold or held credits, and stores
+    /// them. Refuses any other wallet: the search reads the wallet's recovery phrase. Cancelling the calling task
+    /// stops it.
+    func searchPostQuantumAddresses(walletId: Data) async throws -> P2pqkhDiscovery {
+        guard let manager, let runningNetwork else { throw HostError.walletNotFound(WalletEnvironment.network ?? .mainnet) }
+        guard WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind(for: runningNetwork)) == walletId else {
+            throw HostError.walletNotFound(runningNetwork)
+        }
+        return try await manager.discoverP2pqkhAddresses(walletId: walletId)
+    }
+
     // MARK: - ModelContainer
 
     /// A local reset may unlink databases only before any native runtime has

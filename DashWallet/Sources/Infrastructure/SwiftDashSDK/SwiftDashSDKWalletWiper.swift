@@ -758,6 +758,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                                     },
                                     leavesDashConnectToWipe: true,
                                     scope: network.persistenceScope)
+                                PlatformAddressSyncCoordinator.shared.postQuantumSearch.forget(walletId: walletId)
                             } catch {
                                 result.recordFailure()
                                 logDeletionFailure(error, walletId: walletId, network: network)
@@ -843,10 +844,15 @@ final class SwiftDashSDKWalletWiper: NSObject {
         }
     }
 
+    /// Pauses the search for post-quantum addresses over the whole path: the manager refuses a deletion while one
+    /// runs, and a wait for it right before the deletions would be a step that suspends after the first sign-out.
+    @MainActor
     private static func deleteThenSignOut<Result>(
-        _ delete: (_ deleting: inout Set<Data>) async throws -> Result
+        _ delete: @MainActor (_ deleting: inout Set<Data>) async throws -> Result
     ) async rethrows -> Result {
-        try await deleteThenSignOut(signOut: { await signOutOfCardsRelay(walletIds: $0) }, delete: delete)
+        try await PlatformAddressSyncCoordinator.shared.postQuantumSearch.withSearchPaused {
+            try await deleteThenSignOut(signOut: { await signOutOfCardsRelay(walletIds: $0) }, delete: delete)
+        }
     }
 
     /// The wallets the active-wallet registry names, on every network.
@@ -1086,6 +1092,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
                         },
                         keepsWalletOnAnotherScope: deletion.preservesSharedSecrets,
                         scope: deletion.scope)
+                    if !deletion.preservesSharedSecrets {
+                        PlatformAddressSyncCoordinator.shared.postQuantumSearch.forget(walletId: deletion.walletId)
+                    }
 
                     let kind = WalletEnvironment.networkKind(for: deletion.network)
                     if WalletEnvironment.activeWalletId(for: kind) == deletion.walletId {

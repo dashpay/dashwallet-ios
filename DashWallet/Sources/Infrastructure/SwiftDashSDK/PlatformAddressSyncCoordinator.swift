@@ -217,8 +217,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     public var platformWalletManager: PlatformWalletManager? { walletManager }
     public var activeWalletId: Data? { wallet?.walletId }
 
-    /// The derivation of own post-quantum addresses in flight, if any.
-    private var postQuantumDerivation: Task<Void, Never>?
+    /// The search for the bound wallet's own post-quantum addresses: one per start, and one after the local state
+    /// was cleared.
+    let postQuantumSearch = PostQuantumAddressSearch {
+        try await SwiftDashSDKHost.shared.searchPostQuantumAddresses(walletId: $0)
+    }
+    /// The wallet may own credits at post-quantum addresses that `platformBalanceState` does not count.
+    @Published private(set) var platformBalanceMayMissCredits = false
     private var syncEventCancellable: AnyCancellable?
     private var syncStateCancellable: AnyCancellable?
     private var shieldedEventCancellable: AnyCancellable?
@@ -319,6 +324,33 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
             .store(in: &balanceObservers)
         observeIdentityShielded()
+        observePostQuantumSearch()
+    }
+
+    private func observePostQuantumSearch() {
+        postQuantumSearch.$state
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.postQuantumSearchChanged() }
+            .store(in: &balanceObservers)
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in self?.postQuantumSearch.setInBackground(true) }
+            .store(in: &balanceObservers)
+        NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
+            .sink { [weak self] _ in self?.postQuantumSearch.setInBackground(false) }
+            .store(in: &balanceObservers)
+    }
+
+    private func postQuantumSearchChanged() {
+        let mayMissCredits = postQuantumSearch.mayMissCredits
+        if platformBalanceMayMissCredits != mayMissCredits { platformBalanceMayMissCredits = mayMissCredits }
+        switch postQuantumSearch.state {
+        case .ended, .failed:
+            // Also after a failure: the wallet keeps the addresses the search derived before it.
+            postQuantumFormsIncomplete = false
+            refreshDerivedAddresses()
+        case .searching, nil:
+            break
+        }
     }
 
     /// Publish the selected wallet's persisted Platform amount before the
@@ -1618,6 +1650,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         do {
             try manager.startPlatformAddressSync()
             isRunning = true
+            // The reset stopped a search under way, and no address has been looked at since.
+            if platformAddressWallet != nil { postQuantumSearch.start(walletId: session.scope.walletId) }
         } catch {
             isRunning = false
             setLastError(
@@ -1667,6 +1701,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // Stop the background identity recovery at its next network step; the
         // switch's teardown (`performStop`) waits for it to finish.
         identityRecoveryRuns.cancel()
+        postQuantumSearch.stop()
         isShieldedRunning = false
         stopShieldedRecoveryMonitoring()
         detachSyncSubscriptions()
@@ -1917,7 +1952,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         guard lifecycleGeneration == generation, walletManager === manager,
               isSelectedWalletScope(walletId: resolvedWallet.walletId, network: network) else { return }
         refreshDerivedAddresses()
-        deriveOwnPostQuantumAddressesIfDue()
+        if addressWallet != nil {
+            postQuantumSearch.setInBackground(UIApplication.shared.applicationState == .background)
+            postQuantumSearch.start(walletId: resolvedWallet.walletId)
+        }
 
         // Hand the shielded diagnostics monitor the new manager generation.
         // Attach AFTER the state above is committed so the monitor's initial
@@ -1974,6 +2012,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     private func performStop(deletingPersistedWallet: Bool, preservingRecovery: Bool = false) async {
         lifecycleGeneration &+= 1
+        // The search for post-quantum addresses holds the manager. Tell both
+        // to stop before waiting for either.
+        identityRecoveryRuns.cancel()
+        await postQuantumSearch.stopAndWait()
         // A background identity recovery (see `performStart`) holds the wallet
         // it runs against, and on a wipe it could still write identity rows
         // after the deletion below. Let it wind down first; see
@@ -2053,8 +2095,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         resolveIdentityShieldedOwner()
         walletManager = nil
         wallet = nil
-        postQuantumDerivation?.cancel()
-        postQuantumDerivation = nil
+        // Again: a clear of the local state that ran during the waits above can have started one.
+        postQuantumSearch.stop()
         discardPostQuantumForms()
         platformAddressWallet = nil
         sdk = nil
@@ -2396,43 +2438,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
             // Already on MainActor; avoid a queued read outliving this session.
             refreshDerivedAddresses()
-            // Receiving at a post-quantum address makes the wallet want a
-            // further one.
-            deriveOwnPostQuantumAddressesIfDue()
+            postQuantumSearch.balancePassSucceeded()
         } else {
             setLastError(result.errorMessage ?? String(localized: "Platform address sync failed",
                 comment: "Sync Info › Platform Sync Status: error when a sync of the wallet's Dash Platform addresses failed."),
                          log: "Platform address sync failed")
-        }
-    }
-
-    /// Derives the wallet's own post-quantum addresses it should hold and
-    /// does not. The count is asked first and reads no mnemonic; the
-    /// derivation reads it from the keychain for that call. A failure is
-    /// logged and the next successful sync pass asks again.
-    private func deriveOwnPostQuantumAddressesIfDue() {
-        guard postQuantumDerivation == nil, let addressWallet = platformAddressWallet else { return }
-        let generation = lifecycleGeneration
-        postQuantumDerivation = Task { [weak self] in
-            do {
-                let missing = try await addressWallet.p2pqkhAddressesToDerive()
-                // After a stop or a wallet switch while the count was read,
-                // the derivation would read the outgoing wallet's mnemonic.
-                let stillCurrent = !Task.isCancelled && self?.lifecycleGeneration == generation
-                if missing > 0, stillCurrent {
-                    let derived = try await addressWallet.deriveP2pqkhAddresses()
-                    Self.logger.info("🛰️ PLATFORM-ADDR :: derived \(derived.count) own post-quantum addresses")
-                }
-            } catch {
-                Self.logger.warning(
-                    "🛰️ PLATFORM-ADDR :: own post-quantum address derivation failed: \(AppLogMessage.errorSummary(error))")
-            }
-            // A stop since then dropped this task and a later start may
-            // have put its own in the slot.
-            guard let self, self.lifecycleGeneration == generation else { return }
-            self.postQuantumDerivation = nil
-            self.postQuantumFormsIncomplete = false
-            self.refreshDerivedAddresses()
         }
     }
 

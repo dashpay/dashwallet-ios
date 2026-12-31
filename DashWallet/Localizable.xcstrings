@@ -574806,6 +574806,9 @@
         }
       }
     },
+    "This balance may be missing credits" : {
+      "comment" : "Home › balance: note under the Platform balance when the search for the wallet's addresses did not finish, so the wallet may own more than the amount shows. Credits = the unit of Dash Platform balances."
+    },
     "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
       "comment" : "SDK identity profile sheet — explains the identity credit balance",
       "localizations" : {
