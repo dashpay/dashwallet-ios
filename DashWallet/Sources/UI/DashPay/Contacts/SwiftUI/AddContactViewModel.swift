@@ -171,6 +171,8 @@ final class AddContactViewModel: ObservableObject {
 
     @Published private(set) var results: [ContactCandidate] = []
     @Published private(set) var isSearching = false
+    /// The query `results` answer.
+    private var resultsPrefix = ""
     /// identityId → can receive a contact request. Absent = unknown: the row stays actionable and the send path
     /// surfaces the real error.
     @Published private(set) var eligibilityById: [Data: Bool] = [:]
@@ -487,10 +489,12 @@ final class AddContactViewModel: ObservableObject {
     private func scheduleSearch() {
         searchTask?.cancel()
         dropError(from: .search)
-        // A row can be opened, accepted or paid, so it never outlives the query it answered.
-        results = []
         let prefix = trimmedQuery
+        // A row can be opened, accepted or paid, so it never outlives the query it answered. The same query searched
+        // again (the screen coming back, a space typed after it) keeps its rows.
+        if prefix != resultsPrefix { results = [] }
         guard prefix.count >= 2 else {
+            results = []
             isSearching = false
             return
         }
@@ -506,9 +510,11 @@ final class AddContactViewModel: ObservableObject {
                 // Ten names, the SDK's own default. Eligibility is resolved per visible row.
                 let found = try await service.findUsernames(prefix: prefix, limit: 10)
                 guard !Task.isCancelled else { return }
+                resultsPrefix = prefix
                 results = found.map { ContactCandidate(identityId: $0.identityId, fullName: $0.username) }
             } catch {
                 guard !Task.isCancelled else { return }
+                results = []
                 raise(error.localizedDescription, from: .search)
             }
         }

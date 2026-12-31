@@ -428,6 +428,21 @@ final class AddContactViewModelTests: XCTestCase {
         XCTAssertEqual(model.results.map(\.fullName), ["bob.dash"])
     }
 
+    func testTheSameQuerySearchedAgainKeepsItsRows() async {
+        let model = makeModel()
+        model.query = "al"
+        await settled { model.results == [self.alice] }
+        service.heldPrefixes = ["al"]
+
+        model.query = "al "
+
+        XCTAssertEqual(model.results, [alice])
+        await settled { self.service.isSearchHeld("al") }
+        service.releaseSearch("al")
+        await settled { !model.isSearching }
+        XCTAssertEqual(model.results, [alice])
+    }
+
     func testANewerSearchDropsTheOlderSearchsError() async {
         let model = makeModel()
         surface.isClear = false
