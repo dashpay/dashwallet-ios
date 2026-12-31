@@ -265,25 +265,17 @@ final class CoinbaseSessionEndTests: XCTestCase {
     }
 
     func testARevokedAnswerForARefreshedTokenKeepsTheSession() async throws {
-        // Just over the 300 s refresh threshold: the request goes out unrefreshed.
-        auth.currentUser = makeUser(token: "access-1", expiresIn: 302)
-        let paymentMethods = PaymentMethods(authInterop: auth)
-        server.isRevokedRequest = { if case .activePaymentMethods = $0 { true } else { false } }
-        server.paymentMethodsDelay = 4
-
-        let request = _Concurrency.Task { _ = try? await paymentMethods.fetchPaymentMethods() }
-        try await waitUntil { !self.server.paths.filter { $0.hasSuffix("payment_methods") }.isEmpty }
-        try await _Concurrency.Task.sleep(nanoseconds: 2_500_000_000)
-        // Still running when the answer for the old token arrives.
-        server.tokenDelay = 3
+        auth.currentUser = makeUser(token: "access-1", expiresIn: 100)
+        server.tokenDelay = 1
         let auth = auth!
         let refresh = _Concurrency.Task { try? await auth.refreshUserToken() }
-        await request.value
+        try await waitUntil { !self.server.tokenRequests.isEmpty }
+
+        // The old token's answer arrives while the refresh is still running.
+        await auth.endRevokedSession(answeredFor: "access-1")
         _ = await refresh.value
 
         XCTAssertEqual(auth.currentUser?.accessToken, "access-issued")
-
-        XCTAssertNotNil(auth.currentUser)
     }
 
     func testAMissingDashAccountIsFetchedAgain() async throws {
@@ -307,7 +299,11 @@ final class CoinbaseSessionEndTests: XCTestCase {
 
     func testAUserTheKeychainRefusedToRemoveDoesNotComeBack() async throws {
         try await signIn()
-        XCTAssertFalse(CBUserManager(write: { _ in false }).removeUser())
+        let refusing = CBUserManager(write: { _ in false })
+        XCTAssertFalse(refusing.removeUser())
+
+        XCTAssertNil(refusing.storedUser)
+        XCTAssertNotNil(KeychainStore.data(account: Self.userAccount))
 
         XCTAssertNil(CBUserManager().storedUser)
         XCTAssertNil(KeychainStore.data(account: Self.userAccount))
@@ -546,6 +542,20 @@ final class CoinbaseSessionEndTests: XCTestCase {
 
         XCTAssertEqual(account.accountId, "account-b")
         XCTAssertEqual(server.accountPaths.last, "/v2/accounts/\(kDashAccount)")
+    }
+
+    func testFetchesOfOneAccountThatOverlapShareOneObject() async throws {
+        auth.currentUser = makeUser(token: "access-1")
+        let service = AccountService(authInterop: auth)
+        server.accountDelay = 1
+
+        let first = _Concurrency.Task { try await service.account(by: kDashAccount) }
+        let second = _Concurrency.Task { try await service.account(by: kDashAccount) }
+        let accounts = [try await first.value, try await second.value]
+
+        XCTAssertEqual(server.accountPaths.count, 2)
+        XCTAssertTrue(accounts[0] === accounts[1])
+        XCTAssertTrue(service.dashAccount === accounts[0])
     }
 
     func testAccountAnsweredAfterSignOutIsNotStored() async throws {

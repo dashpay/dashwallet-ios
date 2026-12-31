@@ -45,17 +45,21 @@ class AccountRepository {
             let account = CBAccount(accountName: name, authInterop: authInterop)
             try await account.refreshAccount()
             // Checked and kept on the actor that signs out, so no sign-out fits between.
-            try await MainActor.run {
+            return try await MainActor.run {
                 guard generation == authInterop.sessionGeneration else {
                     DWLogger.log("Coinbase: account answer dropped, its session ended")
                     throw Coinbase.Error.userSessionRevoked
+                }
+                // Everyone shares one object per account: a later refresh must reach every reader.
+                if let kept = cachedAccounts[name] {
+                    return kept
                 }
                 if kDashAccount == name {
                     accountManager.store(account: account)
                 }
                 cachedAccounts[name] = account
+                return account
             }
-            return account
         }
 
         return cached
