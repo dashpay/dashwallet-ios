@@ -348,6 +348,20 @@ final class PaymentsLandingIdentityOptionTests: XCTestCase {
         XCTAssertNil(model.receipt)
     }
 
+    /// Leaving Receive ends the shielded session, not the Identity watch:
+    /// credits that land meanwhile show at the next check (AC-08).
+    func testLeavingReceiveKeepsTheStartingBalance() async throws {
+        let model = try watchedModel()
+        credits.answers = [10_000, 12_000]
+        await ticks.fire()
+        model.setReceiveSurfaceVisible(false)
+        model.receiveDidDisappear(pushingReceiveStep: false)
+        model.beginReceiveSession()
+        model.setReceiveSurfaceVisible(true)
+        await ticks.fire()
+        XCTAssertEqual(model.receipt?.amountDuffs, 2)
+    }
+
     func testNoChecksWhileTheCardIsCovered() async throws {
         let model = try watchedModel()
         credits.answers = [10_000]
