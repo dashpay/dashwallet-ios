@@ -85,18 +85,17 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
             guard let shown = payChoice.contact else { return }
             self?.dismiss(animated: true) { self?.pushAmountStep(for: shown) }
         }
-        payChoice.onShielded = { [weak self, unowned payChoice] _, _ in
+        payChoice.onShielded = { [weak self, unowned payChoice] destination, _ in
             guard let checked = payChoice.contact else { return }
-            self?.dismiss(animated: true) { self?.openShieldedPayment(to: checked) }
+            self?.dismiss(animated: true) { self?.openShieldedPayment(to: checked, destination: destination) }
         }
         ContactPayChoiceSheetHost.present(payChoice, over: self, onClose: { [weak self] in
             self?.dismiss(animated: true)
         })
     }
 
-    /// #1358's Send flow, opened on Send with the contact as the destination.
-    private func openShieldedPayment(to contact: ContactItem) {
-        guard let destination = SendToContactEntry.shieldedDestination(for: contact) else { return }
+    /// #1358's Send flow, opened on Send with the destination the pay choice checked.
+    private func openShieldedPayment(to contact: ContactItem, destination: Destination) {
         let flow = ExternalSendFlow()
         let host = ExternalSendHostController(flow: flow)
         host.onEnd = { [weak self] finish in

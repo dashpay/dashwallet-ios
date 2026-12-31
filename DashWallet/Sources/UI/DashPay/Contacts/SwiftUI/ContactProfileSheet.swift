@@ -805,11 +805,10 @@ struct ContactProfileSheet: View {
             let opens = payViewModel.chooseCore()
             from.dismiss(animated: true) { if opens { showingPaySheet = true } }
         }
-        // Shielded pays the contact the pay choice checked, not the profile's own copy, which follows the list sooner.
-        choice.onShielded = { [unowned choice] _, _ in
-            guard let checked = choice.contact else { return from.dismiss(animated: true) }
+        // Shielded pays what the pay choice checked, ways included; the profile's own copy follows the list sooner.
+        choice.onShielded = { destination, _ in
             guard let host = payViewModel.chooseShielded() else { return from.dismiss(animated: true) }
-            from.dismiss(animated: true) { openSend(to: checked, from: from, host: host) }
+            from.dismiss(animated: true) { openSend(to: destination, from: from, host: host) }
         }
         let host = ContactPayChoiceSheetHost.present(choice, over: from, onClose: { from.dismiss(animated: true) })
         host.onDisappear = {
@@ -821,13 +820,8 @@ struct ContactProfileSheet: View {
     /// The Send flow for the contact, ending back on this profile (origin `.presenter`), or in the profile's Core
     /// payment with the carried amount after «Pay via Core». Pay opens again once the payer is back; a gone contact's
     /// profile closes only once the result's Toast has left it too.
-    private func openSend(to shown: ContactItem, from presenter: UIViewController,
+    private func openSend(to destination: Destination, from presenter: UIViewController,
                           host sendHost: ContactProfilePayViewModel.SendHost) {
-        guard let destination = SendToContactEntry.shieldedDestination(for: shown) else {
-            payViewModel.sendEnded(nil, host: sendHost)
-            if payViewModel.sendSettled(host: sendHost, contactListed: isContactListed) { closeProfile() }
-            return
-        }
         let flow = ExternalSendFlow()
         let host = ExternalSendHostController(flow: flow, origin: .presenter)
         host.onEnd = { finish in

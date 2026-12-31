@@ -39,12 +39,6 @@ enum SendToContactEntry {
         return .payChoice
     }
 
-    /// The destination Send opens with when the payer picks Shielded: the contact, made from the held contact list;
-    /// nil without a username, which the pay choice never offers Shielded for.
-    static func shieldedDestination(for contact: ContactItem) -> Destination? {
-        ContactTarget(contact: contact).map(Destination.init(contact:))
-    }
-
     /// What the entry does once the Send flow it opened for `contact` has ended (pay-contact-from-profile ADR-0003).
     enum AfterSend: Equatable {
         /// The Send flow's own end already took the payer where they belong.

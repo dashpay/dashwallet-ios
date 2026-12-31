@@ -57,13 +57,6 @@ final class SendToContactPayChoiceTests: XCTestCase {
                        .corePayment, "no active identity: no pay choice (AC-09)")
     }
 
-    func testShieldedOpensSendWithTheContactAsTheDestination() throws {
-        let alice = contact(.established)
-        let destination = try XCTUnwrap(SendToContactEntry.shieldedDestination(for: alice))
-        XCTAssertEqual(destination.type, .dashPayContact(try XCTUnwrap(ContactTarget(contact: alice))))
-        XCTAssertNil(SendToContactEntry.shieldedDestination(for: contact(.established, username: nil)))
-    }
-
     // MARK: - After Send ends (pay-contact-from-profile AC-05, AC-07)
 
     private func alice() throws -> (ContactItem, ContactTarget) {
