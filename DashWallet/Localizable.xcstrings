@@ -8842,6 +8842,9 @@
         }
       }
     },
+    "%@ can't be paid privately now. Trying again won't help." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact cannot receive a private payment now. %@ = the recipient's name."
+    },
     "%@ can't be swapped at the moment." : {
       "comment" : "Dash DEX: error message when no swap service can swap the chosen coin right now. %@ = the coin's ticker (e.g. BTC).",
       "localizations" : {
@@ -11379,6 +11382,9 @@
           }
         }
       }
+    },
+    "%@ has not published a shielded address" : {
+      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option, the recipient has no shielded (private) address on their DashPay profile, so they cannot be paid privately. %@ = the recipient's name.\nSend › Enter amount of a private payment to a username: error, the recipient has no shielded (private) address on their DashPay profile, so they cannot be paid privately. %@ = the recipient's name."
     },
     "%@ has received your transaction and is processing the swap." : {
       "comment" : "Dash DEX › Swap status screen: message while the swap is being processed. %@ = the name of the swap network that carries the swap (e.g. Maya, NEAR).",
@@ -15400,8 +15406,12 @@
         }
       }
     },
+    "%@ wants to connect. Accept to keep a shared history of your payments." : {
+      "comment" : "DashPay › Add contact › user preview sheet: explanation when this user has sent a contact request. %@ = the other user's username."
+    },
     "%@ wants to connect. Accept to pay each other directly by username." : {
       "comment" : "DashPay › Add contact › user preview sheet: explanation when this user has sent a contact request. %@ = the other user's username.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15662,6 +15672,9 @@
           }
         }
       }
+    },
+    "%@ won't see who sent the payment" : {
+      "comment" : "Send › Confirm sheet, private payment to a username: note that the payment is private, the recipient does not learn the sender. %@ = the recipient's name."
     },
     "%@, %@" : {
       "comment" : "More › identity balance row: value while a transfer holds a balance with a part of a duff (0.00000001 DASH). The first %@ = the expected balance, a Dash amount followed by DASH; the second %@ = the status «Syncing».",
@@ -16487,6 +16500,12 @@
           }
         }
       }
+    },
+    "%@'s address changed since you last tried to pay them. Check with them and check History before you send." : {
+      "comment" : "Send › Confirm sheet, private payment to a username: caution, the recipient's shielded address changed since the last payment or payment attempt to them (it may not have gone through). %@ = the recipient's name."
+    },
+    "%@'s shielded address has changed." : {
+      "comment" : "Send › Send failed sheet, private payment to a username: message, nothing was sent because the recipient's shielded address changed since Confirm. %@ = the recipient's name."
     },
     "%1$d already voted “%2$@” and will be left as they are." : {
       "extractionState" : "stale",
@@ -46213,11 +46232,27 @@
         }
       }
     },
-    "A private payment to a contact must be more than its transfer fee of %@ DASH." : {
-      "comment" : "Send › Enter amount of a private payment to a contact: error after Continue, the amount is not more than this payment's transfer fee. %@ = that fee, a number of Dash."
+    "A private payment to %@ must be more than its transfer fee of %@ DASH." : {
+      "comment" : "Send › Enter amount of a private payment to a username: error after Continue, the amount is not more than this payment's transfer fee. First %@ = the recipient's name, second %@ = that fee, a number of Dash.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A private payment to %1$@ must be more than its transfer fee of %2$@ DASH."
+          }
+        }
+      }
     },
-    "A private payment to a contact must be more than its transfer fee, which is at least %@ DASH." : {
-      "comment" : "Send › Enter amount of a private payment to a contact: error, the amount is not more than the smallest transfer fee. %@ = that fee, a number of Dash."
+    "A private payment to %@ must be more than its transfer fee, which is at least %@ DASH." : {
+      "comment" : "Send › Enter amount of a private payment to a username: error, the amount is not more than the smallest transfer fee. First %@ = the recipient's name, second %@ = that fee, a number of Dash.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A private payment to %1$@ must be more than its transfer fee, which is at least %2$@ DASH."
+          }
+        }
+      }
     },
     "A profile change is being written. Save again when it has finished." : {
       "comment" : "DashPay › Edit profile: message when Save is refused because another change to the profile is still being written to Dash Platform."
@@ -52905,7 +52940,7 @@
       }
     },
     "Activity" : {
-      "comment" : "DashPay › Contact profile: title of the section with the payments and contact requests between the user and this contact. Noun.",
+      "comment" : "DashPay › Contact profile and Add contact › user preview: title of the section with the payments and contact requests between the user and this person. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -53956,8 +53991,12 @@
         }
       }
     },
+    "Add %@ as a contact to keep a shared history of your payments." : {
+      "comment" : "DashPay › Add contact › user preview sheet: explanation. %@ = the other user's username."
+    },
     "Add %@ as a contact to pay them directly by username and keep a shared history of your payments." : {
       "comment" : "DashPay › Add contact › user preview sheet: explanation. %@ = the other user's username.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -55799,6 +55838,7 @@
     },
     "Add someone as a contact and you can pay them by username instead of an address." : {
       "comment" : "DashPay: contact picker empty state body",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -68784,6 +68824,9 @@
     },
     "An earlier payment is still being processed. Try again in a moment." : {
       "comment" : "Send › Send failed sheet: message when an earlier payment blocks this one."
+    },
+    "An earlier payment to this person may have gone through. Check History before you send." : {
+      "comment" : "Send › Confirm sheet, private payment to a username: caution, an earlier payment may have been paid and the wallet cannot tell."
     },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
       "comment" : "DashPay › Create username: text of the alert 'A top-up hasn't finished'. Top-up = adding credits to the identity; Platform = Dash Platform.",
@@ -142993,7 +143036,13 @@
       }
     },
     "Core payments made directly to an address aren't shown here." : {
-      "comment" : "DashPay › Contact profile: note under 'Activity'. A regular (Core, non-shielded) payment sent straight to an address instead of through this contact is not listed here; private (shielded) payments to the contact are listed."
+      "comment" : "DashPay › Contact profile and Add contact › user preview: note under 'Activity'. A regular (Core, non-shielded) payment sent straight to an address instead of through this person as a contact is not listed here; private (shielded) payments to them are listed."
+    },
+    "Core payments unavailable" : {
+      "comment" : "DashPay › Contact profile: title of a warning shown when Core payments to this contact cannot work."
+    },
+    "Core payments unavailable — ask them to send you a new contact request." : {
+      "comment" : "DashPay: contact whose payment channel could not be built"
     },
     "Core SPV cannot restart because the wallet runtime is not running" : {
       "comment" : "Core sync (SPV) error: blockchain sync cannot be restarted because the wallet itself is not running.",
@@ -157539,6 +157588,9 @@
           }
         }
       }
+    },
+    "Couldn't search" : {
+      "comment" : "Payments › Send to username: the search of all usernames failed or took too long."
     },
     "Couldn't tell which request came first." : {
       "comment" : "Username voting › Quick voting result: reason a vote was not cast; the app could not tell which request for the username was made first.",
@@ -247674,8 +247726,14 @@
         }
       }
     },
+    "I checked History" : {
+      "comment" : "Send › Confirm sheet, private payment to a username: button that confirms the user checked History for an earlier payment."
+    },
     "I checked the new address" : {
       "comment" : "Send › Confirm sheet, private payment to a contact: button that confirms the user checked the contact's changed shielded address."
+    },
+    "I checked the new owner" : {
+      "comment" : "Send › Confirm sheet, private payment to a username: button that confirms the user checked that the username belongs to a different person now."
     },
     "I got it" : {
       "comment" : "Coinbase › authorization limit info screen: button that closes the screen, meaning I understand.\nPayments › Internal transfer › Transfer times sheet: button that closes the sheet, meaning I understand.",
@@ -252950,12 +253008,12 @@
       }
     },
     "Identity Shielded" : {
-      "comment" : "DashPay › Contact profile › Activity: title of the row that stands for the payments made from the identity's own shielded balance while they are not known yet. The name of that balance.\nMore: the shielded account of the user's identity\nSend › Select source and Enter amount: name of the shielded balance of the user's identity. Keep it short.\nThe identity's own shielded balance"
+      "comment" : "DashPay › Contact profile and Add contact preview › Activity: title of the row that says that some payments made from the identity's own shielded balance may not be listed yet. The name of that balance.\nMore: the shielded account of the user's identity\nSend › Select source and Enter amount: name of the shielded balance of the user's identity. Keep it short.\nThe identity's own shielded balance"
     },
     "Identity Shielded → Shielded" : {
       "comment" : "Own funds between shielded balances"
     },
-    "Identity Shielded can only pay a contact" : {
+    "Identity Shielded can only pay a username" : {
       "comment" : "Send › Select source: reason the Identity Shielded balance cannot pay this destination; it pays only DashPay contacts."
     },
     "Identity Shielded is not ready yet" : {
@@ -330550,6 +330608,7 @@
     },
     "No contacts yet" : {
       "comment" : "DashPay: contact picker empty state headline",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -337650,6 +337709,9 @@
         }
       }
     },
+    "No other users found" : {
+      "comment" : "Payments › Send to username: the search found nobody besides the matching contacts."
+    },
     "No payment information received" : {
       "comment" : "DashSpend › PiggyCards: error message when the gift card provider sent no payment details for the order.",
       "localizations" : {
@@ -342383,6 +342445,9 @@
           }
         }
       }
+    },
+    "No username found" : {
+      "comment" : "Payments › Send to username: neither a contact nor another user matches."
     },
     "No usernames are being contested right now. Contests open when two or more people request the same name." : {
       "comment" : "Username voting: message under 'No open contests'.",
@@ -359497,7 +359562,7 @@
     "Nothing was sent now" : {
       "comment" : "Send › Send failed sheet: title, this attempt sent nothing; an earlier attempt of the same payment may still reach the recipient."
     },
-    "Nothing was sent now. An earlier payment to this contact may still arrive. Check History before paying again." : {
+    "Nothing was sent now. An earlier payment to this person may still arrive. Check History before paying again." : {
       "comment" : "Send › Enter amount of a private payment to a contact: error under the amount, nothing was sent now; an earlier payment to the same contact may still reach them."
     },
     "Nothing was sent: an earlier transfer from this balance is still confirming. Try again once it settles." : {
@@ -363466,8 +363531,8 @@
         }
       }
     },
-    "Only a Shielded balance can make a shielded payment to a contact" : {
-      "comment" : "Send › Select source: reason a Core, Platform or Identity balance cannot pay a DashPay contact; only a Shielded balance pays a contact privately."
+    "Only a Shielded balance can make a shielded payment to a username" : {
+      "comment" : "Send › Select source: reason a Core, Platform or Identity balance cannot pay a DashPay contact; only a Shielded balance pays a username privately."
     },
     "Only DashConnect URI version 1 is supported." : {
       "comment" : "DashConnect QR code error",
@@ -368739,6 +368804,9 @@
         }
       }
     },
+    "Other users" : {
+      "comment" : "Payments › Send to username: heading above the users who are not contacts."
+    },
     "Outgoing transactions" : {
       "comment" : "Reclassify transactions info screen: title of the section about transactions the user sent.",
       "localizations" : {
@@ -374003,7 +374071,7 @@
       }
     },
     "Pay" : {
-      "comment" : "DashPay › Contact profile: button, a verb: send Dash to this contact.",
+      "comment" : "DashPay › Contact profile and Add contact preview: button, a verb: send Dash to this person.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -381183,6 +381251,7 @@
     },
     "Payments unavailable" : {
       "comment" : "DashPay › Contact profile: title of a warning shown when payments to this contact cannot work.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -381446,6 +381515,7 @@
     },
     "Payments unavailable — ask them to send you a new contact request." : {
       "comment" : "DashPay: contact whose payment channel could not be built",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -407011,8 +407081,8 @@
         }
       }
     },
-    "Private payment. The contact won't see who sent it." : {
-      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option: the payment is private, and the contact will not see who paid."
+    "Private payment. %@ won't see who sent it." : {
+      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option: the payment is private, and the recipient will not see who paid. %@ = the recipient's name."
     },
     "Private payments" : {
       "comment" : "DashPay › Contacts › DashPay intro: title of a feature in the list.",
@@ -407277,7 +407347,7 @@
         }
       }
     },
-    "Private payments to contacts aren't available on this network. Trying again won't help." : {
+    "Private payments aren't available on this network. Trying again won't help." : {
       "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the connected network does not support private payments to contacts yet."
     },
     "Processing time" : {
@@ -458524,7 +458594,7 @@
       }
     },
     "Search by username" : {
-      "comment" : "DashPay › Add contact and Voting › Usernames: placeholder of the search field; the user types a username to find it.",
+      "comment" : "DashPay › Add contact and Voting › Usernames: placeholder of the search field; the user types a username to find it.\nPayments › Send to username: placeholder of the search field, which finds contacts and every other username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -458787,7 +458857,7 @@
       }
     },
     "Search Contacts" : {
-      "comment" : "DashPay › Contacts: placeholder of the search field above the contact list.\nPayments › Send to username: placeholder of the search field above the contact list.",
+      "comment" : "DashPay › Contacts: placeholder of the search field above the contact list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -459050,7 +459120,7 @@
       }
     },
     "Search for a User" : {
-      "comment" : "DashPay › Contacts: button that opens the search for a DashPay user to add as a contact.\nPayments › Send to username: button that opens the search for a DashPay user to add as a contact.",
+      "comment" : "DashPay › Contacts: button that opens the search for a DashPay user to add as a contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -460628,7 +460698,7 @@
       }
     },
     "Searching…" : {
-      "comment" : "Masternodes › Add masternode: label of the search button while the search runs, next to a spinner.",
+      "comment" : "Masternodes › Add masternode: label of the search button while the search runs, next to a spinner.\nPayments › Send to username: the search of all usernames is running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -517031,7 +517101,7 @@
       }
     },
     "Syncing…" : {
-      "comment" : "DashPay › Contact profile › Activity: status beside «Identity Shielded» on the row that stands for the payments made from the identity's shielded balance; they are not known yet while the wallet's active identity is still being read.\nDashPay › Create username: shown in place of the minimum balance in local currency while the exchange rates are not loaded yet.\nSync Info › a sync status screen: status label next to a spinner while a sync is running.",
+      "comment" : "DashPay › Contact profile and Add contact preview › Activity: status beside «Identity Shielded» on the row that says some payments made from the identity's shielded balance may not be listed yet, while the wallet's active identity is still being read.\nDashPay › Create username: shown in place of the minimum balance in local currency while the exchange rates are not loaded yet.\nSync Info › a sync status screen: status label next to a spinner while a sync is running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -564745,7 +564815,7 @@
         }
       }
     },
-    "The wallet, network or identity changed. Start the payment again from the contact." : {
+    "The wallet, network or identity changed. Start the payment again." : {
       "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the wallet, network or identity changed after the payment was reviewed."
     },
     "The wallet, the identity or the profile changed meanwhile. Nothing was sent." : {
@@ -575007,18 +575077,6 @@
         }
       }
     },
-    "This contact can't be paid now. Nothing was sent." : {
-      "comment" : "Send › Enter amount of a private payment to a contact: error under the amount, the user is no longer an established contact of the paying identity."
-    },
-    "This contact can't be paid now. Trying again won't help." : {
-      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the user is no longer an established contact."
-    },
-    "This contact can't be paid privately now. Trying again won't help." : {
-      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact cannot receive a private payment now."
-    },
-    "This contact has not published a shielded address" : {
-      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately.\nSend › Enter amount of a private payment to a contact: error, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately."
-    },
     "This contact is not in your contacts any more." : {
       "comment" : "Send to contact: the contact was removed, or another wallet was opened, while the amount step was open",
       "localizations" : {
@@ -575281,12 +575339,6 @@
           }
         }
       }
-    },
-    "This contact won't see who sent the payment" : {
-      "comment" : "Send › Confirm sheet, private payment to a contact: note that the payment is private, the recipient does not learn the sender."
-    },
-    "This contact's address changed since you last paid them. Check with them before you send." : {
-      "comment" : "Send › Confirm sheet, private payment to a contact: caution, the contact's shielded address changed since the last payment to them."
     },
     "This contact's payment channel isn't ready yet. It's still being set up in the background — please try again in a few minutes." : {
       "comment" : "Send to a DashPay contact: error when the payment link with this contact is still being set up in the background.",
@@ -575552,7 +575604,7 @@
       }
     },
     "This contact's payment details couldn't be set up. Ask them to send you a new contact request." : {
-      "comment" : "DashPay › Contact profile: text of the warning 'Payments unavailable'.",
+      "comment" : "DashPay › Contact profile: text of the warning 'Core payments unavailable'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -575813,21 +575865,6 @@
           }
         }
       }
-    },
-    "This contact's shielded address has changed." : {
-      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's shielded address changed since Confirm."
-    },
-    "This contact's username is not known yet" : {
-      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option while the contact's DashPay username has not loaded, so a private payment cannot be offered."
-    },
-    "This contact's username no longer exists. Trying again won't help." : {
-      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username no longer exists."
-    },
-    "This contact's username now belongs to someone else" : {
-      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option, the contact's username was moved to another DashPay user.\nSend › Enter amount of a private payment to a contact: error under the amount, the contact's username was moved to another DashPay user."
-    },
-    "This contact's username now belongs to someone else. Trying again won't help." : {
-      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username was moved to another DashPay user."
     },
     "This DashConnect QR is for %@, but this wallet currently supports %@ only." : {
       "comment" : "DashConnect: error after scanning a QR code for another Dash network. First %@ = the code's network (e.g. Mainnet), second %@ = this wallet's network.",
@@ -586755,6 +586792,9 @@
         }
       }
     },
+    "This person" : {
+      "comment" : "Send: stands in for the recipient's name where it is not known, at the start of a sentence."
+    },
     "This PIN will be required to unlock your app every time when you use it." : {
       "comment" : "Set PIN screen: description under the PIN keypad.",
       "localizations" : {
@@ -593084,6 +593124,21 @@
           }
         }
       }
+    },
+    "This username is not known yet" : {
+      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option while the contact's DashPay username has not loaded, so a private payment cannot be offered."
+    },
+    "This username no longer exists. Trying again won't help." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username no longer exists."
+    },
+    "This username now belongs to a different person than the one you tried to pay before. Check History before you send." : {
+      "comment" : "Send › Confirm sheet, private payment to a username: caution, the username belongs to another person than the one the user paid or tried to pay before (the payment may not have gone through)."
+    },
+    "This username now belongs to someone else" : {
+      "comment" : "Send to a contact › Pay choice sheet: text under the Shielded option, the contact's username was moved to another DashPay user.\nSend › Enter amount of a private payment to a username: error under the amount, the username was moved to another DashPay user."
+    },
+    "This username now belongs to someone else. Trying again won't help." : {
+      "comment" : "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username was moved to another DashPay user."
     },
     "This username went to someone else" : {
       "comment" : "Username request details › Results row: the vote ended and another user got the requested username.",
@@ -610879,7 +610934,7 @@
       }
     },
     "Transaction" : {
-      "comment" : "DashPay › Contact profile: title of the sheet when it shows the details of one payment to or from this contact. A noun.\nTools › Masternodes › Unban masternode: header of the section that lists the inputs and outputs of the unban transaction. A noun.\nTools › Storage Explorer › a payment record: header of the section with the transaction ID. A noun.\nTransaction details › raw transaction sheet: sheet title; the sheet lists every field of the stored transaction. A noun.",
+      "comment" : "DashPay › Contact profile and Add contact › user preview: title of the sheet when it shows the details of one payment to or from this person. A noun.\nTools › Masternodes › Unban masternode: header of the section that lists the inputs and outputs of the unban transaction. A noun.\nTools › Storage Explorer › a payment record: header of the section with the transaction ID. A noun.\nTransaction details › raw transaction sheet: sheet title; the sheet lists every field of the stored transaction. A noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -621679,7 +621734,7 @@
       }
     },
     "Try again" : {
-      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nSend › Address step: button, a verb: repeat the identity lookup that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.",
+      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nPayments › Send to username: button that repeats the failed search.\nSend › Address step: button, a verb: repeat the identity lookup that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -624054,6 +624109,9 @@
         }
       }
     },
+    "Type a username to find who to pay" : {
+      "comment" : "Payments › Send to username: hint under the search field when there is no contact to list."
+    },
     "Type at least 2 characters to search usernames" : {
       "comment" : "DashPay › Add contact and Username marketplace: hint under the search field while fewer than 2 characters are typed.",
       "localizations" : {
@@ -624316,6 +624374,12 @@
           }
         }
       }
+    },
+    "Type at least 3 characters to search everyone" : {
+      "comment" : "Payments › Send to username: note under the contacts while one or two characters are typed."
+    },
+    "Type more to narrow the list" : {
+      "comment" : "Payments › Send to username: note under the found users, there are more than the list shows."
     },
     "Type this wallet's recovery phrase to confirm." : {
       "comment" : "Wallets › Remove Wallet: instruction above the field where the user types this wallet's recovery phrase.",
@@ -640260,7 +640324,7 @@
       }
     },
     "Username" : {
-      "comment" : "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun.",
+      "comment" : "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun.\nSend › Enter amount: caption of the destination, a person paid by username who is not one of the user's contacts. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

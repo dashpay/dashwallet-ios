@@ -801,12 +801,13 @@ struct ContactProfileSheet: View {
         guard let from = presenter.controller, payViewModel.tapPay() else { return }
         let choice = ContactPayChoiceViewModel(
             contact: contact, reader: ContactRecipientReader(), profiles: profiles)
-        choice.onCore = {
+        choice.onCore = { _ in
             let opens = payViewModel.chooseCore()
             from.dismiss(animated: true) { if opens { showingPaySheet = true } }
         }
         // Shielded pays the contact the pay choice checked, not the profile's own copy, which follows the list sooner.
-        choice.onShielded = { checked in
+        choice.onShielded = { [unowned choice] _, _ in
+            guard let checked = choice.contact else { return from.dismiss(animated: true) }
             guard let host = payViewModel.chooseShielded() else { return from.dismiss(animated: true) }
             from.dismiss(animated: true) { openSend(to: checked, from: from, host: host) }
         }

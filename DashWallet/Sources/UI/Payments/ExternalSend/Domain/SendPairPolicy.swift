@@ -107,10 +107,10 @@ enum UnavailableReason: Equatable, Hashable {
             return String(localized: "This payment link can only be paid from Core",
                           comment: "Send › Select source sheet: why a balance other than Core is unavailable: the scanned or opened payment link requires something only a Core payment gives (InstantSend, or a reply to the app that opened it).")
         case .onlyShieldedPaysContact:
-            return String(localized: "Only a Shielded balance can make a shielded payment to a contact",
-                          comment: "Send › Select source: reason a Core, Platform or Identity balance cannot pay a DashPay contact; only a Shielded balance pays a contact privately.")
+            return String(localized: "Only a Shielded balance can make a shielded payment to a username",
+                          comment: "Send › Select source: reason a Core, Platform or Identity balance cannot pay a DashPay contact; only a Shielded balance pays a username privately.")
         case .identityShieldedPaysOnlyContacts:
-            return String(localized: "Identity Shielded can only pay a contact", comment: "Send › Select source: reason the Identity Shielded balance cannot pay this destination; it pays only DashPay contacts.")
+            return String(localized: "Identity Shielded can only pay a username", comment: "Send › Select source: reason the Identity Shielded balance cannot pay this destination; it pays only DashPay contacts.")
         }
     }
 }
@@ -180,7 +180,10 @@ enum SendPairPolicy {
         switch source {
         case .shielded: return .route(.shieldedToContact)
         case .identityShielded:
-            guard facts.ownIdentityID != nil else { return .unavailable(.noCurrentIdentity) }
+            // An identity whose username is in a vote or was never registered pays from Shielded only (AC-07).
+            guard facts.ownIdentityID != nil, facts.ownIdentityHasUsername else {
+                return .unavailable(.noCurrentIdentity)
+            }
             return .route(.identityShieldedToContact)
         case .core, .platform, .identity: return .unavailable(.onlyShieldedPaysContact)
         }

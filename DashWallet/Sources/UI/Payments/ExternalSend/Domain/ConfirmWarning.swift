@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 import Foundation
+import SwiftDashSDK
 
 /// A note Confirm lists for a source and destination pair.
 enum ConfirmWarning: Equatable, Hashable {
@@ -33,6 +34,22 @@ enum ConfirmWarning: Equatable, Hashable {
     /// A contact payment whose recipient differs from the one on file for the contact (AC-12): a caution that
     /// keeps Confirm off until the payer acknowledges it on this screen.
     case contactAddressChanged
+    /// The username now belongs to another person than the one this source last paid,
+    /// or tried to pay (pay-any-username AC-13).
+    case contactNewOwner
+    /// An earlier payment from this source to the recipient may have gone, and the wallet cannot tell (AC-13).
+    case contactMayHaveBeenPaid
+
+    /// The caution for how the recipient a username pays now (`payee`, its identity) compares with the one on file
+    /// for the paying source; nil for none (pay-any-username AC-13).
+    static func recipientCaution(for change: ShieldedTipRecipientChange, payee: Data) -> ConfirmWarning? {
+        switch change {
+        case .new, .unchanged: return nil
+        case .changed(let previous):
+            return previous.identityId == payee ? .contactAddressChanged : .contactNewOwner
+        case .maybePaid: return .contactMayHaveBeenPaid
+        }
+    }
 }
 
 /// The wording of the warnings the current Send already shows (AC-18), shared by its confirm sheet and Confirm.

@@ -88,9 +88,9 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
                             createdAt: Date(timeIntervalSince1970: 1), paymentChannelBroken: channelBroken)
     }
 
-    private func makeSend() throws -> SendAmountViewModel {
+    private func makeSend(to target: ContactTarget? = nil) throws -> SendAmountViewModel {
         contacts.held = contacts.held ?? alice()
-        let destination = Destination(contact: try XCTUnwrap(ContactTarget(contact: alice())))
+        let destination = Destination(contact: try target ?? XCTUnwrap(ContactTarget(contact: alice())))
         return SendAmountViewModel(
             destination: destination, pinnedSource: nil, balances: Balances(), feeEstimator: Fees(),
             maxPlanner: maxPlanner, converter: Converter(), currentIdentity: Identity(),
@@ -117,14 +117,14 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
     func testOneActionUnderARefusalWhenTheFeeFails() async throws {
         let cases: [(ContactPrepareRefusal, Bool)] = [
             (.notPublished, false), (.couldNotBeChecked, true), (.balance("Not enough"), true),
-            (.belowPlanFee(feeCredits: 1_000), true), (.notEstablished, false), (.usernameMoved, false),
+            (.belowPlanFee(feeCredits: 1_000), true), (.usernameMoved, false),
             (.nameGone, false), (.earlierPaymentMayArrive, false), (.notActiveOnNetwork, false),
         ]
         for (refusal, offered) in cases {
             let send = try await refused(refusal)
             send.confirmReportedFeeFailure()
             send.dismissFeeFailureDialog()
-            XCTAssertEqual(send.amountErrorMessage, refusal.message, "\(refusal)")
+            XCTAssertEqual(send.amountErrorMessage, refusal.message(to: "alice"), "\(refusal)")
             XCTAssertEqual(send.isFeeRetryOffered, offered, "\(refusal)")
             XCTAssertFalse(send.isFeeRetryOffered && send.isPayViaCoreVisible, "\(refusal): one action")
         }
@@ -134,6 +134,24 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
         plain.confirmReportedFeeFailure()
         plain.dismissFeeFailureDialog()
         XCTAssertTrue(plain.isFeeRetryOffered, "with no refusal the fee failure keeps its Try again")
+    }
+
+    // MARK: - A person who was not a contact (pay-any-username AC-04, ADR-0131)
+
+    func testNotOfferedToAPersonWhoWasNotAContactWhenPicked() async throws {
+        let send = try makeSend(to: ContactTarget(
+            identityId: alice().contactIdentityId, username: "alice", displayName: nil))
+        await send.load()
+        await send.setAmountText("0.5")
+        send.confirmReportedContactRefusal(.notPublished)
+        XCTAssertFalse(send.isPayViaCoreVisible)
+    }
+
+    func testAPersonWhoWasNotAContactIsNotCaptionedAsOne() throws {
+        XCTAssertEqual(try makeSend().destinationTypeText, "Contact")
+        let stranger = try makeSend(to: ContactTarget(
+            identityId: alice().contactIdentityId, username: "alice", displayName: nil))
+        XCTAssertEqual(stranger.destinationTypeText, "Username")
     }
 
     // MARK: - When it is offered
@@ -152,7 +170,7 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
 
     func testNotOfferedOnAnyOtherRefusal() async throws {
         let others: [ContactPrepareRefusal] = [
-            .couldNotBeChecked, .notEstablished, .usernameMoved, .nameGone, .earlierPaymentMayArrive,
+            .couldNotBeChecked, .usernameMoved, .nameGone, .earlierPaymentMayArrive,
             .notActiveOnNetwork, .belowPlanFee(feeCredits: 114_140_001), .balance("Not enough"),
         ]
         for refusal in others {

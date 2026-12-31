@@ -152,23 +152,27 @@ struct PlannedShieldedSpend: Equatable, Sendable {
     /// What leaves the pool: the amount and the fee.
     let totalDebitedCredits: UInt64
     let digest: Data
+    /// The nullifiers of the notes the plan selects: what a username payment is recorded under (ADR-0130).
+    let nullifiers: [Data]
     /// The plan the spend runs; nil only for a plan a test made, which the live seam refuses to spend.
     let sdkPlan: ShieldedSpendPlan?
 
     init(amountCredits: UInt64, recipientCredits: UInt64, feeCredits: UInt64, totalDebitedCredits: UInt64,
-         digest: Data, sdkPlan: ShieldedSpendPlan? = nil) {
+         digest: Data, nullifiers: [Data], sdkPlan: ShieldedSpendPlan? = nil) {
         self.amountCredits = amountCredits
         self.recipientCredits = recipientCredits
         self.feeCredits = feeCredits
         self.totalDebitedCredits = totalDebitedCredits
         self.digest = digest
+        self.nullifiers = nullifiers
         self.sdkPlan = sdkPlan
     }
 
     init(_ plan: ShieldedSpendPlan) {
         self.init(
             amountCredits: plan.amount, recipientCredits: plan.recipientAmount, feeCredits: plan.fee,
-            totalDebitedCredits: plan.totalDebited, digest: plan.digest, sdkPlan: plan)
+            totalDebitedCredits: plan.totalDebited, digest: plan.digest,
+            nullifiers: plan.nullifiers, sdkPlan: plan)
     }
 }
 
@@ -384,8 +388,6 @@ protocol ShieldedSpendPlanning {
 /// for `.notActiveOnNetwork`, on Send before any PIN when a Max cannot be planned (AC-17). The payer stays on Send with
 /// the contact and the source kept, and the amount kept at Continue; on Send that Max leaves no amount.
 enum ContactPrepareRefusal: Error, Equatable {
-    /// No longer an established contact of the active identity (AC-10).
-    case notEstablished
     /// The read showed the contact's profile holds no valid shielded address (AC-20).
     case notPublished
     /// The read failed or did not finish within its deadline (AC-20).
@@ -407,42 +409,39 @@ enum ContactPrepareRefusal: Error, Equatable {
     var canContinue: Bool {
         switch self {
         case .notPublished, .couldNotBeChecked, .belowPlanFee, .balance: return true
-        case .notEstablished, .usernameMoved, .nameGone, .earlierPaymentMayArrive, .notActiveOnNetwork: return false
+        case .usernameMoved, .nameGone, .earlierPaymentMayArrive, .notActiveOnNetwork: return false
         }
     }
 
-    /// What Send's error line says (SCR-04).
-    var message: String {
+    /// What Send's error line says (SCR-04), for the recipient named `name`.
+    func message(to name: String) -> String {
         switch self {
         case .notPublished:
-            return String(localized: "This contact has not published a shielded address", comment: "Send › Enter amount of a private payment to a contact: error, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately.")
+            return String(localized: "\(name) has not published a shielded address", comment: "Send › Enter amount of a private payment to a username: error, the recipient has no shielded (private) address on their DashPay profile, so they cannot be paid privately. %@ = the recipient's name.")
         case .couldNotBeChecked:
             return String(localized: "Could not be checked", comment: "Send › Enter amount of a private payment to a contact: error under the amount, the contact's profile could not be read, or the payment could not be planned; Continue tries again.")
         case .belowPlanFee(let fee):
-            return ContactPaymentMinimum.refusalAfterPlan(feeCredits: fee)
+            return ContactPaymentMinimum.refusalAfterPlan(feeCredits: fee, to: name)
         case .balance(let explanation):
             return explanation
-        case .notEstablished:
-            return String(localized: "This contact can't be paid now. Nothing was sent.", comment: "Send › Enter amount of a private payment to a contact: error under the amount, the user is no longer an established contact of the paying identity.")
         case .usernameMoved:
-            return String(localized: "This contact's username now belongs to someone else", comment: "Send › Enter amount of a private payment to a contact: error under the amount, the contact's username was moved to another DashPay user.")
+            return String(localized: "This username now belongs to someone else", comment: "Send › Enter amount of a private payment to a username: error under the amount, the username was moved to another DashPay user.")
         case .nameGone:
-            return NotSentReason.contactNameGone.localizedMessage
+            return NotSentReason.contactNameGone.localizedMessage(to: name)
         case .earlierPaymentMayArrive:
             return String(
                 localized: """
-                Nothing was sent now. An earlier payment to this contact may still arrive. \
+                Nothing was sent now. An earlier payment to this person may still arrive. \
                 Check History before paying again.
                 """,
                 comment: "Send › Enter amount of a private payment to a contact: error under the amount, nothing was sent now; an earlier payment to the same contact may still reach them.")
         case .notActiveOnNetwork:
-            return NotSentReason.notActiveOnNetwork.localizedMessage
+            return NotSentReason.notActiveOnNetwork.localizedMessage(to: name)
         }
     }
 
     var logName: String {
         switch self {
-        case .notEstablished: return "notEstablished"
         case .notPublished: return "notPublished"
         case .couldNotBeChecked: return "couldNotBeChecked"
         case .usernameMoved: return "usernameMoved"
@@ -995,10 +994,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private let lockQuote: @MainActor (UInt64) -> AssetLockFeeQuote.Answer
     /// A Core lock's Max after the given Platform fee (`AssetLockFeeQuote.maxLock` on the pooled coins now).
     private let maxLock: @MainActor (UInt64) -> AssetLockFeeQuote.MaxAnswer
-    private let contacts: EstablishedContactChecking
     private let recipients: ContactRecipientReading
-    /// The wallet, network and active identity a contact payment is reviewed in; nil without an active identity.
-    private let contactScope: @MainActor () -> IdentityShieldedScope?
+    /// The payer's state a username payment is reviewed in, with or without an identity; nil while nothing can pay.
+    private let contactScope: @MainActor () -> PayerScope?
+    /// The active identity's Identity Shielded scope, whose account a payment from it spends.
+    private let identityShieldedScope: @MainActor () -> IdentityShieldedScope?
     /// Sends a reviewed contact payment: `InternalTransferRunner.shared`, whose door holds one shielded transfer at
     /// a time across Internal Transfer and contact payments.
     /// Internal for the test that pins the default sender to the runner's one door (ADR-0002).
@@ -1006,7 +1006,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// Feature 1's planner over a contact payment's paying account: what a Max leaves on it, and why the notes refuse
     /// an amount.
     private let contactSourcePlans: ContactSourcePlanChecking
-    private let contactPaymentRecipients: ContactPaymentRecording
+    private let paymentRecords: UsernamePaymentRecording
     /// The Core asset-lock routes' own refusals that need no PIN and read nothing over the network
     /// (`LiveCoreTwoStepSend.lockRefusal`): route, amount, the Platform fee the lock carries, Max.
     private let assetLockRefusal: @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error?
@@ -1050,14 +1050,14 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         maxLock: @escaping @MainActor (UInt64) -> AssetLockFeeQuote.MaxAnswer = {
             AssetLockFeeQuote.maxLock(coins: AssetLockFeeQuote.pooledCoins(), platformFeeDuffs: $0)
         },
-        contacts: EstablishedContactChecking = LiveEstablishedContacts(),
         recipients: ContactRecipientReading = ContactRecipientReader(),
-        contactScope: @escaping @MainActor () -> IdentityShieldedScope? = {
+        contactScope: @escaping @MainActor () -> PayerScope? = { PayerScope.current() },
+        identityShieldedScope: @escaping @MainActor () -> IdentityShieldedScope? = {
             PlatformAddressSyncCoordinator.shared.identityShielded.scope
         },
         contactPayments: @escaping @MainActor () -> ContactPaymentSending = { InternalTransferRunner.shared },
         contactSourcePlans: ContactSourcePlanChecking = LiveContactSourcePlanChecks(),
-        contactPaymentRecipients: ContactPaymentRecording = ContactPaymentRecipientStore.shared,
+        paymentRecords: UsernamePaymentRecording = UsernamePaymentRecordStore.shared,
         assetLockRefusal: @escaping @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error? = {
             LiveCoreTwoStepSend.lockRefusal(route: $0, amount: $1, platformFeeDuffs: $2, isMax: $3)
         },
@@ -1067,7 +1067,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     ) {
         self.lockQuote = lockQuote
         self.maxLock = maxLock
-        self.contactPaymentRecipients = contactPaymentRecipients
+        self.paymentRecords = paymentRecords
         self.assetLockRefusal = assetLockRefusal
         self.ensureOnline = ensureOnline
         self.preflightDeadline = preflightDeadline
@@ -1093,9 +1093,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         self.logOutcome = logOutcome
         self.slowNetworkDelay = slowNetworkDelay
         self.paymentNetwork = paymentNetwork
-        self.contacts = contacts
         self.recipients = recipients
         self.contactScope = contactScope
+        self.identityShieldedScope = identityShieldedScope
         self.contactPayments = contactPayments
         self.contactSourcePlans = contactSourcePlans
     }
@@ -1338,7 +1338,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         guard isStillPreparedFor(prepared) else {
             return SendDecision(.notSent(Self.contextChangedReason(prepared)), cause: "contextChanged")
         }
-        if let review = prepared.contactPayment, contactScope() != review.scope {
+        if let review = prepared.contactPayment, !review.scope.stillHolds(in: contactScope()) {
             return SendDecision(.notSent(.contactScopeChanged), cause: "scopeChanged")
         }
         return nil
@@ -1381,7 +1381,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 }
                 return Self.refusalBeforeAnythingRan(refusal)
             }
-        // A contact payment's own refusals (scope, still established), then offline, as on every routed send.
+        // A contact payment's own refusals (scope, the sender's), then offline, as on every routed send.
         case .shieldedToContact, .identityShieldedToContact:
             if let refusal = contactRefusal(prepared) { return refusal }
             do {
@@ -1649,7 +1649,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             case .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .identityNotFound,
                  .belowMinimum, .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged,
                  .contactAddressChanged, .anotherPaymentSending, .contactUsernameMoved, .contactNameGone,
-                 .contactNotEstablished, .earlierPaymentMayArrive, .contactCannotBePaid, .notActiveOnNetwork,
+                 .earlierPaymentMayArrive, .contactCannotBePaid, .notActiveOnNetwork,
                  .contactNoAddress, .contactScopeChanged:
                 return .refused(reason)
             case .identityUnverified:
@@ -1773,31 +1773,40 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return (fee, minerFee)
     }
 
-    /// A contact payment at Continue, before any PIN (Confirm's Send asks, AC-04): the identity's scope bound, still established, the recipient read
-    /// fresh, the plan, the minimum against the plan's fee, then for a Max what stays, in that order. Nothing is held
-    /// or recorded; every refusal keeps the contact, the source and the amount (a Max stays Max). The recipient this
-    /// payment pays is the one read here, never the pay choice's.
+    /// The account a tip from `source` spends: nil when the identity's Identity Shielded scope is not the payer's.
+    private func payingAccount(of source: ShieldedTipSource, scope: PayerScope) -> UInt32? {
+        switch source {
+        case .account(let account):
+            return account
+        case .identity(let identityId):
+            guard let identity = identityShieldedScope(), identity.identityId == identityId,
+                  identity.walletId == scope.walletId else { return nil }
+            return IdentityShieldedAccountStore.accountBase + identity.identityIndex
+        }
+    }
+
+    /// A contact payment at Continue, before any PIN (Confirm's Send asks, AC-04): the identity's scope bound, the
+    /// recipient read fresh, the plan, the minimum against the plan's fee, then for a Max what stays, in that order.
+    /// Nothing is held or recorded; every refusal keeps the contact, the source and the amount (a Max stays Max). The
+    /// recipient this payment pays is the one read here, never the pay choice's.
     private func prepareContact(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool
     ) async throws -> PreparedExternalSend {
         let sourceKind = route.source == .shielded ? "source=shielded" : "source=identityShielded"
         let line = "Contact payment prepare \(sourceKind):"
         guard case .dashPayContact(let target) = destination.type else {
-            DWLogger.log("\(line) refused, not a contact")
-            throw ContactPrepareRefusal.notEstablished
+            DWLogger.log("\(line) refused, not a username recipient")
+            throw ContactPrepareRefusal.couldNotBeChecked
         }
         // The identity's accounts are not bound yet (a cold start, a wallet switch): Continue can be tapped again.
         guard let scope = contactScope() else {
             DWLogger.log("\(line) refused, no contact scope")
             throw ContactPrepareRefusal.couldNotBeChecked
         }
-        guard let source = ContactPaymentReview.tipSource(for: route, scope: scope) else {
+        guard let source = ContactPaymentReview.tipSource(for: route, scope: scope),
+              let sourceAccount = payingAccount(of: source, scope: scope) else {
             DWLogger.log("\(line) refused, no tip source for the scope")
             throw ContactPrepareRefusal.couldNotBeChecked
-        }
-        guard contacts.isEstablished(contactIdentityId: target.identityId) else {
-            DWLogger.log("\(line) established, refused notEstablished")
-            throw ContactPrepareRefusal.notEstablished
         }
         let review = try await readRecipient(target, source: source, line: line)
         let plan = try await planContact(route: route, amount: amount, isMax: isMax, line: line)
@@ -1815,7 +1824,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             isMax: isMax, shieldedPlan: plan, plan: .routed(destination: destination))
         let contactPlan = IdentityShieldedSpendPlan(plannedContactSpend: plan)
         prepared.contactPayment = ContactPaymentReview(
-            id: UUID(), scope: scope, source: source, username: target.username,
+            id: UUID(), scope: scope, source: source, sourceAccount: sourceAccount, username: target.username,
             contactIdentityId: target.identityId, expectedRecipient: review.recipient,
             amount: plan.recipientCredits, plan: contactPlan)
         prepared.contactRecipientChange = review.change
@@ -1838,9 +1847,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         _ target: ContactTarget, source: ShieldedTipSource, line: String
     ) async throws -> ShieldedTipReview {
         let refusal: ContactPrepareRefusal
-        switch await recipients.read(username: target.username, contactIdentityId: target.identityId, source: source) {
-        case .payable(let review) where review.earlierPaymentMayArrive: refusal = .earlierPaymentMayArrive
-        case .payable(let review):
+        switch await recipients.read(username: target.username, contactIdentityId: target.identityId, source: source,
+                                     withName: false) {
+        case .payable(let review, _) where review.unresolved: refusal = .earlierPaymentMayArrive
+        case .payable(let review, _):
             DWLogger.log("\(line) read, payable")
             return review
         case .usernameMoved: refusal = .usernameMoved
@@ -2283,28 +2293,24 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     // MARK: - Contact payment
 
-    /// A contact payment's refusals that need no PIN: another identity, wallet or network is a changed scope before it
-    /// is a contact that is no longer established; then what the sender would refuse before sending
-    /// (`ContactPaymentSending.contactPaymentRefusal`: another transfer at the door, a held or unread source, a stale
-    /// scope), read as its send's answer would be. Confirm's Send runs them before its prompt (`syncRefusal`), and the
-    /// send in the turn it hands the payment over.
+    /// A contact payment's refusals that need no PIN: another identity, wallet or network is a changed scope; then what
+    /// the sender would refuse before sending (`ContactPaymentSending.contactPaymentRefusal`: another transfer at the
+    /// door, a held or unread source, a stale scope), read as its send's answer would be. Confirm's Send runs them
+    /// before its prompt (`syncRefusal`), and the send in the turn it hands the payment over.
     private func contactRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
         guard let review = prepared.contactPayment else {
             return SendDecision(.notSent(.failed), cause: "noContactPayment")
         }
-        guard contactScope() == review.scope else {
+        guard review.scope.stillHolds(in: contactScope()) else {
             return SendDecision(.notSent(.contactScopeChanged), cause: "scopeChanged")
-        }
-        guard contacts.isEstablished(contactIdentityId: review.contactIdentityId) else {
-            return SendDecision(.notSent(.contactNotEstablished), cause: "contactNotEstablished")
         }
         return contactPayments().contactPaymentRefusal(review).map(contactSendDecision)
     }
 
     /// Sends a prepared contact payment once, as the coordinator's plan-bound tip, under the PIN of Confirm's Send
-    /// (`authorize`). The scope is checked to be unchanged first, then the contact to be still established, then what
-    /// the sender would refuse. A pending tip is not read again here: it may be this same payment, so it ends as
-    /// `earlierPaymentMayArrive` with no Retry (AC-15). Whom it pays is written before it is handed over (AC-18).
+    /// (`authorize`). The scope is checked to be unchanged first, then what the sender would refuse. A pending
+    /// tip is not read again here: it may be this same payment, so it is refused as still arriving, with no Retry
+    /// (AC-15). Whom it pays is written before it is handed over (AC-18).
     private func runContactPayment(
         _ prepared: PreparedExternalSend, to destination: Destination
     ) async -> SendDecision {
@@ -2312,7 +2318,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return SendDecision(.notSent(.failed), cause: "noContactPayment")
         }
         if let refusal = contactRefusal(prepared) { return refusal }
-        recordContactPayment(review, to: destination)
+        recordUsernamePayment(review, of: prepared, to: destination)
         let sender = contactPayments()
         let result = await DWIdentityAuthorizer.preauthorized { await sender.sendContactPayment(review) }
         return contactSendDecision(result)
@@ -2343,20 +2349,23 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
     }
 
-    /// Writes whom a contact payment pays at the address it pays, before it is handed to the SDK, which saves its
-    /// History row while it sends: so the row is named in every state it has, pending, sent or failed (AC-18). A
-    /// record for a payment the SDK refused after the hand-over names only rows paid to the same address, which are
-    /// that contact's too.
-    private func recordContactPayment(_ review: ContactPaymentReview, to destination: Destination) {
-        guard case .dashPayContact(let target) = destination.type else {
-            DWLogger.log("CONTACT-PAYMENT record skipped reason=notAContact")
+    /// Writes whom a username payment pays, under the nullifiers its plan spends, before it is handed to the SDK,
+    /// which saves its History row while it sends: so the row is named in every state it has (AC-11, ADR-0130).
+    private func recordUsernamePayment(
+        _ review: ContactPaymentReview, of prepared: PreparedExternalSend, to destination: Destination
+    ) {
+        guard case .dashPayContact(let target) = destination.type,
+              let nullifiers = prepared.shieldedPlan?.nullifiers, !nullifiers.isEmpty else {
+            DWLogger.log("USERNAME-PAYMENT record skipped reason=noNullifiers")
             return
         }
-        contactPaymentRecipients.record(
-            address: review.expectedRecipient.address,
-            recipient: ContactPaymentRecipient(contactIdentityId: review.contactIdentityId, name: target.name),
+        paymentRecords.append(
+            UsernamePaymentRecord(
+                recipientAddress: review.expectedRecipient.address, nullifiers: nullifiers,
+                recipientIdentityId: review.contactIdentityId, name: target.recordedName,
+                handedOverAtMs: UInt64(Date().timeIntervalSince1970 * 1000)),
             scope: review.scope)
-        DWLogger.log("CONTACT-PAYMENT record written")
+        DWLogger.log("USERNAME-PAYMENT record written")
     }
 
     private func contactPaymentDecision(_ error: PlatformWalletError) -> SendDecision {

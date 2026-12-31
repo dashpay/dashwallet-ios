@@ -1040,6 +1040,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                                     trigger: trigger)
     }
 
+    /// The scope inputs now, for a scope that also exists without an identity (`PayerScope`).
+    func currentIdentityShieldedScopeInputs() -> IdentityShieldedScopeInputs? {
+        identityShieldedScopeInputs(self)
+    }
+
     /// The live inputs: the bound wallet and manager, only while they are the selected wallet's on the running
     /// network and the host's manager.
     private func liveIdentityShieldedScopeInputs() -> IdentityShieldedScopeInputs? {

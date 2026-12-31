@@ -130,14 +130,14 @@ struct ShieldedActivityItem: Identifiable {
     /// Set when the pairing folded this Sent row into a transfer between the user's own Shielded and Identity
     /// Shielded accounts; the row and its details then draw from it.
     let ownTransfer: ShieldedOwnTransferPresentation?
-    /// The contact a Sent row paid: the contact a contact payment of this scope recorded at the row's recipient at
-    /// the hand-over to the SDK, else the one established contact of the active identity whose published shielded
-    /// address is the row's recipient (`ShieldedHistoryContactNames`). A named row keeps its `destinationAddress`. Nil
-    /// for every other kind, for an own transfer, for an unrecorded address two contacts publish, and for the
-    /// wallet's own address: the read's one own value, which also keeps a decoded
-    /// recipient from `isExternalDestination` (an account of the wallet that cannot answer does not make it own).
+    /// Whom a Sent row paid (`ShieldedHistoryNaming`): the recipient of the username payment recorded for it, a
+    /// contact or not, else the one established contact publishing the address. A named row keeps its
+    /// `destinationAddress`. Nil for every other kind, for an own transfer, for a row rebuilt by sync, for an
+    /// unrecorded address two contacts publish, and for the wallet's own address: the read's one own value, which
+    /// also keeps a decoded recipient from `isExternalDestination` (an account of the wallet that cannot answer does
+    /// not make it own).
     let contactName: String?
-    /// The identity of the contact `contactName` names: what a contact's profile lists the row by
+    /// The identity of the person `contactName` names: what their profile lists the row by
     /// (pay-contact-from-profile ADR-0001). Nil exactly when `contactName` is.
     let contactIdentityId: Data?
 
@@ -938,12 +938,39 @@ struct ShieldedContactAttribution: Equatable {
 /// Two reads of the same row compare equal while nothing shown of it changed, so an unchanged pass republishes nothing.
 extension ShieldedActivityItem: Equatable {}
 
-/// Which contact a shielded payment paid, worked out each time History is read (AC-18 of pay-contact-shielded):
-/// the established contacts of the active identity by the shielded address their profile publishes, as the contact
-/// list last remembered it, and first by whom a contact payment of this wallet paid, as recorded at its hand-over to
-/// the SDK, whatever its outcome (`ContactPaymentRecipientStore`). An address two contacts publish names neither
-/// unless a payment recorded whom it paid, and the read names no one for an address any account of the wallet, the
-/// paying one included, answers it owns (`ownershipQuestions`).
+/// What History names a shielded Sent row by, read once per pass (pay-any-username AC-11, AC-12).
+struct ShieldedHistoryNaming: Equatable {
+    /// The one established contact of the active identity that publishes each address.
+    var contacts: [Data: ShieldedContactAttribution] = [:]
+    /// The established contacts' names, by identity.
+    var listedNames: [Data: String] = [:]
+    /// The wallet's username payments on the running network, whichever identity made them.
+    var records: [UsernamePaymentRecord] = []
+
+    /// False once the wallet's records could not be read: a row without one may have paid someone else.
+    var guessesFromContacts = true
+
+    /// Every address a row could be named for: what the read asks the wallet's accounts about.
+    var addresses: Set<Data> { Set(contacts.keys).union(records.map(\.recipientAddress)) }
+
+    /// Whom `row` paid: the recipient of its payment record, as the contact list names them now or by the name they
+    /// were paid under; without one, the sole contact publishing the address. A row rebuilt by sync, and one to the
+    /// wallet's own address, name no one.
+    func attribution(for row: UsernamePaymentRow) -> ShieldedContactAttribution? {
+        guard !row.isOwnAddress, !row.isRebuiltBySync else { return nil }
+        guard let record = row.namingRecord(in: records) else {
+            return guessesFromContacts ? contacts[row.address] : nil
+        }
+        return ShieldedContactAttribution(
+            contactIdentityId: record.recipientIdentityId,
+            name: listedNames[record.recipientIdentityId] ?? record.name)
+    }
+}
+
+/// Which contact publishes a shielded address: the established contacts of the active identity by the address their
+/// profile publishes, as the contact list last remembered it. An address two contacts publish names neither. A
+/// recorded username payment names its row before this (`ShieldedHistoryNaming`), and the read names no one for an
+/// address any account of the wallet, the paying one included, answers it owns (`ownershipQuestions`).
 enum ShieldedHistoryContactNames {
     private static let addressLength = 43
 
@@ -977,24 +1004,15 @@ enum ShieldedHistoryContactNames {
         return attributions
     }
 
-    /// The names by address, where each address a contact payment of this scope was recorded at
-    /// (`ContactPaymentRecipientStore`) names the contact it paid, as the contact list names that contact now, or by
-    /// the name it was paid under once it is no longer listed. The record knows whom the payment paid, so it names
-    /// the address even when the remembered profile has no address yet, or two contacts publish it.
-    static func byAddress(
-        _ contacts: [ContactItem], paid: [Data: ContactPaymentRecipient]
-    ) -> [Data: ShieldedContactAttribution] {
-        var attributions = byAddress(contacts)
-        guard !paid.isEmpty else { return attributions }
-        let listed = Dictionary(
-            contacts.filter { $0.relationship == .established }.map { ($0.contactIdentityId, $0.displayTitle) },
-            uniquingKeysWith: { first, _ in first })
-        for (address, recipient) in paid where address.count == addressLength {
-            attributions[address] = ShieldedContactAttribution(
-                contactIdentityId: recipient.contactIdentityId,
-                name: listed[recipient.contactIdentityId] ?? recipient.name)
-        }
-        return attributions
+    /// The contacts the list has a name or a username for. One it knows only by identity id must not replace the
+    /// name a payment was recorded with.
+    private static func listedNames(_ contacts: [ContactItem]) -> [Data: String] {
+        facts(contacts.filter { $0.displayTitleIsName || $0.username?.isEmpty == false }).mapValues(\.name)
+    }
+
+    static func naming(_ contacts: [ContactItem], records: [UsernamePaymentRecord]) -> ShieldedHistoryNaming {
+        ShieldedHistoryNaming(
+            contacts: byAddress(contacts), listedNames: listedNames(contacts), records: records)
     }
     #endif
 

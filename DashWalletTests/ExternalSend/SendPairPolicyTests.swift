@@ -517,6 +517,17 @@ final class SendPairPolicyTests: XCTestCase {
     // MARK: - Contact payment (pay-contact-shielded AC-05, AC-09)
 
     #if DASHPAY
+    /// pay-any-username AC-07: an identity whose name is in a vote or was never registered pays a username from
+    /// Shielded only.
+    func testAnIdentityWithoutAUsernameDoesNotPayAUsernameFromIdentityShielded() throws {
+        let destination = try contactDestination()
+        let facts = SendPairFacts(ownIdentityID: ownID, ownIdentityHasUsername: false)
+        XCTAssertEqual(SendPairPolicy.decide(source: .identityShielded, destination: destination, facts: facts),
+                       .unavailable(.noCurrentIdentity))
+        XCTAssertEqual(SendPairPolicy.decide(source: .shielded, destination: destination, facts: facts),
+                       .route(.shieldedToContact))
+    }
+
     private func contact(username: String? = "alice", alias: String? = nil) -> ContactItem {
         ContactItem.fixture(idByte: 0xc1, relationship: .established, username: username, alias: alias,
                             createdAt: Date(timeIntervalSince1970: 1_700_000_000))
@@ -549,7 +560,7 @@ final class SendPairPolicyTests: XCTestCase {
             XCTAssertEqual(decide(source, destination), .unavailable(.onlyShieldedPaysContact), "\(source)")
         }
         XCTAssertEqual(UnavailableReason.onlyShieldedPaysContact.localizedMessage,
-                       "Only a Shielded balance can make a shielded payment to a contact")
+                       "Only a Shielded balance can make a shielded payment to a username")
     }
 
     func testIdentityShieldedNeedsACurrentIdentity() throws {

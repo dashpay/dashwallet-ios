@@ -24,8 +24,12 @@ import XCTest
 @MainActor
 final class SelectSourceViewModelContactTests: XCTestCase {
     private struct Identity: CurrentIdentityReading {
-        func currentIdentity() async -> SelectSourceIdentity? { SelectSourceIdentity(id: "own", username: "me") }
+        let identity: SelectSourceIdentity?
+
+        func currentIdentity() async -> SelectSourceIdentity? { identity }
     }
+
+    private var payer: SelectSourceIdentity? = SelectSourceIdentity(id: "own", username: "me")
 
     private var identityShielded: IdentityShieldedState = .available(5_000_000)
     private var shieldedHeld = false
@@ -39,7 +43,8 @@ final class SelectSourceViewModelContactTests: XCTestCase {
     private func makeVM(_ destination: Destination, selected: SendSource = .shielded) async -> SelectSourceViewModel {
         let state = identityShielded
         let held = shieldedHeld
-        let vm = SelectSourceViewModel(destination: destination, selected: selected, currentIdentity: Identity(),
+        let vm = SelectSourceViewModel(destination: destination, selected: selected,
+                                       currentIdentity: Identity(identity: payer),
                                        identityShieldedState: { state },
                                        isShieldedHeld: { held })
         await vm.load()
@@ -74,6 +79,16 @@ final class SelectSourceViewModelContactTests: XCTestCase {
         let vm = await makeVM(try contactDestination())
         XCTAssertEqual(vm.rows.first { $0.source == .shielded }?.statusText, "Syncing")
         XCTAssertEqual(vm.rows.first { $0.source == .identityShielded }?.statusText, "Syncing")
+    }
+
+    /// AC-06: a payer with no identity, or an identity with no username, pays from Shielded only.
+    func testAPayerWithoutAUsernameIsOfferedShieldedOnly() async throws {
+        for without in [nil, SelectSourceIdentity(id: "own", username: nil)] {
+            payer = without
+            let vm = await makeVM(try contactDestination())
+            XCTAssertEqual(vm.rows.map(\.source), [.shielded], "\(String(describing: without))")
+            XCTAssertTrue(vm.rows.first?.isSelectable ?? false)
+        }
     }
 
     func testATapOnASourceNotListedDoesNothing() async throws {

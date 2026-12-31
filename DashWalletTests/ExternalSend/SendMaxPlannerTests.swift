@@ -147,7 +147,7 @@ final class SendMaxPlannerTests: XCTestCase {
 
     private static func planned(_ credits: UInt64, fee: UInt64 = 1) -> PlannedShieldedSpend {
         PlannedShieldedSpend(amountCredits: credits, recipientCredits: credits, feeCredits: fee,
-                             totalDebitedCredits: credits + fee, digest: Data([0x01]))
+                             totalDebitedCredits: credits + fee, digest: Data([0x01]), nullifiers: [])
     }
 
     /// The Core read the live planner gets: the fake balances' Core figure, and a fixed zero reason.
@@ -441,7 +441,7 @@ final class SendMaxPlannerTests: XCTestCase {
         let gross: UInt64 = 250_000_000
         let core = WithdrawalCoreFee.feeCredits
         let withdrawal = PlannedShieldedSpend(amountCredits: gross, recipientCredits: gross - core, feeCredits: 4,
-                                              totalDebitedCredits: gross + 4, digest: Data([0x02]))
+                                              totalDebitedCredits: gross + 4, digest: Data([0x02]), nullifiers: [])
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.success(withdrawal), feeKind: .withdrawal),
                        .planned(SendMaxPlan(duffs: (gross - core) / 1000, sweepCredits: gross, sweepFeeCredits: core + 4)))
         // A sweep to Core above Platform's maximum withdrawal cannot be cut down to it: no Max, with the limit named.

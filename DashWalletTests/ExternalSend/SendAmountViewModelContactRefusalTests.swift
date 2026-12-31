@@ -135,18 +135,17 @@ final class SendAmountViewModelContactRefusalTests: XCTestCase {
 
     func testEachRefusalHasItsTextAndContinueState() async throws {
         let rows: [Row] = [
-            Row(.notPublished, "This contact has not published a shielded address", true),
+            Row(.notPublished, "alice has not published a shielded address", true),
             Row(.couldNotBeChecked, "Could not be checked", true),
             Row(.belowPlanFee(feeCredits: 114_140_001),
-                ContactPaymentMinimum.refusalAfterPlan(feeCredits: 114_140_001), true),
-            Row(.notEstablished, "This contact can't be paid now. Nothing was sent.", false),
-            Row(.usernameMoved, "This contact's username now belongs to someone else", false),
-            Row(.nameGone, "This contact's username no longer exists. Trying again won't help.", false),
+                ContactPaymentMinimum.refusalAfterPlan(feeCredits: 114_140_001, to: "alice"), true),
+            Row(.usernameMoved, "This username now belongs to someone else", false),
+            Row(.nameGone, "This username no longer exists. Trying again won't help.", false),
             Row(.earlierPaymentMayArrive,
-                "Nothing was sent now. An earlier payment to this contact may still arrive. "
+                "Nothing was sent now. An earlier payment to this person may still arrive. "
                     + "Check History before paying again.", false),
             Row(.notActiveOnNetwork,
-                "Private payments to contacts aren't available on this network. Trying again won't help.", false)
+                "Private payments aren't available on this network. Trying again won't help.", false)
         ]
         for row in rows {
             let send = try makeSend()
@@ -165,7 +164,7 @@ final class SendAmountViewModelContactRefusalTests: XCTestCase {
         send.confirmReportedContactRefusal(.usernameMoved)
         await send.setAmountText("0.02")
         XCTAssertFalse(send.isContinueEnabled)
-        XCTAssertEqual(send.amountErrorMessage, "This contact's username now belongs to someone else")
+        XCTAssertEqual(send.amountErrorMessage, "This username now belongs to someone else")
     }
 
     /// SCR-04 «returned»: the plan changed after Confirm; the same amount is reviewed again, with no text.

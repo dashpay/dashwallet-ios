@@ -90,9 +90,9 @@ final class ConfirmViewModel: ObservableObject {
     @Published private(set) var warningItems: [Warning] = []
     /// The To row shows the whole recipient instead of the short one.
     @Published private(set) var isRecipientExpanded = false
-    /// A contact payment's recipient differs from the one on file (AC-12): Confirm stays off until acknowledged.
-    /// Set only with `cautionAddress`: a caution is never shown without the address it asks to check.
-    @Published private(set) var hasAddressCaution = false
+    /// What a username payment's recipient calls for against the one on file (AC-13): Confirm stays off until
+    /// acknowledged. The address caution is set only with `cautionAddress`: it never asks to check what is not shown.
+    @Published private(set) var recipientCaution: ConfirmWarning?
     /// The payer acknowledged the caution on this Confirm; a new Confirm asks again (OD-31).
     @Published private(set) var isCautionAcknowledged = false
     /// The shielded address the reviewed contact payment pays, encoded for the active network, while the caution is
@@ -290,7 +290,7 @@ final class ConfirmViewModel: ObservableObject {
         }
     }
 
-    var isConfirmEnabled: Bool { state == .ready && (!hasAddressCaution || isCautionAcknowledged) }
+    var isConfirmEnabled: Bool { state == .ready && (recipientCaution == nil || isCautionAcknowledged) }
     /// Send's checks run: the button shows busy.
     var isChecking: Bool { state == .checking }
     /// The send runs: the money may already be moving.
@@ -329,9 +329,26 @@ final class ConfirmViewModel: ObservableObject {
         isRecipientExpanded.toggle()
     }
 
-    /// «I checked the new address»: counts for this Confirm only.
-    func acknowledgeAddressCaution() {
-        guard hasAddressCaution else { return }
+    // swiftlint:disable line_length
+    /// The label of the button that acknowledges `recipientCaution`; nil without one.
+    var cautionButtonTitle: String? {
+        switch recipientCaution {
+        case .contactAddressChanged:
+            return String(localized: "I checked the new address", comment: "Send › Confirm sheet, private payment to a contact: button that confirms the user checked the contact's changed shielded address.")
+        case .contactNewOwner:
+            return String(localized: "I checked the new owner", comment: "Send › Confirm sheet, private payment to a username: button that confirms the user checked that the username belongs to a different person now.")
+        case .contactMayHaveBeenPaid:
+            return String(localized: "I checked History", comment: "Send › Confirm sheet, private payment to a username: button that confirms the user checked History for an earlier payment.")
+        case .shieldedMadePublic, .shieldedNotInstant, .wrongAddressReminder, .processingTime, .emptyingCoreBalance,
+             .contactWontSeePayer, nil:
+            return nil
+        }
+    }
+    // swiftlint:enable line_length
+
+    /// The tap on the caution's button: it counts for this Confirm only.
+    func acknowledgeCaution() {
+        guard recipientCaution != nil else { return }
         isCautionAcknowledged = true
     }
 
@@ -448,11 +465,11 @@ final class ConfirmViewModel: ObservableObject {
     /// Lets a SwiftUI preview show a state without the executor and the balance readers.
     func setPreview(state: State, feeDuffs: UInt64?, warnings: [Warning] = [], waitingForNetwork: Bool = false,
                     amountRounded: Bool = false, stays: IdentityShieldedStays? = nil, cautionAddress: String? = nil,
-                    contactPlan: PlannedShieldedSpend? = nil) {
+                    caution: ConfirmWarning? = nil, contactPlan: PlannedShieldedSpend? = nil) {
         self.state = state
         self.contactPlan = contactPlan
         self.cautionAddress = cautionAddress
-        hasAddressCaution = cautionAddress != nil
+        recipientCaution = cautionAddress != nil ? .contactAddressChanged : caution
         isPreparedRounded = amountRounded
         isPreparedAmountRounded = amountRounded
         self.stays = stays
@@ -512,7 +529,7 @@ final class ConfirmViewModel: ObservableObject {
             isPreparedAmountRounded = result.isAmountRounded
             // A contact payment shows its plan's credits: what arrives, the fee and the debit (MO-1240 AC-1, SCR-07).
             if request.isContactPayment { contactPlan = result.shieldedPlan }
-            guard takeAddressCaution(of: result) else { return }
+            guard takeRecipientCaution(of: result) else { return }
             stays = result.contactStays
             staysRow = result.contactStays?.row(sourceName: fromText)
             warningItems = makeWarnings(reserveCheck: reserveCheck)
@@ -527,23 +544,27 @@ final class ConfirmViewModel: ObservableObject {
         }
     }
 
-    /// A contact payment whose recipient changed since the last payment shows the caution with the whole address it
-    /// pays (AC-12). The caution asks the payer to check that address, so one that cannot be shown is not offered:
-    /// nothing was sent, and Send's next Continue reads and plans again. False when it went back to Send.
-    private func takeAddressCaution(of result: PreparedExternalSend) -> Bool {
-        guard case .changed = result.contactRecipientChange else { return true }
-        guard let address = result.contactPayment.flatMap({ review in
-            Bech32m.shieldedDisplayAddress(
-                raw43: review.expectedRecipient.address, mainnet: WalletEnvironment.isMainnet)
-        }) else {
-            DWLogger.log("Contact payment Confirm: the changed address cannot be shown, not offered")
-            executor.discard(result)
-            prepared = nil
-            backToSend(.contactRefused(.couldNotBeChecked))
-            return false
+    /// A username payment whose recipient differs from the one on file for the paying source, or may have been paid
+    /// already, shows its caution (AC-13). The address caution asks the payer to check that address, so one that
+    /// cannot be shown is not offered: nothing was sent, and Send's next Continue reads and plans again. False when
+    /// it went back to Send.
+    private func takeRecipientCaution(of result: PreparedExternalSend) -> Bool {
+        guard let change = result.contactRecipientChange, let review = result.contactPayment,
+              let caution = ConfirmWarning.recipientCaution(
+                  for: change, payee: review.expectedRecipient.identityId)
+        else { return true }
+        if caution == .contactAddressChanged {
+            guard let address = Bech32m.shieldedDisplayAddress(
+                raw43: review.expectedRecipient.address, mainnet: WalletEnvironment.isMainnet) else {
+                DWLogger.log("Contact payment Confirm: the changed address cannot be shown, not offered")
+                executor.discard(result)
+                prepared = nil
+                backToSend(.contactRefused(.couldNotBeChecked))
+                return false
+            }
+            cautionAddress = address
         }
-        hasAddressCaution = true
-        cautionAddress = address
+        recipientCaution = caution
         return true
     }
 
@@ -598,8 +619,8 @@ final class ConfirmViewModel: ObservableObject {
         if reserveCheck == .okWithReserveWarning {
             items.append(Self.line(.caution, SendAmountViewModel.reserveWarningText))
         }
-        if hasAddressCaution {
-            items.append(Self.content(of: .contactAddressChanged, destination: request.destination.type))
+        if let recipientCaution {
+            items.append(Self.content(of: recipientCaution, destination: request.destination.type))
         }
         // A contact's note is Send's privacy line; Confirm says it as its own warning.
         if !request.isContactPayment, let note = SendAmountViewModel.note(of: request.destination) {
@@ -647,12 +668,30 @@ final class ConfirmViewModel: ObservableObject {
         case .emptyingCoreBalance:
             return line(.info, SendWarningText.coreDrainTitle, SendWarningText.coreDrainBody)
         case .contactWontSeePayer:
-            return line(.info, String(localized: "This contact won't see who sent the payment", comment: "Send › Confirm sheet, private payment to a contact: note that the payment is private, the recipient does not learn the sender."))
+            return line(.info, String(localized: "\(recipientName(of: destination)) won't see who sent the payment", comment: "Send › Confirm sheet, private payment to a username: note that the payment is private, the recipient does not learn the sender. %@ = the recipient's name."))
+        case .contactNewOwner:
+            // swiftlint:disable line_length
+            return line(.caution, String(
+                localized: "This username now belongs to a different person than the one you tried to pay before. Check History before you send.",
+                comment: "Send › Confirm sheet, private payment to a username: caution, the username belongs to another person than the one the user paid or tried to pay before (the payment may not have gone through)."))
+        case .contactMayHaveBeenPaid:
+            return line(.caution, String(
+                localized: "An earlier payment to this person may have gone through. Check History before you send.",
+                comment: "Send › Confirm sheet, private payment to a username: caution, an earlier payment may have been paid and the wallet cannot tell."))
+            // swiftlint:enable line_length
         case .contactAddressChanged:
             return line(.caution, String(
-                localized: "This contact's address changed since you last paid them. Check with them before you send.",
-                comment: "Send › Confirm sheet, private payment to a contact: caution, the contact's shielded address changed since the last payment to them."))
+                // swiftlint:disable:next line_length
+                localized: "\(recipientName(of: destination))'s address changed since you last tried to pay them. Check with them and check History before you send.",
+                // swiftlint:disable:next line_length
+                comment: "Send › Confirm sheet, private payment to a username: caution, the recipient's shielded address changed since the last payment or payment attempt to them (it may not have gone through). %@ = the recipient's name."))
         }
+    }
+
+    /// The recipient's name in a contact payment's warnings, which only a username destination has.
+    private static func recipientName(of destination: Destination.Kind) -> String {
+        if case .dashPayContact(let target) = destination { return target.name }
+        return ""
     }
 
     /// A warning line whose id `makeWarnings` sets once the list is complete.

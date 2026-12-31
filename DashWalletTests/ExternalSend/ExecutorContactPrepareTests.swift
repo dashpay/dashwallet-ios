@@ -20,7 +20,7 @@ import SwiftDashSDK
 import XCTest
 
 #if DASHPAY
-/// Continue for a contact payment, with no PIN: «established», then a fresh read of the recipient, then the plan, then
+/// Continue for a contact payment, with no PIN: a fresh read of the recipient, then the plan, then
 /// the minimum against the plan's fee. Nothing is held or recorded by any step. Confirm's Send asks for the PIN, for
 /// the plan's whole debit (ADR-0093).
 @MainActor
@@ -43,17 +43,6 @@ final class ExecutorContactPrepareTests: XCTestCase {
     }
 
     @MainActor
-    private final class Contacts: EstablishedContactChecking {
-        var established: ContactItem?
-        private(set) var calls = 0
-
-        func contact(contactIdentityId: Data) -> ContactItem? {
-            calls += 1
-            return established?.contactIdentityId == contactIdentityId ? established : nil
-        }
-    }
-
-    @MainActor
     private final class Reader: ContactRecipientReading {
         var answer: ContactRecipientAnswer = .couldNotBeChecked
         private(set) var calls: [String] = []
@@ -61,7 +50,9 @@ final class ExecutorContactPrepareTests: XCTestCase {
         /// Runs while the recipient is read, as anything that happens meanwhile.
         var whileReading: (() -> Void)?
 
-        func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer {
+        func read(
+            username: String, contactIdentityId: Data, source: ShieldedTipSource, withName: Bool
+        ) async -> ContactRecipientAnswer {
             calls.append(username)
             sources.append(source)
             whileReading?()
@@ -93,6 +84,9 @@ final class ExecutorContactPrepareTests: XCTestCase {
         var feeCredits: UInt64 = 114_140_000
         var sweepCredits: UInt64 = 900_000_000
         private(set) var calls: [(route: SendRoute, amount: ShieldedSpendAmount)] = []
+        static let nullifiers = [Data(repeating: 0x21, count: 32), Data(repeating: 0x22, count: 32)]
+        /// The notes the plan says it spends.
+        var notes = Planner.nullifiers
         /// Runs while the plan is made, as anything that happens meanwhile.
         var whilePlanning: (() -> Void)?
 
@@ -109,21 +103,16 @@ final class ExecutorContactPrepareTests: XCTestCase {
             }
             return PlannedShieldedSpend(
                 amountCredits: credits, recipientCredits: credits, feeCredits: feeCredits,
-                totalDebitedCredits: credits + feeCredits, digest: Data(repeating: 9, count: 32))
+                totalDebitedCredits: credits + feeCredits, digest: Data(repeating: 9, count: 32),
+                nullifiers: notes)
         }
     }
 
-    private final class Recipients: ContactPaymentRecording {
-        struct Record {
-            let address: Data
-            let recipient: ContactPaymentRecipient
-            let scope: IdentityShieldedScope
-        }
+    private final class Recipients: UsernamePaymentRecording {
+        private(set) var records: [(record: UsernamePaymentRecord, scope: PayerScope)] = []
 
-        private(set) var records: [Record] = []
-
-        func record(address: Data, recipient: ContactPaymentRecipient, scope: IdentityShieldedScope) {
-            records.append(Record(address: address, recipient: recipient, scope: scope))
+        func append(_ record: UsernamePaymentRecord, scope: PayerScope) {
+            records.append((record, scope))
         }
     }
 
@@ -192,7 +181,6 @@ final class ExecutorContactPrepareTests: XCTestCase {
     private let sourcePlans = SourcePlans()
     private let payments = Payments()
     private let paidRecipients = Recipients()
-    private let contacts = Contacts()
     private let reader = Reader()
     private let planner = Planner()
     private let scope = IdentityShieldedScope(
@@ -208,15 +196,24 @@ final class ExecutorContactPrepareTests: XCTestCase {
     private let amount: UInt64 = 1_000_000
     /// What the executor reads as active now; a test changes them between prepare and send.
     private var context = ExternalSendContext(walletId: Data([1]), network: .testnet)
-    private var liveScope: IdentityShieldedScope?
+    private var liveScope: PayerScope?
+    /// An Identity Shielded scope that is not the payer's.
+    private var otherScope: IdentityShieldedScope?
+    private lazy var payer = payerScope()
     /// The app's offline check (`WalletSendService.ensureOnline`) answers offline.
     private var isOffline = false
 
     override func setUp() {
         super.setUp()
-        contacts.established = contact
         reader.answer = .payable(review)
-        liveScope = scope
+        liveScope = payer
+    }
+
+    private func payerScope(identity: Data? = Data(repeating: 0xA1, count: 32), hasUsername: Bool? = true,
+                            wallet: Data? = nil, network: String? = nil,
+                            manager: ObjectIdentifier? = nil) -> PayerScope {
+        PayerScope(walletId: wallet ?? scope.walletId, network: network ?? scope.network,
+                   managerInstance: manager ?? scope.managerInstance, identityId: identity, hasUsername: hasUsername)
     }
 
     private func makeExecutor(
@@ -227,9 +224,10 @@ final class ExecutorContactPrepareTests: XCTestCase {
             currentContext: { [unowned self] in context },
             currentIdentityId: { [scope] in scope.identityId },
             logOutcome: { _, _ in },
-            contacts: contacts, recipients: reading ?? reader, contactScope: { [unowned self] in liveScope },
+            recipients: reading ?? reader, contactScope: { [unowned self] in liveScope },
+            identityShieldedScope: { [unowned self] in liveScope?.identityId == nil ? nil : otherScope ?? scope },
             contactPayments: { [payments] in payments }, contactSourcePlans: sourcePlans,
-            contactPaymentRecipients: recipients ?? paidRecipients,
+            paymentRecords: recipients ?? paidRecipients,
             ensureOnline: { [unowned self] in
                 if isOffline { throw NSError(domain: "org.dashfoundation.dash.wallet-send-service", code: 8) }
             })
@@ -272,6 +270,27 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(prompt.calls, 0)
         XCTAssertEqual(reader.calls.count, 4)
         XCTAssertEqual(planner.calls.count, 4)
+    }
+
+    /// Identity Shielded of another identity or another wallet pays nothing for this payer: refused before the
+    /// recipient is read.
+    func testAnotherPayersIdentityShieldedAccountIsNotSpent() async throws {
+        let others = [
+            (Data([1]), Data(repeating: 0xA2, count: 32)),
+            (Data([2]), Data(repeating: 0xA1, count: 32))
+        ]
+        for (walletId, identityId) in others {
+            otherScope = IdentityShieldedScope(
+                walletId: walletId, network: "testnet", identityId: identityId, identityIndex: 1,
+                managerInstance: scope.managerInstance)
+            do {
+                _ = try await prepare(route: .identityShieldedToContact)
+                XCTFail("prepared from another payer's account")
+            } catch {
+                XCTAssertEqual(error as? ContactPrepareRefusal, .couldNotBeChecked)
+            }
+        }
+        XCTAssertTrue(reader.calls.isEmpty)
     }
 
     /// Offline at Confirm's Send is refused before its PIN on both contact routes, as on every routed send: nothing
@@ -500,13 +519,18 @@ final class ExecutorContactPrepareTests: XCTestCase {
         }
     }
 
-    func testAContactNoLongerEstablishedIsNotReadOrPlanned() async throws {
-        contacts.established = nil
-        let result = try await refusal()
-        XCTAssertEqual(result, .notEstablished)
-        XCTAssertFalse(result?.canContinue ?? true)
-        XCTAssertTrue(reader.calls.isEmpty)
-        XCTAssertTrue(planner.calls.isEmpty)
+    /// pay-any-username AC-05: a person who is not a contact is paid like one, read, planned and sent.
+    func testAPersonWhoIsNotAContactIsReadPlannedAndSent() async throws {
+        let stranger = Destination(contact: ContactTarget(
+            identityId: review.recipient.identityId, username: "bob", displayName: nil))
+        let executor = makeExecutor()
+        let prepared = try await executor.prepare(
+            route: .shieldedToContact, destination: stranger, amount: amount, isMax: false,
+            sweepCredits: nil, destinationOwner: .unknownToSite)
+        _ = await confirmed(prepared, on: executor)
+        XCTAssertEqual(reader.calls.count, 1)
+        XCTAssertEqual(planner.calls.count, 1)
+        XCTAssertEqual(payments.reviews.count, 1)
     }
 
     // MARK: - The read
@@ -531,18 +555,56 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(reader.calls, Array(repeating: "alice", count: rows.count))
     }
 
-    /// AC-15 with the SDK's `maybePaid` (owner, 2026-12-22): an earlier tip from this source may have been paid, so
-    /// Continue refuses it as an earlier payment that may still arrive, plans nothing, and offers no way on.
-    func testAMaybePaidReviewRefusesAsAnEarlierPaymentThatMayArrive() async throws {
-        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
-            reader.answer = .payable(ShieldedTipReview(
-                recipient: review.recipient, change: .maybePaid(recipient: review.recipient), unresolved: false))
-            let result = try await refusal(route: route)
-            XCTAssertEqual(result, .earlierPaymentMayArrive, "\(route)")
-            XCTAssertEqual(result?.canContinue, false, "\(route)")
+    /// pay-any-username AC-13: the wording follows what differs from the recipient on file, and Confirm waits.
+    private func assertCaution(
+        _ change: ShieldedTipRecipientChange, is caution: ConfirmWarning, text: String, button: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        reader.answer = .payable(ShieldedTipReview(recipient: review.recipient, change: change, unresolved: false))
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let confirm = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await confirm.start()
+        XCTAssertEqual(confirm.recipientCaution, caution, file: file, line: line)
+        XCTAssertEqual(confirm.warnings.last, text, file: file, line: line)
+        XCTAssertEqual(confirm.cautionButtonTitle, button, file: file, line: line)
+        XCTAssertEqual(confirm.cautionAddress != nil, caution == .contactAddressChanged, file: file, line: line)
+        XCTAssertFalse(confirm.isConfirmEnabled, file: file, line: line)
+        confirm.acknowledgeCaution()
+        XCTAssertTrue(confirm.isConfirmEnabled, file: file, line: line)
+    }
+
+    func testEachRecipientCautionHasItsWordingAndHoldsConfirm() async throws {
+        let samePerson = ShieldedTipRecipient(identityId: review.recipient.identityId,
+                                              address: Data(repeating: 0xD5, count: 43))
+        let otherPerson = ShieldedTipRecipient(identityId: Data(repeating: 0xB2, count: 32),
+                                               address: review.recipient.address)
+        try await assertCaution(
+            .changed(previous: samePerson), is: .contactAddressChanged,
+            text: "alice's address changed since you last tried to pay them. "
+                + "Check with them and check History before you send.",
+            button: "I checked the new address")
+        try await assertCaution(
+            .changed(previous: otherPerson), is: .contactNewOwner,
+            text: "This username now belongs to a different person than the one you tried to pay before. "
+                + "Check History before you send.",
+            button: "I checked the new owner")
+        try await assertCaution(
+            .maybePaid(recipient: review.recipient), is: .contactMayHaveBeenPaid,
+            text: "An earlier payment to this person may have gone through. Check History before you send.",
+            button: "I checked History")
+    }
+
+    /// pay-any-username AC-13: an earlier tip that may have been paid is planned, and Confirm asks the payer to check
+    /// History; also for a payer without a username.
+    func testAMaybePaidReviewIsPreparedWithItsChange() async throws {
+        let change = ShieldedTipRecipientChange.maybePaid(recipient: review.recipient)
+        for hasUsername in [true, false] {
+            liveScope = payerScope(hasUsername: hasUsername)
+            reader.answer = .payable(ShieldedTipReview(recipient: review.recipient, change: change, unresolved: false))
+            let prepared = try await prepare(route: .shieldedToContact)
+            XCTAssertEqual(prepared.contactRecipientChange, change, "\(hasUsername)")
         }
-        XCTAssertTrue(planner.calls.isEmpty, "no plan after a maybePaid review")
-        XCTAssertTrue(payments.reviews.isEmpty, "nothing sent")
     }
 
     /// The review's typed refusals reach Continue through the reader as the spec names them: a name that no longer
@@ -617,7 +679,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
                     .refusalMessage)
                 XCTAssertEqual(result, .balance(message), "\(error) \(route)")
                 XCTAssertTrue(result?.canContinue ?? false)
-                XCTAssertEqual(result?.message, message)
+                XCTAssertEqual(result?.message(to: "alice"), message)
             }
         }
         XCTAssertEqual(sourcePlans.calls.last?.amount, .exact(amount * 1000))
@@ -757,7 +819,6 @@ final class ExecutorContactPrepareTests: XCTestCase {
     func testTheRecipientIsReadAndPaidUnderTheFullUsername() async throws {
         contact = ContactItem.fixture(
             idByte: 0xC1, relationship: .established, username: "alice.dash", createdAt: Date(timeIntervalSince1970: 1))
-        contacts.established = contact
         let prepared = try await prepare(route: .identityShieldedToContact)
         XCTAssertEqual(reader.calls, ["alice.dash"])
         XCTAssertEqual(prepared.contactPayment?.username, "alice.dash")
@@ -767,7 +828,8 @@ final class ExecutorContactPrepareTests: XCTestCase {
         let prepared = try await prepare(route: .identityShieldedToContact)
         let payment = try XCTUnwrap(prepared.contactPayment)
         XCTAssertEqual(payment.source, .identity(scope.identityId))
-        XCTAssertEqual(payment.scope, scope)
+        XCTAssertEqual(payment.scope, payer)
+        XCTAssertEqual(payment.sourceAccount, IdentityShieldedAccountStore.accountBase + scope.identityIndex)
         XCTAssertEqual(payment.username, "alice")
         XCTAssertEqual(payment.contactIdentityId, contact.contactIdentityId)
         XCTAssertEqual(payment.expectedRecipient, review.recipient)
@@ -977,16 +1039,13 @@ final class ExecutorContactPrepareTests: XCTestCase {
             let expected: NotSentReason
         }
         let refusals = [
-            Refusal(name: "contact", refuse: { [contacts] in contacts.established = nil },
-                    expected: .contactNotEstablished),
             Refusal(name: "scope", refuse: { [unowned self] in liveScope = nil }, expected: .contactScopeChanged),
             Refusal(name: "held", refuse: { [balances] in balances.heldSources = [.shielded] },
                     expected: .balanceChanged),
         ]
         for refusal in refusals {
             let (name, refuse, expected) = (refusal.name, refusal.refuse, refusal.expected)
-            contacts.established = contact
-            liveScope = scope
+            liveScope = payer
             balances.heldSources = []
             let executor = makeExecutor()
             let prepared = try await prepare()
@@ -1004,10 +1063,10 @@ final class ExecutorContactPrepareTests: XCTestCase {
     func testARefusalAtConfirmEndsThePaymentEvenWhenItClears() async throws {
         let executor = makeExecutor()
         let prepared = try await prepare()
-        contacts.established = nil
+        liveScope = nil
         guard case .refused(let outcome) = await executor.authorize(prepared) else { return XCTFail("refused") }
-        XCTAssertEqual(reason(outcome), .contactNotEstablished)
-        contacts.established = contact
+        XCTAssertEqual(reason(outcome), .contactScopeChanged)
+        liveScope = payer
         let discarded = await executor.send(prepared)
         XCTAssertEqual(reason(discarded), .failed, "a discarded send never goes out")
         XCTAssertEqual(prompt.calls, 0)
@@ -1025,14 +1084,14 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertTrue(payments.reviews.isEmpty)
     }
 
-    /// The scope or the contact can change while the check is asked: the send checks again after it.
+    /// The scope can change while the check is asked: the send checks again after it.
     func testWhatChangesWhileTheCheckIsAskedRefusesTheSend() async throws {
         let executor = makeExecutor()
         let prepared = try await prepare()
-        prompt.whileAsked = { [contacts] in contacts.established = nil }
+        prompt.whileAsked = { [unowned self] in liveScope = nil }
         guard case .authorized = await executor.authorize(prepared) else { return XCTFail("authorized") }
         let outcome = await executor.send(prepared)
-        XCTAssertEqual(reason(outcome), .contactNotEstablished)
+        XCTAssertEqual(reason(outcome), .contactScopeChanged)
         XCTAssertTrue(payments.reviews.isEmpty)
     }
 
@@ -1052,7 +1111,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             recipient: review.recipient, change: .changed(previous: previous), unresolved: false))
         let changed = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
         await changed.start()
-        XCTAssertTrue(changed.hasAddressCaution)
+        XCTAssertEqual(changed.recipientCaution, .contactAddressChanged)
         XCTAssertEqual(changed.cautionAddress, address)
         let target = try XCTUnwrap(ContactTarget(contact: contact))
         let title = SendAmountViewModel.contactTitle(of: target)
@@ -1063,7 +1122,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
         changed.toggleRecipient()
         XCTAssertEqual(changed.toText, shown)
         XCTAssertFalse(changed.isConfirmEnabled)
-        changed.acknowledgeAddressCaution()
+        changed.acknowledgeCaution()
         XCTAssertTrue(changed.isConfirmEnabled)
         XCTAssertEqual(changed.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000)).toText, shown,
                        "Sent names the contact as Confirm did, with the address the caution asked to check")
@@ -1072,7 +1131,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
         let unchanged = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
         await unchanged.start()
         unchanged.toggleRecipient()
-        XCTAssertFalse(unchanged.hasAddressCaution)
+        XCTAssertNil(unchanged.recipientCaution)
         XCTAssertNil(unchanged.cautionAddress)
         XCTAssertFalse(unchanged.toText.contains(address))
         XCTAssertFalse(unchanged.toAccessibilityValue.contains(address))
@@ -1091,15 +1150,16 @@ final class ExecutorContactPrepareTests: XCTestCase {
         let first = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
         await first.start()
         XCTAssertTrue(first.warnings.contains(
-            "This contact's address changed since you last paid them. Check with them before you send."))
+            "alice's address changed since you last tried to pay them. "
+                + "Check with them and check History before you send."))
         XCTAssertFalse(first.isConfirmEnabled)
-        first.acknowledgeAddressCaution()
+        first.acknowledgeCaution()
         XCTAssertTrue(first.isCautionAcknowledged)
         XCTAssertTrue(first.isConfirmEnabled)
 
         let second = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
         await second.start()
-        XCTAssertTrue(second.hasAddressCaution)
+        XCTAssertEqual(second.recipientCaution, .contactAddressChanged)
         XCTAssertFalse(second.isCautionAcknowledged)
         XCTAssertFalse(second.isConfirmEnabled)
     }
@@ -1119,7 +1179,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
         await confirm.start()
         XCTAssertEqual(back, [.contactRefused(.couldNotBeChecked)])
         XCTAssertEqual(confirm.state, .preparing)
-        XCTAssertFalse(confirm.hasAddressCaution)
+        XCTAssertNil(confirm.recipientCaution)
         XCTAssertFalse(confirm.isConfirmEnabled)
         await confirm.confirm()
         XCTAssertEqual(prompt.calls, 0)
@@ -1128,14 +1188,46 @@ final class ExecutorContactPrepareTests: XCTestCase {
 
     // MARK: - The record History names the payment by
 
-    func testASentPaymentRecordsWhomItPaidAtTheAddressItPaid() async throws {
+    func testASentPaymentRecordsWhomItPaidUnderThePlansNullifiers() async throws {
+        let before = UInt64(Date().timeIntervalSince1970 * 1000)
         let outcome = try await sendPrepared(.sent)
         guard case .sent = outcome else { return XCTFail("\(outcome)") }
         XCTAssertEqual(paidRecipients.records.count, 1)
-        XCTAssertEqual(paidRecipients.records.first?.address, review.recipient.address)
-        XCTAssertEqual(paidRecipients.records.first?.recipient,
-                       ContactPaymentRecipient(contactIdentityId: contact.contactIdentityId, name: "alice"))
-        XCTAssertEqual(paidRecipients.records.first?.scope, scope)
+        let written = try XCTUnwrap(paidRecipients.records.first)
+        XCTAssertEqual(written.record.recipientAddress, review.recipient.address)
+        XCTAssertEqual(written.record.nullifiers, Planner.nullifiers)
+        XCTAssertEqual(written.record.recipientIdentityId, contact.contactIdentityId)
+        XCTAssertEqual(written.record.name, "alice")
+        XCTAssertGreaterThanOrEqual(written.record.handedOverAtMs, before)
+        XCTAssertEqual(written.scope, payer)
+    }
+
+    /// Someone who is not a contact chose their display name themselves, so History gets their username.
+    func testAPersonWhoIsNotAContactIsRecordedUnderTheirUsername() async throws {
+        let stranger = Destination(contact: ContactTarget(
+            identityId: review.recipient.identityId, username: "mallory123", displayName: "Alice"))
+        let executor = makeExecutor()
+        let prepared = try await executor.prepare(
+            route: .shieldedToContact, destination: stranger, amount: amount, isMax: false,
+            sweepCredits: nil, destinationOwner: .unknownToSite)
+        _ = await confirmed(prepared, on: executor)
+        XCTAssertEqual(paidRecipients.records.map(\.record.name), ["mallory123"])
+    }
+
+    /// A record with no notes could never name a row, so none is written; the payment goes on.
+    func testAPlanWithNoNotesPaysWithoutARecord() async throws {
+        planner.notes = []
+        let outcome = try await sendPrepared(.sent)
+        guard case .sent = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertTrue(paidRecipients.records.isEmpty)
+    }
+
+    /// A payer without an identity records under its own scope, which has none.
+    func testAPayerWithoutAnIdentityRecordsUnderNoIdentity() async throws {
+        liveScope = payerScope(identity: nil, hasUsername: false)
+        let outcome = try await sendPrepared(.sent)
+        guard case .sent = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(paidRecipients.records.map(\.scope.identityId), [nil])
     }
 
     /// An outcome not proved yet may still arrive: History names it as well.
@@ -1147,7 +1239,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
         payments.outcome = .alreadySubmitted
         let outcome = await confirmed(prepared, on: executor)
         guard case .inFlight = outcome else { return XCTFail("\(outcome)") }
-        XCTAssertEqual(paidRecipients.records.map(\.address), [review.recipient.address])
+        XCTAssertEqual(paidRecipients.records.map(\.record.recipientAddress), [review.recipient.address])
     }
 
     /// The SDK saves the payment's History row while it sends: the record is there first, so every state of the row
@@ -1158,7 +1250,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
         var recordsAtSend: [Data] = []
-        payments.onSend = { recordsAtSend = self.paidRecipients.records.map(\.address) }
+        payments.onSend = { recordsAtSend = self.paidRecipients.records.map(\.record.recipientAddress) }
         _ = await confirmed(prepared, on: executor)
         XCTAssertEqual(recordsAtSend, [review.recipient.address])
     }
@@ -1178,31 +1270,108 @@ final class ExecutorContactPrepareTests: XCTestCase {
                 sweepCredits: nil, destinationOwner: .unknownToSite)
             payments.outcome = outcome
             _ = await confirmed(prepared, on: executor)
-            XCTAssertEqual(recipients.records.map(\.address), [review.recipient.address], "\(outcome)")
+            XCTAssertEqual(recipients.records.map(\.record.recipientAddress), [review.recipient.address], "\(outcome)")
         }
     }
 
-    /// Refused before it is handed over (another scope, a contact no longer established): no record.
+    /// Refused before it is handed over, whatever refused it and whether before the PIN or after it: no record.
     func testAPaymentRefusedBeforeItIsHandedOverRecordsNothing() async throws {
-        let executor = makeExecutor()
-        let prepared = try await executor.prepare(
-            route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
-            sweepCredits: nil, destinationOwner: .unknownToSite)
-        contacts.established = nil
-        _ = await confirmed(prepared, on: executor)
-        XCTAssertTrue(payments.reviews.isEmpty)
-        XCTAssertTrue(paidRecipients.records.isEmpty)
+        let refusals: [(String, () -> Void)] = [
+            ("another scope", { self.liveScope = nil }),
+            ("the sender", { self.payments.refusal = .busy }),
+            ("the PIN", { self.prompt.result = .cancelled }),
+        ]
+        for (name, refuse) in refusals {
+            for afterAuthorization in [false, true] {
+                // A PIN cancelled after it was given is no case.
+                if afterAuthorization, name == "the PIN" { continue }
+                liveScope = payer
+                payments.refusal = nil
+                prompt.result = .authenticated(usedBiometrics: false)
+                let executor = makeExecutor()
+                let prepared = try await executor.prepare(
+                    route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
+                    sweepCredits: nil, destinationOwner: .unknownToSite)
+                if afterAuthorization {
+                    guard case .authorized = await executor.authorize(prepared) else { return XCTFail(name) }
+                    refuse()
+                    _ = await executor.send(prepared)
+                } else {
+                    refuse()
+                    _ = await confirmed(prepared, on: executor)
+                }
+                XCTAssertTrue(payments.reviews.isEmpty, name)
+                XCTAssertTrue(paidRecipients.records.isEmpty, "\(name), after authorization: \(afterAuthorization)")
+            }
+        }
     }
 
-    func testAContactNoLongerEstablishedAtTheSendIsNotSentWithoutRetry() async throws {
-        let executor = makeExecutor()
-        let prepared = try await executor.prepare(
-            route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
-            sweepCredits: nil, destinationOwner: .unknownToSite)
-        contacts.established = nil
-        let outcome = await confirmed(prepared, on: executor)
-        XCTAssertEqual(reason(outcome), .contactNotEstablished)
+    // MARK: - A payer without a username (pay-any-username AC-06, AC-07, AC-14)
+
+    /// With no identity, and with a username still in a vote, the payment goes out from Shielded.
+    func testAPayerWithoutAUsernamePaysFromShielded() async throws {
+        for (name, identity) in [("no identity", nil), ("name in a vote", Optional(payer.identityId))] {
+            liveScope = payerScope(identity: identity.flatMap { $0 }, hasUsername: false)
+            let executor = makeExecutor()
+            let prepared = try await executor.prepare(
+                route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
+                sweepCredits: nil, destinationOwner: .unknownToSite)
+            let sent = payments.reviews.count
+            _ = await confirmed(prepared, on: executor)
+            XCTAssertEqual(payments.reviews.count, sent + 1, name)
+            XCTAssertEqual(payments.reviews.last?.source, .account(0), name)
+            XCTAssertEqual(payments.reviews.last?.sourceAccount, 0, name)
+        }
+    }
+
+    func testAPayerWithoutAUsernameCannotPayFromIdentityShielded() async throws {
+        liveScope = payerScope(hasUsername: false)
+        let result = try await refusal(route: .identityShieldedToContact)
+        XCTAssertEqual(result, .couldNotBeChecked)
+        XCTAssertTrue(reader.calls.isEmpty)
+    }
+
+    /// AC-14: every field of the reviewed scope, a registration or a won vote included.
+    func testAChangeOfAnyFieldOfTheReviewedScopeSendsNothing() async throws {
+        let changed = [
+            ("wallet", payerScope(hasUsername: false, wallet: Data([9]))),
+            ("network", payerScope(hasUsername: false, network: "other")),
+            ("manager", payerScope(hasUsername: false, manager: ObjectIdentifier(self))),
+            ("identity", payerScope(identity: nil, hasUsername: false)),
+            ("username", payerScope(hasUsername: true)),
+        ]
+        for (name, now) in changed {
+            liveScope = payerScope(hasUsername: false)
+            let executor = makeExecutor()
+            let prepared = try await executor.prepare(
+                route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
+                sweepCredits: nil, destinationOwner: .unknownToSite)
+            liveScope = now
+            let outcome = await confirmed(prepared, on: executor)
+            XCTAssertEqual(reason(outcome), .contactScopeChanged, name)
+        }
         XCTAssertTrue(payments.reviews.isEmpty)
+    }
+
+    /// AC-14: a username that was not read at one end is no change of the payer's state.
+    func testAUsernameNotReadAtOneEndIsNoChange() async throws {
+        // What the payer's username read as at the review, and at the confirmation.
+        let ends: [String: [Bool?]] = [
+            "read after the review": [nil, true], "read as none after the review": [nil, false],
+            "unread after the review": [true, nil]
+        ]
+        for (name, read) in ends {
+            let (reviewed, live) = (read[0], read[1])
+            liveScope = payerScope(hasUsername: reviewed)
+            let executor = makeExecutor()
+            let prepared = try await executor.prepare(
+                route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
+                sweepCredits: nil, destinationOwner: .unknownToSite)
+            liveScope = payerScope(hasUsername: live)
+            let sent = payments.reviews.count
+            _ = await confirmed(prepared, on: executor)
+            XCTAssertEqual(payments.reviews.count, sent + 1, name)
+        }
     }
 
     // MARK: - AC-19, AC-10, AC-20: the scope in the contact's terms
@@ -1232,10 +1401,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
         let prepared = try await executor.prepare(
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
-        liveScope = IdentityShieldedScope(
-            walletId: scope.walletId, network: scope.network, identityId: Data(repeating: 0xB2, count: 32),
-            identityIndex: 2, managerInstance: scope.managerInstance)
-        contacts.established = nil
+        liveScope = payerScope(identity: Data(repeating: 0xB2, count: 32))
         let outcome = await confirmed(prepared, on: executor)
         XCTAssertEqual(reason(outcome), .contactScopeChanged)
         XCTAssertTrue(payments.reviews.isEmpty)
@@ -1313,6 +1479,18 @@ final class ExecutorContactPrepareTests: XCTestCase {
         reader.answer = .payable(review)
         let busy = try await sendPrepared(.busy)
         XCTAssertEqual(reason(busy), .anotherPaymentSending)
+    }
+    /// AC-07: an Identity Shielded scope of another identity or wallet than the payer's is no source.
+    func testAnIdentitySourceOfAnotherIdentityOrWalletIsRefused() async throws {
+        for other in [payerScope(identity: Data(repeating: 0xB2, count: 32)), payerScope(wallet: Data([9]))] {
+            liveScope = other
+            do {
+                _ = try await prepare(route: .identityShieldedToContact)
+                XCTFail("prepared from another payer's source")
+            } catch {
+                XCTAssertTrue(planner.calls.isEmpty, "\(error)")
+            }
+        }
     }
 }
 #endif

@@ -471,7 +471,7 @@ final class UnrelatedPerWalletState {
 enum RetiredCrowdNodeDefaults { static func removePerWalletKeys(forWalletIdHex: String) {} }
 typealias CoinJoinWithdrawalStore = UnrelatedPerWalletState
 typealias ShieldedWithdrawalStore = UnrelatedPerWalletState
-typealias ContactPaymentRecipientStore = UnrelatedPerWalletState
+typealias UsernamePaymentRecordStore = UnrelatedPerWalletState
 typealias AssetLockProbeStore = UnrelatedPerWalletState
 enum GeneratedWalletIdentityMarker { static func clear(walletId: Data) {} }
 enum DashConnectStores { static func removeAll(walletIdHex: String, in defaults: UserDefaults) {} }

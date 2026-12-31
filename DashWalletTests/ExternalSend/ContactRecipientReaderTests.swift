@@ -61,6 +61,24 @@ private final class StubReadiness: ShieldedAccountsReadiness {
     }
 }
 
+private final class StubNames: RecipientNameReading {
+    var result: Result<String?, Error> = .success("Alice Smith")
+    var calls: [Data] = []
+    var hold = false
+    private var held: CheckedContinuation<Void, Never>?
+
+    func release() {
+        held?.resume()
+        held = nil
+    }
+
+    func displayName(identityId: Data) async throws -> String? {
+        calls.append(identityId)
+        if hold { await withCheckedContinuation { held = $0 } }
+        return try result.get()
+    }
+}
+
 /// The deadline: `sleep` waits until the test fires it.
 @MainActor
 private final class ManualDeadline {
@@ -90,6 +108,7 @@ final class ContactRecipientReaderTests: XCTestCase {
 
     private struct Fixture {
         let sdk: StubReview
+        let names: StubNames
         let readiness: StubReadiness
         let deadline: ManualDeadline
         let reader: ContactRecipientReader
@@ -99,8 +118,10 @@ final class ContactRecipientReaderTests: XCTestCase {
         let sdk = StubReview()
         let readiness = StubReadiness()
         let deadline = ManualDeadline()
-        let reader = ContactRecipientReader(reviewing: sdk, readiness: readiness, sleep: { await deadline.sleep($0) })
-        return Fixture(sdk: sdk, readiness: readiness, deadline: deadline, reader: reader)
+        let names = StubNames()
+        let reader = ContactRecipientReader(reviewing: sdk, readiness: readiness, names: names,
+                                            sleep: { await deadline.sleep($0) })
+        return Fixture(sdk: sdk, names: names, readiness: readiness, deadline: deadline, reader: reader)
     }
 
     private func spin(until condition: () -> Bool) async {
@@ -133,23 +154,6 @@ final class ContactRecipientReaderTests: XCTestCase {
             f.sdk.result = .success(review)
             _ = await f.reader.read(username: "alice", contactIdentityId: contactId, source: source)
             XCTAssertEqual(f.sdk.calls.map(\.source), [source])
-        }
-    }
-
-    /// AC-15 with the SDK's `maybePaid` (owner, 2026-12-22): read as an earlier payment that may still arrive, like
-    /// an unresolved one; the other changes are not.
-    func testAMaybePaidReviewIsAnEarlierPaymentThatMayArrive() {
-        let recipient = review.recipient
-        let rows: [(ShieldedTipRecipientChange, Bool, Bool)] = [
-            (.maybePaid(recipient: recipient), false, true),
-            (.new, false, false),
-            (.unchanged, false, false),
-            (.changed(previous: recipient), false, false),
-            (.new, true, true)
-        ]
-        for (change, unresolved, expected) in rows {
-            let review = ShieldedTipReview(recipient: recipient, change: change, unresolved: unresolved)
-            XCTAssertEqual(review.earlierPaymentMayArrive, expected, "\(change) unresolved=\(unresolved)")
         }
     }
 
@@ -218,6 +222,73 @@ final class ContactRecipientReaderTests: XCTestCase {
     }
 
     // MARK: - Logs
+
+    // MARK: - The recipient's name (pay-any-username AC-03)
+
+    private func named(_ f: Fixture) -> Task<ContactRecipientAnswer, Never> {
+        Task {
+            await f.reader.read(username: "alice", contactIdentityId: contactId, source: .account(0), withName: true)
+        }
+    }
+
+    func testTheNameIsReadFromTheRecipientsProfile() async {
+        let f = makeFixture()
+        f.sdk.result = .success(review)
+        let answer = await named(f).value
+        XCTAssertEqual(answer, .payable(review, displayName: "Alice Smith"))
+        XCTAssertEqual(f.names.calls, [contactId])
+        XCTAssertEqual(f.sdk.calls.count, 1)
+    }
+
+    func testAContactsProfileIsNotRead() async {
+        let f = makeFixture()
+        f.sdk.result = .success(review)
+        _ = await f.reader.read(username: "alice", contactIdentityId: contactId, source: .account(0))
+        XCTAssertTrue(f.names.calls.isEmpty)
+    }
+
+    func testAFailedProfileReadLeavesTheRecipientPayable() async {
+        let f = makeFixture()
+        f.sdk.result = .success(review)
+        f.names.result = .failure(PlatformWalletError.unknown("offline"))
+        let answer = await named(f).value
+        XCTAssertEqual(answer, .payable(review))
+        XCTAssertEqual(f.names.calls.count, 1)
+    }
+
+    func testAProfileNotReadByTheDeadlineLeavesTheRecipientPayable() async {
+        let f = makeFixture()
+        f.sdk.result = .success(review)
+        f.names.hold = true
+        let read = named(f)
+        await spin { f.deadline.isArmed && !f.sdk.calls.isEmpty && !f.names.calls.isEmpty }
+        for _ in 0 ..< 200 { await Task.yield() }
+        f.deadline.fire()
+        let answer = await read.value
+        f.names.release()
+        XCTAssertEqual(answer, .payable(review))
+        XCTAssertEqual(f.names.calls.count, 1)
+    }
+
+    func testARefusalDoesNotWaitForTheProfile() async {
+        let f = makeFixture()
+        f.sdk.result = .failure(PlatformWalletError.shieldedTipNoShieldedAddress("none"))
+        f.names.hold = true
+        let answer = await named(f).value
+        f.names.release()
+        XCTAssertEqual(answer, .notPublished)
+    }
+
+    func testTheNameIsTheProfileDocumentsDisplayName() {
+        func name(_ documents: [[String: Any]]) -> String? {
+            LiveRecipientNameReading.displayName(in: ["documents": documents])
+        }
+        XCTAssertEqual(name([["displayName": "Alice Smith"]]), "Alice Smith")
+        XCTAssertNil(name([["displayName": "  "]]))
+        XCTAssertNil(name([["publicMessage": "hi"]]))
+        XCTAssertNil(name([]))
+        XCTAssertNil(LiveRecipientNameReading.displayName(in: [:]))
+    }
 
     func testTheLogLinesNameNoUsernameOrIdentity() async {
         let capture = CapturingLogger(marker: "Contact recipient read")

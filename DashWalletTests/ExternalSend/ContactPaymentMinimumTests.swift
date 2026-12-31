@@ -45,11 +45,11 @@ final class ContactPaymentMinimumTests: XCTestCase {
     func testTheTwoRefusalsNameTheFeeExactly() {
         let shown = PlatformCreditsFormatter.numberString(114_140_001)
         XCTAssertTrue(shown.hasSuffix("00114140001"), shown)
-        XCTAssertEqual(ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001),
-                       "A private payment to a contact must be more than its transfer fee, which is at least "
+        XCTAssertEqual(ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001, to: "alice"),
+                       "A private payment to alice must be more than its transfer fee, which is at least "
                            + "\(shown) DASH.")
-        XCTAssertEqual(ContactPaymentMinimum.refusalAfterPlan(feeCredits: 114_140_001),
-                       "A private payment to a contact must be more than its transfer fee of \(shown) DASH.")
-        XCTAssertFalse(ContactPaymentMinimum.refusalAfterPlan(feeCredits: 114_140_001).contains("~"))
+        XCTAssertEqual(ContactPaymentMinimum.refusalAfterPlan(feeCredits: 114_140_001, to: "alice"),
+                       "A private payment to alice must be more than its transfer fee of \(shown) DASH.")
+        XCTAssertFalse(ContactPaymentMinimum.refusalAfterPlan(feeCredits: 114_140_001, to: "alice").contains("~"))
     }
 }
