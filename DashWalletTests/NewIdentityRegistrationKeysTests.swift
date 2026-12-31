@@ -90,6 +90,9 @@ final class NewIdentityRegistrationKeysTests: XCTestCase {
 
         let walletId = Data([1])
         var platformIdentity: Identifier?
+        /// What the resume throws, after which Platform has `identityAfterRefusal`.
+        var refusal: PlatformWalletError?
+        var identityAfterRefusal: Identifier?
         private(set) var resumes: [Resume] = []
 
         func loadIdentity(atIndex identityIndex: UInt32) async throws -> Identifier? { platformIdentity }
@@ -100,6 +103,10 @@ final class NewIdentityRegistrationKeysTests: XCTestCase {
         ) async throws -> (Identifier, Void) {
             resumes.append(.init(
                 txid: outPointTxid, vout: outPointVout, identityIndex: identityIndex, keys: identityPubkeys))
+            if let refusal {
+                platformIdentity = identityAfterRefusal
+                throw refusal
+            }
             return (Data([7]), ())
         }
     }
@@ -146,6 +153,67 @@ final class NewIdentityRegistrationKeysTests: XCTestCase {
 
         XCTAssertEqual(identityId, Data([9]))
         XCTAssertTrue(wallet.resumes.isEmpty)
+    }
+
+    /// The earlier registration may still create the identity: nothing is
+    /// tried again, and the screens treat it as sent.
+    func testAnUnsettledEarlierRegistrationIsAnUnconfirmedOne() async throws {
+        let wallet = RecordingWallet()
+        wallet.refusal = .pendingOperationInProgress(operationId: Data([1]), payment: notSent)
+
+        await assertUnconfirmed { try await self.recover(wallet, keys: self.postQuantumSet.keys) }
+
+        XCTAssertEqual(wallet.resumes.count, 1)
+    }
+
+    /// The SDK says once that an earlier registration went through: its
+    /// identity is taken, and no second one is paid for.
+    func testAnExecutedEarlierRegistrationGivesItsIdentity() async throws {
+        let wallet = RecordingWallet()
+        wallet.refusal = .earlierOperationExecuted(operationId: Data([1]), payment: notSent)
+        wallet.identityAfterRefusal = Data([9])
+
+        let identityId = try await recover(wallet, keys: postQuantumSet.keys)
+
+        XCTAssertEqual(identityId, Data([9]))
+        XCTAssertEqual(wallet.resumes.count, 1)
+    }
+
+    func testAnExecutedEarlierRegistrationWhoseIdentityIsNotFoundIsUnconfirmed() async throws {
+        let wallet = RecordingWallet()
+        wallet.refusal = .earlierOperationExecuted(operationId: Data([1]), payment: notSent)
+
+        await assertUnconfirmed { try await self.recover(wallet, keys: self.postQuantumSet.keys) }
+    }
+
+    /// Only an identity this call paid for counts as funded for the request.
+    func testOnlyARegistrationThatWentThroughNowIsFundedNow() async throws {
+        let wallet = RecordingWallet()
+        wallet.platformIdentity = Data([9])
+
+        let registered = try await Coordinator.registeringBesideEarlier(on: wallet) { Data([7]) }
+        let found = try await Coordinator.registeringBesideEarlier(on: wallet) {
+            throw PlatformWalletError.earlierOperationExecuted(operationId: Data([1]), payment: self.notSent)
+        }
+
+        XCTAssertEqual(registered.identityId, Data([7]))
+        XCTAssertTrue(registered.fundedNow)
+        XCTAssertEqual(found.identityId, Data([9]))
+        XCTAssertFalse(found.fundedNow)
+    }
+
+    private let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+
+    private func assertUnconfirmed(
+        _ register: () async throws -> Identifier, file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        do {
+            let identityId = try await register()
+            XCTFail("gave \(identityId as NSData)", file: file, line: line)
+        } catch {
+            XCTAssertEqual(
+                (error as? Coordinator.CoordinatorError)?.isSubmissionUnconfirmed, true, "\(error)", file: file, line: line)
+        }
     }
 
     // MARK: - Signing after a restore from the seed

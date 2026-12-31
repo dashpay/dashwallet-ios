@@ -1062,6 +1062,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             paymentAccount: paymentAccount)
     }
 
+    /// The ids of the pending operations the SDK holds for the running wallet,
+    /// closed ones it still keeps included, as `PendingOperation.idHex` prints
+    /// them. Empty when they cannot be read.
+    func pendingOperationIds() -> [String] {
+        guard let manager = walletManager, let walletId = wallet?.walletId else { return [] }
+        return ((try? manager.pendingOperations(walletId: walletId)) ?? []).map(\.idHex)
+    }
+
     /// Preflight of a Platform → Core withdrawal of exactly `amountCredits`
     /// from the account `withdrawToCore` spends, at the Core fee rate
     /// `withdrawToCore` pays (`WithdrawalCoreFee.ratePerByte`).

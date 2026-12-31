@@ -384,6 +384,19 @@ final class PlatformRefusalTests: XCTestCase {
         }
     }
 
+    func testShouldWordARefusalBesideAnEarlierOperation() throws {
+        let id = Data(repeating: 0xab, count: 16)
+        let inProgress = PlatformWalletError.pendingOperationInProgress(operationId: id, payment: notSent)
+        let executed = PlatformWalletError.earlierOperationExecuted(operationId: id, payment: notSent)
+
+        XCTAssertEqual(
+            PlatformRefusal.userMessage(for: inProgress), NotSentReason.earlierPaymentPending.localizedMessage)
+        let message = try XCTUnwrap(PlatformRefusal.userMessage(for: executed))
+        XCTAssertNotEqual(message, NotSentReason.earlierPaymentPending.localizedMessage)
+        XCTAssertFalse(message.contains("abab"), message)
+        XCTAssertFalse(message.contains("operationId"), message)
+    }
+
     func testShouldWordEveryRefusalOfAPrivateContactRequest() throws {
         let refusals: [PlatformWalletError] = [
             .keyExchangeNoShieldedFunds("raw text", payment: notSent),

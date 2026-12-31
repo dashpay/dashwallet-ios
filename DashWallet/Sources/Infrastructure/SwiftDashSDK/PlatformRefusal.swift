@@ -283,8 +283,12 @@ extension PlatformRefusal {
             return withDelivery(String(
                 localized: "The network does not accept the keys or key limits this change would give your identity.",
                 comment: "Identity update: the network refuses an added key or its limits"), payment?.delivery)
-        case PlatformWalletError.shieldedBalanceHeld:
+        case PlatformWalletError.shieldedBalanceHeld, PlatformWalletError.pendingOperationInProgress:
             return NotSentReason.earlierPaymentPending.localizedMessage
+        case PlatformWalletError.earlierOperationExecuted:
+            return String(
+                localized: "An earlier payment like this one went through, so nothing was sent now. Check your balance before you pay again.",
+                comment: "Internal transfer, identity top-up, Shielded and username registration: error when the wallet finds that an earlier payment of the same kind, whose result was unknown until now, has arrived, so it did not pay a second time.")
         case PlatformWalletError.unfinishedAssetLocks:
             return NotSentReason.earlierPaymentUnfinished(nil).localizedMessage
         case PlatformWalletError.publicContactRequestAlreadyDelivered:
