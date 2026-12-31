@@ -103,6 +103,26 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
     }
 
     /// Inside the range and still refused: the limits do not explain it.
+    /// The preflight answers beside an unsettled payment with the text of the
+    /// SDK's error, which names that payment.
+    func testARefusalBesideAnUnsettledPaymentIsWordedByTheApp() {
+        let id = String(repeating: "ab", count: 16)
+        let reason = "an earlier operation (\(id)) is still in progress"
+
+        XCTAssertEqual(
+            PlatformWithdrawalAmountCheck.shownReason(reason, operationIds: ["0011", id]),
+            NotSentReason.earlierPaymentPending.localizedMessage)
+    }
+
+    func testAReasonThatNamesNoOperationOfTheWalletIsTheSDKs() {
+        let reason = "Cannot reserve the withdrawal fee"
+
+        XCTAssertEqual(
+            PlatformWithdrawalAmountCheck.shownReason(reason, operationIds: [String(repeating: "ab", count: 16)]), reason)
+        XCTAssertEqual(PlatformWithdrawalAmountCheck.shownReason(reason, operationIds: []), reason)
+        XCTAssertNil(PlatformWithdrawalAmountCheck.shownReason(nil, operationIds: ["ab"]))
+    }
+
     func testRefusalInsideTheRangeShowsTheSDKReason() {
         let amount: UInt64 = 100_000_000
         XCTAssertEqual(

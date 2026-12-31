@@ -1475,7 +1475,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             // it claims. Only a repeated claim probes the pinned slot (see
             // `createFundedIdentity`).
             (identityId, fundedNow) = fundingSource == .invitation
-                ? (try await createFundedIdentity(creation), true)
+                ? try await createFundedIdentity(creation)
                 : try await createOrRecoverIdentity(creation, recoveryLock: recoveryLock)
             Self.logger.info("🪪 IDENT-COORD :: identity created, id=\(identityId.map { String(format: "%02x", $0) }.joined().prefix(8), privacy: .public)…")
         } catch {
@@ -1525,7 +1525,11 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     }
 
     /// Submit only the selected funding route when no paid lock or identity exists.
-    private func createFundedIdentity(_ context: IdentityCreationContext) async throws -> Identifier {
+    /// `fundedNow` is false when an earlier registration turned out to have
+    /// created the identity, so this call paid nothing.
+    private func createFundedIdentity(
+        _ context: IdentityCreationContext
+    ) async throws -> (identityId: Identifier, fundedNow: Bool) {
         let wallet = context.wallet
         let modelContainer = context.modelContainer
         let signer = context.signer
@@ -1535,18 +1539,19 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         let identityId: Identifier
         switch context.fundingSource {
         case .core:
-            let result = try await AssetLockInputLimit.mappingRefusal(
-                Self.coreInputCheck(amountDuffs: requiredIdentityFundingDuffs)
-            ) {
-                self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: context.network)
-                return try await wallet.registerIdentityWithFunding(
-                    amountDuffs: requiredIdentityFundingDuffs,
-                    accountIndex: Self.defaultAccountIndex,
-                    identityIndex: Self.pinnedIdentityIndex,
-                    identityPubkeys: pubkeys,
-                    signer: signer)
+            return try await Self.registeringBesideEarlier(on: wallet) {
+                try await AssetLockInputLimit.mappingRefusal(
+                    Self.coreInputCheck(amountDuffs: requiredIdentityFundingDuffs)
+                ) {
+                    self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: context.network)
+                    return try await wallet.registerIdentityWithFunding(
+                        amountDuffs: requiredIdentityFundingDuffs,
+                        accountIndex: Self.defaultAccountIndex,
+                        identityIndex: Self.pinnedIdentityIndex,
+                        identityPubkeys: pubkeys,
+                        signer: signer)
+                }.0
             }
-            identityId = result.0
 
         case .platformPayment:
             let targetCredits =
@@ -1640,7 +1645,34 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             // A failed removal is retried on every reload until it succeeds.
             PendingInvitationStore.shared.retireConsumed(normalizedURI: invitationURI)
         }
-        return identityId
+        return (identityId, true)
+    }
+
+    /// Runs `register`, a registration paid from Core, and reads the SDK's two
+    /// refusals beside an earlier registration of the wallet. In both nothing
+    /// was signed or paid for this call:
+    ///
+    /// - the earlier one was sent and is not settled: reported as an
+    ///   unconfirmed write, so no screen offers a new payment. The wallet keeps
+    ///   sending the earlier one by itself, so this is not tried again here;
+    /// - the earlier one had executed: its identity is read back from the
+    ///   pinned slot. When it cannot be read, that is an unconfirmed write too.
+    static func registeringBesideEarlier<Wallet: IdentityLockResuming>(
+        on wallet: Wallet, register: () async throws -> Identifier
+    ) async throws -> (identityId: Identifier, fundedNow: Bool) {
+        do {
+            return (try await register(), true)
+        } catch PlatformWalletError.pendingOperationInProgress {
+            logger.info("🪪 IDENT-COORD :: an earlier registration is still being confirmed — nothing paid now")
+            throw CoordinatorError.platformWriteUnconfirmed
+        } catch PlatformWalletError.earlierOperationExecuted {
+            guard let identityId = try? await wallet.loadIdentity(atIndex: pinnedIdentityIndex) else {
+                logger.warning("🪪 IDENT-COORD :: an earlier registration went through, its identity could not be read")
+                throw CoordinatorError.platformWriteUnconfirmed
+            }
+            logger.info("🪪 IDENT-COORD :: an earlier registration went through — taking its identity")
+            return (identityId, false)
+        }
     }
 
     /// Reuse a persisted identity or paid Core lock before considering new funding.
@@ -1670,7 +1702,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 from: recoveryLock, wallet: wallet, network: context.network, pubkeys: pubkeys,
                 signer: signer, modelContainer: modelContainer)
         } else {
-            return (try await createFundedIdentity(context), true)
+            return try await createFundedIdentity(context)
         }
         return (identityId, false)
     }
@@ -1713,14 +1745,15 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 ])
         }
         Self.logger.info("🪪 IDENT-COORD :: recovery — resuming original asset lock vout=\(outPoint.vout, privacy: .public)")
-        self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
-        let result = try await wallet.resumeIdentityWithAssetLock(
-            outPointTxid: outPoint.txidWire,
-            outPointVout: outPoint.vout,
-            identityIndex: Self.pinnedIdentityIndex,
-            identityPubkeys: pubkeys,
-            signer: signer)
-        return result.0
+        return try await Self.registeringBesideEarlier(on: wallet) {
+            self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
+            return try await wallet.resumeIdentityWithAssetLock(
+                outPointTxid: outPoint.txidWire,
+                outPointVout: outPoint.vout,
+                identityIndex: Self.pinnedIdentityIndex,
+                identityPubkeys: pubkeys,
+                signer: signer).0
+        }.identityId
     }
 
     /// The claim's refusals that decide what happens to the invitation, as
@@ -2764,16 +2797,17 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     walletId: wallet.walletId, network: network, identityId: selectedIdentityId)
                 newController.enterInFlight()
                 let fundingDuffs = Self.purchaseIdentityFundingDuffs(requiredCredits: requiredCredits)
-                let result = try await AssetLockInputLimit.mappingRefusal(Self.coreInputCheck(amountDuffs: fundingDuffs)) {
-                    self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
-                    return try await wallet.registerIdentityWithFunding(
-                        amountDuffs: fundingDuffs,
-                        accountIndex: Self.defaultAccountIndex,
-                        identityIndex: Self.pinnedIdentityIndex,
-                        identityPubkeys: pubkeys,
-                        signer: signer)
-                }
-                identityId = result.0
+                identityId = try await Self.registeringBesideEarlier(on: wallet) {
+                    try await AssetLockInputLimit.mappingRefusal(Self.coreInputCheck(amountDuffs: fundingDuffs)) {
+                        self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
+                        return try await wallet.registerIdentityWithFunding(
+                            amountDuffs: fundingDuffs,
+                            accountIndex: Self.defaultAccountIndex,
+                            identityIndex: Self.pinnedIdentityIndex,
+                            identityPubkeys: pubkeys,
+                            signer: signer)
+                    }.0
+                }.identityId
             }
         } catch {
             Self.logger.error("🪪 IDENT-COORD :: purchase funding failed: \(error)")

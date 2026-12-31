@@ -28,7 +28,8 @@ struct PlatformWithdrawalAmountCheck: Equatable {
     /// held to (`maxFeeCredits`): a withdrawal's transition fee, a
     /// transfer's fee reserve. `nil` when `canWithdraw` is false.
     let feeLimitCredits: UInt64?
-    /// The SDK's own explanation when `canWithdraw` is false.
+    /// Why `canWithdraw` is false: the SDK's own explanation, or the app's
+    /// sentence for a balance an earlier payment holds (`shownReason`).
     let reason: String?
     /// Smallest and largest amount the recipient can receive, from the SDK's
     /// range less the Core fee. `nil` when the SDK could not tell (the
@@ -76,12 +77,16 @@ struct PlatformWithdrawalAmountCheck: Equatable {
             maxWithdrawableCredits: grossMaxWithdrawableCredits.map(WithdrawalCoreFee.recipientCredits(fromGrossCredits:)))
     }
 
-    init(recipientCredits: UInt64, grossPreflight preflight: ManagedPlatformAddressWallet.WithdrawalPreflight) {
+    init(
+        recipientCredits: UInt64,
+        grossPreflight preflight: ManagedPlatformAddressWallet.WithdrawalPreflight,
+        operationIds: @autoclosure () -> [String]
+    ) {
         self.init(
             recipientCredits: recipientCredits,
             canWithdraw: preflight.canWithdraw,
             transitionFeeCredits: preflight.estimatedFee,
-            reason: preflight.reason,
+            reason: Self.shownReason(preflight.reason, operationIds: operationIds()),
             grossMinWithdrawableCredits: preflight.minWithdrawable,
             grossMaxWithdrawableCredits: preflight.maxWithdrawable)
     }
@@ -106,13 +111,28 @@ struct PlatformWithdrawalAmountCheck: Equatable {
             maxWithdrawableCredits: maxSendableCredits)
     }
 
-    init(transferCredits: UInt64, preflight: ManagedPlatformAddressWallet.TransferPreflight) {
+    init(
+        transferCredits: UInt64,
+        preflight: ManagedPlatformAddressWallet.TransferPreflight,
+        operationIds: @autoclosure () -> [String]
+    ) {
         self.init(
             transferCredits: transferCredits,
             canTransfer: preflight.canTransfer,
             feeReserveCredits: preflight.feeReserve,
-            reason: preflight.reason,
+            reason: Self.shownReason(preflight.reason, operationIds: operationIds()),
             maxSendableCredits: preflight.maxSendable)
+    }
+
+    /// `reason` as the amount screens show it. A preflight answers beside an
+    /// earlier payment that has not settled with the text of
+    /// `PlatformWalletError.pendingOperationInProgress`, no error and no code.
+    /// That text names the operation, so a reason that holds an id from
+    /// `operationIds`, the wallet's operations as the SDK lists them, is that
+    /// refusal. Every other reason is shown as the SDK worded it.
+    static func shownReason(_ reason: String?, operationIds: @autoclosure () -> [String]) -> String? {
+        guard let reason, operationIds().contains(where: { reason.contains($0) }) else { return reason }
+        return NotSentReason.earlierPaymentPending.localizedMessage
     }
 
     /// Asks the SDK whether the wallet can transfer `amountCredits` to the
@@ -123,7 +143,9 @@ struct PlatformWithdrawalAmountCheck: Equatable {
     ) async throws -> PlatformWithdrawalAmountCheck {
         let preflight = try await PlatformAddressSyncCoordinator.shared.preflightTransfer(
             destination: destination, amount: amountCredits)
-        return PlatformWithdrawalAmountCheck(transferCredits: amountCredits, preflight: preflight)
+        return PlatformWithdrawalAmountCheck(
+            transferCredits: amountCredits, preflight: preflight,
+            operationIds: PlatformAddressSyncCoordinator.shared.pendingOperationIds())
     }
 
     /// Asks the SDK whether the wallet can withdraw so that the Core
@@ -133,7 +155,9 @@ struct PlatformWithdrawalAmountCheck: Equatable {
     static func preflight(recipientCredits: UInt64) async throws -> PlatformWithdrawalAmountCheck {
         let preflight = try await PlatformAddressSyncCoordinator.shared.preflightWithdrawal(
             amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: recipientCredits))
-        return PlatformWithdrawalAmountCheck(recipientCredits: recipientCredits, grossPreflight: preflight)
+        return PlatformWithdrawalAmountCheck(
+            recipientCredits: recipientCredits, grossPreflight: preflight,
+            operationIds: PlatformAddressSyncCoordinator.shared.pendingOperationIds())
     }
 }
 

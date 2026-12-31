@@ -364,27 +364,14 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// Wording for a failed withdrawal: Platform's balance refusal
     /// (`IdentityInsufficientBalanceError`, possible when the balance moved
     /// between Continue and Confirm — the reserve above keeps Max itself clear
-    /// of it), an earlier withdrawal the SDK holds this one for, and the
-    /// refusals `PlatformRefusal` words; everything else keeps the SDK's own
-    /// description.
+    /// of it) and the refusals `PlatformRefusal` words; everything else keeps
+    /// the SDK's own description.
     ///
     /// TODO(SwiftDashSDK): a node's refusal of a withdrawal to Core still
     /// arrives as untyped text, classed as possibly sent, so it reads as an
     /// unknown outcome.
     static func userFacingMessage(for error: Error) -> String {
-        if isBalanceTooLow(error) { return balanceTooLowMessage }
-        switch error {
-        case PlatformWalletError.pendingOperationInProgress:
-            return String(
-                localized: "An earlier withdrawal from your Identity is still being confirmed. Nothing was sent now. Wait for it to finish, then try again.",
-                comment: "Identity withdrawal — refused while the outcome of an earlier one is unknown")
-        case PlatformWalletError.earlierOperationExecuted:
-            return String(
-                localized: "An earlier withdrawal from your Identity went through, so nothing was sent now. Check your balance before you withdraw again.",
-                comment: "Identity withdrawal — an earlier one turned out to have executed")
-        default:
-            return PlatformRefusal.text(for: error)
-        }
+        isBalanceTooLow(error) ? balanceTooLowMessage : PlatformRefusal.text(for: error)
     }
 
     private static var balanceTooLowMessage: String {

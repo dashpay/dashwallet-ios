@@ -69701,6 +69701,9 @@
     "An earlier payment is still being processed, so this one can't be sent yet. The earlier one may be the same payment. Check History before you pay again." : {
       "comment" : "Send › Enter amount and Send failed sheet, identity top-up and transfer: message when an earlier payment blocks this one, and a warning against paying twice. 'one' = payment. 'History' = the list of transactions on the home screen; use the same word as its title."
     },
+    "An earlier payment like this one went through, so nothing was sent now. Check your balance before you pay again." : {
+      "comment" : "Internal transfer, identity top-up, Shielded and username registration: error when the wallet finds that an earlier payment of the same kind, whose result was unknown until now, has arrived, so it did not pay a second time."
+    },
     "An earlier registration payment is unfinished" : {
       "comment" : "Unfinished earlier payment warning: title, one earlier payment for registering an identity was made but the registration has not finished."
     },
@@ -69979,12 +69982,6 @@
           }
         }
       }
-    },
-    "An earlier withdrawal from your Identity is still being confirmed. Nothing was sent now. Wait for it to finish, then try again." : {
-      "comment" : "Identity withdrawal — refused while the outcome of an earlier one is unknown"
-    },
-    "An earlier withdrawal from your Identity went through, so nothing was sent now. Check your balance before you withdraw again." : {
-      "comment" : "Identity withdrawal — an earlier one turned out to have executed"
     },
     "An error occurred" : {
       "comment" : "DashSpend › Sign-in screen: error message when signing in failed for an unknown reason.\nGeneric error shown on the DashSpend sign-in screens when nothing more specific is known",
