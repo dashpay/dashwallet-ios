@@ -71,8 +71,12 @@ final class AddContactScreenSurface: AddContactSurface {
 
     /// Neither the lock screen, which lives in a window of its own, nor a system prompt is over the app.
     static func isAppInFront(_ window: UIWindow) -> Bool {
-        window.windowScene?.activationState == .foregroundActive
-            && !WalletLifecycleOverlayPresenter.shared.lockScreenVisible
+        window.windowScene?.activationState == .foregroundActive && isLockScreenOut
+    }
+
+    /// The lock screen is down, and the root has decided that for this activation.
+    static var isLockScreenOut: Bool {
+        !WalletLifecycleOverlayPresenter.shared.lockScreenVisible
             && !WalletLifecycleOverlayPresenter.shared.lockDecisionPending
     }
 
