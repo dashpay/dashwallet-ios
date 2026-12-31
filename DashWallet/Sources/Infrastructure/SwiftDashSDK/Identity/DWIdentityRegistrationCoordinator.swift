@@ -11,7 +11,8 @@
 //       (`ManagedPlatformWallet.prePersistIdentityKeysForRegistration`).
 //    3. Build asset-lock tx + broadcast + wait for IS/CL + submit
 //       IdentityCreate state transition
-//       (`registerIdentityWithFunding`).
+//       (`registerIdentityWithFunding`). Once sent, it is a pending
+//       operation of the wallet until the SDK proves its outcome.
 //    4. Submit DPNS preorder + register state transitions
 //       (`registerDpnsName`).
 //    5. Mirror success into DWGlobalOptions for the legacy Obj-C
@@ -44,7 +45,9 @@
 //        `startClaimInvitation(username:invitationURI:)` only.
 //    - Core-funded registrations survive process interruption:
 //      a persisted identity is continued at DPNS, otherwise the
-//      original tracked asset lock is resumed by outpoint.
+//      original tracked asset lock is resumed by outpoint. When the
+//      earlier registration of that lock had executed, the resume
+//      returns the identity it registered and signs nothing.
 //
 
 import Combine

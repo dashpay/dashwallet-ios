@@ -200,6 +200,7 @@ final class IdentityShieldedMoveTests: XCTestCase {
     private func plan(amount: UInt64 = 5_000_000, fee: UInt64 = 1_000) -> ShieldedSpendPlan {
         ShieldedSpendPlan(
             kind: .transfer, coreFeePerByte: 0, amount: amount, recipientAmount: amount, fee: fee,
-            totalInput: amount + fee, totalDebited: amount + fee, noteCount: 1, digest: Data(repeating: 1, count: 32))
+            totalInput: amount + fee, totalDebited: amount + fee, noteCount: 1, digest: Data(repeating: 1, count: 32),
+            nullifiers: [Data(repeating: 1, count: 32)])
     }
 }
