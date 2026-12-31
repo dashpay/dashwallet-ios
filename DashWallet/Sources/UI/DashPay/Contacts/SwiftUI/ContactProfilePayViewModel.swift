@@ -25,15 +25,7 @@ import Foundation
 /// closes under a payment and its result (AC-04).
 @MainActor
 final class ContactProfilePayViewModel: ObservableObject {
-    /// What Pay has open over the profile.
-    enum Presented: Equatable {
-        case none
-        case payChoice
-        /// The profile's Core payment; `presetDuffs` is the amount «Pay via Core» carried (nil: none).
-        case corePayment(presetDuffs: UInt64?)
-        /// The Send flow, presented over the profile.
-        case sendHost
-    }
+    typealias Presented = UsernamePayPresenter.Presented
 
     /// A row of «payments between us»: a Core payment by its txid, as today, or a shielded payment History names
     /// for this contact, by its History item (AC-08).
@@ -59,48 +51,56 @@ final class ContactProfilePayViewModel: ObservableObject {
         }
     }
 
-    /// One Send host opened from the profile: its reports reach the profile only while they are its own.
-    struct SendHost: Hashable {
-        fileprivate let number: Int
-    }
-
+    /// Opens the pay choice, the Core payment and the Send flow over the profile, and holds it open under them.
+    let presenter: UsernamePayPresenter
+    /// `presenter.presented`, republished for the profile.
     @Published private(set) var presented: Presented = .none
-    /// The shielded Sent rows History's last pass names for this contact, by its identity only (AC-09, AC-10).
+    /// An Accept or Ignore of this request is running, started here or on a list row: its PIN or its error may
+    /// still come.
+    var isAnswering: Bool { isAnsweringHere || isAnsweringElsewhere }
+    @Published private var isAnsweringHere = false
+    @Published private var isAnsweringElsewhere = false
+    private var answeringCancellable: AnyCancellable?
+    /// The wallet or network the screen opened under is gone: nothing keeps the profile then, its details included.
+    @Published private(set) var isScopeLost = false
+    private var scopeCancellable: AnyCancellable?
+    /// The shielded Sent rows History's last pass names for this contact, whichever identity paid (AC-11, AC-15).
     @Published private(set) var shieldedRows: [ShieldedActivityItem] = []
     /// History's last pass read the active identity as not decided: the profile lists «Identity Shielded ·
-    /// Syncing…» in place of that identity's payments (owner, 2026-12-22).
+    /// Syncing…» beside the listed payments, as that identity's may still be missing (owner, 2026-12-22).
     @Published private(set) var showsIdentitySyncing = false
-
-    /// What the profile does once a Send host it opened has ended (`ExternalSendHostController.onEnd`).
-    enum AfterSendEnd: Equatable {
-        case nothing
-        /// «Pay via Core»: the profile's Core payment opens with the carried amount (`presented`).
-        case openCorePayment
-    }
 
     private let contact: ContactItem
     private let contactPayments: ShieldedContactPayments
     private let contacts: EstablishedContactChecking
     private let profiles: ContactProfileRefreshing
     private let log: (String) -> Void
+    /// A payment's details are in place of the profile: it does not close under them (pay-any-username AC-15).
+    var isShowingDetails = false
     private var didOpenProfile = false
+    private var closeRequested = false
     private var contactPaymentsCancellable: AnyCancellable?
     private var identitySyncingCancellable: AnyCancellable?
-    private var hostsOpened = 0
-    /// The Send host open now, until it reports it ended.
-    private var openHost: SendHost?
-    /// Hosts that ended and whose result (a Toast) may still be on the profile, until each reports it settled.
-    private var resultsOnProfile: Set<SendHost> = []
+    private var presentedCancellable: AnyCancellable?
 
     init(contact: ContactItem, profiles: ContactProfileRefreshing,
          contactPayments: ShieldedContactPayments = .shared,
          contacts: EstablishedContactChecking = LiveEstablishedContacts(),
+         answering: AnyPublisher<Set<Data>, Never> = SwiftDashSDKContactsService.answering.eraseToAnyPublisher(),
+         scope: SelectedWalletScopeWatch = .live,
          log: @escaping (String) -> Void = { DWLogger.log($0) }) {
         self.contact = contact
         self.profiles = profiles
         self.contactPayments = contactPayments
         self.contacts = contacts
         self.log = log
+        presenter = UsernamePayPresenter(logName: "Contact profile", log: log)
+        answeringCancellable = answering.sink { [weak self] senders in
+            self?.isAnsweringElsewhere = senders.contains(contact.contactIdentityId)
+        }
+        presentedCancellable = presenter.$presented.sink { [weak self] presented in self?.presented = presented }
+        // Not `ShieldedContactPayments.generation`, which also moves on a stop and start of the same wallet.
+        scopeCancellable = scope.moves().sink { [weak self] in self?.isScopeLost = true }
         // Every History pass that changes the rows reaches an open profile at once, with no read of its own (AC-11).
         contactPaymentsCancellable = contactPayments.$rows.sink { [weak self] rows in
             guard let self else { return }
@@ -126,15 +126,24 @@ final class ContactProfilePayViewModel: ObservableObject {
                             key: \.historyOrderKey)
     }
 
+    /// Whether the profile has its Activity card: always for an established contact, and for a request only when
+    /// History names a payment to this person (pay-any-username AC-15). `relationship` is the profile's current one.
+    func showsActivity(relationship: ContactRelationship) -> Bool {
+        switch relationship {
+        case .established: return true
+        case .incoming, .outgoing: return !shieldedRows.isEmpty
+        }
+    }
+
     /// The Activity list: `syncingRow` first while the identity is not decided, then `ordered` (History's order).
-    /// The syncing row has no date, and the identity's payments it stands for may be the newest, so it leads.
-    /// Only an established contact can have been paid privately by the identity: on any other profile there is no
-    /// syncing row (AC-09). `relationship` is the profile's current one.
+    /// The syncing row has no date, and the identity's payments it warns about may be the newest, so it leads.
+    /// A request's profile has the row only beside the payments already named for this person: with none it has no
+    /// Activity card (pay-any-username AC-15). `relationship` is the profile's current one.
     func activityList<Entry>(_ ordered: [Entry], syncingRow: Entry, relationship: ContactRelationship) -> [Entry] {
         let mayHaveIdentityPayments: Bool
         switch relationship {
         case .established: mayHaveIdentityPayments = true
-        case .incoming, .outgoing: mayHaveIdentityPayments = false
+        case .incoming, .outgoing: mayHaveIdentityPayments = !shieldedRows.isEmpty
         }
         return showsIdentitySyncing && mayHaveIdentityPayments ? [syncingRow] + ordered : ordered
     }
@@ -150,81 +159,20 @@ final class ContactProfilePayViewModel: ObservableObject {
         return nil
     }
 
-    var isCoveringProfile: Bool {
-        switch presented {
-        case .none: return false
-        case .payChoice, .corePayment, .sendHost: return true
-        }
-    }
+    var isCoveringProfile: Bool { presenter.isCoveringScreen }
 
-    /// Opens the pay choice; false while something Pay opened is still up. A result's Toast does not hold it.
+    /// Opens the pay choice; false while something Pay opened is still up, or for a contact gone meanwhile. A request
+    /// is paid as anyone who is not a contact, so it needs no established contact (pay-any-username AC-08).
     func tapPay() -> Bool {
-        guard presented == .none else {
-            log("Contact profile: Pay refused, \(Self.coverName(presented)) open")
+        guard !isAnswering else {
+            log("Contact profile: Pay refused, a request is being answered")
             return false
         }
-        guard isEstablished(step: "Pay") else { return false }
-        presented = .payChoice
-        log("Contact profile: Pay tapped")
-        return true
+        if presented == .none, contact.relationship == .established, !isEstablished(step: "Pay") { return false }
+        return presenter.tapPay()
     }
 
-    /// Opens the profile's Core payment; false when no pay choice is open. A contact gone since the Pay tap is
-    /// refused by the Core payment itself, with today's text (AC-02).
-    @discardableResult
-    func chooseCore() -> Bool {
-        guard presented == .payChoice else { return false }
-        presented = .corePayment(presetDuffs: nil)
-        log("Contact profile: pay choice Core")
-        return true
-    }
-
-    /// Opens the Send flow; the host it returns is the one whose reports the profile takes (nil: no pay choice is
-    /// open). A contact gone since the Pay tap is refused at Continue or Confirm (AC-02, feature 4 AC-10).
-    @discardableResult
-    func chooseShielded() -> SendHost? {
-        guard presented == .payChoice else { return nil }
-        hostsOpened += 1
-        let host = SendHost(number: hostsOpened)
-        openHost = host
-        presented = .sendHost
-        log("Contact profile: pay choice Shielded")
-        return host
-    }
-
-    /// The pay choice closed, by its X or a swipe: nothing was sent.
-    func closePayChoice() {
-        guard presented == .payChoice else { return }
-        presented = .none
-        log("Contact profile: pay choice closed")
-    }
-
-    /// The Core payment is gone from the screen: the payer is back on the profile.
-    func coreDismissed() {
-        guard case .corePayment = presented else { return }
-        presented = .none
-        log("Contact profile: back from the Core payment")
-    }
-
-    /// The Send flow `host` ended (`ExternalSendHostController.onEnd`, nil without a finish): the payer is back on
-    /// the profile, where Pay opens again, or in the profile's Core payment after «Pay via Core». Its result may still
-    /// be on the profile until `sendSettled`. Another host's report changes nothing.
-    @discardableResult
-    func sendEnded(_ finish: ExternalSendFlow.Finish?, host: SendHost) -> AfterSendEnd {
-        guard presented == .sendHost, openHost == host else { return .nothing }
-        openHost = nil
-        resultsOnProfile.insert(host)
-        log("Contact profile: Send ended (\(Self.outcomeClass(finish)))")
-        switch SendToContactEntry.afterSend(finish, contact: contact) {
-        case .nothing:
-            presented = .none
-            return .nothing
-        case .corePayment(let presetDuffs):
-            // A contact gone meanwhile is refused by the Core payment, with today's text (AC-06).
-            presented = .corePayment(presetDuffs: presetDuffs)
-            return .openCorePayment
-        }
-    }
+    func coreDismissed() { presenter.coreDismissed() }
 
     /// What the profile offers under its header (AC-02).
     enum Actions: Equatable {
@@ -232,27 +180,77 @@ final class ContactProfilePayViewModel: ObservableObject {
         case acceptOrIgnore
         /// An outgoing request: «Contact Request Pending».
         case requestPending
-        /// An established contact whose Core payment channel cannot be built: the notice that says so.
-        case cannotBePaid
+        /// An established contact whose Core payment channel cannot be built: Pay, which offers Shielded only, and
+        /// the notice that says Core payments are not possible (pay-any-username AC-10).
+        case payShieldedOnly
         case pay
     }
 
-    /// The profile offers Pay only to an established contact whose Core payment channel works; an incoming or
-    /// outgoing request keeps its Accept/Ignore or «Contact Request Pending», a broken channel its notice (AC-02).
+    /// What an established contact's profile offers: Pay, with a notice when its Core channel is broken. An incoming
+    /// or outgoing request keeps its Accept/Ignore or «Contact Request Pending».
     static func actions(for contact: ContactItem) -> Actions {
         switch contact.relationship {
         case .incoming: return .acceptOrIgnore
         case .outgoing: return .requestPending
-        case .established: return contact.paymentChannelBroken ? .cannotBePaid : .pay
+        case .established: return contact.paymentChannelBroken ? .payShieldedOnly : .pay
         }
     }
 
-    /// The result `host`'s end showed has left the profile (`ExternalSendHostController.onSettled`).
-    /// Returns whether the profile closes now: its contact gone from the list (`contactListed`), and nothing Pay
-    /// opened, and no other Send result, over it.
-    func sendSettled(host: SendHost, contactListed: Bool) -> Bool {
-        resultsOnProfile.remove(host)
+    /// What a request's profile, received or sent, shows under its own actions (pay-any-username AC-08).
+    enum PayUnderRequest: Equatable {
+        case pay
+        /// A payment is read and sent by the username, so there is no Pay until it is known.
+        case usernameNotKnown
+        /// Not a request: an established contact's Pay is in `actions(for:)`.
+        case none
+    }
+
+    static func payUnderRequest(_ contact: ContactItem) -> PayUnderRequest {
+        switch contact.relationship {
+        case .incoming, .outgoing: return contact.username?.isEmpty == false ? .pay : .usernameNotKnown
+        case .established: return .none
+        }
+    }
+
+    static func offersPayUnderRequest(_ contact: ContactItem) -> Bool {
+        payUnderRequest(contact) == .pay
+    }
+
+    /// The pay choice a profile opens. A request's sender is not a contact: they are paid as anyone else.
+    static func payChoice(for contact: ContactItem, reader: ContactRecipientReading,
+                          profiles: ContactProfileRefreshing) -> ContactPayChoiceViewModel {
+        if offersPayUnderRequest(contact), let username = contact.username {
+            return ContactPayChoiceViewModel(
+                identityId: contact.contactIdentityId, username: username, reader: reader, profiles: profiles)
+        }
+        return ContactPayChoiceViewModel(contact: contact, reader: reader, profiles: profiles)
+    }
+
+    /// Takes the one Accept or Ignore the profile runs at a time; false while one is running.
+    func beginAnswer() -> Bool {
+        guard !isAnswering else { return false }
+        isAnsweringHere = true
+        return true
+    }
+
+    func endAnswer() { isAnsweringHere = false }
+
+    /// Whether the profile may raise an error now: its alert would close what Pay opened, so it waits (AC-09).
+    var mayShowError: Bool { !isCoveringProfile && !isScopeLost }
+
+    /// An Accept or Ignore finished, so the profile is to close. Returns whether it closes now; otherwise it does
+    /// once nothing it opened is over it (pay-any-username AC-09). An Accept that finishes while the payer reads a
+    /// payment's details leaves the profile open, now the contact's (AC-15).
+    func operationFinished(accepted: Bool, contactListed: Bool) -> Bool {
+        if accepted && isShowingDetails { return false }
+        closeRequested = true
         return shouldClose(contactListed: contactListed)
+    }
+
+    /// Whether the profile is to close at all: its wallet or network gone; or, unless a payment's details are up,
+    /// its contact gone from the list or its request answered.
+    func mayClose(contactListed: Bool) -> Bool {
+        isScopeLost || (!isShowingDetails && (closeRequested || !contactListed))
     }
 
     /// The Pay tap starts only while the contact is still an established contact of the active identity; otherwise
@@ -266,32 +264,38 @@ final class ContactProfilePayViewModel: ObservableObject {
         return true
     }
 
-    /// A profile whose contact is no longer listed closes, but only once nothing opened from Pay, and no Send
-    /// result, is over it.
+    /// A profile whose contact is no longer listed closes, but only once nothing is over it.
     func shouldClose(contactListed: Bool) -> Bool {
-        !contactListed && !isCoveringProfile && resultsOnProfile.isEmpty
-    }
-
-    private static func coverName(_ presented: Presented) -> String {
-        switch presented {
-        case .none: return "nothing"
-        case .payChoice: return "pay choice"
-        case .corePayment: return "Core payment"
-        case .sendHost: return "Send flow"
-        }
-    }
-
-    private static func outcomeClass(_ finish: ExternalSendFlow.Finish?) -> String {
-        switch finish {
-        case .closed: return "closed"
-        case .backToMenu: return "back"
-        case .toast: return "in progress"
-        case .success: return "sent"
-        case .payViaCore: return "Pay via Core"
-        case .failedAfterLeaving: return "not sent"
-        case .leftHeldLock: return "lock held"
-        case nil: return "left"
-        }
+        presenter.shouldClose(mayClose: mayClose(contactListed: contactListed))
     }
 }
 #endif
+
+// MARK: - PersonPaymentsViewModel
+
+/// The shielded payments History names for one person, for a screen about someone who is not a contact
+/// (pay-any-username AC-15): History's order, «Date unknown» last, changing as History's passes do.
+@MainActor
+final class PersonPaymentsViewModel: ObservableObject {
+    @Published private(set) var rows: [ShieldedActivityItem] = []
+    /// How many times the wallet or network changed under the screen: open details close on each.
+    @Published private(set) var scopeMoves = 0
+    private var scopeCancellable: AnyCancellable?
+    /// History's last pass read the active identity as not decided, so `rows` may be short of its payments.
+    @Published private(set) var showsIdentitySyncing = false
+    private var cancellable: AnyCancellable?
+    private var identitySyncingCancellable: AnyCancellable?
+
+    init(identityId: Data, contactPayments: ShieldedContactPayments = .shared,
+         scope: SelectedWalletScopeWatch = .live) {
+        scopeCancellable = scope.moves().sink { [weak self] in self?.scopeMoves += 1 }
+        cancellable = contactPayments.$rows.sink { [weak self] all in
+            self?.rows = ContactProfilePayViewModel.historyOrdered(
+                all.filter { $0.contactIdentityId == identityId }.map(\.item),
+                key: { HistoryOrderKey(date: $0.date, chainOrderKey: $0.minNotePosition, id: $0.id) })
+        }
+        identitySyncingCancellable = contactPayments.$showsIdentitySyncing.sink { [weak self] syncing in
+            self?.showsIdentitySyncing = syncing
+        }
+    }
+}

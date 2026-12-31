@@ -13,6 +13,7 @@
 //  outgoing rows.
 //
 
+import Combine
 import SwiftDashSDK
 import SwiftUI
 import DashUIKit
@@ -28,7 +29,14 @@ final class ContactsViewModel: ObservableObject {
     /// Contact ids with an in-flight accept/ignore so their buttons
     /// disable instead of double-submitting.
     @Published var processingIds: Set<Data> = []
-    @Published var errorMessage: String? = nil
+    let errors: ScreenErrors
+    /// Requests being answered from any screen.
+    @Published private var answeringIds: Set<Data> = []
+    private var answeringCancellable: AnyCancellable?
+
+    func isProcessing(_ contactIdentityId: Data) -> Bool {
+        processingIds.contains(contactIdentityId) || answeringIds.contains(contactIdentityId)
+    }
 
     /// True while the main identity's persisted key set lacks the DIP-15
     /// ENCRYPTION/DECRYPTION pair — without it nobody can send this
@@ -95,12 +103,17 @@ final class ContactsViewModel: ObservableObject {
 
     private let service = SwiftDashSDKContactsService.shared
 
-    init() {
+    init(errors: ScreenErrors? = nil, answering: AnyPublisher<Set<Data>, Never>? = nil) {
+        self.errors = errors ?? ScreenErrors()
         // Republish the service snapshots. Direct assign is safe:
         // both objects are main-actor and the service publishes on main.
         service.$contacts.assign(to: &$contacts)
         service.$incomingRequests.assign(to: &$incomingRequests)
         service.$outgoingRequests.assign(to: &$outgoingRequests)
+        let answering = answering ?? SwiftDashSDKContactsService.answering.eraseToAnyPublisher()
+        answeringCancellable = answering.sink { [weak self] senders in
+            self?.answeringIds = senders
+        }
     }
 
     var isEmpty: Bool {
@@ -178,7 +191,7 @@ final class ContactsViewModel: ObservableObject {
             } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
                 // User backed out of the PIN prompt — not an error state.
             } catch {
-                errorMessage = error.localizedDescription
+                errors.raise(error.localizedDescription)
             }
         }
     }
@@ -219,7 +232,7 @@ final class ContactsViewModel: ObservableObject {
             } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
                 // User backed out of the PIN prompt — not an error state.
             } catch {
-                errorMessage = error.localizedDescription
+                errors.raise(error.localizedDescription)
             }
         }
     }
@@ -316,16 +329,7 @@ struct ContactsScreen: View {
             .sheet(item: $selectedContact) { contact in
                 ContactProfileSheet(contact: contact)
             }
-            .alert(
-                String(localized: "Error", comment: "Title of an error alert. Noun."),
-                isPresented: Binding(
-                    get: { viewModel.errorMessage != nil },
-                    set: { if !$0 { viewModel.errorMessage = nil } })
-            ) {
-                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
-            } message: {
-                Text(viewModel.errorMessage ?? "")
-            }
+            .qrScanPresenterAnchor(viewModel.errors.anchor)
             .onAppear { viewModel.refresh() }
         }
     }
@@ -465,7 +469,7 @@ struct ContactsScreen: View {
                         cardRow {
                             IncomingRequestRow(
                                 item: item,
-                                isProcessing: viewModel.processingIds.contains(item.contactIdentityId),
+                                isProcessing: viewModel.isProcessing(item.contactIdentityId),
                                 onAccept: { viewModel.accept(item) },
                                 onIgnore: { viewModel.ignore(item) })
                         }
@@ -1167,3 +1171,16 @@ struct IncomingRequestRow: View {
         .frame(height: 70)
     }
 }
+
+#if DEBUG
+#Preview("Contact row wraps, largest text") {
+    ContactRow(
+        item: ContactItem(
+            contactIdentityId: Data(repeating: 1, count: 32), relationship: .established,
+            username: "a_long_username_to_wrap.dash", profileDisplayName: "A long display name", alias: nil,
+            note: nil, isHidden: false, paymentChannelBroken: false, avatarURL: nil, publicMessage: nil,
+            createdAt: Date(timeIntervalSince1970: 0), incomingCreatedAt: nil, outgoingCreatedAt: nil),
+        wraps: true)
+        .dynamicTypeSize(.accessibility5)
+}
+#endif
