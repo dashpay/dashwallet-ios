@@ -669,6 +669,9 @@ struct ExternalSendAmountScreen: View {
     }
 
     private func continueAction() {
+        // The onboarding demo takes no touches, but a hardware keyboard still
+        // reaches its keypad: nothing it types may start a real payment step.
+        guard !viewModel.isOnboardingDemo else { return }
         submittedAmounts = (dash: dashAmountText, fiat: fiatAmountText)
         if isContactSend {
             // Never straight to the broadcast: this signs the payment and
@@ -806,6 +809,11 @@ struct ExternalSendAmountScreen: View {
 
     private var fiatAmountText: String {
         if isSendBusy, let submitted = submittedAmounts { return submitted.fiat }
+        if viewModel.isOnboardingDemo {
+            return InternalTransferViewModel.formatTyped(
+                viewModel.parsedDashAmount * OnboardingDemoFixtures.usdPerDash,
+                fractionDigits: 2)
+        }
         if let amount = viewModel.coreDrainFiatDisplay { return amount }
         switch viewModel.unit {
         case .dash:
@@ -845,6 +853,7 @@ struct ExternalSendAmountScreen: View {
         Binding(
             get: { viewModel.amountText == "0" ? "" : viewModel.amountText },
             set: { typed in
+                guard !viewModel.isOnboardingDemo else { return }
                 let newValue = InternalTransferViewModel.keypadText(typed)
                 if typed.isEmpty {
                     viewModel.amountText = "0"
