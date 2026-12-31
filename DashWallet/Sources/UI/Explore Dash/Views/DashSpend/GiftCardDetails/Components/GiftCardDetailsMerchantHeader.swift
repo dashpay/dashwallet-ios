@@ -17,11 +17,17 @@
 
 import SwiftUI
 import DashUIKit
+import SDWebImageSwiftUI
 
 struct GiftCardDetailsMerchantHeader: View {
     let merchantIcon: UIImage?
+    /// Loaded when there is no `merchantIcon`; the placeholder stands in until then and on failure.
+    var merchantIconUrl: String?
     let merchantName: String
     let purchaseDateText: String?
+
+    /// The gift card badge marks a merchant that has an icon, also while it loads; the initials of one without stand alone.
+    var showsBadge: Bool { merchantIcon != nil || GiftCardMerchantIcon.url(merchantIconUrl) != nil }
 
     var body: some View {
         HStack(spacing: 15) {
@@ -34,12 +40,18 @@ struct GiftCardDetailsMerchantHeader: View {
                         .frame(width: 50, height: 50)
                         .clipShape(Circle())
                 } else {
-                    MerchantLogoPlaceholder(merchantName: merchantName)
-                        .frame(width: 50, height: 50)
-                        .clipShape(Circle())
+                    WebImage(url: GiftCardMerchantIcon.url(merchantIconUrl)) { image in
+                        image
+                            .resizable()
+                            .scaledToFit()
+                    } placeholder: {
+                        MerchantLogoPlaceholder(merchantName: merchantName)
+                    }
+                    .frame(width: 50, height: 50)
+                    .clipShape(Circle())
                 }
 
-                if merchantIcon != nil {
+                if showsBadge {
                     Image("image.explore.dash.wts.payment.gift-card")
                         .resizable()
                         .scaledToFit()

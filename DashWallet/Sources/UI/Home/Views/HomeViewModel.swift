@@ -232,7 +232,7 @@ class HomeViewModel: ObservableObject {
     /// both entry points: a tap on a gift-card transaction row, and a completed DashSpend
     /// purchase routed here by `HomeViewController.showGiftCardDetails(txId:)`. A local
     /// `@State` copy in the view would leave the controller's setter observed by nobody.
-    @Published var giftCardTxId: Data? = nil
+    @Published var giftCardPurchase: GiftCardPurchaseKey?
     /// Mirrors `DWGlobalOptions.advancedModeEnabled`. The balance breakdown on
     /// the header is one of the surfaces the mode unlocks, and it has to appear
     /// and disappear with the switch rather than on the next launch.
@@ -304,12 +304,19 @@ class HomeViewModel: ObservableObject {
         }
     }
     
+    /// Tells which shielded rows bought a gift card; `nil` for a fixture source.
+    private let shieldedPayments: CardsRelayShieldedPayments?
+
     init(
         transactionSource: TransactionSource,
-        evonodeEpochBlocksMonitor: EvonodeEpochBlocksMonitor = .shared
+        evonodeEpochBlocksMonitor: EvonodeEpochBlocksMonitor = .shared,
+        shieldedPayments: CardsRelayShieldedPayments? = nil
     ) {
         self.transactionSource = transactionSource
         self.evonodeEpochBlocksMonitor = evonodeEpochBlocksMonitor
+        self.shieldedPayments = transactionSource.isLiveWalletSource
+            ? SwiftDashSDKWalletSource.onMain { DashSpendRepositoryFactory.shared.cardsRelayShieldedPayments }
+            : shieldedPayments
         syncModel.networkStatusDidChange = { status in
             self.recalculateHeight()
         }
@@ -332,6 +339,12 @@ class HomeViewModel: ObservableObject {
         // coalesce yet, and the fetch runs on `queue`, so this is safe to
         // start immediately.
         self.reloadTxsAndShortcuts()
+
+        // The live source always has them; a fixture source only when a test gives some.
+        if self.shieldedPayments != nil {
+            self.observeReloadRequests()
+            self.observePurchases()
+        }
 
         // A fixture-backed model has no live data to observe. Subscribing
         // anyway is what kept the onboarding demos reacting to every persister
@@ -363,6 +376,7 @@ class HomeViewModel: ObservableObject {
     private init(previewShortcuts: [ShortcutAction]) {
         self.transactionSource = HomeViewModelPreviewTransactionSource()
         self.evonodeEpochBlocksMonitor = .shared
+        self.shieldedPayments = nil
         self.isPreviewMode = true
         self.shortcutItems = previewShortcuts
     }
@@ -477,7 +491,15 @@ class HomeViewModel: ObservableObject {
         }
     }
     
-    private func observeWallet() {
+    /// Opens the card screen of the gift card this row paid for.
+    /// - Returns: `false` when the row is no such payment.
+    func openGiftCard(of item: ShieldedActivityItem) -> Bool {
+        guard let purchase = item.giftCardPurchase else { return false }
+        giftCardPurchase = purchase
+        return true
+    }
+
+    private func observeReloadRequests() {
         // All reload triggers below funnel into this one throttled pipeline.
         // During sync the persister saves a SwiftData batch several times per
         // second (with a balance notification usually alongside), and each
@@ -493,7 +515,18 @@ class HomeViewModel: ObservableObject {
                 self?.reloadTxsAndShortcuts()
             }
             .store(in: &cancellableBag)
+    }
 
+    /// The saved orders that tell which shielded rows bought a gift card are read apart from the rows.
+    private func observePurchases() {
+        SwiftDashSDKWalletSource.onMain { shieldedPayments?.purchasesDidChange.eraseToAnyPublisher() }?
+            .sink { [weak self] _ in
+                self?.txReloadRequests.send()
+            }
+            .store(in: &cancellableBag)
+    }
+
+    private func observeWallet() {
         // Each trigger hops to the main queue before `send()` — the
         // notifications post from arbitrary threads (persister save thread,
         // balance updates) and PassthroughSubject requires serialized sends.
@@ -955,7 +988,7 @@ class HomeViewModel: ObservableObject {
         // an hour before it across the window's bottom midnight — a pending
         // row that resolves once that day is paged in.
         let shieldedItems = SwiftDashSDKWalletSource.fetchShieldedActivity(
-            coreTransactions: transactions)
+            coreTransactions: transactions, purchase: { [shieldedPayments] in shieldedPayments?.purchase(paidBy: $0) })
         let creditSendItems = SwiftDashSDKWalletSource.fetchCreditSendActivity()
         self.coinJoinTxSets = [:]
         self.coinJoinWithdrawalSet = CoinJoinWithdrawalTxSet()
@@ -1663,7 +1696,15 @@ extension HomeViewModel {
         hasRewards: Bool,
         hasMasternodes: Bool
     ) -> Bool {
-        var categories: Set<TransactionFilterCategory> = []
+        passesCategoryFilter(
+            categories: Self.categories(of: item),
+            selected: selected,
+            hasRewards: hasRewards,
+            hasMasternodes: hasMasternodes)
+    }
+
+    static func categories(of item: ShieldedActivityItem) -> Set<TransactionFilterCategory> {
+        var categories: Set<TransactionFilterCategory> = item.purchase == nil ? [] : [.giftCard]
         switch item.direction {
         case .incoming:
             categories.insert(.shieldedReceived)
@@ -1672,11 +1713,7 @@ extension HomeViewModel {
         case .selfTransfer:
             categories.formUnion([.shieldedSent, .shieldedReceived])
         }
-        return passesCategoryFilter(
-            categories: categories,
-            selected: selected,
-            hasRewards: hasRewards,
-            hasMasternodes: hasMasternodes)
+        return categories
     }
 
     /// Shared filter check for non-Core history items with precomputed
@@ -2294,7 +2331,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
     ///   receiving account for the same operation; the outgoing
     ///   (initiating) side wins.
     static func fetchShieldedActivity(
-        coreTransactions: [Transaction] = []
+        coreTransactions: [Transaction] = [],
+        purchase: (ShieldedPaymentMatch) -> CardsRelayShieldedPayments.Purchase? = { _ in nil }
     ) -> [ShieldedActivityItem] {
         guard let (container, walletId) = hostHandles() else { return [] }
         let ownShieldedRaw43: Data? = onMain {
@@ -2302,7 +2340,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
             return ((try? manager.shieldedDefaultAddress(walletId: walletId)) ?? nil)
         }
         return fetchShieldedActivity(container: container, walletId: walletId,
-                                     coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43)
+                                     coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43,
+                                     purchase: purchase)
     }
 
     /// Explicit snapshot inputs keep the persistence reader usable without starting the wallet runtime.
@@ -2312,7 +2351,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
         coreTransactions: [Transaction] = [],
         ownShieldedRaw43: Data? = nil,
         withdrawalStore: ShieldedWithdrawalStore = .shared,
-        identityPayments: ExternalAssetLockRecords = .shared
+        identityPayments: ExternalAssetLockRecords = .shared,
+        purchase: (ShieldedPaymentMatch) -> CardsRelayShieldedPayments.Purchase? = { _ in nil }
     ) -> [ShieldedActivityItem] {
         let context = ModelContext(container)
         let descriptor = FetchDescriptor<PersistentShieldedActivity>(
@@ -2337,6 +2377,11 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 byEntry[row.entryId] = row
             }
         }
+
+        // One row per order: a later payment can spend the notes of a failed one again, and is no gift card.
+        let purchaseEntries = CardsRelayShieldedPayments.payingRows(
+            among: byEntry.values.filter { $0.kindTag == ShieldedActivityItem.Kind.sent.rawValue },
+            match: { ShieldedPaymentMatch($0) }, purchase: purchase).mapValues(\.entryId)
 
         let noteValueByCmx = shieldedNoteValueByCmx(in: context, walletId: walletId)
         let outgoingNoteValueByCmx = outgoingShieldedNoteValueByCmx(in: context, walletId: walletId)
@@ -2498,11 +2543,13 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 let address = shieldedDestinationAddress(counterparty: row.counterparty)
                 let isOwnDestination = receivedEntryIds.contains(row.entryId)
                     || (ownShieldedRaw43 != nil && row.counterparty == ownShieldedRaw43)
+                let paid = purchase(ShieldedPaymentMatch(row))
                 items.append(ShieldedActivityItem(
                     row: row,
                     amountCreditsOverride: reconstructedAmountCredits,
                     destinationAddress: address,
-                    isExternalDestination: address != nil && !isOwnDestination))
+                    isExternalDestination: address != nil && !isOwnDestination,
+                    purchase: paid.flatMap { purchaseEntries[$0.orderId] == row.entryId ? $0 : nil }))
             case ShieldedActivityItem.Kind.identityTopUp.rawValue:
                 // Shielded → an identity: the row names the credited identity. The wallet's store decides when it
                 // holds the identity (one of the wallet's own, or another wallet's); without a row, the app's record

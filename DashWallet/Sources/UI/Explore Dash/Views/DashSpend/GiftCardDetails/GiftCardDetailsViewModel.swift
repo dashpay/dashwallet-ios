@@ -167,6 +167,8 @@ struct GiftCardDetailsUIState {
     var redeemUrlChallenge: String? = nil
     var barcodeImage: UIImage? = nil
     var merchantIcon: UIImage? = nil
+    /// Of a shielded purchase, whose icon is not stored on the device.
+    var merchantIconUrl: String? = nil
     var purchaseDate: Date? = nil
     var isLoadingCardDetails: Bool = false
     var loadingError: Error? = nil
@@ -186,6 +188,11 @@ struct GiftCardDetailsUIState {
     var isOnItsWay: Bool = false
     /// The order state and the card of a CardsRelay purchase; `nil` for the other providers.
     var cardsRelay: CardsRelayCardState?
+    /// Known from the purchase key, before anything is read.
+    var isPaidFromShieldedBalance = false
+    /// `false` while the order of a shielded purchase is not read: only it knows the merchant and the price.
+    var showsMerchant: Bool { !isPaidFromShieldedBalance || cardsRelay?.shielded != nil }
+    var shownPrice: String? { showsMerchant ? formattedPrice : nil }
     /// The support address dialog, shown by the sheet over its whole height, header included.
     var showsSupportAddress = false
     /// Every state of a CardsRelay purchase offers support, with or without a card.
@@ -250,7 +257,7 @@ class GiftCardDetailsViewModel: ObservableObject {
     /// The CardsRelay branch: made when the purchase turns out to be CardsRelay's.
     private var cardsRelay: CardsRelayCardScreen?
     private var cardsRelayUpdates: AnyCancellable?
-    private let makeCardsRelayScreen: (Data, CardsRelayCallContext) -> CardsRelayCardScreen
+    private let makeCardsRelayScreen: (GiftCardPurchaseKey, CardsRelayCallContext) -> CardsRelayCardScreen
     /// Read when the card screen opens, before anything is loaded.
     private let openedUnder: CardsRelayCallContext
     private var isCardViewShown = false
@@ -263,7 +270,15 @@ class GiftCardDetailsViewModel: ObservableObject {
     /// The card value in USD, for the support draft.
     private var purchaseAmount: Decimal = 0
 
-    let txId: Data
+    private let purchase: GiftCardPurchaseKey
+    /// The payment of a Core purchase; `nil` for one paid from the shielded balance, which has no transaction, no
+    /// `gift_cards` row and no other provider to ask.
+    private var txId: Data? {
+        switch purchase {
+        case .transaction(let txId): return txId
+        case .shieldedOrder: return nil
+        }
+    }
     @Published private(set) var uiState = GiftCardDetailsUIState()
 
     private let currencyFormatter: NumberFormatter = {
@@ -273,25 +288,38 @@ class GiftCardDetailsViewModel: ObservableObject {
         return formatter
     }()
 
-    init(txId: Data, shouldLoadTransaction: Bool = true, giftCardsDAO: GiftCardsDAO = GiftCardsDAOImpl.shared,
-         cardsRelayScreen: ((Data, CardsRelayCallContext) -> CardsRelayCardScreen)? = nil,
+    init(purchase: GiftCardPurchaseKey, shouldLoadTransaction: Bool = true, giftCardsDAO: GiftCardsDAO = GiftCardsDAOImpl.shared,
+         cardsRelayScreen: ((GiftCardPurchaseKey, CardsRelayCallContext) -> CardsRelayCardScreen)? = nil,
          callContext: CardsRelayCallContextSource = LiveCardsRelayCallContextSource(),
          appIsActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active }) {
-        self.txId = txId
+        self.purchase = purchase
         openedUnder = callContext.current()
         self.appIsActive = appIsActive
         isAppActive = appIsActive()
         makeCardsRelayScreen = cardsRelayScreen ?? {
-            DashSpendRepositoryFactory.shared.cardsRelayCardScreen(payment: $0, openedUnder: $1)
+            DashSpendRepositoryFactory.shared.cardsRelayCardScreen(purchase: $0, openedUnder: $1)
         }
         self.giftCardsDAO = giftCardsDAO
         mayWaitForTransaction = shouldLoadTransaction
-        if shouldLoadTransaction {
-            loadTransaction()
+        switch purchase {
+        case .transaction:
+            if shouldLoadTransaction { loadTransaction() }
+        case .shieldedOrder:
+            uiState.isPaidFromShieldedBalance = true
+            uiState.provider = GiftCardProvider.cardsRelay.displayName
+            uiState.isOnItsWay = true
+            uiState.cardsRelay = CardsRelayCardState()
         }
     }
 
     func startObserving() {
+        switch purchase {
+        case .transaction: observeStoredGiftCard()
+        case .shieldedOrder: observeCardsRelay()
+        }
+    }
+
+    private func observeStoredGiftCard() {
         loadExistingMetadata()
 
         Task {
@@ -377,15 +405,26 @@ class GiftCardDetailsViewModel: ObservableObject {
 
     private func observeCardsRelay() {
         guard cardsRelay == nil else { return }
-        let screen = makeCardsRelayScreen(txId, openedUnder)
+        let screen = makeCardsRelayScreen(purchase, openedUnder)
         cardsRelay = screen
         cardsRelayUpdates = screen.$state.sink { [weak self] state in
             guard let self else { return }
             uiState.cardsRelay = state
-            if !state.cards.isEmpty { uiState.isOnItsWay = false }
+            // The card of a shielded order goes away again when its wallet does.
+            if !state.cards.isEmpty { uiState.isOnItsWay = false } else if uiState.isPaidFromShieldedBalance {
+                uiState.isOnItsWay = true
+            }
+            if let shielded = state.shielded { show(shielded) }
         }
         screen.setAppActive(isAppActive)
         if isCardViewShown { screen.appear() }
+    }
+
+    private func show(_ shielded: CardsRelayCardState.Shielded) {
+        uiState.merchantName = shielded.merchantName
+        uiState.merchantIconUrl = shielded.merchantIconUrl
+        uiState.formattedPrice = currencyFormatter.string(from: shielded.price as NSDecimalNumber) ?? "$0.00"
+        uiState.purchaseDate = shielded.startedAt
     }
 
     func stopObserving() {
@@ -395,6 +434,7 @@ class GiftCardDetailsViewModel: ObservableObject {
 
     /// - Parameter attempts: how often to look, a second apart: a payment that has just gone out may not be stored yet.
     private func loadTransaction(attempts: Int = 1) {
+        guard let txId else { return }
         Task.detached { [weak self, txId] in
             for attempt in 1 ... attempts {
                 if attempt > 1 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
@@ -410,7 +450,7 @@ class GiftCardDetailsViewModel: ObservableObject {
     }
 
     private func loadGiftCard() async {
-        guard let card = await giftCardsDAO.get(byTxId: txId) else { return }
+        guard let txId, let card = await giftCardsDAO.get(byTxId: txId) else { return }
 
         purchaseAmount = card.price
         let formattedPrice = currencyFormatter.string(from: card.price as NSDecimalNumber) ?? "$0.00"
@@ -572,7 +612,7 @@ class GiftCardDetailsViewModel: ObservableObject {
     }
 
     private func fetchGiftCardInfo() async {
-        guard let giftCard = await giftCardsDAO.get(byTxId: txId),
+        guard let txId, let giftCard = await giftCardsDAO.get(byTxId: txId),
               hasOrderToFetch(giftCard) else {
             stopTicker()
             return
@@ -598,7 +638,7 @@ class GiftCardDetailsViewModel: ObservableObject {
 
     // Internal, so a test can count what is asked of each provider.
     func fetchCTXGiftCardInfo() async {
-        guard let giftCard = await giftCardsDAO.get(byTxId: txId) else {
+        guard let txId, let giftCard = await giftCardsDAO.get(byTxId: txId) else {
             stopTicker()
             return
         }
@@ -725,7 +765,7 @@ class GiftCardDetailsViewModel: ObservableObject {
     }
 
     func fetchPiggyCardsGiftCardInfo() async {
-        guard let giftCard = await giftCardsDAO.get(byTxId: txId),
+        guard let txId, let giftCard = await giftCardsDAO.get(byTxId: txId),
               let note = giftCard.note else {
             stopTicker()
             return
@@ -960,7 +1000,7 @@ class GiftCardDetailsViewModel: ObservableObject {
 
     private func loadExistingMetadata() {
         Task {
-            if let metadata = txMetadataDAO.get(by: txId) {
+            if let txId, let metadata = txMetadataDAO.get(by: txId) {
                 await self.loadIcon(metadata: metadata)
             }
         }
@@ -997,7 +1037,7 @@ extension GiftCardDetailsViewModel {
     }
 
     static func previewBarcodeCard() -> GiftCardDetailsViewModel {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false,
+        let viewModel = GiftCardDetailsViewModel(purchase: .transaction(Data()), shouldLoadTransaction: false,
                                                  callContext: PreviewCallContext())
         viewModel.uiState = GiftCardDetailsUIState(
             merchantName: "Amazon",
@@ -1031,7 +1071,7 @@ extension GiftCardDetailsViewModel {
     }
 
     static func previewClaimLinkCard() -> GiftCardDetailsViewModel {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false,
+        let viewModel = GiftCardDetailsViewModel(purchase: .transaction(Data()), shouldLoadTransaction: false,
                                                  callContext: PreviewCallContext())
         viewModel.uiState = GiftCardDetailsUIState(
             merchantName: "Steam",
@@ -1065,7 +1105,7 @@ extension GiftCardDetailsViewModel {
     }
 
     static func previewLoadingCard() -> GiftCardDetailsViewModel {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false,
+        let viewModel = GiftCardDetailsViewModel(purchase: .transaction(Data()), shouldLoadTransaction: false,
                                                  callContext: PreviewCallContext())
         viewModel.uiState = GiftCardDetailsUIState(
             merchantName: "Target",
@@ -1089,7 +1129,7 @@ extension GiftCardDetailsViewModel {
     }
 
     static func previewOnItsWayCard() -> GiftCardDetailsViewModel {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false,
+        let viewModel = GiftCardDetailsViewModel(purchase: .transaction(Data()), shouldLoadTransaction: false,
                                                  callContext: PreviewCallContext())
         viewModel.uiState = GiftCardDetailsUIState(
             merchantName: "Mock Number",
@@ -1109,8 +1149,17 @@ extension GiftCardDetailsViewModel {
         return viewModel
     }
 
+    static func previewShieldedCard(_ state: CardsRelayCardState) -> GiftCardDetailsViewModel {
+        let viewModel = GiftCardDetailsViewModel(purchase: .shieldedOrder("ord_preview"),
+                                                 callContext: PreviewCallContext())
+        viewModel.uiState.cardsRelay = state
+        viewModel.uiState.isOnItsWay = state.cards.isEmpty
+        if let shielded = state.shielded { viewModel.show(shielded) }
+        return viewModel
+    }
+
     static func previewMultipleCards() -> GiftCardDetailsViewModel {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false,
+        let viewModel = GiftCardDetailsViewModel(purchase: .transaction(Data()), shouldLoadTransaction: false,
                                                  callContext: PreviewCallContext())
         viewModel.uiState = GiftCardDetailsUIState(
             merchantName: "Amazon",

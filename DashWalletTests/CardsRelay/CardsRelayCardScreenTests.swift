@@ -48,7 +48,7 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         let transactionDate = transactionDate
         let isDateSlow = isDateSlow
         return CardsRelayCardScreen(
-            payment: payment, store: store, callContext: context,
+            key: .transaction(payment), store: store, callContext: context,
             transactionDate: { _ in
                 if isDateSlow { try? await Task.sleep(for: .seconds(3600)) }
                 return transactionDate
@@ -267,7 +267,7 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         let db = db!
         var made: [CardsRelayOrderWatch.Purchase] = []
         let screen = CardsRelayCardScreen(
-            payment: payment, store: store, callContext: context,
+            key: .transaction(payment), store: store, callContext: context,
             // One retry, after the store can be read again.
             sleep: { _ in
                 if (try? db.run("ALTER TABLE hidden_orders RENAME TO cardsrelay_orders")) == nil {
@@ -644,7 +644,7 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         let dao = GiftCardsDAOImpl(connection: { db })
         await dao.create(dto: GiftCard(txId: payment, merchantName: "Mock", merchantUrl: nil, price: 25,
                                        note: nil, provider: provider))
-        let details = Details(txId: payment, shouldLoadTransaction: false, giftCardsDAO: dao,
+        let details = Details(purchase: .transaction(payment), shouldLoadTransaction: false, giftCardsDAO: dao,
                               cardsRelayScreen: { [unowned self] _, _ in
                                   made()
                                   return makeScreen()
@@ -715,7 +715,7 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         let dao = GiftCardsDAOImpl(connection: { db })
         await dao.create(dto: GiftCard(txId: payment, merchantName: "Mock", merchantUrl: nil, price: 25,
                                        note: nil, provider: "CardsRelay"))
-        let details = Details(txId: payment, shouldLoadTransaction: false, giftCardsDAO: dao,
+        let details = Details(purchase: .transaction(payment), shouldLoadTransaction: false, giftCardsDAO: dao,
                               cardsRelayScreen: { [unowned self] _, _ in makeScreen() })
         details.cardViewAppeared()
         details.startObserving()

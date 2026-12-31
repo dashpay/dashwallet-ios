@@ -276085,6 +276085,17 @@
         }
       }
     },
+    "It's not clear yet whether it went through. Don't buy this card again." : {
+      "comment" : "DashSpend › Gift card details: line under the heading about a payment that is being checked. It = the payment; to go through = to succeed.",
+      "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поки не зрозуміло, чи він пройшов. Не купуйте цю картку ще раз."
+          }
+        }
+      }
+    },
     "It's separate from your identity's balance, which only pays for network actions." : {
       "comment" : "DashConnect: what spendable Dash is",
       "localizations" : {
@@ -379997,7 +380008,7 @@
       }
     },
     "Payment method" : {
-      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the payment method used.",
+      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the payment method used.\nDashSpend › Gift card details: row title, the balance the gift card is paid from.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -483949,7 +483960,7 @@
       }
     },
     "Shielded balance" : {
-      "comment" : "DashPay › Create username › Pay for username screen: option to pay from the private Shielded balance.\nDashPay › Create username: name of the private Shielded balance, inserted into a sentence ('moves 0.1 DASH from your Shielded balance to your identity').\nHome › Move your mixed coins (CoinJoin): title of the option that moves the coins to the private Shielded balance.\nPayments › Internal transfer › Confirm sheet: name of the private Shielded balance as the From or To value.\nSend › Confirm sheet: name of the balance the payment is paid from, the private (shielded) balance.\nSend › Confirm sheet: value of the From row when paying from the private Shielded balance. Shielded is an adjective used as a name.\nTransaction details: name of the private (shielded) balance, shown as the source or destination of a transfer.",
+      "comment" : "DashPay › Create username › Pay for username screen: option to pay from the private Shielded balance.\nDashPay › Create username: name of the private Shielded balance, inserted into a sentence ('moves 0.1 DASH from your Shielded balance to your identity').\nDashSpend › Gift card details: value of the Payment method row, the private Shielded balance.\nHome › Move your mixed coins (CoinJoin): title of the option that moves the coins to the private Shielded balance.\nPayments › Internal transfer › Confirm sheet: name of the private Shielded balance as the From or To value.\nSend › Confirm sheet: name of the balance the payment is paid from, the private (shielded) balance.\nSend › Confirm sheet: value of the From row when paying from the private Shielded balance. Shielded is an adjective used as a name.\nTransaction details: name of the private (shielded) balance, shown as the source or destination of a transfer.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -489739,6 +489750,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sign in to apps without passwords"
+          }
+        }
+      }
+    },
+    "Sign in to CardsRelay on the merchant's screen to check this order." : {
+      "comment" : "DashSpend › Gift card details: last line when the user is signed out of CardsRelay, a provider. The merchant's screen = the screen of the store.",
+      "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Увійдіть у CardsRelay на екрані магазину, щоб перевірити це замовлення."
           }
         }
       }
@@ -531543,6 +531565,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The Dash network will vote on this username. Results by %@."
+          }
+        }
+      }
+    },
+    "The Dash stayed in your Shielded balance." : {
+      "comment" : "DashSpend › Gift card details: line under the heading about a payment that failed. Shielded balance = the private balance it was made from.",
+      "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dash залишилися на вашому екранованому балансі."
           }
         }
       }
@@ -574929,6 +574962,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This card works only in the United States."
+          }
+        }
+      }
+    },
+    "This CardsRelay account doesn't have this order. Sign in with the email you used for it." : {
+      "comment" : "DashSpend › Gift card details: last line when the signed-in account of CardsRelay, a provider, did not place the order. It = the order.",
+      "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У цьому акаунті CardsRelay немає цього замовлення. Увійдіть з email, який ви для нього використали."
           }
         }
       }
@@ -675138,6 +675182,17 @@
         }
       }
     },
+    "We're checking your payment" : {
+      "comment" : "DashSpend › Gift card details: heading shown while it is not known yet whether the payment for the gift card went through. We = the wallet app.",
+      "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ми перевіряємо ваш платіж"
+          }
+        }
+      }
+    },
     "Website" : {
       "comment" : "Explore › Merchant details: label above the merchant's website address, a noun.",
       "localizations" : {
@@ -717230,6 +717285,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your mixed Dash was moved to your spendable balance using these transactions."
+          }
+        }
+      }
+    },
+    "Your payment didn't go through" : {
+      "comment" : "DashSpend › Gift card details: heading shown when the payment for the gift card failed. To go through = to succeed.",
+      "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш платіж не пройшов"
           }
         }
       }

@@ -27,9 +27,10 @@ struct CardsRelaySupportDraft: Equatable {
     /// Both as one text, for a wallet user to read or paste into an email's recipients.
     static let supportAddresses = supportEmails.joined(separator: ", ")
 
-    let merchant: String
-    /// The card value in USD.
-    let amount: Decimal
+    /// `nil` when it is not known.
+    let merchant: String?
+    /// The card value in USD; `nil` when it is not known.
+    let amount: Decimal?
     /// CardsRelay's code of the refusal, or on the card screen of the rejection or the last failed check;
     /// `nil` when there is none.
     let code: String?
@@ -39,19 +40,32 @@ struct CardsRelaySupportDraft: Equatable {
     struct Order: Equatable {
         /// `nil` while the app holds none.
         let id: String?
-        /// As a block explorer writes it.
-        let paymentTxId: String
+        let payment: Payment
         /// CardsRelay's order status; `nil` while it never answered.
         let status: String?
+
+        enum Payment: Equatable {
+            /// A Core payment, as a block explorer writes it.
+            case transaction(String)
+            /// Names the way of payment only: nothing about the shielded payment itself goes into an email.
+            case shieldedBalance
+
+            fileprivate var line: String {
+                switch self {
+                case .transaction(let txId): return "Payment transaction: \(txId)"
+                case .shieldedBalance: return "Payment method: shielded balance"
+                }
+            }
+        }
     }
 
     /// - Parameter email: the CardsRelay sign-in email; `nil` when it is not known.
     func url(email: String?, appVersion: String) -> URL? {
-        var lines = ["Merchant: \(merchant)", "Amount: \(amount) USD"]
+        var lines = ["Merchant: \(merchant ?? "unknown")", "Amount: \(amount.map { "\($0) USD" } ?? "unknown")"]
         if let order {
             lines += [
                 "Order id: \(order.id ?? "unknown")",
-                "Payment transaction: \(order.paymentTxId)",
+                order.payment.line,
                 "Order state: \(order.status ?? "unknown")",
                 "Error code: \(code ?? "none")",
             ]

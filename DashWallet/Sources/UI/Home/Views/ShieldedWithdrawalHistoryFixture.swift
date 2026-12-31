@@ -165,7 +165,10 @@ private struct ShieldedHistoryFixtureView: View {
                     Text(verbatim: "Destination tagged: \(fixture.destinationTagged ? "yes" : "no")")
                         .accessibilityIdentifier("fixtureDestinationTagged")
                     ForEach(fixture.items) { item in
-                        ShieldedActivityHistoryRow(item: item, icon: AnyView(Image(systemName: "shield.fill"))) { selected = item }
+                        ShieldedActivityHistoryRow(item: item, icon: AnyView(Image(systemName: "shield.fill")),
+                                                   badge: item.secondarySystemIcon.map { .system($0) }) {
+                            selected = item
+                        }
                     }
                     Button("Record pending withdrawal" as String) {
                         fixture.perform { try fixture.insertActivity(id: 1) }

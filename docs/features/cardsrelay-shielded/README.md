@@ -8,18 +8,23 @@ A CardsRelay order can be placed for a payment from the shielded balance. Such a
 everything the app kept about a gift card purchase hung on one: the saved order, the received card, the title in the history
 and the way back to the card. The buyer would have seen a plain «Sent» and never the card.
 
-Nothing here is reachable by a wallet user yet: the screens and the part that pays such an order come separately.
+Nothing here is reachable by a wallet user yet: the part that pays such an order comes separately.
 
 ## What changed
 
-- **Which payment is it:** a payment belongs to an order when the address, the spent notes and the time of the start fit. Another
-  payment to the same address does not, and neither does a row the SDK rebuilt during a sync.
+- **History:** the payment of a saved order is titled «Gift card · merchant» with a «Shielded» pill and the merchant's icon, and
+  a tap opens the card. The gift card filter finds it. A row belongs to an order when the address, the spent notes and the
+  time of the start fit; of several such rows the earliest is the order's. Another payment to the same address stays «Sent», and so does a row the SDK rebuilt during a sync.
+- **Card screen:** the same screen, texts and pace as for a Core purchase, with «Payment method: Shielded balance». Details of
+  the payment are offered only while the history has it. No transaction id is shown.
 - **Payment state:** an order counts as paid only on a confirmed payment, on a send that ended as sent, or on CardsRelay's
-  word. Until then it counts as possibly paid, or as not sent when its payment failed. It is never paid a second time.
+  word. Until then the screen says that the payment is being checked and that the card should not be bought again. A payment that
+  did not go through says that the Dash stayed in the shielded balance. Neither offers to pay again.
 - **App start:** possibly paid orders of the active wallet are asked about once, after the wallet was opened and its history
   was compared with them.
 - **Refund:** the incoming payment is titled «Gift card refund · merchant» only when CardsRelay names its transaction. Otherwise
   it stays a plain incoming payment.
+- **Contact Support:** the email names the payment method in place of a transaction id.
 - **Clean-up:** an order that was saved and never started is removed after 24 hours. A started one is kept until its wallet is
   wiped.
 - **Logs:** a line for a saved order, for each change of the payment state with its source, and for the checks. No address,
@@ -27,9 +32,6 @@ Nothing here is reachable by a wallet user yet: the screens and the part that pa
 - **One state for one order:** a stored refund is final, and so is a stored card unless it is refunded. A late answer that says
   less no longer takes them away. This holds for Core orders too.
 - **CTX, PiggyCards and Core orders** otherwise look and behave as before.
-
-ADR-0137 and ADR-0138 are carried out here for the store, the checks and the refund titles. The card screen and the history take
-the purchase key, and the card screen its check of the payment state, in the pull request that adds the screens.
 
 Migration `20261231120000` rebuilds `cardsrelay_order_reads` so that the transaction id may be missing, copies every row, and adds
 the payment columns to `cardsrelay_orders`.

@@ -19,6 +19,7 @@ import UIKit
 import SwiftUI
 import Combine
 import DashUIKit
+import SDWebImageSwiftUI
 
 // MARK: - HomeViewDelegate
 
@@ -585,8 +586,8 @@ struct HomeViewContent<Content: View>: View {
         .sheet(item: $selectedTxDataItem) { item in
             TransactionDetailsSheet(item: item)
         }
-        .sheet(item: $viewModel.giftCardTxId) { txId in
-            GiftCardDetailsSheet(txId: txId)
+        .sheet(item: $viewModel.giftCardPurchase) { purchase in
+            GiftCardDetailsSheet(purchase: purchase)
         }
         .sheet(item: $pendingShieldedRecovery) { tx in
             ShieldedRecoverySheet(transaction: tx) {
@@ -803,6 +804,29 @@ struct HomeViewContent<Content: View>: View {
         )
     }
 
+    /// The merchant's icon of a gift card purchase, its initials until it is loaded, or the gift card icon when the
+    /// merchant has none.
+    private func shieldedRowIcon(_ item: ShieldedActivityItem) -> AnyView {
+        guard let purchase = item.purchase else { return transferRouteIcon("shield.fill") }
+        guard let url = item.merchantIconUrl else {
+            return AnyView(Image("image.explore.dash.wts.payment.gift-card").resizable().scaledToFit())
+        }
+        return AnyView(
+            WebImage(url: url) { image in
+                image.resizable().scaledToFit()
+            } placeholder: {
+                MerchantLogoPlaceholder(merchantName: purchase.merchantName, style: .initials, usableFraction: 0.84)
+            }
+            .frame(width: 30, height: 30)
+            .clipShape(Circle())
+        )
+    }
+
+    private func shieldedRowBadge(_ item: ShieldedActivityItem) -> DashIconSource? {
+        guard item.purchase != nil else { return item.secondarySystemIcon.map { .system($0) } }
+        return item.merchantIconUrl == nil ? nil : DashIcon.Transaction.giftCard.source
+    }
+
     @ViewBuilder
     private func TransactionPreviewFrom(
         txItem txDataItem: TransactionListDataItem
@@ -929,7 +953,7 @@ struct HomeViewContent<Content: View>: View {
                     #endif
                 } else if GiftCardMetadataProvider.shared.availableMetadata[txItem.txHashData] != nil {
                     // Check if this is a gift card transaction
-                    viewModel.giftCardTxId = txItem.txHashData
+                    viewModel.giftCardPurchase = .transaction(txItem.txHashData)
                 } else {
                     self.selectedTxDataItem = txDataItem
                 }
@@ -938,8 +962,8 @@ struct HomeViewContent<Content: View>: View {
             .frame(minHeight: 66)
 
         case .shieldedActivity(let item):
-            ShieldedActivityHistoryRow(item: item, icon: transferRouteIcon("shield.fill")) {
-                self.selectedTxDataItem = txDataItem
+            ShieldedActivityHistoryRow(item: item, icon: shieldedRowIcon(item), badge: shieldedRowBadge(item)) {
+                if !viewModel.openGiftCard(of: item) { self.selectedTxDataItem = txDataItem }
             }
 
         case .platformActivity(let item):
@@ -996,7 +1020,6 @@ struct HomeViewContent<Content: View>: View {
 struct GiftCardDetailsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
-    let txId: Data
     @State private var showBackButton: Bool = false
     @State private var backNavigationRequested: Bool = false
     @State private var selectedCardIndex: Int? = nil
@@ -1006,9 +1029,8 @@ struct GiftCardDetailsSheet: View {
     @State private var detailHoldsScreen = false
     @StateObject private var viewModel: GiftCardDetailsViewModel
 
-    init(txId: Data) {
-        self.txId = txId
-        _viewModel = StateObject(wrappedValue: GiftCardDetailsViewModel(txId: txId))
+    init(purchase: GiftCardPurchaseKey) {
+        _viewModel = StateObject(wrappedValue: GiftCardDetailsViewModel(purchase: purchase))
     }
     
     var body: some View {
@@ -1023,14 +1045,19 @@ struct GiftCardDetailsSheet: View {
             fillsHeight: showsTxDetailRoute
         ) {
             if let txDetailRoute {
-                TXDetailVCWrapper(
-                    tx: txDetailRoute.tx,
-                    navigateBack: $backNavigationRequested,
-                    onDismissed: {
-                        showBackButton = shouldShowBackButton
-                    }
-                )
-                .whenHoldingScreen { detailHoldsScreen = $0 }
+                switch txDetailRoute.payment {
+                case .transaction(let tx):
+                    TXDetailVCWrapper(
+                        tx: tx,
+                        navigateBack: $backNavigationRequested,
+                        onDismissed: {
+                            showBackButton = shouldShowBackButton
+                        }
+                    )
+                    .whenHoldingScreen { detailHoldsScreen = $0 }
+                case .shielded(let item):
+                    ShieldedActivityDetailsView(item: item)
+                }
             } else if let selectedCardIndex = shownCardIndex {
                 GiftCardDetailsView(
                     viewModel: viewModel,
@@ -1041,9 +1068,13 @@ struct GiftCardDetailsSheet: View {
                     },
                     onOpenTransaction: { transaction in
                         txDetailRoute = TxDetailRoute(
-                            tx: transaction,
+                            payment: .transaction(transaction),
                             selectedCardIndex: selectedCardIndex
                         )
+                        showBackButton = true
+                    },
+                    onOpenShieldedPayment: { item in
+                        txDetailRoute = TxDetailRoute(payment: .shielded(item), selectedCardIndex: selectedCardIndex)
                         showBackButton = true
                     }
                 )
@@ -1180,8 +1211,13 @@ struct GiftCardDetailsSheet: View {
 }
 
 private struct TxDetailRoute: Identifiable {
+    enum Payment {
+        case transaction(Transaction)
+        case shielded(ShieldedActivityItem)
+    }
+
     let id = UUID()
-    let tx: Transaction
+    let payment: Payment
     let selectedCardIndex: Int?
 }
 
@@ -1303,10 +1339,8 @@ struct TransactionDetailsSheet: View {
     }
 }
 
-extension Data: Identifiable {
-    public var id: String {
-        return self.base64EncodedString()
-    }
+extension GiftCardPurchaseKey: Identifiable {
+    var id: Self { self }
 }
 
 private extension DashUIKit.TransactionView {

@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import SwiftDashSDK
 import SwiftUI
 import UniformTypeIdentifiers
 import DashUIKit
@@ -28,21 +29,24 @@ struct GiftCardDetailsView: View {
     @Binding var backNavigationRequested: Bool
     var onShowBackButton: (Bool) -> Void
     var onOpenTransaction: ((Transaction) -> Void)?
+    var onOpenShieldedPayment: ((ShieldedActivityItem) -> Void)?
     private let selectedCardIndex: Int
     private let isPreview: Bool
     private let shouldObserve: Bool
     
     init(
-        txId: Data,
+        purchase: GiftCardPurchaseKey,
         selectedCardIndex: Int = 0,
         backNavigationRequested: Binding<Bool>,
         onShowBackButton: @escaping (Bool) -> Void,
-        onOpenTransaction: ((Transaction) -> Void)? = nil
+        onOpenTransaction: ((Transaction) -> Void)? = nil,
+        onOpenShieldedPayment: ((ShieldedActivityItem) -> Void)? = nil
     ) {
-        _viewModel = StateObject(wrappedValue: GiftCardDetailsViewModel(txId: txId))
+        _viewModel = StateObject(wrappedValue: GiftCardDetailsViewModel(purchase: purchase))
         _backNavigationRequested = backNavigationRequested
         self.onShowBackButton = onShowBackButton
         self.onOpenTransaction = onOpenTransaction
+        self.onOpenShieldedPayment = onOpenShieldedPayment
         self.selectedCardIndex = selectedCardIndex
         self.isPreview = false
         self.shouldObserve = true
@@ -53,12 +57,14 @@ struct GiftCardDetailsView: View {
         selectedCardIndex: Int = 0,
         backNavigationRequested: Binding<Bool>,
         onShowBackButton: @escaping (Bool) -> Void,
-        onOpenTransaction: ((Transaction) -> Void)? = nil
+        onOpenTransaction: ((Transaction) -> Void)? = nil,
+        onOpenShieldedPayment: ((ShieldedActivityItem) -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: viewModel)
         _backNavigationRequested = backNavigationRequested
         self.onShowBackButton = onShowBackButton
         self.onOpenTransaction = onOpenTransaction
+        self.onOpenShieldedPayment = onOpenShieldedPayment
         self.selectedCardIndex = selectedCardIndex
         self.isPreview = false
         self.shouldObserve = false
@@ -139,16 +145,22 @@ struct GiftCardDetailsView: View {
 
     private var content: some View {
         VStack(spacing: 20) {
-            merchantHeaderSection
+            if viewModel.uiState.showsMerchant {
+                merchantHeaderSection
+            }
             giftCardInfoSection
 
             if viewModel.uiState.cardsRelay == nil && viewModel.uiState.needsSignIn && selectedCard?.lacksNumberAndLink == true {
                 signInNotice
             }
 
-            transactionDetailsSection
-                .disabled((viewModel.uiState.isOnItsWay || viewModel.uiState.cardsRelay != nil)
-                    && viewModel.uiState.transaction == nil)
+            if viewModel.uiState.isPaidFromShieldedBalance {
+                shieldedPaymentSection
+            } else {
+                transactionDetailsSection
+                    .disabled((viewModel.uiState.isOnItsWay || viewModel.uiState.cardsRelay != nil)
+                        && viewModel.uiState.transaction == nil)
+            }
             if viewModel.uiState.cardsRelay?.orderHelpUrl != nil {
                 orderHelpSection
             }
@@ -166,6 +178,7 @@ struct GiftCardDetailsView: View {
     private var merchantHeaderSection: some View {
         GiftCardDetailsMerchantHeader(
             merchantIcon: viewModel.uiState.merchantIcon,
+            merchantIconUrl: viewModel.uiState.merchantIconUrl,
             merchantName: viewModel.uiState.merchantName,
             purchaseDateText: purchaseDateText
         )
@@ -173,7 +186,8 @@ struct GiftCardDetailsView: View {
 
     private var giftCardInfoSection: some View {
         GiftCardDetailsInfoCard(
-            formattedPrice: selectedCard?.formattedPrice ?? viewModel.uiState.formattedPrice,
+            formattedPrice: selectedCard?.formattedPrice ?? viewModel.uiState.shownPrice,
+            isPaidFromShieldedBalance: viewModel.uiState.isPaidFromShieldedBalance,
             card: selectedCard,
             isLoadingCardDetails: viewModel.uiState.isLoadingCardDetails,
             hasBeenPollingForLongTime: viewModel.uiState.hasBeenPollingForLongTime,
@@ -211,10 +225,21 @@ struct GiftCardDetailsView: View {
     }
 
     private var transactionDetailsSection: some View {
-        detailsRow(String(localized: "View transaction details", comment: "DashSpend › Gift card details: button that opens the Dash payment of this gift card.")) {
+        detailsRow(transactionDetailsTitle) {
             guard let transaction = viewModel.uiState.transaction else { return }
             onOpenTransaction?(transaction)
         }
+    }
+
+    /// Nothing stands here while the history does not have the payment.
+    @ViewBuilder private var shieldedPaymentSection: some View {
+        if let payment = viewModel.uiState.cardsRelay?.shielded?.paymentRow {
+            detailsRow(transactionDetailsTitle) { onOpenShieldedPayment?(payment) }
+        }
+    }
+
+    private var transactionDetailsTitle: String {
+        String(localized: "View transaction details", comment: "DashSpend › Gift card details: button that opens the Dash payment of this gift card.")
     }
 
     private var contactSupportSection: some View {
@@ -448,4 +473,82 @@ enum GiftCardSheetFeedback {
                              barcodeValue: "600649123456789012", barcodeFormat: "code128", redeemUrl: nil,
                              redeemUrlChallenge: nil),
     ])))
+}
+
+// MARK: - Previews of a purchase paid from the shielded balance
+
+private struct ShieldedCardPreview: View {
+    private static let card = CardsRelayStoredCard(
+        redeemType: "barcode", number: "6006 4912 3456 7890 123", pin: "1234", barcodeValue: "600649123456789012",
+        barcodeFormat: "code128", redeemUrl: nil, redeemUrlChallenge: nil)
+
+    private static func state(_ payment: CardsRelayPaymentState, _ order: CardsRelayOrderState? = .waiting,
+                              _ change: (inout CardsRelayCardState) -> Void = { _ in }) -> CardsRelayCardState {
+        var state = CardsRelayCardState(order: order, orderId: "ord_preview", shielded: .init(
+            payment: payment, merchantName: "Mock Number", merchantIconUrl: nil, price: 25,
+            startedAt: Date(timeIntervalSince1970: 1_713_657_600)))
+        change(&state)
+        return state
+    }
+
+    static let paid = [
+        state(.paid), state(.paid) { $0.isTakingLonger = true }, state(.paid, .underpaid), state(.paid, .expired),
+        state(.paid, .cancelled), state(.paid, .refundPending),
+        state(.paid, .refunded) {
+            $0.refundAmount = "0.4999"
+            $0.refundTxId = String(repeating: "ab", count: 32)
+        },
+        state(.paid, .refunded) { $0.refundAmount = "0.4999" }, state(.paid, .rejected),
+        state(.paid) { $0.notice = .signInRequired }, state(.paid) { $0.notice = .otherAccount },
+    ]
+    /// With its payment in the history, so that «View transaction details» stands on the screen.
+    private static let withDetails = state(.possiblyPaid) {
+        $0.shielded?.paymentRow = ShieldedActivityItem(row: PersistentShieldedActivity(
+            walletId: Data(), accountIndex: 0, entryId: Data(), kindTag: ShieldedActivityItem.Kind.sent.rawValue,
+            direction: ShieldedActivityItem.Direction.outgoing.rawValue,
+            status: ShieldedActivityItem.Status.pending.rawValue, amount: 50_000_000_000, fee: 0, hasFee: false,
+            blockHeight: 0, hasBlockHeight: false, createdAtMs: 1_713_657_600_000, identityId: Data(),
+            counterparty: Data(), memo: Data(), noteCmxs: Data(), spentNullifiers: Data()))
+    }
+    static let possiblyPaid = [
+        withDetails, state(.possiblyPaid), state(.possiblyPaid, .rejected), state(.possiblyPaid, .expired),
+        state(.possiblyPaid, .cancelled), state(.possiblyPaid) { $0.notice = .signInRequired },
+        state(.possiblyPaid) { $0.notice = .otherAccount },
+    ]
+    static let other = [
+        state(.notSent), state(.notSent) { $0.notice = .signInRequired },
+        state(.notSent) { $0.notice = .otherAccount }, state(.paid, nil) { $0.cards = [card] },
+        CardsRelayCardState(orderId: "ord_preview"), CardsRelayCardState(isUnreadable: true, orderId: "ord_preview"),
+    ]
+
+    let states: [CardsRelayCardState]
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 32) {
+                ForEach(states.indices, id: \.self) {
+                    GiftCardDetailsView(previewViewModel: .previewShieldedCard(states[$0]))
+                }
+            }
+        }
+        .background(Color.dash.primaryBackground)
+    }
+}
+
+#Preview("Shielded, paid") { ShieldedCardPreview(states: ShieldedCardPreview.paid) }
+
+#Preview("Shielded, paid, dark") {
+    ShieldedCardPreview(states: ShieldedCardPreview.paid).preferredColorScheme(.dark)
+}
+
+#Preview("Shielded, possibly paid") { ShieldedCardPreview(states: ShieldedCardPreview.possiblyPaid) }
+
+#Preview("Shielded, possibly paid, dark") {
+    ShieldedCardPreview(states: ShieldedCardPreview.possiblyPaid).preferredColorScheme(.dark)
+}
+
+#Preview("Shielded, not sent, card, not read") { ShieldedCardPreview(states: ShieldedCardPreview.other) }
+
+#Preview("Shielded, not sent, card, not read, dark") {
+    ShieldedCardPreview(states: ShieldedCardPreview.other).preferredColorScheme(.dark)
 }
