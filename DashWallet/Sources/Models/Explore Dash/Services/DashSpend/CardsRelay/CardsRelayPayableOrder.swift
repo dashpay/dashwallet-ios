@@ -78,7 +78,10 @@ struct CardsRelayPayableOrder: Equatable {
                 return .failure(.addressNotOnNetwork)
             }
         case .shielded:
-            guard isShieldedAddress(address, on: network) else { return .failure(.notShieldedAddress) }
+            // A Platform address starts with the same characters, so the decoded form decides, not the prefix.
+            guard ShieldedDestination.raw43(address, onMainnet: network == .mainnet) != nil else {
+                return .failure(.notShieldedAddress)
+            }
         }
 
         guard let dash = GiftCardPaymentGuard.dashAmount(fromQuotedString: order.paymentCryptoAmount.text),
@@ -110,16 +113,6 @@ struct CardsRelayPayableOrder: Equatable {
 
         return .success(CardsRelayPayableOrder(id: order.id, paymentNetwork: paymentNetwork,
                                                paymentAddress: address, amount: amount, expiresAt: order.expiresAt))
-    }
-
-    /// A Platform address starts with the same characters, so the decoded form decides, not the prefix.
-    private static func isShieldedAddress(_ address: String, on network: WalletEnvironment.NetworkKind) -> Bool {
-        guard let decoded = DashAddressClassifier.decodeBech32m(address),
-              decoded.isMainnet == (network == .mainnet) else { return false }
-        switch decoded.form {
-        case .shielded: return true
-        case .platform: return false
-        }
     }
 }
 
