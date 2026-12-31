@@ -893,7 +893,7 @@ final class AddContactViewModelTests: XCTestCase {
         XCTAssertFalse(surface.isClear)
     }
 
-    /// The scene's own activation state is the machine's, so only the lock screen's part is checked here.
+    /// The scene's state is passed in: the test host's own scene is not always active.
     func testTheAppIsNotInFrontUnderTheLockScreenOrBeforeTheLockDecision() {
         // A lock decision made while the app is not active leaves an earlier pending mark in place.
         let isApplicationActive = WalletLifecycleOverlayPresenter.shared.isApplicationActive
@@ -903,12 +903,13 @@ final class AddContactViewModelTests: XCTestCase {
             WalletLifecycleOverlayPresenter.shared.isApplicationActive = isApplicationActive
         }
         WalletLifecycleOverlayPresenter.shared.setLockScreenVisible(false)
-        XCTAssertTrue(AddContactScreenSurface.isLockScreenOut)
+        XCTAssertTrue(AddContactScreenSurface.isAppInFront(sceneState: .foregroundActive))
+        XCTAssertFalse(AddContactScreenSurface.isAppInFront(sceneState: .foregroundInactive))
         WalletLifecycleOverlayPresenter.shared.setLockScreenVisible(true)
-        XCTAssertFalse(AddContactScreenSurface.isLockScreenOut)
+        XCTAssertFalse(AddContactScreenSurface.isAppInFront(sceneState: .foregroundActive))
         WalletLifecycleOverlayPresenter.shared.setLockScreenVisible(false)
         WalletLifecycleOverlayPresenter.shared.markLockDecisionPending()
-        XCTAssertFalse(AddContactScreenSurface.isLockScreenOut)
+        XCTAssertFalse(AddContactScreenSurface.isAppInFront(sceneState: .foregroundActive))
     }
 
     func testAScanOfAScreenThatHasGoneIsShownNowhere() async throws {
