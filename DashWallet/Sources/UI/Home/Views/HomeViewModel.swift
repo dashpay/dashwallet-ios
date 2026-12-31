@@ -469,6 +469,8 @@ class HomeViewModel: ObservableObject {
     
     @MainActor
     func checkTimeSkew(force: Bool = false) {
+        // The dialog would cover the whole screen, onboarding included.
+        guard transactionSource.isLiveWalletSource else { return }
         Task {
             let (isTimeSkewed, timeSkew) = await getDeviceTimeSkew(force: force)
             self.timeSkew = timeSkew
