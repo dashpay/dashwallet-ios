@@ -487,17 +487,19 @@ final class AddContactViewModel: ObservableObject {
     private func scheduleSearch() {
         searchTask?.cancel()
         dropError(from: .search)
+        // A row can be opened, accepted or paid, so it never outlives the query it answered.
+        results = []
         let prefix = trimmedQuery
         guard prefix.count >= 2 else {
-            results = []
             isSearching = false
             return
         }
+        // From the keystroke, not the lookup: nothing was «not found» during the pause.
+        isSearching = true
         searchTask = Task {
             // Debounce keystrokes; cancelled by the next change.
             try? await Task.sleep(for: searchDelay)
             guard !Task.isCancelled else { return }
-            isSearching = true
             // A cancelled search's replacement owns the spinner.
             defer { if !Task.isCancelled { isSearching = false } }
             do {
@@ -507,7 +509,6 @@ final class AddContactViewModel: ObservableObject {
                 results = found.map { ContactCandidate(identityId: $0.identityId, fullName: $0.username) }
             } catch {
                 guard !Task.isCancelled else { return }
-                results = []
                 raise(error.localizedDescription, from: .search)
             }
         }

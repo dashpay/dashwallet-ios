@@ -410,6 +410,24 @@ final class AddContactViewModelTests: XCTestCase {
         XCTAssertEqual(model.results, [alice])
     }
 
+    /// A row can be acted on, so it goes as soon as the field asks for something else: at once, not after the lookup.
+    func testAChangedQueryDropsTheRowsOfTheOneBeforeAtOnce() async {
+        let model = makeModel()
+        model.query = "al"
+        await settled { model.results == [self.alice] }
+        service.heldPrefixes = ["bob"]
+
+        model.query = "bob"
+
+        XCTAssertTrue(model.results.isEmpty)
+        XCTAssertTrue(model.isSearching)
+        await settled { self.service.isSearchHeld("bob") }
+        XCTAssertTrue(model.results.isEmpty)
+        service.releaseSearch("bob")
+        await settled { !model.isSearching }
+        XCTAssertEqual(model.results.map(\.fullName), ["bob.dash"])
+    }
+
     func testANewerSearchDropsTheOlderSearchsError() async {
         let model = makeModel()
         surface.isClear = false

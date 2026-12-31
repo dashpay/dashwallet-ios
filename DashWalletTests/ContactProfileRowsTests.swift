@@ -343,5 +343,19 @@ final class ContactProfileRowsTests: XCTestCase {
         XCTAssertTrue(viewModel.showsActivity(relationship: .incoming))
         XCTAssertTrue(viewModel.showsActivity(relationship: .outgoing))
     }
+
+    // MARK: - Answered requests
+
+    /// While the stored rows still read incoming, the sender is listed by the answer given this session.
+    func testAnAnsweredRequestIsListedByItsAnswerUntilTheRowsCatchUp() {
+        let listed = { SwiftDashSDKContactsService.listedRelationship($0, answer: $1) }
+        XCTAssertEqual(listed(.incoming, nil), .incoming)
+        XCTAssertEqual(listed(.incoming, .accepted(Date())), .established)
+        XCTAssertNil(listed(.incoming, .ignored))
+        for answer in [nil, .accepted(Date()), .ignored] as [SwiftDashSDKContactsService.Answer?] {
+            XCTAssertEqual(listed(.outgoing, answer), .outgoing)
+            XCTAssertEqual(listed(.established, answer), .established)
+        }
+    }
 }
 #endif

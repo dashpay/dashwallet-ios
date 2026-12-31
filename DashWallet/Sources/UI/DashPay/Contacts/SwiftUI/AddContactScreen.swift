@@ -457,7 +457,8 @@ struct AddContactPreviewSheet: View {
     }
 
     @StateObject private var payPresenter = UsernamePayPresenter(logName: "Add contact")
-    @State private var presenterAnchor = QRScanPresenterAnchor()
+    /// Pay opens from a full-size controller: its sheet measures itself by that width.
+    @State private var presenterAnchor = PresentingController()
 
     /// No card and no empty text with nothing to list (AC-15).
     static func showsActivity(_ collision: AddContactScreen.Collision, rows: [ShieldedActivityItem]) -> Bool {
@@ -508,7 +509,7 @@ struct AddContactPreviewSheet: View {
             if selectedPayment != nil { selectedPayment = nil } else { dismiss() }
         }
         .onChange(of: payments.scopeMoves) { _, _ in selectedPayment = nil }
-        .qrScanPresenterAnchor(presenterAnchor)
+        .background(PresentingControllerAnchor(anchor: presenterAnchor))
         // With Pay under the other action the preview does not fit half the screen.
         .presentationDetents(Self.offersPay(collision) ? [.large] : [.medium, .large])
         .presentationDragIndicator(.hidden)
