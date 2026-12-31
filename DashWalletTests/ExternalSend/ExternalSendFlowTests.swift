@@ -3009,7 +3009,7 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.flow.step, .send)
         XCTAssertIdentical(harness.flow.sendViewModel, send)
         XCTAssertNil(harness.flow.confirmViewModel)
-        XCTAssertEqual(send.amountErrorMessage, ContactPrepareRefusal.notPublished.message)
+        XCTAssertEqual(send.amountErrorMessage, ContactPrepareRefusal.notPublished.message(to: "alice"))
         XCTAssertEqual(send.amountDuffs, oneDash / 2)
     }
 

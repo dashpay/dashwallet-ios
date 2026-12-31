@@ -18,13 +18,12 @@
 import Combine
 import Foundation
 
-/// History's shielded Sent rows that it names for a contact, each with that contact's identity, as History's last
-/// landed pass found them (pay-contact-from-profile ADR-0001, AC-09): rows paid from the wallet's Shielded account or
-/// from the Identity Shielded account of the identity that pass read as active. A contact's profile lists its
-/// contact's rows from here, so the profile and History never disagree about whom a payment paid and change at the
-/// same pass. The store holds no identity of its own: each pass hands the active identity it read, and the store
-/// keeps only whether that pass read it as not decided (the profile's syncing row). Held for the session only; empty
-/// before History's first pass and after a wallet, network or host change.
+/// History's shielded Sent rows that it names for a person (a contact or not), each with that person's identity, as
+/// History's last landed pass found them (pay-contact-from-profile ADR-0001): the rows of every account, whichever
+/// identity of the wallet paid (pay-any-username AC-11, AC-15). A person's screen lists their rows from here, so the
+/// screen and History never disagree about whom a payment paid and change at the same pass. The store holds no
+/// identity of its own: it keeps only whether the last pass read the active identity as not decided (the syncing
+/// row). Held for the session only; empty before History's first pass and after a wallet, network or host change.
 ///
 /// A singleton because History (`HomeViewModel`) and any open profile must observe one published result of one
 /// read; both take it injected, so tests use their own.
@@ -42,7 +41,7 @@ final class ShieldedContactPayments: ObservableObject {
         /// Decided: the wallet has no active identity.
         case noIdentity
         /// Not decided yet (an offline launch, a transient refresh without inputs, a stop), or decided only for
-        /// another wallet: the identity's payments are not known.
+        /// another wallet: some of that identity's payments may not be named yet.
         case syncing
     }
 
@@ -50,7 +49,7 @@ final class ShieldedContactPayments: ObservableObject {
 
     @Published private(set) var rows: [AttributedRow] = []
     /// Whether the last landed pass read the identity as not decided: a profile then shows «Identity Shielded ·
-    /// Syncing…» in place of the identity's payments (owner, 2026-12-22). False before the first pass and after
+    /// Syncing…» beside the listed payments (owner, 2026-12-22). False before the first pass and after
     /// `clear()`.
     @Published private(set) var showsIdentitySyncing = false
     /// Raised by every `clear()`. A History pass reads it when it starts, so a pass that started under an older
@@ -60,34 +59,21 @@ final class ShieldedContactPayments: ObservableObject {
     private(set) var droppedPasses = 0
 
     /// One History pass that started at `generation`, with the active identity it read (`identity`): its Sent rows
-    /// named for a contact, paid from the wallet's Shielded account or from a decided identity's account, replace the
-    /// last pass's whole; every other row (received, unnamed, an own transfer, another identity's, any identity's
-    /// while not decided) never enters. A pass from an older scope (another wallet, network, a stop) is dropped by its
-    /// generation.
+    /// named for a person replace the last pass's whole; every other row (received, unnamed, an own transfer) never
+    /// enters. A pass from an older scope (another wallet, network, a stop) is dropped by its generation.
     func replace(with items: [ShieldedActivityItem], identity: PassIdentity, generation: Int) {
         guard generation == self.generation else {
             droppedPasses += 1
             DWLogger.log("Contacts' shielded rows: a History pass from an older scope dropped")
             return
         }
-        let identityAccount: UInt32?
         let syncing: Bool
         switch identity {
-        case .decided(let account):
-            identityAccount = account
-            syncing = false
-        case .noIdentity:
-            identityAccount = nil
-            syncing = false
-        case .syncing:
-            identityAccount = nil
-            syncing = true
+        case .decided, .noIdentity: syncing = false
+        case .syncing: syncing = true
         }
         let attributed = items.compactMap { item -> AttributedRow? in
-            guard item.kind == .sent, let id = item.contactIdentityId,
-                  item.accountIndex == ShieldedOwnTransferPairing.shieldedAccount
-                      || item.accountIndex == identityAccount
-            else { return nil }
+            guard item.kind == .sent, let id = item.contactIdentityId else { return nil }
             return AttributedRow(contactIdentityId: id, item: item)
         }
         // History's rows come in no fixed order: an unchanged pass, sorted by row, republishes nothing.

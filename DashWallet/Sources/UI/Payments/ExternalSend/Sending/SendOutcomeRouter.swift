@@ -157,7 +157,7 @@ struct SendOutcomeRouter {
                 title: reason == .earlierPaymentMayArrive
                     ? String(localized: "Nothing was sent now", comment: "Send › Send failed sheet: title, this attempt sent nothing; an earlier attempt of the same payment may still reach the recipient.")
                     : String(localized: "Send failed", comment: "Send › Send failed sheet: title, the payment did not go through."),
-                reason: reason.localizedMessage,
+                reason: reason.localizedMessage(to: request.destination.usernameRecipientName),
                 // An earlier payment may be this same one and may already have paid: no claim about the balance.
                 // It can come from any source of the wallet, so the line names none.
                 info: reason == .earlierPaymentMayArrive

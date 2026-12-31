@@ -908,7 +908,7 @@ final class ConfirmViewModelTests: XCTestCase {
     /// A plan whose amount and fee are not whole duffs: 0.02000000613 + 0.00114140787 = 0.021141414 DASH.
     private let contactPlan = PlannedShieldedSpend(
         amountCredits: 2_000_000_613, recipientCredits: 2_000_000_613, feeCredits: 114_140_787,
-        totalDebitedCredits: 2_114_141_400, digest: Data(repeating: 7, count: 32))
+        totalDebitedCredits: 2_114_141_400, digest: Data(repeating: 7, count: 32), nullifiers: [])
 
     private func contactVM(route: SendRoute, isMax: Bool = false) async throws -> ConfirmViewModel {
         executor.shieldedPlan = contactPlan

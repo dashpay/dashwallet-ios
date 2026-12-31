@@ -515,7 +515,7 @@ final class SendAmountViewModelTests: XCTestCase {
 
         await vm.setAmountText("0.001")
 
-        XCTAssertEqual(vm.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: fee))
+        XCTAssertEqual(vm.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: fee, to: "alice"))
         XCTAssertFalse(vm.isContinueEnabled)
     }
 

@@ -1406,35 +1406,6 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(store.state, .held(expected: 12))
     }
 
-    /// History names a contact payment from its record only for the active identity's scope of the wallet read
-    /// (the wiring of `paid:`).
-    func testHistoryNamesFromTheRecordsOfTheActiveIdentityOfTheWalletItReads() throws {
-        let suite = "IdentityShieldedAccountTests.records.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        let records = ContactPaymentRecipientStore(defaults: defaults)
-        let store = makeStore(FakeSDK())
-        let coordinator = PlatformAddressSyncCoordinator(
-            identityShieldedStore: store, notificationCenter: NotificationCenter(),
-            identityShieldedScopeInputs: { _ in self.inputs([self.candidate(1, index: 0, main: true)]) },
-            holdLog: { _ in })
-        let address = Data(repeating: 0x43, count: 43)
-        let alice = ContactPaymentRecipient(contactIdentityId: Data(repeating: 0xA1, count: 32), name: "alice")
-
-        XCTAssertTrue(SwiftDashSDKWalletSource.historyContacts(
-            walletId: walletId, contacts: [], coordinator: coordinator, store: records).isEmpty, "no scope yet")
-        coordinator.refreshIdentityShieldedScope(trigger: "test")
-        let scope = try XCTUnwrap(store.scope)
-        records.record(address: address, recipient: alice, scope: scope)
-
-        XCTAssertEqual(SwiftDashSDKWalletSource.historyContacts(
-            walletId: walletId, contacts: [], coordinator: coordinator, store: records).mapValues(\.name),
-            [address: "alice"])
-        XCTAssertTrue(SwiftDashSDKWalletSource.historyContacts(
-            walletId: Data(repeating: 8, count: 32), contacts: [], coordinator: coordinator, store: records).isEmpty,
-            "another wallet's History")
-    }
-
     func testAFailedHoldReadKeepsThePublishedHolds() async throws {
         let store = makeStore(FakeSDK())
         let since = Date(timeIntervalSince1970: 1)
@@ -1889,6 +1860,34 @@ final class IdentityShieldedAccountTests: XCTestCase {
             container: container, walletId: walletId, coordinator: coordinator)
         XCTAssertEqual(unresolved.identity, .syncing)
         XCTAssertEqual(unresolved.items.map(\.entryId), [Data(repeating: 1, count: 32)])
+    }
+
+    /// AC-11: the pass hands its naming on to the rows it reads.
+    func testHistorysPassNamesItsRows() throws {
+        let store = makeStore(FakeSDK())
+        let coordinator = makeCoordinator(store)
+        let container = try ShieldedWithdrawalHistoryFixture.makeContainer()
+        let context = ModelContext(container)
+        let address = Data(repeating: 0x17, count: 43)
+        let nullifier = Data(repeating: 2, count: 32)
+        context.insert(PersistentShieldedActivity(
+            walletId: walletId, accountIndex: 0, entryId: Data(repeating: 1, count: 32),
+            kindTag: ShieldedActivityItem.Kind.sent.rawValue, direction: 1,
+            status: ShieldedActivityItem.Status.pending.rawValue, amount: 1_000_000_000, fee: 114_140_000,
+            hasFee: true, blockHeight: 0, hasBlockHeight: false, createdAtMs: 1_800_000_000_000, identityId: Data(),
+            counterparty: address, memo: Data(), noteCmxs: Data(repeating: 1, count: 32),
+            spentNullifiers: nullifier))
+        try context.save()
+        let recipient = Data(repeating: 8, count: 32)
+        let record = UsernamePaymentRecord(
+            recipientAddress: address, nullifiers: [nullifier], recipientIdentityId: recipient, name: "Test User",
+            handedOverAtMs: 1_700_000_000_000)
+
+        let pass = SwiftDashSDKWalletSource.fetchShieldedActivityPass(
+            container: container, walletId: walletId, coordinator: coordinator,
+            naming: { _ in ShieldedHistoryContactNames.naming([], records: [record]) })
+
+        XCTAssertEqual(pass.items.map(\.contactIdentityId), [recipient])
     }
 
     // AC-13: History reads again at each event that can answer an ownership question it could not answer, and a

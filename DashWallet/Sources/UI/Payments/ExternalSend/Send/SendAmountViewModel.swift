@@ -533,7 +533,7 @@ final class SendAmountViewModel: ObservableObject {
     private static func offersPayViaCore(on refusal: ContactPrepareRefusal?) -> Bool {
         switch refusal {
         case .notPublished: return true
-        case .notEstablished, .couldNotBeChecked, .usernameMoved, .nameGone, .earlierPaymentMayArrive,
+        case .couldNotBeChecked, .usernameMoved, .nameGone, .earlierPaymentMayArrive,
              .notActiveOnNetwork, .belowPlanFee, .balance, nil:
             return false
         }
@@ -541,7 +541,7 @@ final class SendAmountViewModel: ObservableObject {
 
     /// The contact is still held as established and its Core payment channel works, so its Core payment can open.
     private var isContactCoreChannelWorking: Bool {
-        guard case .dashPayContact(let target) = destination.type,
+        guard case .dashPayContact(let target) = destination.type, target.hasCoreWay,
               let contact = contacts.contact(contactIdentityId: target.identityId) else { return false }
         return !contact.paymentChannelBroken
     }
@@ -614,6 +614,9 @@ final class SendAmountViewModel: ObservableObject {
         case .platformAddress: return String(localized: "Platform address", comment: "Send › Enter amount: caption of the destination, an address on Dash Platform. Noun.")
         case .identityID: return String(localized: "Identity", comment: "Send › Enter amount: caption of the destination, an identity, an account on Dash Platform. Noun.")
         case .paymentRequest: return String(localized: "Payment request", comment: "Send › Enter amount: caption of the destination, a payment request opened from a link or scan. Noun.")
+        case .dashPayContact(let target) where !target.wasContact:
+            // swiftlint:disable:next line_length
+            return String(localized: "Username", comment: "Send › Enter amount: caption of the destination, a person paid by username who is not one of the user's contacts. Noun.")
         case .dashPayContact: return String(localized: "Contact", comment: "Send › Enter amount: caption of the destination, one of the user's DashPay contacts, paid by username. Noun.")
         }
     }
@@ -805,9 +808,15 @@ final class SendAmountViewModel: ObservableObject {
     /// A contact payment's refusal message, which wins over the state's own; the one action under it is
     /// `isFeeRetryOffered`'s rule.
     private var refusalMessage: String? {
-        if let refusal = contactContinueRefusal ?? sendMaxRefusal { return refusal.message }
+        if let refusal = contactContinueRefusal ?? sendMaxRefusal { return refusal.message(to: usernameRecipientName) }
         if let message = contactMinimumMessage { return message }
         return contactPlanRefusal
+    }
+
+    /// The name the refusals of a username payment call the recipient by; empty for any other destination.
+    private var usernameRecipientName: String {
+        if case .dashPayContact(let target) = destination.type { return target.name }
+        return ""
     }
 
     private var isContact: Bool {
@@ -828,7 +837,7 @@ final class SendAmountViewModel: ObservableObject {
             credits = overflow ? .max : value
         }
         guard credits > 0, !ContactPaymentMinimum.passes(amountCredits: credits, feeCredits: fee) else { return nil }
-        return ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: fee)
+        return ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: fee, to: usernameRecipientName)
     }
 
     /// From `facts` and the amount alone. An unread balance or fee is the fee failure (Try again), and so is an unknown

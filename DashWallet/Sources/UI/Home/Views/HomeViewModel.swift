@@ -47,7 +47,7 @@ class HomeViewModel: ObservableObject {
     /// The app's own records History reads beside the SDK's rows; each posts when written, so History reads again:
     /// a Platform or identity send, and whom a contact payment paid (pay-contact-shielded AC-18).
     static let recordReloadNotifications: [Notification.Name] = [
-        .creditSendActivityRecorded, .contactPaymentRecipientRecorded,
+        .creditSendActivityRecorded, .usernamePaymentRecorded,
     ]
 
     /// One event per record written to `center`, on the main queue: each makes History read again.
@@ -2366,54 +2366,50 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// As above, of `walletId` in `container`; the identity accounts are read once, from `coordinator`.
     static func fetchShieldedActivityPass(
         container: ModelContainer, walletId: Data, coreTransactions: [Transaction] = [],
-        coordinator: @autoclosure @MainActor () -> PlatformAddressSyncCoordinator = .shared
+        coordinator: @autoclosure @MainActor () -> PlatformAddressSyncCoordinator = .shared,
+        naming namingFor: @MainActor (Data) -> ShieldedHistoryNaming = SwiftDashSDKWalletSource.liveHistoryNaming
     ) -> ShieldedActivityPass {
         let ownShieldedRaw43: Data? = onMain {
             guard let manager = SwiftDashSDKHost.shared.manager else { return nil }
             return ((try? manager.shieldedDefaultAddress(walletId: walletId)) ?? nil)
         }
         let accounts = onMain { historyIdentityAccounts(walletId: walletId, coordinator: coordinator()) }
-        // Without DashPay the wallet holds no contacts, so no row is named for one.
-        #if DASHPAY
-        let contacts = onMain {
-            historyContacts(walletId: walletId, contacts: SwiftDashSDKContactsService.shared.contacts,
-                            coordinator: coordinator())
-        }
-        #else
-        let contacts: [Data: ShieldedContactAttribution] = [:]
-        #endif
+        let naming = onMain { namingFor(walletId) }
         let items = fetchShieldedActivity(container: container, walletId: walletId,
                                           coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43,
                                           activeIdentityAccount: accounts.active,
                                           walletIdentityAccounts: accounts.wallet,
-                                          contactsByAddress: contacts,
+                                          naming: naming,
                                           answering: ownershipAnswering(walletId: walletId))
         return ShieldedActivityPass(items: items, identity: accounts.identity)
     }
 
-    #if DASHPAY
-    /// The contacts History's shielded rows of `walletId` are named for, by address: the contact list's, and each
-    /// recorded contact payment's (`paidContactRecipients`).
+    /// What the running wallet's rows are named by. Without DashPay the wallet holds no contacts and pays no
+    /// usernames, so no row is named.
     @MainActor
-    static func historyContacts(
-        walletId: Data, contacts: [ContactItem], coordinator: PlatformAddressSyncCoordinator = .shared,
-        store: ContactPaymentRecipientStore = .shared
-    ) -> [Data: ShieldedContactAttribution] {
-        ShieldedHistoryContactNames.byAddress(
-            contacts, paid: paidContactRecipients(walletId: walletId, coordinator: coordinator, store: store))
+    static func liveHistoryNaming(walletId: Data) -> ShieldedHistoryNaming {
+        #if DASHPAY
+        return historyNaming(walletId: walletId, contacts: SwiftDashSDKContactsService.shared.contacts,
+                             network: SwiftDashSDKHost.shared.runningNetwork.map(IdentityShieldedScope.networkKey))
+        #else
+        return ShieldedHistoryNaming()
+        #endif
+    }
+
+    #if DASHPAY
+    /// What History's shielded rows of `walletId` are named by: the contact list and the wallet's username payments.
+    /// Records that do not decode, or cannot be read for want of a running network, leave every row unnamed; after
+    /// an unreadable list was set aside, only recorded payments name rows.
+    static func historyNaming(
+        walletId: Data, contacts: [ContactItem], network: String?, store: UsernamePaymentRecordStore = .shared
+    ) -> ShieldedHistoryNaming {
+        guard let network, let records = store.records(walletId: walletId, network: network)
+        else { return ShieldedHistoryNaming() }
+        var naming = ShieldedHistoryContactNames.naming(contacts, records: records)
+        naming.guessesFromContacts = !store.hasSetAsideList(walletId: walletId, network: network)
+        return naming
     }
     #endif
-
-    /// The contacts this wallet's contact payments paid, for the active identity on the running network: none while
-    /// the identity's scope is another wallet's or not known.
-    @MainActor
-    static func paidContactRecipients(
-        walletId: Data, coordinator: PlatformAddressSyncCoordinator = .shared,
-        store: ContactPaymentRecipientStore = .shared
-    ) -> [Data: ContactPaymentRecipient] {
-        guard let scope = coordinator.identityShielded.scope, scope.walletId == walletId else { return [:] }
-        return store.recipients(in: scope)
-    }
 
     /// The identity accounts History pairs with: the active identity's, and the wallet's registered identities'
     /// for the wallet the read is of; with the active identity as the contacts' profiles take it (`identity`).
@@ -2563,6 +2559,18 @@ class SwiftDashSDKWalletSource: TransactionSource {
         }
     }
 
+    private static func usernamePaymentRow(
+        _ row: PersistentShieldedActivity, isOwnAddress: Bool
+    ) -> UsernamePaymentRow {
+        let length = 32
+        let nullifiers = stride(from: 0, to: row.spentNullifiers.count - length + 1, by: length).map {
+            Data(row.spentNullifiers.dropFirst($0).prefix(length))
+        }
+        return UsernamePaymentRow(
+            address: row.counterparty, isOwnAddress: isOwnAddress, nullifiers: Set(nullifiers),
+            createdAtMs: row.createdAtMs, isRebuiltBySync: row.isRebuiltBySync)
+    }
+
     private static func pairingRow(_ row: PersistentShieldedActivity, amount: UInt64) -> ShieldedPairingRow {
         let cmxLength = 32
         let cmxs = stride(from: 0, to: row.noteCmxs.count - cmxLength + 1, by: cmxLength).map {
@@ -2588,14 +2596,14 @@ class SwiftDashSDKWalletSource: TransactionSource {
         identityPayments: ExternalAssetLockRecords = .shared,
         activeIdentityAccount: UInt32? = nil,
         walletIdentityAccounts: [UInt32] = [],
-        contactsByAddress: [Data: ShieldedContactAttribution] = [:],
+        naming: ShieldedHistoryNaming = ShieldedHistoryNaming(),
         owns: @escaping (UInt32, Data) -> Bool? = { _, _ in nil }
     ) -> [ShieldedActivityItem] {
         fetchShieldedActivity(
             container: container, walletId: walletId, coreTransactions: coreTransactions,
             ownShieldedRaw43: ownShieldedRaw43, withdrawalStore: withdrawalStore, identityPayments: identityPayments,
             activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
-            contactsByAddress: contactsByAddress, answering: answering(owns))
+            naming: naming, answering: answering(owns))
     }
 
     /// As above, with every ownership question of the read answered in one call.
@@ -2608,7 +2616,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         identityPayments: ExternalAssetLockRecords = .shared,
         activeIdentityAccount: UInt32?,
         walletIdentityAccounts: [UInt32] = [],
-        contactsByAddress: [Data: ShieldedContactAttribution] = [:],
+        naming: ShieldedHistoryNaming = ShieldedHistoryNaming(),
         answering: OwnershipAnswering
     ) -> [ShieldedActivityItem] {
         let context = ModelContext(container)
@@ -2622,7 +2630,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         let amountCredits = shieldedAmountCredits(in: context, walletId: walletId)
         let (paired, ownedAddresses) = pairedShieldedActivity(
             rows: rows, activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
-            amount: amountCredits, namedAddresses: Set(contactsByAddress.keys), answering: answering)
+            amount: amountCredits, namedAddresses: naming.addresses, answering: answering)
         let listedRows = rowsThePairingKept(rows, paired: paired)
         let ownTransfers = ownTransferPresentations(paired)
 
@@ -2824,8 +2832,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     isExternalDestination: address != nil && !isOwnDestination,
                     ownTransfer: ownTransfers[
                         ShieldedActivityItem.id(entryId: row.entryId, accountIndex: row.accountIndex)],
-                    // The wallet's own address names no contact, whoever publishes it (AC-17).
-                    contact: isOwnDestination ? nil : contactsByAddress[row.counterparty]))
+                    // The wallet's own address names no one, whoever publishes or recorded it (AC-17).
+                    contact: naming.attribution(for: usernamePaymentRow(row, isOwnAddress: isOwnDestination))))
             case ShieldedActivityItem.Kind.identityTopUp.rawValue:
                 // Shielded → an identity: the row names the credited identity. The wallet's store decides when it
                 // holds the identity (one of the wallet's own, or another wallet's); without a row, the app's record
@@ -3789,7 +3797,7 @@ extension HomeViewModel {
             }
             .store(in: &cancellableBag)
 
-        // A shielded Sent row names the contact it paid (pay-contact-shielded AC-18): from the payment's record first,
+        // A shielded Sent row names whom it paid (pay-any-username AC-11): from the payment's record first,
         // else from the held contact list at read time, so a change of the names that list gives reads History again.
         // The service posts after every rebuild, changed or not: an unchanged list reads nothing.
         NotificationCenter.default.publisher(for: SwiftDashSDKContactsService.contactsDidChangeNotification)

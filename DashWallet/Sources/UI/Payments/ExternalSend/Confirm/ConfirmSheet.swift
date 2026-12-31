@@ -126,15 +126,15 @@ struct ConfirmSheet: View {
                 icon: Self.icon(of: warning.style),
                 backgroundColor: warning.style == .caution ? Color.dash.orangeAlpha10 : Color.dash.blueAlpha5)
         }
-        if viewModel.hasAddressCaution {
+        if let buttonTitle = viewModel.cautionButtonTitle {
             DashUIKit.DashButton(
-                text: String(localized: "I checked the new address", comment: "Send › Confirm sheet, private payment to a contact: button that confirms the user checked the contact's changed shielded address."),
+                text: buttonTitle,
                 leadingIcon: viewModel.isCautionAcknowledged ? .system("checkmark") : nil,
                 isEnabled: !viewModel.isCautionAcknowledged,
                 fillsWidth: true,
                 size: .medium,
                 style: .tintedGray,
-                action: viewModel.acknowledgeAddressCaution)
+                action: viewModel.acknowledgeCaution)
                 .accessibilityValue(viewModel.isCautionAcknowledged
                     ? String(localized: "Checked", comment: "Pay contact: the changed-address caution was acknowledged")
                     : "")
@@ -456,6 +456,7 @@ private func previewSheet(
     amount: UInt64 = 150_000_000, state: ConfirmViewModel.State = .ready, fee: UInt64? = 1_000,
     warnings: [ConfirmViewModel.Warning] = [], expanded: Bool = false, waitingForNetwork: Bool = false,
     amountRounded: Bool = false, stays: IdentityShieldedStays? = nil, cautionAddress: String? = nil,
+    caution: ConfirmWarning? = nil,
     contactPlan: PlannedShieldedSpend? = nil
 ) -> some View {
     let target = destination ?? Destination(type: .coreAddress, text: previewAddress)
@@ -465,7 +466,8 @@ private func previewSheet(
         recipient: recipient, executor: PreviewExecutor(), balances: PreviewBalances(),
         converter: PreviewConverter())
     vm.setPreview(state: state, feeDuffs: fee, warnings: warnings, waitingForNetwork: waitingForNetwork,
-                  amountRounded: amountRounded, stays: stays, cautionAddress: cautionAddress, contactPlan: contactPlan)
+                  amountRounded: amountRounded, stays: stays, cautionAddress: cautionAddress, caution: caution,
+                  contactPlan: contactPlan)
     if expanded { vm.toggleRecipient() }
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { ConfirmSheet(viewModel: vm) }
@@ -487,73 +489,100 @@ private func previewContactDestination(name: String? = "Alice Smith", username: 
     return Destination(contact: target)
 }
 
-private let contactPrivacyLine = previewWarning(0, .info, "This contact won't see who sent the payment")
+private func previewPrivacyLine(_ name: String = "Alice Smith") -> ConfirmViewModel.Warning {
+    previewWarning(0, .info, "\(name) won't see who sent the payment")
+}
 
 /// A contact payment's plan in credits that are not whole duffs: Confirm shows every credit (MO-1240 AC-1).
 private func previewContactPlan(
     credits: UInt64 = 1_000_000_613, feeCredits: UInt64 = 114_140_787
 ) -> PlannedShieldedSpend {
     PlannedShieldedSpend(amountCredits: credits, recipientCredits: credits, feeCredits: feeCredits,
-                         totalDebitedCredits: credits + feeCredits, digest: Data(repeating: 7, count: 32))
+                         totalDebitedCredits: credits + feeCredits, digest: Data(repeating: 7, count: 32),
+                         nullifiers: [])
 }
 
 #Preview("Contact") {
     previewSheet(route: .identityShieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
+                 fee: 114_141, warnings: [previewPrivacyLine()], contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, no display name") {
     previewSheet(route: .identityShieldedToContact,
                  destination: previewContactDestination(name: nil, username: "ross11123"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
+                 amount: 1_000_000, fee: 114_141, warnings: [previewPrivacyLine("ross11123")],
+                 contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, display name repeats the username") {
     previewSheet(route: .identityShieldedToContact,
                  destination: previewContactDestination(name: "Ross11123", username: "ross11123"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
+                 amount: 1_000_000, fee: 114_141, warnings: [previewPrivacyLine("ross11123")],
+                 contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, long name and username") {
     previewSheet(route: .shieldedToContact,
                  destination: previewContactDestination(name: "Private Contact Test Second",
                                                         username: "privatecontacttest-2"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
+                 amount: 1_000_000, fee: 114_141, warnings: [previewPrivacyLine()], contactPlan: previewContactPlan())
 }
 
 private let addressChangedLine = previewWarning(
-    1, .caution, "This contact's address changed since you last paid them. Check with them before you send.")
+    1, .caution, "Alice Smith's address changed since you last tried to pay them. "
+        + "Check with them and check History before you send.")
 
 /// AC-12: the To row shows the whole new address the caution asks to check, collapsed or not.
 #Preview("Contact, address changed") {
     previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine, addressChangedLine], cautionAddress: previewShielded,
+                 fee: 114_141, warnings: [previewPrivacyLine(), addressChangedLine], cautionAddress: previewShielded,
                  contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, address changed, long name, large Dynamic Type") {
     let contact = previewContactDestination(name: "Private Contact Test Second", username: "privatecontacttest-2")
     return previewSheet(route: .shieldedToContact, destination: contact, amount: 1_000_000, fee: 114_141,
-                        warnings: [contactPrivacyLine, addressChangedLine], cautionAddress: previewShielded,
+                        warnings: [previewPrivacyLine(), addressChangedLine], cautionAddress: previewShielded,
                         contactPlan: previewContactPlan())
         .dynamicTypeSize(.accessibility3)
 }
 
+private let newOwnerLine = previewWarning(
+    1, .caution, "This username now belongs to a different person than the one you tried to pay before. "
+        + "Check History before you send.")
+
+#Preview("Username, another person, large Dynamic Type") {
+    previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
+                 fee: 114_141, warnings: [previewPrivacyLine(), newOwnerLine], caution: .contactNewOwner,
+                 contactPlan: previewContactPlan())
+        .dynamicTypeSize(.accessibility3)
+}
+
+#Preview("Username, may have been paid") {
+    previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
+                 fee: 114_141, warnings: [
+                     previewPrivacyLine(),
+                     previewWarning(1, .caution,
+                                    // swiftlint:disable:next line_length
+                                    "An earlier payment to this person may have gone through. Check History before you send.")
+                 ], caution: .contactMayHaveBeenPaid, contactPlan: previewContactPlan())
+}
+
 #Preview("Contact, after Max, rest stays") {
     previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 40_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine], stays: .movable(12_345_000_613),
+                 fee: 114_141, warnings: [previewPrivacyLine()], stays: .movable(12_345_000_613),
                  contactPlan: previewContactPlan(credits: 40_000_000_613))
 }
 
 #Preview("Contact, whole duffs") {
     previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine],
+                 fee: 114_141, warnings: [previewPrivacyLine()],
                  contactPlan: previewContactPlan(credits: 1_000_000_000, feeCredits: 114_141_000))
 }
 
 #Preview("Contact, after Max, unmovable rest") {
     previewSheet(route: .identityShieldedToContact, destination: previewContactDestination(), amount: 40_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine], stays: .unmovableRemainder(90_000_613),
+                 fee: 114_141, warnings: [previewPrivacyLine()], stays: .unmovableRemainder(90_000_613),
                  contactPlan: previewContactPlan(credits: 40_000_000_613))
 }
 #endif

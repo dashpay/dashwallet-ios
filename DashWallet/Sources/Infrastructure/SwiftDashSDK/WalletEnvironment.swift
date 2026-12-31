@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import Combine
 import Foundation
 import os
 import SwiftDashSDK
@@ -294,6 +295,7 @@ public final class WalletEnvironment: NSObject {
     public static func setActiveWalletId(_ id: Data?, for network: NetworkKind) {
         let defaults = UserDefaults.standard
         let key = activeWalletIdKey(for: network)
+        var changed = false
         activeWalletRevisions.withLock { revisions in
             guard defaults.data(forKey: key) != id else { return }
             if let id {
@@ -302,8 +304,16 @@ public final class WalletEnvironment: NSObject {
                 defaults.removeObject(forKey: key)
             }
             revisions[network, default: 0] += 1
+            changed = true
         }
+        guard changed else { return }
+        let post = { NotificationCenter.default.post(name: activeWalletSelectionDidChangeNotification, object: nil) }
+        if Thread.isMainThread { post() } else { DispatchQueue.main.async(execute: post) }
     }
+
+    /// Posted on the main thread after a write that changed the active wallet of any network.
+    static let activeWalletSelectionDidChangeNotification =
+        Notification.Name("WalletEnvironment.activeWalletSelectionDidChange")
 
     /// The active walletId for the app's CURRENT network, hex-encoded, or nil
     /// when no wallet is resolved yet (fresh install, or between wipe and first
@@ -476,5 +486,42 @@ extension String {
     var isValidDashAddressForCurrentNetwork: Bool {
         guard let network = WalletEnvironment.network else { return false }
         return Address.validate(self, network: network)
+    }
+}
+
+/// The wallet and network the user has selected. It moves on a wallet switch, a network switch and a wipe, a failed
+/// switch included, and not on a stop and start of the same wallet: what a screen about one wallet closes on.
+struct SelectedWalletScope: Equatable {
+    let network: WalletEnvironment.NetworkKind
+    let revision: Int
+}
+
+/// The selected scope, and when to read it again.
+struct SelectedWalletScopeWatch {
+    let current: () -> SelectedWalletScope
+    let changes: AnyPublisher<Void, Never>
+
+    static var live: SelectedWalletScopeWatch {
+        let center = NotificationCenter.default
+        return SelectedWalletScopeWatch(
+            current: {
+                let network = WalletEnvironment.networkKind
+                return SelectedWalletScope(
+                    network: network, revision: WalletEnvironment.activeWalletRevision(for: network))
+            },
+            changes: center.publisher(for: WalletEnvironment.activeWalletSelectionDidChangeNotification)
+                .merge(with: center.publisher(for: NSNotification.Name.DWCurrentNetworkDidChange))
+                .map { _ in }
+                .eraseToAnyPublisher())
+    }
+
+    /// Fires on each change of the scope from the one read now.
+    func moves() -> AnyPublisher<Void, Never> {
+        changes.map { current() }
+            .prepend(current())
+            .removeDuplicates()
+            .dropFirst()
+            .map { _ in }
+            .eraseToAnyPublisher()
     }
 }

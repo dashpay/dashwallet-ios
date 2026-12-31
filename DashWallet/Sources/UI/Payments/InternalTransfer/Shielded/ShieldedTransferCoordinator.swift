@@ -436,6 +436,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `nil` = the app's own (`PlatformAddressSyncCoordinator.shared.identityShielded`).
     private let injectedIdentityShieldedStore: IdentityShieldedAccountStore?
 
+    /// The payer's scope now, which a reviewed contact payment's is re-checked against.
+    private let readPayerScope: @MainActor () -> PayerScope?
+
     /// Tells the sync owner a spend has an outcome; `nil` = the live sync owner (`shieldedSpendOutcome`).
     private let spendOutcome: (@MainActor () -> Void)?
 
@@ -452,6 +455,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendSDK: ShieldedSpendSDK? = nil,
         liveSpendScope: LiveSpendScope? = nil,
         identityShieldedStore: IdentityShieldedAccountStore? = nil,
+        payerScope: (@MainActor () -> PayerScope?)? = nil,
         spendOutcome: (@MainActor () -> Void)? = nil,
         spendGate: ShieldedSpendGate? = nil
     ) {
@@ -461,6 +465,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         self.spendSDK = spendSDK
         injectedLiveSpendScope = liveSpendScope
         injectedIdentityShieldedStore = identityShieldedStore
+        readPayerScope = payerScope ?? { PayerScope.current() }
         let authorizer = DWIdentityAuthorizer()
         authorizeUser = authorize ?? { try await authorizer.authorize() }
     }
@@ -1169,7 +1174,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Sends a reviewed contact payment as the SDK's plan-bound tip, through the steps of a reviewed Identity
     /// Shielded plan (`sendReviewedPlan`): the in-flight guard (`.busy`) and the one-submit guard
     /// (`.alreadySubmitted`), the held-source gate (`.refused`, the review stays confirmable) and the scope check
-    /// (`contactPaymentSDK`: the store's scope and the live wallet, manager and network against the review,
+    /// (`contactPaymentSDK`: the payer's scope and the live wallet, manager and network against the review,
     /// `.staleScope`, also when the wallet does not run), all before the PIN / biometric check (`.authCancelled`),
     /// and the scope again after it; then exactly one tip of the reviewed plan to the reviewed recipient, with no
     /// memo, through the sync owner's gate (`runShieldedSpend`). `.sent` when the SDK returns; `.refused` when the
@@ -1271,11 +1276,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    /// The spend SDK a reviewed contact payment goes through: the store's scope is still the review's, and the host's
+    /// The spend SDK a reviewed contact payment goes through: the payer's scope is still the review's, and the host's
     /// live wallet, manager and network resolve and match the review. nil, logged, otherwise.
     private func contactPaymentSDK(_ review: ContactPaymentReview, line: String) -> ShieldedSpendSDK? {
-        let store = injectedIdentityShieldedStore ?? PlatformAddressSyncCoordinator.shared.identityShielded
-        guard store.scope == review.scope else {
+        guard review.scope.stillHolds(in: readPayerScope()) else {
             DWLogger.log("\(line) refused, scope changed since review")
             return nil
         }
@@ -1286,7 +1290,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             DWLogger.log("\(line) refused, wallet not running: \(AppLogMessage.errorSummary(error))")
             return nil
         }
-        // The store's scope arrives by notification; the wallet and manager the send uses are read live.
+        // The payer's scope is read from the app's wallet state; the wallet and manager the send uses are read live.
         guard Self.matchesContactPaymentScope(
             review, walletId: environment.sdk.walletId, managerInstance: environment.liveScope?.managerInstance,
             network: environment.liveScope?.network) else {
@@ -3791,8 +3795,11 @@ enum IdentityShieldedSendOutcome: Equatable {
 /// network, active identity) it was reviewed in.
 struct ContactPaymentReview {
     let id: UUID
-    let scope: IdentityShieldedScope
+    let scope: PayerScope
     let source: ShieldedTipSource
+    /// The account the tip spends from, as the sync owner's holds name it: the wallet's Shielded account, or the
+    /// payer identity's own account.
+    let sourceAccount: UInt32
     let username: String
     let contactIdentityId: Data
     /// The recipient read at Continue, which the tip pays or nothing.
@@ -3803,23 +3810,15 @@ struct ContactPaymentReview {
 
     /// The one place a contact payment's tip source is made: the wallet's Shielded account (account 0), or the
     /// active identity, whose own account the SDK proves with the seed. Nil for any other route.
-    static func tipSource(for route: SendRoute, scope: IdentityShieldedScope) -> ShieldedTipSource? {
+    static func tipSource(for route: SendRoute, scope: PayerScope) -> ShieldedTipSource? {
         switch route {
         case .shieldedToContact: return .account(0)
-        case .identityShieldedToContact: return .identity(scope.identityId)
+        // Only an identity with a registered username pays from its own account (pay-any-username AC-07).
+        case .identityShieldedToContact: return scope.hasUsername == true ? scope.identityId.map { .identity($0) } : nil
         case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
              .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
              .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
-        }
-    }
-
-    /// The account the tip spends from, as the sync owner's holds name it: the wallet's Shielded account, or the
-    /// scope identity's own account.
-    var sourceAccount: UInt32 {
-        switch source {
-        case .account(let account): return account
-        case .identity: return IdentityShieldedAccountStore.accountBase + scope.identityIndex
         }
     }
 }

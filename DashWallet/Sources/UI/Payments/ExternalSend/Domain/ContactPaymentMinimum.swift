@@ -28,17 +28,20 @@ enum ContactPaymentMinimum {
 
     /// Send's refusal, before any PIN: the amount is not more than the smallest transfer fee the network charges
     /// now, so no plan could make it pass.
-    static func refusalOnSend(smallestFeeCredits: UInt64) -> String {
+    static func refusalOnSend(smallestFeeCredits: UInt64, to name: String) -> String {
         let fee = PlatformCreditsFormatter.numberString(smallestFeeCredits)
-        // swiftlint:disable:next line_length
-        return String(localized: "A private payment to a contact must be more than its transfer fee, which is at least \(fee) DASH.",
-                      comment: "Send › Enter amount of a private payment to a contact: error, the amount is not more than the smallest transfer fee. %@ = that fee, a number of Dash.")
+        // swiftlint:disable line_length
+        return String(localized: "A private payment to \(name) must be more than its transfer fee, which is at least \(fee) DASH.",
+                      comment: "Send › Enter amount of a private payment to a username: error, the amount is not more than the smallest transfer fee. First %@ = the recipient's name, second %@ = that fee, a number of Dash.")
+        // swiftlint:enable line_length
     }
 
     /// Continue's refusal, after the plan: the amount is not more than the fee the plan names.
-    static func refusalAfterPlan(feeCredits: UInt64) -> String {
+    static func refusalAfterPlan(feeCredits: UInt64, to name: String) -> String {
         let fee = PlatformCreditsFormatter.numberString(feeCredits)
-        return String(localized: "A private payment to a contact must be more than its transfer fee of \(fee) DASH.",
-                      comment: "Send › Enter amount of a private payment to a contact: error after Continue, the amount is not more than this payment's transfer fee. %@ = that fee, a number of Dash.")
+        // swiftlint:disable line_length
+        return String(localized: "A private payment to \(name) must be more than its transfer fee of \(fee) DASH.",
+                      comment: "Send › Enter amount of a private payment to a username: error after Continue, the amount is not more than this payment's transfer fee. First %@ = the recipient's name, second %@ = that fee, a number of Dash.")
+        // swiftlint:enable line_length
     }
 }

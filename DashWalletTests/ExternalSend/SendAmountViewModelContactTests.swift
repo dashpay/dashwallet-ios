@@ -690,7 +690,9 @@ final class SendAmountViewModelContactTests: XCTestCase {
         balances.identityShielded = 300_000
         states.deliverEvents()
         await waitUntil { below.source == .identityShielded }
-        XCTAssertEqual(below.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001))
+        XCTAssertEqual(
+            below.amountErrorMessage,
+            ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001, to: "Alice Smith"))
         XCTAssertFalse(below.isContinueEnabled)
     }
 
@@ -727,10 +729,14 @@ final class SendAmountViewModelContactTests: XCTestCase {
         let vm = try makeVM()
         await vm.load()
         await vm.setAmountText("0.0011414")
-        XCTAssertEqual(vm.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001))
+        XCTAssertEqual(
+            vm.amountErrorMessage,
+            ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001, to: "Alice Smith"))
         XCTAssertFalse(vm.isContinueEnabled)
         await vm.setAmountText("0.00114142")
-        XCTAssertNotEqual(vm.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001))
+        XCTAssertNotEqual(
+            vm.amountErrorMessage,
+            ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001, to: "Alice Smith"))
     }
 
     func testAnUnreadableSmallestFeeRefusesNothing() async throws {
@@ -984,7 +990,9 @@ final class SendAmountViewModelContactTests: XCTestCase {
         let vm = try makeVM()
         await vm.load()
         await vm.tapMax()
-        XCTAssertEqual(vm.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001))
+        XCTAssertEqual(
+            vm.amountErrorMessage,
+            ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001, to: "Alice Smith"))
         XCTAssertFalse(vm.isContinueEnabled)
     }
 
@@ -1033,7 +1041,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
     /// refusal, a Max that cannot be planned) keeps the refusal's message, with no fee Try again under it (SCR-04,
     /// re-review P5). The state is the fee's failure, so only the refusal keeps Try again away.
     func testNoFeeRetryUnderSendsOwnRefusals() async throws {
-        let minimum = ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001)
+        let minimum = ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001, to: "Alice Smith")
         let belowMinimum = try makeVM()
         await belowMinimum.load()
         await belowMinimum.setAmountText("0.0011414")
@@ -1051,7 +1059,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         let texts: [String: String?] = [
             "minimum": minimum,
             "plan": IdentityShieldedPlanOutcome.refusedMissing(5_000_000_000).refusalMessage,
-            "max": ContactPrepareRefusal.notActiveOnNetwork.message,
+            "max": ContactPrepareRefusal.notActiveOnNetwork.message(to: "alice"),
         ]
         let screens: [String: SendAmountViewModel] = ["minimum": belowMinimum, "plan": planRefused, "max": maxRefused]
         for (name, vm) in screens {
@@ -1076,7 +1084,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
             await vm.load()
             await vm.pickSource(source, facts: pickFacts)
             await vm.tapMax()
-            XCTAssertEqual(vm.amountErrorMessage, ContactPrepareRefusal.notActiveOnNetwork.message, "\(source)")
+            XCTAssertEqual(
+                vm.amountErrorMessage, ContactPrepareRefusal.notActiveOnNetwork.message(to: "alice"), "\(source)")
             XCTAssertNotEqual(vm.state, .feeFailed, "\(source)")
             XCTAssertFalse(vm.isFeeFailureDialogPresented, "\(source)")
             XCTAssertFalse(vm.isFeeRetryOffered, "\(source)")
@@ -1099,12 +1108,12 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertEqual(vm.state, .maxUnavailable)
         XCTAssertTrue(vm.isFeeRetryOffered, "no contact refusal: the Max lookup's own Try again")
 
-        for refusal in [ContactPrepareRefusal.earlierPaymentMayArrive, .notEstablished, .usernameMoved, .nameGone,
+        for refusal in [ContactPrepareRefusal.earlierPaymentMayArrive, .usernameMoved, .nameGone,
                         .notActiveOnNetwork] {
             XCTAssertFalse(refusal.canContinue, "\(refusal)")
             vm.confirmReportedContactRefusal(refusal)
             XCTAssertEqual(vm.state, .maxUnavailable, "\(refusal)")
-            XCTAssertEqual(vm.amountErrorMessage, refusal.message, "\(refusal)")
+            XCTAssertEqual(vm.amountErrorMessage, refusal.message(to: "alice"), "\(refusal)")
             XCTAssertFalse(vm.isFeeRetryOffered, "\(refusal)")
         }
 
@@ -1152,7 +1161,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
             await vm.load()
             await vm.pickSource(source, facts: pickFacts)
             await vm.tapMax()
-            XCTAssertEqual(vm.amountErrorMessage, ContactPrepareRefusal.notActiveOnNetwork.message, "\(source)")
+            XCTAssertEqual(
+                vm.amountErrorMessage, ContactPrepareRefusal.notActiveOnNetwork.message(to: "alice"), "\(source)")
 
             // The network is still not active for the SDK's own check: a planned Max is not asked it.
             maxPlanner.plan = SendMaxPlan(duffs: 40_000_000, sweepCredits: 40_000_000_500)
@@ -1178,7 +1188,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
             await vm.load()
             await vm.pickSource(first, facts: pickFacts)
             await vm.tapMax()
-            XCTAssertEqual(vm.amountErrorMessage, ContactPrepareRefusal.notActiveOnNetwork.message, "\(first)")
+            XCTAssertEqual(
+                vm.amountErrorMessage, ContactPrepareRefusal.notActiveOnNetwork.message(to: "alice"), "\(first)")
 
             let planned = maxPlanner.routes.count
             await vm.pickSource(other, facts: pickFacts)
@@ -1193,7 +1204,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
             XCTAssertEqual(maxPlanner.routes.last, other == .shielded ? .shieldedToContact : .identityShieldedToContact,
                            "\(other)")
             XCTAssertGreaterThan(planChecks.maxRefusalCalls, asked, "\(other)")
-            XCTAssertEqual(vm.amountErrorMessage, ContactPrepareRefusal.notActiveOnNetwork.message, "\(other)")
+            XCTAssertEqual(
+                vm.amountErrorMessage, ContactPrepareRefusal.notActiveOnNetwork.message(to: "alice"), "\(other)")
             XCTAssertNotEqual(vm.state, .feeFailed, "\(other)")
             XCTAssertFalse(vm.isContinueEnabled, "\(other)")
             XCTAssertFalse(vm.isFeeFailureDialogPresented, "\(other)")
@@ -1211,7 +1223,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
             await vm.load()
             await vm.pickSource(source, facts: pickFacts)
             await vm.tapMax()
-            XCTAssertEqual(vm.amountErrorMessage, ContactPrepareRefusal.notActiveOnNetwork.message, "\(source)")
+            XCTAssertEqual(
+                vm.amountErrorMessage, ContactPrepareRefusal.notActiveOnNetwork.message(to: "alice"), "\(source)")
 
             planChecks.hold = true
             let typing = Task { await vm.setAmountText("0.01") }
@@ -1423,7 +1436,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         await vm.load()
         await vm.setAmountText("0.01")
         vm.confirmReportedContactRefusal(.couldNotBeChecked)
-        XCTAssertEqual(vm.amountErrorMessage, ContactPrepareRefusal.couldNotBeChecked.message)
+        XCTAssertEqual(vm.amountErrorMessage, ContactPrepareRefusal.couldNotBeChecked.message(to: "alice"))
         await vm.tapMax()
         XCTAssertNil(vm.amountErrorMessage)
         XCTAssertTrue(vm.isContinueEnabled)

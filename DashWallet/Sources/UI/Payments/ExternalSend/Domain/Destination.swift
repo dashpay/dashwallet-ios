@@ -27,8 +27,8 @@ struct Destination: Equatable {
         case identityID
         /// An address-less `dash:?r=…` link: the address and amount come from the merchant's request.
         case paymentRequest
-        /// A DashPay contact of the active identity, paid privately: the recipient is read from the contact's
-        /// profile through the tip review, never typed. Made only from a held contact (`Destination(contact:)`).
+        /// A person paid privately by username, a contact or not (ADR-0131): the recipient is read from their profile
+        /// through the tip review, never typed. The case keeps its contact-payment name.
         case dashPayContact(ContactTarget)
     }
 
@@ -83,6 +83,12 @@ struct Destination: Equatable {
         self.init(type: .dashPayContact(contact), text: contact.username)
     }
 
+    /// The name a username payment's texts call its recipient by; nil for any other destination.
+    var usernameRecipientName: String? {
+        if case .dashPayContact(let target) = type { return target.name }
+        return nil
+    }
+
     /// This link paying its own address instead of its payment request: the request is dropped and everything else
     /// the link carries (amount, label, message, its callback and whether the callback or InstantSend is required)
     /// is kept.
@@ -93,7 +99,36 @@ struct Destination: Equatable {
     }
 }
 
-/// The contact a contact payment pays: who it is and the username its recipient is read under.
+extension String {
+    /// A name someone chose, as it may be shown inside the app's own text: one line, with no control character and
+    /// nothing that reorders the text around it (pay-any-username §6.1). Empty when nothing in it can be seen.
+    var asShownName: String {
+        var shown = String.UnicodeScalarView()
+        for scalar in unicodeScalars {
+            switch scalar.value {
+            // Direction marks, embeddings, overrides and isolates.
+            case 0x061C, 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069:
+                continue
+            default:
+                let breaks = CharacterSet.newlines.contains(scalar) || scalar.properties.generalCategory == .control
+                shown.append(breaks ? " " : scalar)
+            }
+        }
+        let line = String(shown).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return line.unicodeScalars.contains(where: \.isVisibleInAName) ? line : ""
+    }
+}
+
+private extension Unicode.Scalar {
+    /// Whether it draws anything: not a space, a format character, a filler that is ignored or the blank Braille
+    /// pattern.
+    var isVisibleInAName: Bool {
+        !properties.isWhitespace && !properties.isDefaultIgnorableCodePoint && properties.generalCategory != .format
+            && value != 0x2800
+    }
+}
+
+/// Whom a username payment pays: who it is and the username its recipient is read under.
 struct ContactTarget: Equatable {
     /// The contact's 32-byte identity id.
     let identityId: Data
@@ -105,23 +140,37 @@ struct ContactTarget: Equatable {
     /// that only repeats the username (letter case, surrounding spaces, a leading «@» and «.dash» aside); nil when
     /// neither is left, so the username is never shown twice (SCR-04, SCR-07, QA Q1).
     let ownName: String?
+    /// Whether the person was an established contact when the pay choice opened (ADR-0131). It decides only the
+    /// Core way, «Pay via Core» on a later refusal and the wording; no payment is refused for its value.
+    let wasContact: Bool
+    /// Whether a refusal may offer «Pay via Core»: false for someone who was not a contact, and for a contact whose
+    /// Core channel is broken (pay-any-username AC-10).
+    var hasCoreWay: Bool
 
     /// The username as every contact-payment surface shows it under the contact's title (Send's To card, Confirm's To
     /// row, the success screen and their VoiceOver values): the label without its «.dash» and without «@»
     /// (SCR-04, SCR-07, MO-1239 AC-3).
     var shownUsername: String { username.withoutDashSuffix }
 
-    #if DASHPAY
-    /// The target of a payment to `contact`; nil when no username is held for the contact, since the recipient is
-    /// read under its username.
-    init?(contact: ContactItem) {
-        guard let username = contact.username, !username.isEmpty else { return nil }
-        identityId = contact.contactIdentityId
+    /// The name a payment is recorded under, which History shows with nothing else to tell people apart: a
+    /// contact's title, but the username of anyone else, whose display name is their own choice (§6.1).
+    var recordedName: String { wasContact ? name : shownUsername }
+
+    /// A person who was not a contact, named by the display name the fresh read gave, otherwise the username.
+    init(identityId: Data, username: String, displayName: String?) {
+        self.identityId = identityId
         self.username = username
-        name = contact.displayTitle
-        ownName = [contact.alias, contact.profileDisplayName]
-            .compactMap { $0 }
-            .first { !Self.comparable($0).isEmpty && Self.comparable($0) != Self.comparable(username) }
+        let own = Self.ownName(of: [displayName], username: username)
+        ownName = own
+        name = own ?? username.withoutDashSuffix
+        wasContact = false
+        hasCoreWay = false
+    }
+
+    /// The first of `names` that says more than the username does.
+    private static func ownName(of names: [String?], username: String) -> String? {
+        names.compactMap { $0?.asShownName }
+            .first { !comparable($0).isEmpty && comparable($0) != comparable(username) }
     }
 
     /// A name or a username as the repeat check compares it: trimmed, without a leading «@» or a «.dash» in any
@@ -131,6 +180,19 @@ struct ContactTarget: Equatable {
         if text.hasPrefix("@") { text.removeFirst() }
         if text.hasSuffix(".dash") { text.removeLast(".dash".count) }
         return text
+    }
+
+    #if DASHPAY
+    /// The target of a payment to `contact`; nil when no username is held for the contact, since the recipient is
+    /// read under its username.
+    init?(contact: ContactItem) {
+        guard let username = contact.username, !username.isEmpty else { return nil }
+        identityId = contact.contactIdentityId
+        self.username = username
+        name = contact.displayTitle
+        ownName = Self.ownName(of: [contact.alias, contact.profileDisplayName], username: username)
+        wasContact = true
+        hasCoreWay = !contact.paymentChannelBroken
     }
     #endif
 }

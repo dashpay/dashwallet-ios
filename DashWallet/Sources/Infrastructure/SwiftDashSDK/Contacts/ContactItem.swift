@@ -41,7 +41,7 @@ struct ContactItem: Identifiable, Equatable {
     /// DPNS label when known. Sources, in precedence order: the label
     /// captured at add time (username search), or a lazy
     /// `dpnsGetUsername` reverse lookup for incoming senders.
-    /// Nil until one of those has run.
+    /// Nil until one of those has run. On the way to a payment `PickedContact` may put the searched name here.
     let username: String?
 
     /// `dashpay.profile.displayName` from the synced contact-profile
@@ -110,10 +110,10 @@ struct ContactItem: Identifiable, Equatable {
     }
 
     private var displayTitleSource: DisplayTitleSource {
-        if let alias, !alias.isEmpty {
+        if let alias = alias?.asShownName, !alias.isEmpty {
             return .alias(alias)
         }
-        if let profileDisplayName, !profileDisplayName.isEmpty {
+        if let profileDisplayName = profileDisplayName?.asShownName, !profileDisplayName.isEmpty {
             return .profileName(profileDisplayName)
         }
         if let username, !username.isEmpty {
@@ -186,5 +186,36 @@ struct ContactItem: Identifiable, Equatable {
         guard !trimmed.isEmpty else { return true }
         return displayTitle.localizedCaseInsensitiveContains(trimmed)
             || (username?.localizedCaseInsensitiveContains(trimmed) ?? false)
+    }
+}
+
+/// A contact the payer picked to pay, carried from Send to username to the payment. The name its search found stays
+/// with it: a newer snapshot of the contact list gets in only through `follow`, which keeps that name.
+struct PickedContact: Identifiable, Equatable {
+    /// The list's snapshot under the picked name: what every step shows, pays and records.
+    private(set) var item: ContactItem
+    /// The name the search found; nil when the list's own name was picked, which then follows the list.
+    let foundUsername: String?
+
+    var id: Data { item.contactIdentityId }
+
+    init(_ listed: ContactItem, foundUsername: String? = nil) {
+        self.foundUsername = foundUsername
+        item = Self.named(listed, foundUsername)
+    }
+
+    mutating func follow(_ listed: ContactItem) {
+        item = Self.named(listed, foundUsername)
+    }
+
+    private static func named(_ listed: ContactItem, _ name: String?) -> ContactItem {
+        guard let name else { return listed }
+        return ContactItem(
+            contactIdentityId: listed.contactIdentityId, relationship: listed.relationship, username: name,
+            profileDisplayName: listed.profileDisplayName, alias: listed.alias, note: listed.note,
+            isHidden: listed.isHidden, paymentChannelBroken: listed.paymentChannelBroken,
+            avatarURL: listed.avatarURL, publicMessage: listed.publicMessage,
+            shieldedAddress: listed.shieldedAddress, createdAt: listed.createdAt,
+            incomingCreatedAt: listed.incomingCreatedAt, outgoingCreatedAt: listed.outgoingCreatedAt)
     }
 }

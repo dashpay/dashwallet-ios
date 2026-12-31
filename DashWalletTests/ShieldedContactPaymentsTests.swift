@@ -133,59 +133,33 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         XCTAssertEqual(store.generation, before + 2)
     }
 
-    // MARK: - Only the active identity's rows, as History's pass read it (AC-09)
+    // MARK: - Every account's named rows, as History lists them (AC-11, AC-15)
 
-    /// A pass that read no active identity (none decided, none in the wallet, another wallet's) lists only the rows
-    /// paid from the wallet's Shielded account.
-    func testAPassWithoutAnActiveAccountListsOnlyTheShieldedAccount() {
-        let store = makeStore()
-        store.replace(with: [row(1, contact: alice, account: 0), row(2, contact: alice, account: base + 1)],
-                      identity: .noIdentity, generation: store.generation)
-        XCTAssertEqual(store.rows(for: alice).map(\.id), [row(1, contact: alice, account: 0).id])
-    }
-
-    /// A pass that read an active identity lists the Shielded account's rows and that identity's account's; another
-    /// identity's account of the same wallet never.
-    func testAPassWithAnActiveAccountListsTheShieldedAccountAndThatAccountOnly() {
-        let store = makeStore()
-        store.replace(with: [
-            row(1, contact: alice, account: 0),
-            row(2, contact: alice, account: base + 1),
-            row(3, contact: alice, account: base + 2),
-        ], identity: .decided(account: base + 1), generation: store.generation)
-        XCTAssertEqual(store.rows(for: alice).map(\.id),
-                       [row(1, contact: alice, account: 0).id, row(2, contact: alice, account: base + 1).id])
-    }
-
-    /// Each pass carries the active account it read: consecutive passes under different identities swap the
-    /// identity rows, with no clear and no new generation in between.
-    func testConsecutivePassesWithAnotherActiveAccountSwapTheRows() {
+    /// The screen lists what History names, whichever identity paid: switching the active identity, or a pass that
+    /// read none, drops nothing.
+    func testAPassKeepsEveryAccountsRowsWhateverIdentityItRead() {
         let store = makeStore()
         let items = [row(1, contact: alice, account: 0), row(2, contact: alice, account: base + 1),
                      row(3, contact: alice, account: base + 2)]
         let generation = store.generation
-        store.replace(with: items, identity: .decided(account: base + 1), generation: generation)
-        XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id, items[1].id])
-
-        store.replace(with: items, identity: .decided(account: base + 2), generation: generation)
-        XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id, items[2].id])
-        store.replace(with: items, identity: .noIdentity, generation: generation)
-        XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id])
-        XCTAssertEqual(store.generation, generation)
-        XCTAssertEqual(store.droppedPasses, 0)
+        for identity: ShieldedContactPayments.PassIdentity in
+                [.decided(account: base + 1), .decided(account: base + 2), .noIdentity, .syncing] {
+            store.replace(with: items, identity: identity, generation: generation)
+            XCTAssertEqual(store.rows(for: alice).map(\.id), items.map(\.id), "\(identity)")
+        }
     }
 
-    /// A wallet change clears the rows; the new wallet's first pass, which reads no identity yet, refills the
-    /// Shielded account's rows.
-    func testAClearThenAPassWithoutAnActiveAccountRefillsTheShieldedAccount() {
+    /// A wallet change clears the rows; the new wallet's first pass, which reads no identity yet, refills them.
+    func testAClearThenAPassRefillsTheRows() {
         let store = makeStore()
         store.replace(with: [row(1, contact: alice, account: base + 1)], identity: .decided(account: base + 1),
                       generation: store.generation)
         store.clear()
         XCTAssertTrue(store.rows.isEmpty)
         store.replace(with: [row(2, contact: alice, account: 0), row(3, contact: alice, account: base + 1)],
-                      identity: .noIdentity, generation: store.generation)
-        XCTAssertEqual(store.rows(for: alice).map(\.id), [row(2, contact: alice, account: 0).id])
+                      identity: .syncing, generation: store.generation)
+        XCTAssertEqual(store.rows(for: alice).map(\.id),
+                       [row(2, contact: alice, account: 0).id, row(3, contact: alice, account: base + 1).id])
     }
 
     /// A pass from before a clear is dropped whatever active account it read.
@@ -274,16 +248,6 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         XCTAssertFalse(store.showsIdentitySyncing)
     }
 
-    /// A syncing pass lists the Shielded account's rows only: no identity account's row, the last decided one's
-    /// included.
-    func testASyncingPassListsTheShieldedAccountOnly() {
-        let store = makeStore()
-        store.replace(with: [row(1, contact: alice, account: 0), row(2, contact: alice, account: base + 1),
-                             row(3, contact: alice, account: base + 2)],
-                      identity: .syncing, generation: store.generation)
-        XCTAssertEqual(store.rows(for: alice).map(\.id), [row(1, contact: alice, account: 0).id])
-    }
-
     /// Decided, then not decided, then the same identity decided again: the rows and the syncing row follow each pass.
     func testDecidedThenSyncingThenDecidedFollowsEachPass() {
         let store = makeStore()
@@ -294,7 +258,7 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         XCTAssertFalse(store.showsIdentitySyncing)
 
         store.replace(with: items, identity: .syncing, generation: generation)
-        XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id])
+        XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id, items[1].id])
         XCTAssertTrue(store.showsIdentitySyncing)
 
         store.replace(with: items, identity: .decided(account: base + 1), generation: generation)

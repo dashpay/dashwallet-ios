@@ -366,7 +366,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             }
             return PlannedShieldedSpend(
                 amountCredits: credits, recipientCredits: recipientOf?(credits) ?? credits - coreFeeCredits,
-                feeCredits: feeCredits, totalDebitedCredits: credits + feeCredits, digest: Data([0x01]))
+                feeCredits: feeCredits, totalDebitedCredits: credits + feeCredits, digest: Data([0x01]), nullifiers: [])
         }
     }
 
@@ -853,7 +853,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     @MainActor
     func testTheCreditSeamRefusesAHeldShieldedSourceBeforeThePrompt() async throws {
         let plan = PlannedShieldedSpend(amountCredits: 6_082_800, recipientCredits: 6_082_800, feeCredits: 1,
-                                        totalDebitedCredits: 6_082_801, digest: Data([7]))
+                                        totalDebitedCredits: 6_082_801, digest: Data([7]), nullifiers: [])
         let shieldedText = try shieldedText(mainnet: WalletEnvironment.isMainnet)
         let identityText = "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF"
         func recipient(_ route: SendRoute) -> Destination {
@@ -3757,7 +3757,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     @MainActor
     func testEachShieldedRoutesCoordinatorCallCarriesThePlanAndItsCredits() throws {
         let plan = PlannedShieldedSpend(amountCredits: 6_082_800, recipientCredits: 6_082_800, feeCredits: 1,
-                                        totalDebitedCredits: 6_082_801, digest: Data([7]))
+                                        totalDebitedCredits: 6_082_801, digest: Data([7]), nullifiers: [])
         let identityText = "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF"
         let identityId = ScriptAddressCodec.base58Decode(identityText)
         let shielded = Destination(type: .shieldedAddress, text: "dash1-shielded-recipient")

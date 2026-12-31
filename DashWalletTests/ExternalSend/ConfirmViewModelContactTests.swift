@@ -38,7 +38,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
             preparedDestinations.append(destination)
             let plan = PlannedShieldedSpend(
                 amountCredits: 1_000_000_000, recipientCredits: 1_000_000_000, feeCredits: 114_140_001,
-                totalDebitedCredits: 1_114_140_001, digest: Data(repeating: 1, count: 32))
+                totalDebitedCredits: 1_114_140_001, digest: Data(repeating: 1, count: 32), nullifiers: [])
             let prepared = PreparedExternalSend(
                 route: route, amount: amount, fee: 114_141, isMax: isMax, shieldedPlan: plan,
                 plan: .routed(destination: destination))
@@ -105,7 +105,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
         XCTAssertEqual(vm.toText, "Alice Smith\nalice", "the username on a line of its own: neither breaks mid-word")
         XCTAssertTrue(vm.isFeeExact)
         XCTAssertEqual(vm.feeText, PlatformCreditsFormatter.dashString(114_140_001), "the plan's exact credits")
-        XCTAssertEqual(vm.warnings, ["This contact won't see who sent the payment"])
+        XCTAssertEqual(vm.warnings, ["Alice Smith won't see who sent the payment"])
         XCTAssertTrue(vm.isConfirmEnabled)
     }
 
@@ -208,7 +208,8 @@ final class ConfirmViewModelContactTests: XCTestCase {
             executor.change = change
             let vm = try makeVM()
             await vm.start()
-            XCTAssertFalse(vm.hasAddressCaution, "\(change)")
+            XCTAssertNil(vm.recipientCaution, "\(change)")
+            XCTAssertNil(vm.cautionButtonTitle, "\(change)")
             XCTAssertTrue(vm.isConfirmEnabled, "\(change)")
         }
     }

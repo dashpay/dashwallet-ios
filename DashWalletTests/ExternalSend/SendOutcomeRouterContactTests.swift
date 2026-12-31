@@ -44,7 +44,7 @@ final class SendOutcomeRouterContactTests: XCTestCase {
                        .contactNoAddress] {
             XCTAssertEqual(try failed(reason)?.offersRetry, true, "\(reason)")
         }
-        for reason in [NotSentReason.contactUsernameMoved, .contactNameGone, .contactNotEstablished,
+        for reason in [NotSentReason.contactUsernameMoved, .contactNameGone,
                        .earlierPaymentMayArrive, .contactCannotBePaid, .notActiveOnNetwork, .contactScopeChanged] {
             XCTAssertEqual(try failed(reason)?.offersRetry, false, "\(reason)")
         }
@@ -72,7 +72,7 @@ final class SendOutcomeRouterContactTests: XCTestCase {
         }
         // The same warning's other texts: the sheet's reason and the refusal under Send's amount.
         for text in [NotSentReason.earlierPaymentMayArrive.localizedMessage,
-                     ContactPrepareRefusal.earlierPaymentMayArrive.message] {
+                     ContactPrepareRefusal.earlierPaymentMayArrive.message(to: "alice")] {
             for source in SendSource.allCases {
                 XCTAssertFalse(text.contains("\(source.title) balance"), "\(text) names \(source)")
             }

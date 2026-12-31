@@ -21,8 +21,8 @@ import SwiftData
 import XCTest
 
 #if DASHPAY
-/// AC-18: a shielded Sent row names the contact whose published address it paid, worked out each time History is
-/// read from the held contact list, and its details name the source balance.
+/// A shielded Sent row names whom it paid, worked out each time History is read: from the payment's record, else
+/// from the one contact publishing the address. Its details name the source balance.
 @MainActor
 final class ShieldedHistoryContactNameTests: XCTestCase {
     private let shielded: UInt32 = 0
@@ -46,10 +46,6 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         ShieldedHistoryContactNames.byAddress(contacts).mapValues(\.name)
     }
 
-    private func namesByAddress(_ contacts: [ContactItem], paid: [Data: ContactPaymentRecipient]) -> [Data: String] {
-        ShieldedHistoryContactNames.byAddress(contacts, paid: paid).mapValues(\.name)
-    }
-
     private func id(_ byte: UInt8) -> Data { Data(repeating: byte, count: 32) }
 
     // MARK: - Whom each address paid, by identity (pay-contact-from-profile AC-09, AC-10)
@@ -57,21 +53,6 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
     func testAnAddressOneContactPublishesIsAttributedToItsIdentity() {
         let attributions = ShieldedHistoryContactNames.byAddress([contact(1, alias: "Alice", address: aliceAddress)])
         XCTAssertEqual(attributions[aliceAddress]?.contactIdentityId, id(1))
-    }
-
-    /// The record knows whom the payment paid, whatever address that contact publishes now.
-    func testARecordAttributesTheAddressToTheRecordedIdentity() {
-        let attributions = ShieldedHistoryContactNames.byAddress(
-            [contact(1, alias: "Alice", address: Data(repeating: 0x20, count: 43))], paid: [aliceAddress: alicePaid])
-        XCTAssertEqual(attributions[aliceAddress], ShieldedContactAttribution(contactIdentityId: id(1), name: "Alice"))
-    }
-
-    func testARecordForBAtAnAddressAPublishesIsAttributedToB() {
-        let bobPaid = ContactPaymentRecipient(contactIdentityId: id(2), name: "Bob")
-        let attributions = ShieldedHistoryContactNames.byAddress(
-            [contact(1, alias: "Alice", address: aliceAddress), contact(2, alias: "Bob", address: nil)],
-            paid: [aliceAddress: bobPaid])
-        XCTAssertEqual(attributions[aliceAddress], ShieldedContactAttribution(contactIdentityId: id(2), name: "Bob"))
     }
 
     func testAnAddressTwoContactsPublishWithoutARecordIsAttributedToNoOne() {
@@ -88,11 +69,6 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         ])
         XCTAssertEqual(attributions[aliceAddress], ShieldedContactAttribution(contactIdentityId: id(1), name: "Alex"))
         XCTAssertEqual(attributions[otherAddress], ShieldedContactAttribution(contactIdentityId: id(2), name: "Alex"))
-    }
-
-    func testARecordOfAContactNoLongerListedKeepsTheRecordedIdentityAndName() {
-        let attributions = ShieldedHistoryContactNames.byAddress([], paid: [aliceAddress: alicePaid])
-        XCTAssertEqual(attributions[aliceAddress], ShieldedContactAttribution(contactIdentityId: id(1), name: "Alice"))
     }
 
     // MARK: - The name per address
@@ -120,32 +96,103 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
 
     // MARK: - The record written at the hand-over to the SDK
 
-    private let alicePaid = ContactPaymentRecipient(contactIdentityId: Data(repeating: 1, count: 32), name: "Alice")
+    private let spent = [Data(repeating: 0x0A, count: 32), Data(repeating: 0x0B, count: 32)]
 
-    /// The remembered profile still has no address (it was read before the contact published): the record names it.
-    func testAnAddressARecordNamesIsNamedWhatTheProfileSays() {
-        let names = namesByAddress(
-            [contact(1, alias: "Alice", address: nil)], paid: [aliceAddress: alicePaid])
-        XCTAssertEqual(names, [aliceAddress: "Alice"])
+    private func paid(_ idByte: UInt8, _ name: String, at handedOverAtMs: UInt64 = 1) -> UsernamePaymentRecord {
+        UsernamePaymentRecord(
+            recipientAddress: aliceAddress, nullifiers: spent, recipientIdentityId: id(idByte), name: name,
+            handedOverAtMs: handedOverAtMs)
+    }
+
+    private func row(own: Bool = false, rebuilt: Bool = false, nullifiers: [Data]? = nil) -> UsernamePaymentRow {
+        UsernamePaymentRow(
+            address: aliceAddress, isOwnAddress: own, nullifiers: Set(nullifiers ?? spent), createdAtMs: 2,
+            isRebuiltBySync: rebuilt)
+    }
+
+    /// The name on `row`, as History reads it from `contacts` and `records`.
+    private func name(
+        _ row: UsernamePaymentRow, _ contacts: [ContactItem], _ records: [UsernamePaymentRecord]
+    ) -> String? {
+        ShieldedHistoryContactNames.naming(contacts, records: records).attribution(for: row)?.name
+    }
+
+    /// AC-11: the recipient need not be a contact.
+    func testARecordNamesARecipientWhoIsNoContact() {
+        let naming = ShieldedHistoryContactNames.naming([], records: [paid(2, "Bob")])
+        XCTAssertEqual(naming.attribution(for: row()),
+                       ShieldedContactAttribution(contactIdentityId: id(2), name: "Bob"))
+        XCTAssertEqual(naming.addresses, [aliceAddress])
     }
 
     func testARecordNamesTheContactAsTheListNamesItNow() {
-        let names = namesByAddress(
-            [contact(1, alias: "Alice Cooper", address: nil)], paid: [aliceAddress: alicePaid])
-        XCTAssertEqual(names, [aliceAddress: "Alice Cooper"])
+        let contacts = [contact(1, alias: "Alice Cooper", address: nil)]
+        XCTAssertEqual(name(row(), contacts, [paid(1, "Alice")]), "Alice Cooper")
     }
 
-    func testARecordOfAContactNoLongerListedKeepsTheNameItWasPaidUnder() {
-        let names = namesByAddress([], paid: [aliceAddress: alicePaid])
-        XCTAssertEqual(names, [aliceAddress: "Alice"])
+    /// A recipient who stops being an established contact keeps the name it was paid under.
+    func testARecordOfAFormerContactKeepsTheNameItWasPaidUnder() {
+        let contacts = [contact(1, alias: "Alice Cooper", address: nil, relationship: .outgoing)]
+        XCTAssertEqual(name(row(), contacts, [paid(1, "Alice")]), "Alice")
     }
 
-    /// Whom the payment paid is known, so an address two contacts publish is still named for the one paid.
-    func testARecordWinsOverAnAddressTwoContactsPublish() {
-        let names = namesByAddress([
-            contact(1, alias: "Alice", address: aliceAddress), contact(2, alias: "Bob", address: aliceAddress)
-        ], paid: [aliceAddress: alicePaid])
-        XCTAssertEqual(names, [aliceAddress: "Alice"])
+    /// Whom the payment paid is known, whoever publishes the address.
+    func testARecordWinsOverTheContactsThatPublishTheAddress() {
+        let one = [contact(1, alias: "Alice", address: aliceAddress)]
+        XCTAssertEqual(name(row(), one, [paid(2, "Bob")]), "Bob")
+        let two = one + [contact(3, alias: "Carol", address: aliceAddress)]
+        XCTAssertEqual(name(row(), two, [paid(2, "Bob")]), "Bob")
+    }
+
+    /// A row no record matches takes the sole publishing contact's name (AC-12).
+    func testARowNoRecordMatchesTakesTheSolePublishersName() {
+        let contacts = [contact(1, alias: "Alice", address: aliceAddress)]
+        let other = row(nullifiers: [Data(repeating: 0x0C, count: 32)])
+        XCTAssertEqual(name(other, contacts, [paid(2, "Bob")]), "Alice")
+        XCTAssertNil(name(other, [], [paid(2, "Bob")]))
+    }
+
+    /// A row rebuilt by sync names no one, whatever is recorded or published (ADR-0130).
+    func testARebuiltRowNamesNoOne() {
+        let contacts = [contact(1, alias: "Alice", address: aliceAddress)]
+        XCTAssertNil(name(row(rebuilt: true), contacts, [paid(1, "Alice")]))
+        XCTAssertNil(name(row(own: true), contacts, [paid(1, "Alice")]))
+    }
+
+    /// The read hands the row's own nullifiers and time to the rule.
+    func testHistoryNamesASavedRowFromTheRecordOfItsNotes() throws {
+        let container = try ShieldedWithdrawalHistoryFixture.makeContainer()
+        let context = ModelContext(container)
+        insert(context, id: 1, account: shielded, status: .pending, counterparty: aliceAddress,
+               spentNullifiers: spent[1] + spent[0])
+        insert(context, id: 2, account: shielded, status: .confirmed, counterparty: aliceAddress,
+               spentNullifiers: Data(repeating: 0x0C, count: 32))
+        // Rebuilt by a sync: no creation time, so neither the record nor the publisher names it.
+        context.insert(PersistentShieldedActivity(
+            walletId: walletId, accountIndex: shielded, entryId: Data(repeating: 3, count: 32),
+            kindTag: ShieldedActivityItem.Kind.sent.rawValue, direction: 1,
+            status: ShieldedActivityItem.Status.confirmed.rawValue, amount: 1_000_000_000, fee: 114_140_000,
+            hasFee: true, blockHeight: 0, hasBlockHeight: false, createdAtMs: 0, identityId: Data(),
+            counterparty: aliceAddress, memo: Data(), noteCmxs: Data(repeating: 3, count: 32),
+            spentNullifiers: spent[0] + spent[1]))
+        // Rebuilt and dated by a later sync: it keeps its note position, and is named no more than the undated one.
+        context.insert(PersistentShieldedActivity(
+            walletId: walletId, accountIndex: shielded, entryId: Data(repeating: 4, count: 32),
+            kindTag: ShieldedActivityItem.Kind.sent.rawValue, direction: 1,
+            status: ShieldedActivityItem.Status.confirmed.rawValue, amount: 1_000_000_000, fee: 114_140_000,
+            hasFee: true, blockHeight: 0, hasBlockHeight: false, createdAtMs: UInt64.max / 2,
+            minNotePosition: 5, hasMinNotePosition: true, identityId: Data(),
+            counterparty: aliceAddress, memo: Data(), noteCmxs: Data(repeating: 4, count: 32),
+            spentNullifiers: spent[0] + spent[1]))
+        try context.save()
+        let naming = ShieldedHistoryContactNames.naming(
+            [contact(1, alias: "Alice", address: aliceAddress)], records: [paid(2, "Bob")])
+        let items = SwiftDashSDKWalletSource.fetchShieldedActivity(
+            container: container, walletId: walletId, ownShieldedRaw43: ownAddress,
+            activeIdentityAccount: identity, walletIdentityAccounts: [identity], naming: naming)
+        XCTAssertEqual(
+            Dictionary(uniqueKeysWithValues: items.map { ($0.entryId.first ?? 0, $0.title) }),
+            [1: "Sent to Bob", 2: "Sent to Alice", 3: "Sent", 4: "Sent"])
     }
 
     func testAnAddressTwoContactsPublishNamesNoOne() {
@@ -170,7 +217,7 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
     private func insert(
         _ context: ModelContext, id: UInt8, account: UInt32, status: ShieldedActivityItem.Status,
         counterparty: Data, kind: ShieldedActivityItem.Kind = .sent, amount: UInt64 = 1_000_000_000,
-        fee: UInt64 = 114_140_000
+        fee: UInt64 = 114_140_000, spentNullifiers: Data = Data()
     ) {
         context.insert(PersistentShieldedActivity(
             walletId: walletId, accountIndex: account, entryId: Data(repeating: id, count: 32),
@@ -178,7 +225,7 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
             amount: amount, fee: fee, hasFee: true,
             blockHeight: 0, hasBlockHeight: false, createdAtMs: 1_800_000_000_000,
             identityId: Data(), counterparty: counterparty, memo: Data(),
-            noteCmxs: Data(repeating: id, count: 32), spentNullifiers: Data()))
+            noteCmxs: Data(repeating: id, count: 32), spentNullifiers: spentNullifiers))
     }
 
     /// History's attribution for `names`: each name a contact of its own identity byte (the name's first letter).
@@ -215,7 +262,7 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         return SwiftDashSDKWalletSource.fetchShieldedActivity(
             container: container, walletId: walletId, ownShieldedRaw43: ownAddress,
             activeIdentityAccount: identity, walletIdentityAccounts: [identity, otherIdentity],
-            contactsByAddress: attributions(names), owns: owns)
+            naming: ShieldedHistoryNaming(contacts: attributions(names)), owns: owns)
     }
 
     /// A shielded row's fee is the charged credits rounded up to duffs: never below what was charged, so a fee below
@@ -350,7 +397,7 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         _ = SwiftDashSDKWalletSource.fetchShieldedActivity(
             container: container, walletId: walletId, ownShieldedRaw43: ownAddress,
             activeIdentityAccount: identity, walletIdentityAccounts: [identity, otherIdentity],
-            contactsByAddress: attributions([aliceAddress: "Alice"]),
+            naming: ShieldedHistoryNaming(contacts: attributions([aliceAddress: "Alice"])),
             answering: { questions in
                 calls.append(questions)
                 return [:]
@@ -367,6 +414,13 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
             self.insert($0, id: 1, account: self.identity, status: .confirmed, counterparty: self.aliceAddress)
         }
         XCTAssertEqual(items.map(\.title), ["Sent to Alice"])
+    }
+
+    /// A contact the list knows only by identity id keeps the name their payment was recorded with.
+    func testAListedContactWithNoNameKeepsTheRecordedName() {
+        let unnamed = ContactItem.fixture(
+            idByte: 0xC9, relationship: .established, username: nil, createdAt: Date(timeIntervalSince1970: 1))
+        XCTAssertNil(ShieldedHistoryContactNames.naming([unnamed], records: []).listedNames[unnamed.contactIdentityId])
     }
 
     func testARowToAnUnnamedAddressStaysPlain() throws {
@@ -388,7 +442,6 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         let items = SwiftDashSDKWalletSource.fetchShieldedActivity(
             container: container, walletId: walletId, ownShieldedRaw43: ownAddress,
             activeIdentityAccount: identity, walletIdentityAccounts: [identity, otherIdentity],
-            contactsByAddress: [:],
             answering: { questions in
                 asked += questions
                 return Dictionary(uniqueKeysWithValues: questions.map { ($0, $0.account != self.shielded) })

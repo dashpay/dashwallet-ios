@@ -24,7 +24,7 @@ import SwiftDashSDK
 enum ContactRecipientAnswer: Equatable {
     /// The tip review: whom the contact's username pays now, how it compares with the recipient on file, and
     /// whether an earlier payment to it is unresolved.
-    case payable(ShieldedTipReview)
+    case payable(ShieldedTipReview, displayName: String? = nil)
     /// The username belongs to another identity than the contact.
     case usernameMoved
     /// The contact's profile holds no shielded address, or one that is not valid: proven by the read.
@@ -36,27 +36,19 @@ enum ContactRecipientAnswer: Equatable {
     case couldNotBeChecked
 }
 
-extension ShieldedTipReview {
-    /// Whether an earlier payment from the review's source to this contact may still arrive (AC-15): one not settled
-    /// yet (`unresolved`), or an earlier tip the SDK can no longer tell was paid (`maybePaid`). Either way nothing is
-    /// sent now and no Retry is offered.
-    var earlierPaymentMayArrive: Bool {
-        if unresolved { return true }
-        switch change {
-        // TODO(maybe-paid-confirm): the SDK asks to show that the earlier tip may have gone and to send again only on
-        // the payer's confirmation; that flow is the next feature's. Until then `maybePaid` is the safe side, an
-        // earlier payment that may still arrive (Roman, 2026-12-22).
-        case .maybePaid: return true
-        case .new, .unchanged, .changed: return false
-        }
-    }
-}
-
 /// A fresh read of a contact's recipient.
 @MainActor
 protocol ContactRecipientReading {
     /// `source` is the account the payment pays from: the review reads what is on file for it.
-    func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer
+    /// `withName` also reads the display name on the recipient's profile, for someone who is not a contact.
+    func read(
+        username: String, contactIdentityId: Data, source: ShieldedTipSource, withName: Bool
+    ) async -> ContactRecipientAnswer
+}
+
+/// The display name on a person's DashPay profile; nil when the profile holds none.
+protocol RecipientNameReading {
+    func displayName(identityId: Data) async throws -> String?
 }
 
 /// The SDK's tip review for the active wallet.
@@ -86,26 +78,41 @@ final class ContactRecipientReader: ContactRecipientReading {
     private let reviewing: ContactTipReviewing
     private let readiness: ShieldedAccountsReadiness
     private let sleep: (TimeInterval) async -> Void
+    private let names: RecipientNameReading
     private let now: () -> Date
 
     nonisolated init(
         reviewing: ContactTipReviewing = LiveContactTipReviewing(),
         readiness: ShieldedAccountsReadiness = LiveShieldedAccountsReadiness(),
+        names: RecipientNameReading = LiveRecipientNameReading(),
         sleep: @escaping (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) },
         now: @escaping () -> Date = Date.init
     ) {
         self.reviewing = reviewing
         self.readiness = readiness
+        self.names = names
         self.sleep = sleep
         self.now = now
     }
 
-    func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer {
+    func read(
+        username: String, contactIdentityId: Data, source: ShieldedTipSource, withName: Bool = false
+    ) async -> ContactRecipientAnswer {
         let started = now()
         DWLogger.log("Contact recipient read: started \(ContactPaymentLog.source(source))")
         let race = Race()
         let answer: ContactRecipientAnswer = await withCheckedContinuation { continuation in
             race.continuation = continuation
+            // The profile is read beside the review, within the same deadline; only a payable answer waits for it.
+            if withName {
+                race.name = Task { [names] in
+                    do {
+                        race.displayName = try await names.displayName(identityId: contactIdentityId)
+                    } catch {
+                        DWLogger.log("Contact recipient read: name not read, \(AppLogMessage.errorSummary(error))")
+                    }
+                }
+            }
             race.work = Task { [reviewing, readiness] in
                 if !readiness.isReady { await readiness.waitUntilReady() }
                 // Ended by the deadline while the accounts were waited for: no review is made.
@@ -116,7 +123,9 @@ final class ContactRecipientReader: ContactRecipientReading {
                 do {
                     let review = try await reviewing.reviewShieldedTip(
                         source: source, username: username, contactIdentityId: contactIdentityId)
-                    race.finish(.payable(review))
+                    race.review = review
+                    await race.name?.value
+                    race.finish(.payable(review, displayName: race.displayName))
                 } catch {
                     let answer = Self.answer(for: error)
                     // A review the deadline already answered for ends here with no line of its own.
@@ -129,11 +138,13 @@ final class ContactRecipientReader: ContactRecipientReading {
             race.timer = Task { [sleep] in
                 await sleep(Self.deadline)
                 if !race.isFinished { DWLogger.log("Contact recipient read: deadline reached") }
-                race.finish(.couldNotBeChecked)
+                // A review that answered in time stands without the name: the username is the name then.
+                race.finish(race.review.map { .payable($0) } ?? .couldNotBeChecked)
                 race.work?.cancel()
             }
         }
         race.timer?.cancel()
+        race.name?.cancel()
         let seconds = now().timeIntervalSince(started)
         DWLogger.log("Contact recipient read: \(Self.logClass(answer)) in \(Self.durationBucket(seconds))")
         return answer
@@ -144,6 +155,9 @@ final class ContactRecipientReader: ContactRecipientReading {
     private final class Race {
         var continuation: CheckedContinuation<ContactRecipientAnswer, Never>?
         var work: Task<Void, Never>?
+        var name: Task<Void, Never>?
+        var review: ShieldedTipReview?
+        var displayName: String?
         var timer: Task<Void, Never>?
         var isFinished: Bool { continuation == nil }
 
@@ -165,7 +179,7 @@ final class ContactRecipientReader: ContactRecipientReading {
              .notSent(.amountOutOfRange), .notSent(.needsRecovery), .notSent(.shieldedNeedsUpdate),
              .notSent(.expired),
              .notSent(.balanceChanged), .notSent(.failed), .notSent(.contactAddressChanged),
-             .notSent(.anotherPaymentSending), .notSent(.contactNotEstablished),
+             .notSent(.anotherPaymentSending),
              .notSent(.earlierPaymentMayArrive), .notSent(.contactCannotBePaid), .notSent(.notActiveOnNetwork),
              .notSent(.contactScopeChanged), .notSent(.identityUnverified), .sent, .inFlight, .backToSend:
             return .couldNotBeChecked
@@ -225,5 +239,30 @@ struct LiveShieldedAccountsReadiness: ShieldedAccountsReadiness {
         for await bound in ShieldedSyncMonitor.shared.$isBound.values where bound == true || Task.isCancelled {
             return
         }
+    }
+}
+
+/// The `displayName` of the person's `profile` document on the DashPay contract.
+struct LiveRecipientNameReading: RecipientNameReading {
+    enum Unavailable: Error {
+        case noSDK
+    }
+
+    func displayName(identityId: Data) async throws -> String? {
+        guard let sdk = await SwiftDashSDKHost.shared.sdk else { throw Unavailable.noSDK }
+        let contractId = DWDashPayIdentityKeys.dashPayContractId.toBase58String()
+        let whereClause = "[[\"$ownerId\",\"==\",\"\(identityId.toBase58String())\"]]"
+        // The query blocks on the network inside the SDK, so it runs off the caller's actor.
+        return try await Task.detached(priority: .userInitiated) {
+            let response = try await sdk.documentList(
+                dataContractId: contractId, documentType: "profile", whereClause: whereClause, limit: 1)
+            return Self.displayName(in: response)
+        }.value
+    }
+
+    nonisolated static func displayName(in response: [String: Any]) -> String? {
+        let document = (response["documents"] as? [[String: Any]])?.first
+        let name = (document?["displayName"] as? String)?.asShownName
+        return name?.isEmpty == false ? name : nil
     }
 }

@@ -472,8 +472,6 @@ enum NotSentReason {
     case contactUsernameMoved
     /// The contact's username no longer exists.
     case contactNameGone
-    /// The contact is no longer an established contact (AC-10).
-    case contactNotEstablished
     /// Another tip of this wallet is still being sent, whoever it pays, and it may be this same payment: nothing was
     /// sent now, and no Retry (AC-15; `shieldedTipPending`).
     case earlierPaymentMayArrive
@@ -493,7 +491,7 @@ enum NotSentReason {
              .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged, .failed,
              .contactAddressChanged, .anotherPaymentSending, .contactNoAddress, .identityUnverified:
             return true
-        case .contactUsernameMoved, .contactNameGone, .contactNotEstablished, .earlierPaymentMayArrive,
+        case .contactUsernameMoved, .contactNameGone, .earlierPaymentMayArrive,
              .contactCannotBePaid, .notActiveOnNetwork, .contactScopeChanged:
             return false
         }
@@ -518,7 +516,6 @@ enum NotSentReason {
         case .anotherPaymentSending: return "anotherPaymentSending"
         case .contactUsernameMoved: return "contactUsernameMoved"
         case .contactNameGone: return "contactNameGone"
-        case .contactNotEstablished: return "contactNotEstablished"
         case .earlierPaymentMayArrive: return "earlierPaymentMayArrive"
         case .contactCannotBePaid: return "contactCannotBePaid"
         case .notActiveOnNetwork: return "notActiveOnNetwork"
@@ -527,7 +524,13 @@ enum NotSentReason {
         }
     }
 
-    var localizedMessage: String {
+    var localizedMessage: String { localizedMessage(to: nil) }
+
+    // One switch over every reason.
+    /// `localizedMessage`, naming the recipient where the reason's text does.
+    func localizedMessage(to name: String?) -> String { // swiftlint:disable:this cyclomatic_complexity
+        // swiftlint:disable:next line_length
+        let name = name ?? String(localized: "This person", comment: "Send: stands in for the recipient's name where it is not known, at the start of a sentence.")
         switch self {
         case .offline:
             return String(
@@ -580,20 +583,17 @@ enum NotSentReason {
                 localized: "The payment failed. Your funds were not sent.",
                 comment: "Send › Send failed sheet: general message when the payment failed for another reason.")
         case .contactAddressChanged:
-            return String(localized: "This contact's shielded address has changed.", comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's shielded address changed since Confirm.")
+            return String(localized: "\(name)'s shielded address has changed.", comment: "Send › Send failed sheet, private payment to a username: message, nothing was sent because the recipient's shielded address changed since Confirm. %@ = the recipient's name.")
         case .anotherPaymentSending:
             return String(localized: "Another payment is still being sent.", comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because another private payment of the wallet is still being sent.")
         case .contactUsernameMoved:
             return String(
-                localized: "This contact's username now belongs to someone else. Trying again won't help.",
+                localized: "This username now belongs to someone else. Trying again won't help.",
                 comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username was moved to another DashPay user.")
         case .contactNameGone:
             return String(
-                localized: "This contact's username no longer exists. Trying again won't help.",
+                localized: "This username no longer exists. Trying again won't help.",
                 comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username no longer exists.")
-        case .contactNotEstablished:
-            return String(
-                localized: "This contact can't be paid now. Trying again won't help.", comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the user is no longer an established contact.")
         case .earlierPaymentMayArrive:
             return String(
                 localized:
@@ -601,17 +601,18 @@ enum NotSentReason {
                 comment: "Send › Send failed sheet: message, nothing was sent now; an earlier payment from this wallet is still being sent and may take money.")
         case .contactCannotBePaid:
             return String(
-                localized: "This contact can't be paid privately now. Trying again won't help.",
-                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact cannot receive a private payment now.")
+                localized: "\(name) can't be paid privately now. Trying again won't help.",
+                // swiftlint:disable:next line_length
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact cannot receive a private payment now. %@ = the recipient's name.")
         case .notActiveOnNetwork:
             return String(
-                localized: "Private payments to contacts aren't available on this network. Trying again won't help.",
+                localized: "Private payments aren't available on this network. Trying again won't help.",
                 comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the connected network does not support private payments to contacts yet.")
         case .contactNoAddress:
-            return String(localized: "This contact has not published a shielded address", comment: "Send › Enter amount of a private payment to a contact: error, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately.")
+            return String(localized: "\(name) has not published a shielded address", comment: "Send › Enter amount of a private payment to a username: error, the recipient has no shielded (private) address on their DashPay profile, so they cannot be paid privately. %@ = the recipient's name.")
         case .contactScopeChanged:
             return String(
-                localized: "The wallet, network or identity changed. Start the payment again from the contact.",
+                localized: "The wallet, network or identity changed. Start the payment again.",
                 comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the wallet, network or identity changed after the payment was reviewed.")
         }
     }

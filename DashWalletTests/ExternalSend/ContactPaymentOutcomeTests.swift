@@ -81,10 +81,6 @@ final class ContactPaymentOutcomeTests: XCTestCase {
         XCTAssertFalse(NotSentReason.contactNameGone.offersRetry)
     }
 
-    func testAContactNoLongerEstablishedHasNoRetry() {
-        XCTAssertFalse(NotSentReason.contactNotEstablished.offersRetry)
-    }
-
     func testTheContactRemovingItsAddressAfterContinueIsNotSentWithRetry() {
         XCTAssertEqual(notSentReason(.shieldedTipNoShieldedAddress(text)), .contactNoAddress)
         XCTAssertTrue(NotSentReason.contactNoAddress.offersRetry)
@@ -146,7 +142,7 @@ final class ContactPaymentOutcomeTests: XCTestCase {
     func testEachContactReasonWithoutRetrySaysTryingAgainWontHelp() {
         let contactReasons: [NotSentReason] = [
             .contactAddressChanged, .anotherPaymentSending, .contactUsernameMoved, .contactNameGone,
-            .contactNotEstablished, .earlierPaymentMayArrive, .contactCannotBePaid, .notActiveOnNetwork,
+            .earlierPaymentMayArrive, .contactCannotBePaid, .notActiveOnNetwork,
             .contactNoAddress, .contactScopeChanged
         ]
         for reason in contactReasons where !reason.offersRetry {
@@ -160,23 +156,21 @@ final class ContactPaymentOutcomeTests: XCTestCase {
     }
 
     func testTheReasonsUseTheOwnerConfirmedTexts() {
-        XCTAssertEqual(NotSentReason.contactAddressChanged.localizedMessage,
-                       "This contact's shielded address has changed.")
-        XCTAssertEqual(NotSentReason.anotherPaymentSending.localizedMessage, "Another payment is still being sent.")
-        XCTAssertEqual(NotSentReason.contactNoAddress.localizedMessage,
-                       "This contact has not published a shielded address")
-        XCTAssertEqual(NotSentReason.contactUsernameMoved.localizedMessage,
-                       "This contact's username now belongs to someone else. Trying again won't help.")
-        XCTAssertEqual(NotSentReason.contactNameGone.localizedMessage,
-                       "This contact's username no longer exists. Trying again won't help.")
-        XCTAssertEqual(NotSentReason.contactNotEstablished.localizedMessage,
-                       "This contact can't be paid now. Trying again won't help.")
-        XCTAssertEqual(NotSentReason.contactCannotBePaid.localizedMessage,
-                       "This contact can't be paid privately now. Trying again won't help.")
-        XCTAssertEqual(NotSentReason.notActiveOnNetwork.localizedMessage,
-                       "Private payments to contacts aren't available on this network. Trying again won't help.")
-        XCTAssertEqual(NotSentReason.earlierPaymentMayArrive.localizedMessage,
-                       "An earlier payment from this wallet is still being sent. Check History before paying again.")
+        let texts: [(NotSentReason, String)] = [
+            (.contactAddressChanged, "Bob's shielded address has changed."),
+            (.anotherPaymentSending, "Another payment is still being sent."),
+            (.contactNoAddress, "Bob has not published a shielded address"),
+            (.contactUsernameMoved, "This username now belongs to someone else. Trying again won't help."),
+            (.contactNameGone, "This username no longer exists. Trying again won't help."),
+            (.contactCannotBePaid, "Bob can't be paid privately now. Trying again won't help."),
+            (.notActiveOnNetwork, "Private payments aren't available on this network. Trying again won't help."),
+            (.earlierPaymentMayArrive,
+             "An earlier payment from this wallet is still being sent. Check History before paying again."),
+            (.contactScopeChanged, "The wallet, network or identity changed. Start the payment again."),
+        ]
+        for (reason, text) in texts {
+            XCTAssertEqual(reason.localizedMessage(to: "Bob"), text)
+        }
     }
 
     /// #1358's reasons keep their Retry.

@@ -203,6 +203,8 @@ private let identityUnavailable = [
     previewSheet(contactRows(identityShieldedStatus: "Unknown"), selected: .shielded)
 }
 
+#Preview("Contact, payer without a username") { previewSheet([previewRow(.shielded, "Shielded")], selected: .shielded) }
+
 #Preview("No identity row") { previewSheet(Array(allAvailable.prefix(3))) }
 
 #Preview("Long text, large Dynamic Type") {

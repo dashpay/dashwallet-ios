@@ -59,6 +59,38 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
     // MARK: - Published read model
 
+    /// The identity the three lists were built for; nil when they are empty for want of one. Published, so losing
+    /// lists that were already empty is announced too.
+    @Published private(set) var listsOwner: Data?
+
+    /// What an Accept or Ignore did to a request, until the stored rows show it.
+    enum Answer: Equatable {
+        case accepted(Date)
+        case ignored
+    }
+
+    /// Answered this session while the rows still read incoming, for `listsOwner`.
+    private var answered: [Data: Answer] = [:]
+
+    /// The relationship a sender is listed with: the stored rows' one, or the answer's while they still read
+    /// incoming; nil when not listed. So no screen offers an answered request again, and Ignore never reaches a
+    /// contact just made.
+    static func listedRelationship(_ stored: ContactRelationship, answer: Answer?) -> ContactRelationship? {
+        switch stored {
+        case .incoming:
+            switch answer {
+            case .accepted: return .established
+            case .ignored: return nil
+            case nil: return .incoming
+            }
+        case .outgoing: return .outgoing
+        case .established: return .established
+        }
+    }
+
+    /// The senders whose request an Accept or Ignore is answering, from any screen: its PIN or error may still come.
+    static let answering = CurrentValueSubject<Set<Data>, Never>([])
+
     /// Established (mutual) contacts, sorted by display title.
     @Published private(set) var contacts: [ContactItem] = []
 
@@ -156,6 +188,8 @@ final class SwiftDashSDKContactsService: ObservableObject {
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             // No identity (or storage not up yet) — an empty contact
             // list is the true state, not an error.
+            if listsOwner != nil { listsOwner = nil }
+            answered = [:]
             if !contacts.isEmpty || !incomingRequests.isEmpty || !outgoingRequests.isEmpty {
                 contacts = []
                 incomingRequests = []
@@ -164,6 +198,8 @@ final class SwiftDashSDKContactsService: ObservableObject {
             }
             return
         }
+
+        if ownerId != listsOwner { answered = [:] }
 
         let context = modelContainer.mainContext
 
@@ -196,14 +232,18 @@ final class SwiftDashSDKContactsService: ObservableObject {
         for (contactId, rows) in rowsByContact {
             let hasIncoming = rows.contains { !$0.isOutgoing }
             let hasOutgoing = rows.contains { $0.isOutgoing }
-            let relationship: ContactRelationship
+            let stored: ContactRelationship
             if hasIncoming && hasOutgoing {
-                relationship = .established
+                stored = .established
             } else if hasIncoming {
-                relationship = .incoming
+                stored = .incoming
             } else {
-                relationship = .outgoing
+                stored = .outgoing
             }
+            let answer = answered[contactId]
+            guard let relationship = Self.listedRelationship(stored, answer: answer) else { continue }
+            var acceptedAt: Date?
+            if case .accepted(let date) = answer { acceptedAt = date }
 
             let profile = profilesByContact[contactId]
             let newestMillis = rows.map(\.createdAtMillis).max() ?? 0
@@ -229,7 +269,8 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 shieldedAddress: profile?.shieldedAddress,
                 createdAt: Date(timeIntervalSince1970: TimeInterval(newestMillis) / 1000),
                 incomingCreatedAt: incomingMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) },
-                outgoingCreatedAt: outgoingMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) })
+                outgoingCreatedAt: outgoingMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
+                    ?? acceptedAt)
 
             switch relationship {
             case .established: established.append(item)
@@ -237,7 +278,13 @@ final class SwiftDashSDKContactsService: ObservableObject {
             case .outgoing: outgoing.append(item)
             }
         }
+        // The rows caught up, or are gone: the answer has nothing left to stand in for.
+        answered = answered.filter { sender, _ in
+            guard let rows = rowsByContact[sender] else { return false }
+            return !rows.contains(where: \.isOutgoing)
+        }
 
+        listsOwner = ownerId
         contacts = established.sorted {
             $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle) == .orderedAscending
         }
@@ -378,10 +425,14 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// Platform document). `usernameHint` is the DPNS label the user
     /// picked in search — stored locally so the pending-outgoing row
     /// can render a name before the profile cache syncs.
-    func sendContactRequest(to recipientId: Data, usernameHint: String?) async throws {
+    /// `authorized` runs once the PIN gate has passed: nothing asks for it after that.
+    func sendContactRequest(
+        to recipientId: Data, usernameHint: String?, authorized: @MainActor () -> Void = {}
+    ) async throws {
         let (wallet, modelContainer, ownerId) = try requireContext()
 
         try await authorize()
+        authorized()
         try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
 
         guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
@@ -413,8 +464,15 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// request — PIN/biometric-gated). The SDK registers the external
     /// contact account on establish, which is what later makes
     /// `sendDashPayPayment` to this contact possible.
-    func acceptContactRequest(from senderId: Data) async throws {
+    func acceptContactRequest(from senderId: Data, authorized: @MainActor () -> Void = {}) async throws {
         let (wallet, modelContainer, ownerId) = try requireContext()
+        // One answer per sender at a time, from any screen: an Ignore must not mute a contact being made.
+        guard !Self.answering.value.contains(senderId) else {
+            DWLogger.log("Contacts: accept refused, the request is already being answered")
+            return
+        }
+        Self.answering.value.insert(senderId)
+        defer { Self.answering.value.remove(senderId) }
 
         // UI actions can arrive from a SwiftUI row that was rendered for an
         // older relationship snapshot. Treat them as idempotent no-ops once
@@ -427,6 +485,11 @@ final class SwiftDashSDKContactsService: ObservableObject {
             refresh()
             return
         }
+
+        // The PIN comes before any wait: a prompt raised after a sync pass would land over whatever the payer
+        // opened meanwhile (pay-any-username AC-09).
+        try await authorize()
+        authorized()
 
         // Resolve the live ContactRequest handle from the SDK's
         // in-memory state. That state is PER-SESSION — the SwiftData row
@@ -454,7 +517,6 @@ final class SwiftDashSDKContactsService: ObservableObject {
             throw ServiceError.sdk(error)
         }
 
-        try await authorize()
         try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
 
         guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
@@ -466,9 +528,18 @@ final class SwiftDashSDKContactsService: ObservableObject {
             Self.logger.error("👥 CONTACTS :: acceptContactRequest failed: \(error)")
             throw ServiceError.sdk(error)
         }
+        record(.accepted(Date()), for: senderId, owner: ownerId)
         Self.logger.info("👥 CONTACTS :: accepted request from \(senderId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .public)…")
 
         Task { await self.syncNow() }
+    }
+
+    /// The lists show the answer before this returns, not after the next sync and save.
+    private func record(_ answer: Answer, for senderId: Data, owner: Data) {
+        // After a switch the answer is another identity's lists' business.
+        guard listsOwner == owner else { return }
+        answered[senderId] = answer
+        refresh()
     }
 
     /// One in-memory lookup of a pending incoming request — split out so
@@ -489,6 +560,13 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// via `unignoreContactSender`.
     func ignoreSender(_ senderId: Data) async throws {
         let (wallet, _, ownerId) = try requireContext()
+        // One answer per sender at a time, from any screen: an Ignore must not mute a contact being made.
+        guard !Self.answering.value.contains(senderId) else {
+            DWLogger.log("Contacts: ignore refused, the request is already being answered")
+            return
+        }
+        Self.answering.value.insert(senderId)
+        defer { Self.answering.value.remove(senderId) }
 
         // Never let an obsolete incoming row mute an established contact.
         // Besides avoiding a misleading action, this preserves the invariant
@@ -510,6 +588,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             Self.logger.error("👥 CONTACTS :: ignoreContactSender failed: \(error)")
             throw ServiceError.sdk(error)
         }
+        record(.ignored, for: senderId, owner: ownerId)
         Self.logger.info("👥 CONTACTS :: ignored sender \(senderId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .public)…")
 
         Task { await self.syncNow() }
@@ -519,8 +598,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// each result pairs a label with the 32-byte identity ID that
     /// `sendContactRequest(to:)` takes.
     ///
-    /// `limit == 0` (the default) defers to the SDK's own cap — 100
-    /// rows, the same page size the legacy `DWUserSearchModel` fetched.
+    /// `limit == 0` (the default) takes the SDK's own default — 10 rows.
     /// Eligibility is checked lazily per visible row (see
     /// `contactRequestEligibility`), so a large result set doesn't fan
     /// out a key query for every hit up front.
@@ -1067,6 +1145,24 @@ final class DashPayPaymentTxLookup {
         /// step the row had no name at all and rendered as "?" — while the
         /// contacts list, which does consult DPNS, showed the username.
         let counterpartyUsername: String?
+
+        /// Names others chose are kept in the form they may be shown in; a blank one is no name.
+        init(
+            amountDuffs: UInt64, isOutgoing: Bool, counterpartyIdentityId: Data, counterpartyName: String?,
+            counterpartyAlias: String?, counterpartyAvatarURL: String?, counterpartyUsername: String?
+        ) {
+            func shown(_ name: String?) -> String? {
+                let cleaned = name?.asShownName
+                return cleaned?.isEmpty == false ? cleaned : nil
+            }
+            self.amountDuffs = amountDuffs
+            self.isOutgoing = isOutgoing
+            self.counterpartyIdentityId = counterpartyIdentityId
+            self.counterpartyName = shown(counterpartyName)
+            self.counterpartyAlias = shown(counterpartyAlias)
+            self.counterpartyAvatarURL = counterpartyAvatarURL
+            self.counterpartyUsername = counterpartyUsername
+        }
 
         /// Row-title name: alias first (owner's own label for the contact),
         /// then the profile display name, then the DPNS label — the first

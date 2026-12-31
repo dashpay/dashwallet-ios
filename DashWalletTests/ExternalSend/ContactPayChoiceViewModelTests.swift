@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import Combine
 @testable import dashpay
 import SwiftDashSDK
 import SwiftUI
@@ -41,11 +42,15 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         }
 
         private(set) var sources: [ShieldedTipSource] = []
+        private(set) var askedForName: [Bool] = []
 
-        func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer {
+        func read(
+            username: String, contactIdentityId: Data, source: ShieldedTipSource, withName: Bool
+        ) async -> ContactRecipientAnswer {
             calls += 1
             usernames.append(username)
             sources.append(source)
+            askedForName.append(withName)
             let mine = answer
             if hold { await withCheckedContinuation { held = $0 } }
             return mine
@@ -90,7 +95,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
 
     private func makeViewModel(_ contact: ContactItem) -> ContactPayChoiceViewModel {
         ContactPayChoiceViewModel(contact: contact, reader: reader, profiles: profiles, contacts: listed,
-                                  notificationCenter: notifications)
+                                  payer: .registered, notificationCenter: notifications)
     }
 
     private func opened(_ answer: ContactRecipientAnswer, username: String? = "alice") async
@@ -130,7 +135,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
     }
 
     /// No source is chosen on the pay choice: its read names the wallet's Shielded account, and an earlier payment
-    /// (`maybePaid` included) is not shown here but refused at Continue (OD-27).
+    /// is not shown here but refused at Continue (OD-27), and a `maybePaid` one is a caution on Confirm.
     func testThePayChoiceReadsTheShieldedAccountAndShowsNoEarlierPayment() async {
         let maybePaid = ShieldedTipReview(
             recipient: review.recipient, change: .maybePaid(recipient: review.recipient), unresolved: false)
@@ -147,16 +152,17 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
     }
 
     func testTheReasonsAreTheScreensTexts() {
-        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.checking.reason, "Checking…")
-        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.usernameNotKnown.reason,
-                       "This contact's username is not known yet")
-        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.usernameMoved.reason,
-                       "This contact's username now belongs to someone else")
-        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.notPublished.reason,
-                       "This contact has not published a shielded address")
-        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.couldNotBeChecked.reason, "Could not be checked")
-        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.payable.reason,
-                       "Private payment. The contact won't see who sent it.")
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.checking.reason(to: "Bob"), "Checking…")
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.usernameNotKnown.reason(to: "Bob"),
+                       "This username is not known yet")
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.usernameMoved.reason(to: "Bob"),
+                       "This username now belongs to someone else")
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.notPublished.reason(to: "Bob"),
+                       "Bob has not published a shielded address")
+        XCTAssertEqual(
+            ContactPayChoiceViewModel.ShieldedState.couldNotBeChecked.reason(to: "Bob"), "Could not be checked")
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.payable.reason(to: "Bob"),
+                       "Private payment. Bob won't see who sent it.")
     }
 
     /// The title pays a person, so it does not borrow DashSpend's "Pay %@" (pay an amount) and its translations.
@@ -196,8 +202,8 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         reader.hold = true
         let vm = makeViewModel(contact())
         var picked: [String] = []
-        vm.onCore = { picked.append("core") }
-        vm.onShielded = { _ in picked.append("shielded") }
+        vm.onCore = { _ in picked.append("core") }
+        vm.onShielded = { _, _ in picked.append("shielded") }
         let opening = Task { await vm.open() }
         for _ in 0 ..< 200 where !reader.isHeld { await Task.yield() }
         XCTAssertEqual(vm.shielded, .checking)
@@ -210,7 +216,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         XCTAssertEqual(picked, ["shielded"])
 
         let checking = makeViewModel(contact())
-        checking.onCore = { picked.append("core") }
+        checking.onCore = { _ in picked.append("core") }
         reader.hold = true
         let second = Task { await checking.open() }
         for _ in 0 ..< 200 where !reader.isHeld { await Task.yield() }
@@ -225,8 +231,8 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         reader.answer = .payable(review)
         let vm = makeViewModel(contact())
         var picked: [String] = []
-        vm.onCore = { picked.append("core") }
-        vm.onShielded = { _ in picked.append("shielded") }
+        vm.onCore = { _ in picked.append("core") }
+        vm.onShielded = { _, _ in picked.append("shielded") }
         await vm.open()
         vm.chooseShielded()
         vm.chooseShielded()
@@ -340,7 +346,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         reader.answer = .payable(review)
         let vm = makeViewModel(contact(username: "alice"))
         var picked: [String] = []
-        vm.onShielded = { _ in picked.append("shielded") }
+        vm.onShielded = { _, _ in picked.append("shielded") }
         await vm.open()
         XCTAssertEqual(vm.shielded, .payable)
 
@@ -372,7 +378,9 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         reader.answer = .payable(review)
         let vm = makeViewModel(contact(username: "alice"))
         var paid: [String?] = []
-        vm.onShielded = { paid.append($0.username) }
+        vm.onShielded = { destination, _ in
+            if case .dashPayContact(let target) = destination.type { paid.append(target.username) }
+        }
         await vm.open()
 
         listed.held = [contact(username: "alicia")]
@@ -442,6 +450,20 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         XCTAssertEqual(reader.calls, 1)
     }
 
+    /// A contact picked by the list's own name follows the list.
+    func testAPickByTheListsNameFollowsTheList() {
+        var picked = PickedContact(contact(username: "alice"))
+        picked.follow(contact(username: "alicia"))
+        XCTAssertEqual(picked.item.username, "alicia")
+    }
+
+    /// AC-07: with no identity to read, the sheet's own answer offers no Core.
+    func testAPayerNobodyKnowsIsOfferedNoCore() {
+        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader, profiles: profiles, contacts: listed,
+                                           notificationCenter: notifications)
+        XCTAssertFalse(vm.offersCore)
+    }
+
     /// A contact gone from the list keeps what the sheet shows; its choices refuse it further on.
     func testAContactNoLongerListedKeepsTheShownValues() async {
         let vm = makeViewModel(contact())
@@ -462,8 +484,8 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         reader.answer = .payable(review)
         let vm = makeViewModel(contact())
         var events: [String] = []
-        vm.onCore = { events.append("core") }
-        vm.onShielded = { _ in events.append("shielded") }
+        vm.onCore = { _ in events.append("core") }
+        vm.onShielded = { _, _ in events.append("shielded") }
         vm.onClose = { events.append("close") }
         await vm.open()
         vm.close()
@@ -471,6 +493,85 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         vm.chooseShielded()
         vm.close()
         XCTAssertEqual(events, ["close"])
+    }
+    // MARK: - Any recipient (pay-any-username AC-03, AC-04, AC-07, AC-10)
+
+    private let strangerId = Data(repeating: 0xE5, count: 32)
+
+    private func stranger() -> ContactPayChoiceViewModel {
+        ContactPayChoiceViewModel(identityId: strangerId, username: "carol.dash", reader: reader, profiles: profiles)
+    }
+
+    private func chosen(_ vm: ContactPayChoiceViewModel) -> ContactTarget? {
+        var target: ContactTarget?
+        vm.onShielded = { destination, _ in
+            if case .dashPayContact(let found) = destination.type { target = found }
+        }
+        vm.chooseShielded()
+        return target
+    }
+
+    func testSomeoneWhoIsNotAContactGetsShieldedOnly() async {
+        reader.answer = .payable(review, displayName: "Carol Jones")
+        let vm = stranger()
+        XCTAssertFalse(vm.offersCore)
+        XCTAssertEqual(vm.title, "Pay carol", "the username until the read names them")
+        XCTAssertEqual(vm.usernameLine, "carol")
+        var core = 0
+        vm.onCore = { _ in core += 1 }
+        await vm.open()
+        XCTAssertEqual(reader.usernames, ["carol.dash"])
+        XCTAssertEqual(reader.askedForName, [true])
+        XCTAssertTrue(profiles.reads.isEmpty, "no contact's profile to refresh")
+        XCTAssertEqual(vm.shielded, .payable)
+        XCTAssertEqual(vm.title, "Pay Carol Jones")
+        XCTAssertEqual(vm.usernameLine, "carol")
+        vm.chooseCore()
+        XCTAssertEqual(core, 0)
+        let target = chosen(vm)
+        XCTAssertEqual(target?.identityId, strangerId)
+        XCTAssertEqual(target?.name, "Carol Jones")
+        XCTAssertEqual(target?.wasContact, false)
+        XCTAssertEqual(target?.hasCoreWay, false)
+    }
+
+    func testSomeoneWhoCannotBePaidPrivatelyHasNoWayAtAll() async {
+        reader.answer = .notPublished
+        let vm = stranger()
+        await vm.open()
+        XCTAssertEqual(vm.shielded, .notPublished)
+        XCTAssertFalse(vm.offersCore)
+        XCTAssertNil(chosen(vm))
+    }
+
+    func testAContactWithABrokenCoreChannelGetsShieldedOnly() async {
+        reader.answer = .payable(review)
+        let broken = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice", alias: "Alice",
+                                         createdAt: Date(timeIntervalSince1970: 1), paymentChannelBroken: true)
+        let vm = makeViewModel(broken)
+        XCTAssertFalse(vm.offersCore)
+        XCTAssertNil(vm.usernameLine)
+        await vm.open()
+        XCTAssertEqual(reader.askedForName, [false])
+        let target = chosen(vm)
+        XCTAssertEqual(target?.wasContact, true)
+        XCTAssertEqual(target?.hasCoreWay, false, "no «Pay via Core» on a later refusal")
+    }
+
+    func testAWorkingContactKeepsBothWaysAndAPayerWithoutAUsernameHasNoCore() async {
+        reader.answer = .payable(review)
+        let vm = makeViewModel(contact())
+        XCTAssertTrue(vm.offersCore)
+        XCTAssertNil(vm.usernameLine)
+        await vm.open()
+        XCTAssertEqual(chosen(vm)?.hasCoreWay, true)
+
+        let unnamed = ContactPayChoiceViewModel(
+            contact: contact(), reader: reader, profiles: profiles, contacts: listed, payer: PayerUsername.none,
+            notificationCenter: notifications)
+        XCTAssertFalse(unnamed.offersCore)
+        await unnamed.open()
+        XCTAssertEqual(chosen(unnamed)?.hasCoreWay, false)
     }
 }
 #endif
