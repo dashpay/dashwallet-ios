@@ -23,8 +23,8 @@ struct CardsRelayLoginCodeSent: Equatable {
     let validFor: Int
 }
 
-/// The client's public face for sign-in and merchant details. Every call reads the call context once, checks
-/// network, then input, then session, sends at most once and writes one log line.
+/// The client's public face for sign-in, merchant details and orders; the order calls are in
+/// `CardsRelayAPI+Orders.swift`. Every call but `signIn(for:)` writes one log line of its own.
 final class CardsRelayAPI {
     /// A refusal read from an error answer, with the two log fields that are not part of the error.
     struct Refused: Error {
@@ -187,35 +187,33 @@ final class CardsRelayAPI {
     // MARK: - Shared prelude
 
     /// Checks the network, runs `work` with the server of that network and writes the call's one log line.
+    /// `paymentNetwork` is the one a placement asks for.
     func perform<Result>(_ call: CardsRelayLog.Call, _ context: CardsRelayCallContext,
                          paymentTxId: String? = nil, requestedId: String? = nil,
+                         paymentNetwork: CardsRelayPaymentNetwork? = nil,
                          outcome: (Result) -> CardsRelayLog.Outcome,
                          work: (URL) async throws -> Result) async throws -> Result {
+        func record(_ outcome: CardsRelayLog.Outcome) {
+            log(CardsRelayLog.line(call: call, network: context.network, outcome: outcome, paymentTxId: paymentTxId,
+                                   requestedId: requestedId, paymentNetwork: paymentNetwork))
+        }
         do {
             guard let baseURL = CardsRelayConstants.baseURL(for: context.network) else {
                 throw CardsRelayError.notAvailableOnNetwork
             }
             let result = try await work(baseURL)
-            record(call, context, outcome(result), paymentTxId: paymentTxId, requestedId: requestedId)
+            record(outcome(result))
             return result
         } catch let refused as Refused {
-            record(call, context, .failure(refused.error, code: refused.code, messageLength: refused.messageLength),
-                   paymentTxId: paymentTxId, requestedId: requestedId)
+            record(.failure(refused.error, code: refused.code, messageLength: refused.messageLength))
             throw refused.error
         } catch let cancelled as CancellationError {
-            record(call, context, .cancelled, paymentTxId: paymentTxId, requestedId: requestedId)
+            record(.cancelled)
             throw cancelled
         } catch let error as CardsRelayError {
-            record(call, context, .failure(error, code: nil, messageLength: nil), paymentTxId: paymentTxId,
-                   requestedId: requestedId)
+            record(.failure(error, code: nil, messageLength: nil))
             throw error
         }
-    }
-
-    private func record(_ call: CardsRelayLog.Call, _ context: CardsRelayCallContext,
-                        _ outcome: CardsRelayLog.Outcome, paymentTxId: String?, requestedId: String?) {
-        log(CardsRelayLog.line(call: call, network: context.network, outcome: outcome,
-                               paymentTxId: paymentTxId, requestedId: requestedId))
     }
 
     /// One send, never repeated. A 2xx answer is returned; any other becomes a `Refused`.

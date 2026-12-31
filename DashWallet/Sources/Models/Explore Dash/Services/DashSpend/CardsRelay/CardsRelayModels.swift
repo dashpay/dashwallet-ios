@@ -185,6 +185,8 @@ struct CardsRelayOrderRequest: Equatable {
     let refundAddress: String
     /// Purchase attempt key, 1–255 printable ASCII (`isAttemptKey`); `placeOrder` refuses any other before sending.
     let attemptKey: String
+    /// How the order is to be paid; every send of the attempt names the same one.
+    let paymentNetwork: CardsRelayPaymentNetwork
 
     static func isAttemptKey(_ key: String) -> Bool {
         (1...255).contains(key.utf8.count) && key.utf8.allSatisfy { (0x21...0x7E).contains($0) }
@@ -192,8 +194,15 @@ struct CardsRelayOrderRequest: Equatable {
 }
 
 extension CardsRelayOrderRequest: CustomStringConvertible, CustomReflectable {
-    var description: String { "CardsRelayOrderRequest(merchantId: \(CardsRelayLog.clean(merchantId)))" }
-    var customMirror: Mirror { Mirror(self, children: ["merchantId": CardsRelayLog.clean(merchantId)]) }
+    var description: String {
+        "CardsRelayOrderRequest(merchantId: \(CardsRelayLog.clean(merchantId)), "
+            + "paymentNetwork: \(CardsRelayLog.name(of: paymentNetwork)))"
+    }
+
+    var customMirror: Mirror {
+        Mirror(self, children: ["merchantId": CardsRelayLog.clean(merchantId),
+                                "paymentNetwork": CardsRelayLog.name(of: paymentNetwork)])
+    }
 }
 
 // MARK: - Order
@@ -383,9 +392,43 @@ struct CardsRelayPartialRefund: Equatable {
     let details: CardsRelayRefund?
 }
 
+/// How an order is asked to be paid. Not `PaymentNetwork`, which is the Dash network (mainnet, testnet).
+enum CardsRelayPaymentNetwork: Equatable {
+    case core, shielded
+}
+
+/// What an answer says about an order's payment network. Not `PaymentNetwork`, which is the Dash network.
+enum CardsRelayOrderNetwork: Equatable {
+    case core, shielded
+    /// `network` is missing or null.
+    case notNamed
+    /// Any other value; its text is not kept.
+    case unrecognised
+
+    init(wire text: String) {
+        switch text {
+        case "core": self = .core
+        case "shielded": self = .shielded
+        default: self = .unrecognised
+        }
+    }
+
+    /// Whether this is the payment network asked for. An order that names none counts as Core.
+    func matches(_ asked: CardsRelayPaymentNetwork) -> Bool {
+        switch (self, asked) {
+        case (.core, .core), (.notNamed, .core), (.shielded, .shielded):
+            return true
+        case (.core, .shielded), (.notNamed, .shielded), (.shielded, .core),
+             (.unrecognised, .core), (.unrecognised, .shielded):
+            return false
+        }
+    }
+}
+
 struct CardsRelayOrder: Equatable {
     let id: String
     let status: CardsRelayOrderStatus
+    let network: CardsRelayOrderNetwork
     /// Set when rejected, absent otherwise.
     let reason: CardsRelayOrderReason?
     let paymentCryptoAmount: CardsRelayAmount
@@ -399,6 +442,8 @@ struct CardsRelayOrder: Equatable {
     let savingsBasisPoints: Int?
     /// `paymentUrls["DASH.DASH"]`, a BIP21 URI.
     let paymentURI: String?
+    /// `paymentUrls["DASH.SHIELDED"]`, the link of a shielded order; `nil` when missing or no text.
+    let shieldedPaymentURI: String?
     let expiresAt: Date
     /// `nil` only for older orders.
     let refundAddress: String?
@@ -447,6 +492,7 @@ extension CardsRelayPartialRefund: CustomStringConvertible, CustomDebugStringCon
 extension CardsRelayOrder: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     var description: String {
         "CardsRelayOrder(id: \(CardsRelayLog.clean(id)), status: \(CardsRelayLog.name(of: status)), "
+            + "network: \(CardsRelayLog.name(of: network)), "
             + "reason: \(reason.map { CardsRelayLog.name(of: $0) } ?? "nil"), "
             + "refund: \(refund?.description ?? "nil"), partialRefund: \(partialRefund?.description ?? "nil"), "
             + "payment URI, refund address and cards hidden)"
@@ -458,6 +504,7 @@ extension CardsRelayOrder: CustomStringConvertible, CustomDebugStringConvertible
         Mirror(self, children: [
             "id": CardsRelayLog.clean(id),
             "status": CardsRelayLog.name(of: status),
+            "network": CardsRelayLog.name(of: network),
             "reason": reason.map { CardsRelayLog.name(of: $0) } ?? "nil",
             "refund": refund?.description ?? "nil",
             "partialRefund": partialRefund?.description ?? "nil",
@@ -467,13 +514,14 @@ extension CardsRelayOrder: CustomStringConvertible, CustomDebugStringConvertible
 
 extension CardsRelayOrder: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case id, status, reason, paymentCryptoAmount, paymentCryptoCurrency, paymentFiatAmount
+        case id, status, network, reason, paymentCryptoAmount, paymentCryptoCurrency, paymentFiatAmount
         case paymentFiatCurrency, rate, percentDiscount, savings, paymentUrls, expiresAt, refundAddress
         case cards, refund, partialRefund
     }
 
     private enum PaymentURLKey: String, CodingKey {
         case dash = "DASH.DASH"
+        case shielded = "DASH.SHIELDED"
     }
 
     private struct RefundDetails: Decodable, CardsRelaySecretHolder {
@@ -527,6 +575,13 @@ extension CardsRelayOrder: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         status = CardsRelayOrderStatus(wire: try container.decode(String.self, forKey: .status))
+        // Missing and null are «not named»; a value of any other type but string is «unrecognised», never a failure.
+        if (try? container.decodeNil(forKey: .network)) ?? true {
+            network = .notNamed
+        } else {
+            network = (try? container.decode(String.self, forKey: .network))
+                .map(CardsRelayOrderNetwork.init(wire:)) ?? .unrecognised
+        }
         reason = try container.decodeIfPresent(String.self, forKey: .reason).map(CardsRelayOrderReason.init(wire:))
         paymentCryptoAmount = CardsRelayAmount(text: try container.decode(String.self, forKey: .paymentCryptoAmount))
         paymentCryptoCurrency = try container.decode(String.self, forKey: .paymentCryptoCurrency)
@@ -535,9 +590,10 @@ extension CardsRelayOrder: Decodable {
         rate = CardsRelayAmount(text: try container.decode(String.self, forKey: .rate))
         percentDiscount = CardsRelayAmount(text: try container.decode(String.self, forKey: .percentDiscount))
         savingsBasisPoints = try container.decodeIfPresent(Int.self, forKey: .savings)
-        // Only the Dash URI is read: another currency's null or odd value never fails the order or hides it.
+        // Only the two Dash URIs are read: another currency's null or odd value never fails the order or hides it.
         let paymentUrls = try? container.nestedContainer(keyedBy: PaymentURLKey.self, forKey: .paymentUrls)
         paymentURI = (try? paymentUrls?.decodeIfPresent(String.self, forKey: .dash)).flatMap { $0 }
+        shieldedPaymentURI = (try? paymentUrls?.decodeIfPresent(String.self, forKey: .shielded)).flatMap { $0 }
 
         let expiresText = try container.decode(String.self, forKey: .expiresAt)
         guard let expires = Self.parseDate(expiresText) else {

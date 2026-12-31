@@ -436,7 +436,7 @@ extension CardsRelayError {
              .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
              .cryptoUnavailable, .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .idempotencyConflict,
              .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
-             .notAvailableOnNetwork, .unrecognised, .orderMayExist:
+             .notAvailableOnNetwork, .shieldedPaymentsUnavailable, .unrecognised, .orderMayExist:
             return false
         }
     }

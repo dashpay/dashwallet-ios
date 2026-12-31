@@ -26,27 +26,42 @@ screens build none of their own.
   one network. The client reads and writes it only through a `CardsRelaySessionStore` it is given
   (the sign-in screen supplies the secure store), and `signOut(walletId:network:)` ends it.
 - **Orders:** every send of one purchase attempt carries the caller's `Idempotency-Key` and the same
-  details. The merchant id, the amount, the attempt key and the refund address (an address of the
-  call's network) are checked before anything is sent. An order CardsRelay is still processing is
+  details. The caller names the payment network, Core or shielded (`CardsRelayPaymentNetwork`): a
+  shielded request sends `network: "shielded"` every time, a Core one sends no `network`. A network
+  without a CardsRelay server (devnet) is refused first, then another active wallet or network, then
+  a bad merchant id, amount, attempt key or refund address (a Core address of the call's network, for
+  a shielded order too), all before anything is sent. An order CardsRelay is still processing is
   sent again after the wait it asks for (held to 1–10 s, at most 3 times). A send whose outcome is
   unknown (connection lost, unreadable answer, server error, unknown answer, idempotency conflict)
   is reported as "the order may exist". After a "still processing" answer so is every failure except
   a refusal of the order itself (sold out, a limit, refused and the like): CardsRelay returns an
   existing order for the same key, so such a refusal means that there is none. An order is sent only
   while the wallet and network its refund address belongs to are active.
+- **Payable orders:** `CardsRelayPayableOrder.check` takes the payment network the order was asked for
+  and refuses an answer that names another one. An answer that names none counts as Core. Only the
+  link of that payment network is read, and its address must be a Core or a shielded address of the
+  order's Dash network. The payable order carries its `paymentNetwork`; a caller chooses how to pay
+  by it, never by the look of the address. Decisions:
+  [ADR-0133](../../adr/0133-keep-the-asked-and-the-read-payment-network-as-two-types.md),
+  [ADR-0134](../../adr/0134-give-a-payable-order-its-address-as-text-with-its-payment-network.md).
 - **Parsing:** every order state, reason, card kind, refund and multi-card field of CardsRelay's
-  client API guide of 10 December 2026 is read. An unknown status or reason is kept as
-  unrecognised and never fails the order; amounts keep CardsRelay's exact decimal text.
+  client API guide of 22 December 2026 is read, and so is the order's payment network. An unknown
+  status, reason or payment network is kept as unrecognised and never fails the order; a payment
+  network that is not named is a value of its own; amounts keep CardsRelay's exact decimal text.
 - **Errors as their own type** (ADR-0095): `CardsRelayError` has one case per documented code with
   its hints (wait time, tries left, limits, stock), and a `kind` that says sign in again,
   temporary, wait or refusal. Check `orderMayExist` before `kind`: it answers the wrapped failure's
   kind. While the order may exist, the same attempt can be sent again under its key; the purchase also
   allows a new attempt, because nothing was paid for the first order and it expires by itself in 30
-  minutes. `DashSpendError` and the
+  minutes. A shielded order CardsRelay takes no shielded payment for is `shieldedPaymentsUnavailable`
+  with its cause: not for this app, or no Dash payment at the moment. No order exists then, and the
+  client places no Core order instead. `DashSpendError` and the
   CTX and PiggyCards code are unchanged.
 - **Logs:** one `DWLogger` line per call, so it reaches the exported log: the call, network,
-  outcome, refusal code and message length. Never credentials, login codes, card secrets, email or
-  refund address.
+  outcome, refusal code and message length. An order's line also names its payment network
+  (`paymentNetwork=`, apart from the Dash network in `network=`), and so does the line of a shielded
+  placement that failed. Never credentials, login codes, card secrets, email, payment address,
+  payment link or refund address.
 
 The orders are placed by [cardsrelay-purchase](../cardsrelay-purchase/README.md).
 

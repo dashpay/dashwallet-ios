@@ -24,16 +24,15 @@ extension CardsRelayAPI {
     /// A failure is reported as `orderMayExist` when a send's outcome is unknown (`leavesOrderUnknown`), on the
     /// first send too, and after a still-processing answer for a cancellation or any failure but a refusal of the
     /// order itself (`CardsRelayError.isRefusalOfTheOrder`).
-    /// `expecting` is the wallet and network the refund address belongs to; another active context sends nothing.
+    /// A shielded order CardsRelay takes no shielded payment for is reported as `shieldedPaymentsUnavailable`; no
+    /// Core order is placed instead.
+    /// `expecting` is the wallet and network the refund address belongs to; another active context sends nothing and
+    /// is reported before an invalid input.
     func placeOrder(_ request: CardsRelayOrderRequest,
                     expecting: CardsRelaySessionKey) async throws -> CardsRelayOrder {
         let context = callContext.current()
-        return try await perform(.placeOrder, context, outcome: { .order($0) }, work: { baseURL in
-            let invalid = (Self.isResourceId(request.merchantId) ? [] : ["merchantId"])
-                + Self.invalidAmountInputs(request.amount)
-                + (Self.isRefundAddress(request.refundAddress, on: context.network) ? [] : ["refundAddress"])
-                + (CardsRelayOrderRequest.isAttemptKey(request.attemptKey) ? [] : ["attemptKey"])
-            guard invalid.isEmpty else { throw CardsRelayError.invalidInput(inputs: invalid) }
+        return try await perform(.placeOrder, context, paymentNetwork: request.paymentNetwork,
+                                 outcome: { .order($0) }, work: { baseURL in
             // Asked before every send: the session load, a renewal and a wait each take time a switch can use.
             let stillExpected = { [callContext = self.callContext] in
                 for current in [context, callContext.current()] {
@@ -43,7 +42,13 @@ extension CardsRelayAPI {
                     }
                 }
             }
+            // Before the inputs: a refund address of the wallet or network that was left is no bad address.
             try stillExpected()
+            let invalid = (Self.isResourceId(request.merchantId) ? [] : ["merchantId"])
+                + Self.invalidAmountInputs(request.amount)
+                + (Self.isRefundAddress(request.refundAddress, on: context.network) ? [] : ["refundAddress"])
+                + (CardsRelayOrderRequest.isAttemptKey(request.attemptKey) ? [] : ["attemptKey"])
+            guard invalid.isEmpty else { throw CardsRelayError.invalidInput(inputs: invalid) }
             var repeats = 0
             var renewal = RenewalState()
             while true {
@@ -55,6 +60,7 @@ extension CardsRelayAPI {
                     return try Self.decodeOrder(status: status, body: body)
                 } catch let refused as Refused {
                     guard let progress = refused.inProgress, repeats < Self.maxInProgressRepeats else {
+                        let refused = Self.refusal(refused, ofOrderOn: request.paymentNetwork)
                         throw Self.mayExist(refused.error, after: repeats)
                             ? Refused(error: .orderMayExist(after: refused.error), code: refused.code,
                                       messageLength: refused.messageLength)
@@ -101,6 +107,25 @@ extension CardsRelayAPI {
         return ScriptAddressCodec.scriptPubKey(forAddress: address, network: paymentNetwork) != nil
     }
 
+    /// An answer does not say which payment network was asked for, so its meaning for a shielded order is decided
+    /// here and not where the answer is read.
+    private static func refusal(_ refused: Refused, ofOrderOn paymentNetwork: CardsRelayPaymentNetwork) -> Refused {
+        switch paymentNetwork {
+        case .core: return refused
+        case .shielded: break
+        }
+        let cause: CardsRelayError.ShieldedUnavailableCause
+        if refused.error == .invalidInput(inputs: ["network"]) {
+            cause = .notForThisApp
+        } else if refused.error == .cryptoUnavailable {
+            cause = .noDashPayment
+        } else {
+            return refused
+        }
+        return Refused(error: .shieldedPaymentsUnavailable(cause), code: refused.code,
+                       messageLength: refused.messageLength)
+    }
+
     private static func mayExist(_ error: CardsRelayError, after repeats: Int) -> Bool {
         repeats > 0 ? !error.isRefusalOfTheOrder : leavesOrderUnknown(error)
     }
@@ -125,7 +150,7 @@ extension CardsRelayAPI {
              .invalidInput, .amountBelowLimit, .amountAboveLimit, .denominationNotOffered, .outOfStock,
              .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable,
              .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .clientUnknown, .methodNotAllowed, .payloadTooLarge,
-             .regionNotAllowed, .notAvailableOnNetwork:
+             .regionNotAllowed, .notAvailableOnNetwork, .shieldedPaymentsUnavailable:
             return false
         }
     }

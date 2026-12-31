@@ -49,7 +49,8 @@ final class CardsRelayPurchaseOrderTests: XCTestCase {
         XCTAssertEqual(world.orders.sent, [World.Orders.Sent(
             request: CardsRelayOrderRequest(merchantId: "mock-number-fixed",
                                             amount: .denomination(CardsRelayAmount(text: "25")),
-                                            refundAddress: World.refundAddress, attemptKey: "key-1"),
+                                            refundAddress: World.refundAddress, attemptKey: "key-1",
+                                            paymentNetwork: .core),
             session: CardsRelaySessionKey(walletId: World.wallet, network: .testnet))])
         XCTAssertEqual(world.addressesRead, 1)
     }
@@ -204,6 +205,16 @@ final class CardsRelayPurchaseOrderTests: XCTestCase {
         try await assertStops(world, .failed, orders: 1,
                               last: .stopped(.notPayable(.otherRefundAddress), order: "order-1"))
         XCTAssertEqual(world.priceQuestions, [])
+    }
+
+    func testACorePurchaseAnsweredWithAShieldedOrderPaysNothing() async throws {
+        let world = try makeWorld()
+        world.orders.answers = [.success(try World.order(network: "shielded"))]
+        try await assertStops(world, .failed, orders: 1,
+                              last: .stopped(.notPayable(.otherPaymentNetwork), order: "order-1"))
+        XCTAssertEqual(world.priceQuestions, [])
+        let line = CardsRelayPurchaseLog.line(for: .stopped(.notPayable(.otherPaymentNetwork), order: "order-1"))
+        XCTAssertTrue(line.contains("notPayable.otherPaymentNetwork"), line)
     }
 
     // MARK: - The price

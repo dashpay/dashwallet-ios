@@ -211,7 +211,7 @@ final class CardsRelayPurchaseWorld {
 
     /// An order that can be paid and expires 30 minutes after the world's first time, unless told otherwise.
     static func order(id: String = "order-1", duffs: UInt64 = confirmedDuffs, status: String = "unpaid",
-                      refund: String? = refundAddress,
+                      refund: String? = refundAddress, network: String? = nil,
                       expiresAt: String = "2027-01-15T08:30:00Z") throws -> CardsRelayOrder {
         let dash = "\(Decimal(duffs) / 100_000_000)"
         var object: [String: Any] = [
@@ -220,6 +220,7 @@ final class CardsRelayPurchaseWorld {
             "paymentUrls": ["DASH.DASH": "dash:\(paymentAddress)?amount=\(dash)"], "expiresAt": expiresAt,
         ]
         object["refundAddress"] = refund
+        object["network"] = network
         return try JSONDecoder().decode(CardsRelayOrder.self, from: JSONSerialization.data(withJSONObject: object))
     }
 

@@ -45,6 +45,7 @@ final class CardsRelayLogTests: XCTestCase {
 
     private func order(id: String? = nil,
                        status: CardsRelayOrderStatus = .rejected,
+                       network: CardsRelayOrderNetwork = .core,
                        reason: CardsRelayOrderReason? = nil,
                        refundTx: String? = nil,
                        partialRefundTx: String? = nil,
@@ -56,12 +57,12 @@ final class CardsRelayLogTests: XCTestCase {
                                   redeemURLChallenge: "HIDDEN-CHALLENGE-55")
         let partialDetails = refund(partialRefundTx ?? partialTxId, address: "yPartialRefundAddressHidden22222222222")
         return CardsRelayOrder(
-            id: id ?? orderId, status: status, reason: reason,
+            id: id ?? orderId, status: status, network: network, reason: reason,
             paymentCryptoAmount: CardsRelayAmount(text: "1.2345"), paymentCryptoCurrency: "DASH",
             paymentFiatAmount: CardsRelayAmount(text: "47.50"), paymentFiatCurrency: "USD",
             rate: CardsRelayAmount(text: "38.4615"), percentDiscount: CardsRelayAmount(text: "5.0"),
             savingsBasisPoints: nil,
-            paymentURI: "dash:yPaymentAddressHidden3333333333333?amount=1.2345",
+            paymentURI: "dash:yPaymentAddressHidden3333333333333?amount=1.2345", shieldedPaymentURI: nil,
             expiresAt: Date(timeIntervalSince1970: 1_764_000_000),
             refundAddress: "yRefundAddressHidden1111111111111111", cards: [card],
             refund: withRefunds ? refund(refundTx ?? refundTxId, address: "yRefundAddressHidden1111111111111111") : nil,
@@ -156,6 +157,53 @@ final class CardsRelayLogTests: XCTestCase {
         XCTAssertTrue(line.contains("status=unrecognised"), line)
         XCTAssertTrue(line.contains("reason=unrecognised"), line)
         XCTAssertFalse(line.contains("on_hold") || line.contains("SUPPLIER_ON_STRIKE"), line)
+    }
+
+    // MARK: - The payment network
+
+    func testAnOrderLineNamesThePaymentNetworkOfTheAnswerRightAfterItsStatus() {
+        let names: [(CardsRelayOrderNetwork, String)] = [
+            (.core, "core"), (.shielded, "shielded"), (.notNamed, "notNamed"), (.unrecognised, "unrecognised"),
+        ]
+        let calls: [(CardsRelayLog.Call, String)] = [
+            (.placeOrder, "placeOrder"), (.order, "order"), (.orderByTransaction, "orderByTransaction"),
+        ]
+        for (network, name) in names {
+            for (call, callName) in calls {
+                let read = order(status: .rejected, network: network, reason: .quoteExpired, withRefunds: false)
+                XCTAssertEqual(
+                    CardsRelayLog.line(call: call, network: .testnet, outcome: .order(read), paymentNetwork: .shielded),
+                    "call=\(callName) network=testnet outcome=success order=\(orderId) status=rejected "
+                        + "paymentNetwork=\(name) reason=quoteExpired")
+            }
+        }
+    }
+
+    func testAFailedShieldedPlacementNamesItsPaymentNetworkAndACoreOneStaysAsItWas() {
+        let rows: [(CardsRelayLog.Outcome, String)] = [
+            (.failure(.shieldedPaymentsUnavailable(.notForThisApp), code: "VALIDATION_ERROR", messageLength: 38),
+             "outcome=shieldedPaymentsUnavailable kind=refusal code=VALIDATION_ERROR messageLength=38"),
+            (.failure(.shieldedPaymentsUnavailable(.noDashPayment), code: "CRYPTO_UNAVAILABLE", messageLength: nil),
+             "outcome=shieldedPaymentsUnavailable kind=refusal code=CRYPTO_UNAVAILABLE"),
+            (.failure(.invalidInput(inputs: ["refundAddress"]), code: nil, messageLength: nil),
+             "outcome=invalidInput kind=refusal inputs=refundAddress"),
+            (.failure(.orderMayExist(after: .connectionFailed), code: nil, messageLength: nil),
+             "outcome=connectionFailed kind=temporary mayExist=true"),
+        ]
+        for (outcome, text) in rows {
+            func line(_ asked: CardsRelayPaymentNetwork?) -> String {
+                CardsRelayLog.line(call: .placeOrder, network: .testnet, outcome: outcome, paymentNetwork: asked)
+            }
+            XCTAssertEqual(line(.shielded), "call=placeOrder network=testnet \(text) paymentNetwork=shielded")
+            XCTAssertEqual(line(.core), "call=placeOrder network=testnet \(text)")
+            XCTAssertEqual(line(nil), "call=placeOrder network=testnet \(text)")
+        }
+    }
+
+    func testACancelledCallNamesNoPaymentNetwork() {
+        XCTAssertEqual(CardsRelayLog.line(call: .placeOrder, network: .testnet, outcome: .cancelled,
+                                          paymentNetwork: .shielded),
+                       "call=placeOrder network=testnet outcome=cancelled")
     }
 
     // MARK: - Errors

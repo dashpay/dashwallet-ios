@@ -249,7 +249,8 @@ final class CardsRelayPurchase {
                 .flatMap(GiftCardPaymentGuard.duffs(fromDashAmount:)),
             shownDuffs: approval.amount)))
         switch CardsRelayPayableOrder.check(order, sentRefundAddress: attempt.request.refundAddress,
-                                            network: session.network) {
+                                            network: session.network,
+                                            paymentNetwork: attempt.request.paymentNetwork) {
         case .success(let payable):
             return Quote(order: order, payable: payable, attempt: attempt, signIn: signIn)
         case .failure(let refusal):
@@ -269,7 +270,7 @@ final class CardsRelayPurchase {
         dependencies.wait.start()
         return Attempt(request: CardsRelayOrderRequest(merchantId: card.merchantId, amount: card.amount,
                                                        refundAddress: destination.address,
-                                                       attemptKey: dependencies.makeKey()),
+                                                       attemptKey: dependencies.makeKey(), paymentNetwork: .core),
                        session: session, firstSentAt: dependencies.now())
     }
 

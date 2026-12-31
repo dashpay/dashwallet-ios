@@ -84,8 +84,11 @@ enum CardsRelayLog {
 
     /// `requestedId` names the id a read by id asked for; it is written for a failure only. An order success
     /// names the id the answer carries, a merchant success names none.
+    /// `paymentNetwork` is the one a placement asked for; it is written for a failed shielded one only. An order
+    /// success names the payment network the answer carries.
     static func line(call: Call, network: WalletEnvironment.NetworkKind, outcome: Outcome,
-                     paymentTxId: String? = nil, requestedId: String? = nil) -> String {
+                     paymentTxId: String? = nil, requestedId: String? = nil,
+                     paymentNetwork: CardsRelayPaymentNetwork? = nil) -> String {
         var tokens = ["call=\(call.rawValue)", "network=\(name(of: network))"]
         switch outcome {
         case .order(let order):
@@ -106,6 +109,7 @@ enum CardsRelayLog {
             if let requestedId = requestedId, let key = requestedIdKey(of: call) {
                 tokens.append("\(key)=\(clean(requestedId))")
             }
+            tokens += failedPlacementTokens(paymentNetwork)
         }
         if let paymentTxId = paymentTxId { tokens.append("paymentTx=\(clean(paymentTxId))") }
         return tokens.joined(separator: " ")
@@ -120,8 +124,16 @@ enum CardsRelayLog {
         }
     }
 
+    private static func failedPlacementTokens(_ paymentNetwork: CardsRelayPaymentNetwork?) -> [String] {
+        switch paymentNetwork {
+        case .shielded?: return ["paymentNetwork=\(name(of: CardsRelayPaymentNetwork.shielded))"]
+        case .core?, nil: return []
+        }
+    }
+
     private static func orderTokens(_ order: CardsRelayOrder) -> [String] {
-        var tokens = ["order=\(clean(order.id))", "status=\(name(of: order.status))"]
+        var tokens = ["order=\(clean(order.id))", "status=\(name(of: order.status))",
+                      "paymentNetwork=\(name(of: order.network))"]
         if let reason = order.reason { tokens.append("reason=\(name(of: reason))") }
         if let txId = order.givenRefundTxId { tokens.append("refundTx=\(cleanTxId(txId))") }
         if let txId = order.partialRefund?.details?.txId { tokens.append("partialRefundTx=\(cleanTxId(txId))") }
@@ -142,6 +154,22 @@ enum CardsRelayLog {
         case .temporary: return "temporary"
         case .wait: return "wait"
         case .refusal: return "refusal"
+        }
+    }
+
+    static func name(of network: CardsRelayOrderNetwork) -> String {
+        switch network {
+        case .core: return "core"
+        case .shielded: return "shielded"
+        case .notNamed: return "notNamed"
+        case .unrecognised: return "unrecognised"
+        }
+    }
+
+    static func name(of paymentNetwork: CardsRelayPaymentNetwork) -> String {
+        switch paymentNetwork {
+        case .core: return "core"
+        case .shielded: return "shielded"
         }
     }
 
@@ -183,7 +211,8 @@ enum CardsRelayLog {
              .tooManyAttempts, .merchantNotFound, .orderNotFound, .endpointNotFound,
              .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable, .merchantDisabled,
              .orderRefused, .unpaidOrdersPaused, .idempotencyConflict, .clientUnknown, .methodNotAllowed,
-             .payloadTooLarge, .regionNotAllowed, .notAvailableOnNetwork, .unexpectedResponse:
+             .payloadTooLarge, .regionNotAllowed, .notAvailableOnNetwork, .unexpectedResponse,
+             .shieldedPaymentsUnavailable:
             return []
         }
     }
@@ -215,6 +244,7 @@ enum CardsRelayLog {
         case .mixedCartNotSupported: return "mixedCartNotSupported"
         case .dailyLimitReached: return "dailyLimitReached"
         case .cryptoUnavailable: return "cryptoUnavailable"
+        case .shieldedPaymentsUnavailable: return "shieldedPaymentsUnavailable"
         case .merchantDisabled: return "merchantDisabled"
         case .orderRefused: return "orderRefused"
         case .unpaidOrdersPaused: return "unpaidOrdersPaused"

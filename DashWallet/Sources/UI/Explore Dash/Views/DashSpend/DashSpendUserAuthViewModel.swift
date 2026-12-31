@@ -311,7 +311,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
              .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
              .cryptoUnavailable, .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .idempotencyConflict,
              .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
-             .notAvailableOnNetwork,
+             .notAvailableOnNetwork, .shieldedPaymentsUnavailable,
              .unrecognised, .unexpectedResponse, .orderMayExist:
             return generic
         }

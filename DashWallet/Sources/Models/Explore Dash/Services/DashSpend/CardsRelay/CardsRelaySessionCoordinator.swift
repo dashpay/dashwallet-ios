@@ -514,7 +514,7 @@ actor CardsRelaySessionCoordinator {
              .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
              .cryptoUnavailable, .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .idempotencyConflict,
              .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
-             .notAvailableOnNetwork, .unrecognised, .unexpectedResponse, .orderMayExist:
+             .notAvailableOnNetwork, .shieldedPaymentsUnavailable, .unrecognised, .unexpectedResponse, .orderMayExist:
             // The credential may have been spent: one more presentation, if the budget allows it.
             wallets[walletId]?.budget.unknownOutcomes += 1
             if wallets[walletId]?.budget.firstPresentedAt == nil {

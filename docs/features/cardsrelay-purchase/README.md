@@ -14,7 +14,7 @@ unpaid order, so paying again would send Dash twice.
   order, asks for the PIN and pays the exact quote, with the network fee on top. The gift card details then open.
 - **Price:** a quote more than 0.5% above the confirmed Dash amount asks first, on the existing Price updated sheet.
 - **Checks before paying:** the order must be unpaid, in Dash, for an address of the active network, with one positive
-  amount and the refund address the wallet sent. The expiry, wallet and network are checked again after the PIN, right before
+  amount and the refund address the wallet sent. An answer that names another payment network than Core is not paid. The expiry, wallet and network are checked again after the PIN, right before
   the payment is handed to the network.
 - **Refund address:** the wallet's next unused regular address, sent with the order, with no question.
 - **Trying again:** when it is unknown whether an order was placed, the same card and amount repeat the same attempt, so

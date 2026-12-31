@@ -61,7 +61,7 @@ struct CardsRelayRefusalMessage: Equatable {
                                    comment: "DashSpend › Buy gift card screen: error text when the gift card provider asks the user to wait. %@ = the time left as m:ss or h:mm:ss."))
         case .invalidInput, .quantityAboveLimit, .mixedCartNotSupported, .clientUnknown, .methodNotAllowed,
              .payloadTooLarge, .regionNotAllowed, .orderNotFound, .endpointNotFound, .codeInvalid, .codeExpired,
-             .tooManyAttempts, .unrecognised:
+             .tooManyAttempts, .unrecognised, .shieldedPaymentsUnavailable:
             self.init(text: WalletSendService.notSentNotice, offersSupport: true)
         case .orderMayExist, .authInvalid, .noSession, .renewalAbandoned, .connectionFailed, .serviceUnavailable,
              .stillProcessing, .sessionStoreFailed, .idempotencyConflict, .notAvailableOnNetwork, .unexpectedResponse:

@@ -290,7 +290,8 @@ final class CardsRelaySessionCoordinatorTests: XCTestCase {
     func testDumpAndMirrorOfSessionValuesRequestAndEndpointShowNoSecret() throws {
         let pair = CardsRelaySessionPair(accessToken: "test-access-SECRET", refreshToken: "test-refresh-SECRET")
         let request = CardsRelayOrderRequest(merchantId: "m-fixed", amount: .denomination(CardsRelayAmount(text: "10")),
-                                             refundAddress: "yFakeRequestRefundAddrSecret000", attemptKey: "KEY-SECRET")
+                                             refundAddress: "yFakeRequestRefundAddrSecret000", attemptKey: "KEY-SECRET",
+                                             paymentNetwork: .core)
         let url = try XCTUnwrap(URL(string: "https://example.invalid"))
         let values: [Any] = [
             pair,

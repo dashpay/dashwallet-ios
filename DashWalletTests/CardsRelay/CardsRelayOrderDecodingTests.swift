@@ -737,4 +737,75 @@ final class CardsRelayOrderDecodingTests: XCTestCase {
         let order = try decode(orderJSON(status: "rejected", reason: long))
         assertDescriptionsClean(order, raw: long)
     }
+
+    // MARK: - Payment network
+
+    /// A created order with this raw JSON as its `network`; `nil` leaves the field out.
+    private func orderJSON(network: String?) -> String {
+        json(CardsRelayGuideFixtures.createdOrder, network: network)
+    }
+
+    private func json(_ fixture: String, network: String?) -> String {
+        let field = "\"network\": \"core\","
+        XCTAssertTrue(fixture.contains(field), fixture)
+        return fixture.replacingOccurrences(of: field, with: network.map { "\"network\": \($0)," } ?? "")
+    }
+
+    func testEachPaymentNetworkValueReadsAsItsOwnCaseAndNeverFailsTheOrder() throws {
+        let rows: [(json: String?, expected: CardsRelayOrderNetwork)] = [
+            ("\"core\"", .core), ("\"shielded\"", .shielded), (nil, .notNamed), ("null", .notNamed),
+            ("\"Core\"", .unrecognised), ("\"\"", .unrecognised), ("\"platform\"", .unrecognised),
+            ("7", .unrecognised), ("true", .unrecognised), ("{}", .unrecognised), ("[]", .unrecognised),
+        ]
+        for row in rows {
+            let order = try decode(orderJSON(network: row.json))
+            XCTAssertEqual(order.network, row.expected, "network: \(row.json ?? "missing")")
+            XCTAssertEqual(order.status, .unpaid)
+            XCTAssertEqual(order.paymentURI, "dash:yFakeAddressFixture000000000000000000?amount=1.2345")
+        }
+    }
+
+    func testAnOrderWithoutAReadablePaymentNetworkStillGivesItsCardsAndRefund() throws {
+        for (network, expected) in [(nil, .notNamed), ("7", .unrecognised)] as [(String?, CardsRelayOrderNetwork)] {
+            let fulfilled = try decode(json(CardsRelayGuideFixtures.fulfilledTwoPinCards, network: network))
+            XCTAssertEqual(fulfilled.network, expected)
+            XCTAssertEqual(fulfilled.status, .fulfilled)
+            XCTAssertEqual(cards(fulfilled).count, 2)
+
+            let refunded = try decode(json(CardsRelayGuideFixtures.partialRefundRefunded, network: network))
+            XCTAssertEqual(refunded.network, expected)
+            XCTAssertEqual(refunded.partialRefund?.details?.cryptoAmount.text, "0.1499")
+        }
+    }
+
+    func testOnlyTheNamedPaymentNetworkMatchesAndAnUnnamedOneCountsAsCore() {
+        let matching: [(read: CardsRelayOrderNetwork, asked: [CardsRelayPaymentNetwork])] = [
+            (.core, [.core]), (.shielded, [.shielded]), (.notNamed, [.core]), (.unrecognised, []),
+        ]
+        for (read, asked) in matching {
+            for paymentNetwork in [CardsRelayPaymentNetwork.core, .shielded] {
+                XCTAssertEqual(read.matches(paymentNetwork), asked.contains(paymentNetwork), "\(read)")
+            }
+        }
+    }
+
+    func testTheShieldedLinkIsReadApartFromTheCoreOne() throws {
+        let core = "dash:yFakeAddressFixture000000000000000000?amount=1.2345"
+        let shielded = "dash:tdash1fakeshieldedaddress?amount=1.2345"
+        let coreEntry = "\"DASH.DASH\": \"\(core)\""
+        func order(_ entries: String) throws -> CardsRelayOrder {
+            try decode(CardsRelayGuideFixtures.createdOrder.replacingOccurrences(of: coreEntry, with: entries))
+        }
+        let alone = try order("\"DASH.SHIELDED\": \"\(shielded)\"")
+        XCTAssertNil(alone.paymentURI)
+        XCTAssertEqual(alone.shieldedPaymentURI, shielded)
+
+        let besideCore = [("", nil), (", \"DASH.SHIELDED\": \"\(shielded)\"", shielded),
+                          (", \"DASH.SHIELDED\": null", nil), (", \"DASH.SHIELDED\": 7", nil)]
+        for (entry, expected) in besideCore {
+            let read = try order(coreEntry + entry)
+            XCTAssertEqual(read.paymentURI, core, entry)
+            XCTAssertEqual(read.shieldedPaymentURI, expected, entry)
+        }
+    }
 }

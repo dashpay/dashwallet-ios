@@ -342,6 +342,7 @@ final class CardsRelayErrorTests: XCTestCase {
             .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable, .merchantDisabled, .orderRefused,
             .idempotencyConflict, .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
             .notAvailableOnNetwork, .unrecognised(code: "X", httpStatus: 422, inputs: []),
+            .shieldedPaymentsUnavailable(.notForThisApp), .shieldedPaymentsUnavailable(.noDashPayment),
             .unrecognised(code: "X", httpStatus: 404, inputs: []), .unexpectedResponse(httpStatus: 404),
         ]
         signInAgain.forEach { XCTAssertEqual($0.kind, .signInAgain, "\($0)") }
@@ -350,5 +351,23 @@ final class CardsRelayErrorTests: XCTestCase {
         XCTAssertEqual(CardsRelayError.rateLimited(retryAfter: 7).kind, .wait(seconds: 7))
         XCTAssertEqual(CardsRelayError.unrecognised(code: "X", httpStatus: 500, inputs: []).kind, .temporary)
         XCTAssertEqual(CardsRelayError.unexpectedResponse(httpStatus: 599).kind, .temporary)
+    }
+
+    func testShieldedPaymentsUnavailableKeepsCardsRelaysOwnCodeForItsCause() {
+        let codes: [(CardsRelayError.ShieldedUnavailableCause, String)] = [
+            (.notForThisApp, "VALIDATION_ERROR"), (.noDashPayment, "CRYPTO_UNAVAILABLE"),
+        ]
+        for (cause, code) in codes {
+            XCTAssertEqual(CardsRelayError.shieldedPaymentsUnavailable(cause).wireCode, code)
+        }
+    }
+
+    /// The decoder does not know which payment network was asked for.
+    func testTheDecoderNeverMakesShieldedPaymentsUnavailable() {
+        XCTAssertEqual(CardsRelayError.decode(httpStatus: 422, body: Data(#"{"code": "CRYPTO_UNAVAILABLE"}"#.utf8)),
+                       .error(.cryptoUnavailable))
+        let network = Data(#"{"code": "VALIDATION_ERROR", "fields": {"network": "x"}}"#.utf8)
+        XCTAssertEqual(CardsRelayError.decode(httpStatus: 422, body: network),
+                       .error(.invalidInput(inputs: ["network"])))
     }
 }
